@@ -337,10 +337,8 @@ async function upsertMediaVersion(
  * upload is rejected **before** the bytes reach the bucket rather than after we
  * have paid to receive them.
  *
- * `createPresignedPost` turns every field into an exact-match policy condition,
- * so the checksum cannot be swapped by the caller and S3 checks it against the
- * bytes it receives. Clients already append every returned field to the form,
- * so this needs no client change.
+ * Every field becomes an exact-match condition of the policy, so the caller
+ * cannot swap the checksum, and S3 refuses a body that does not hash to it.
  */
 async function createUploadTarget(args: {
   key: string;
@@ -354,7 +352,6 @@ async function createUploadTarget(args: {
     Expires: UPLOAD_EXPIRES_IN_SECONDS,
     Fields: {
       "Content-Type": args.contentType,
-      "x-amz-checksum-algorithm": "SHA256",
       "x-amz-checksum-sha256": sha256HexToBase64(args.hash),
     },
     Conditions: [
