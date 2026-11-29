@@ -7,7 +7,7 @@ const AVATAR_SIZE = 256;
 
 /**
  * SVG is left out: rendering one means running an SVG renderer on markup the
- * caller wrote. The web app rasterizes an SVG before sending it.
+ * caller wrote.
  */
 const ACCEPTED_FORMATS = new Set(["png", "jpeg", "webp", "gif"]);
 
