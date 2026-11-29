@@ -91,6 +91,18 @@ describe("getDeployment", () => {
       .expect(404);
   });
 
+  test("returns 404 when the deployment id is not a bigint", async ({
+    project: _project,
+  }) => {
+    await request(app)
+      .get("/deployments/00000000-0000-0000-0000-000000000000")
+      .set("Authorization", "Bearer the-awesome-token")
+      .expect((res) => {
+        expect(res.body.error).toBe("Deployment not found");
+      })
+      .expect(404);
+  });
+
   test("returns 401 when a project token accesses another project deployment", async ({
     account,
     project: _project,

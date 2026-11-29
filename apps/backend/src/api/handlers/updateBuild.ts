@@ -17,6 +17,7 @@ import {
   ScreenshotBucket,
 } from "@/database/models";
 import { insertFilesAndScreenshots } from "@/database/services/screenshots";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
 
@@ -111,9 +112,11 @@ export const updateBuild: CreateAPIHandler = ({ put }) => {
 
     const [auth, build] = await Promise.all([
       req.ctx.auth(),
-      Build.query()
-        .findById(buildId)
-        .withGraphFetched("compareScreenshotBucket"),
+      isValidPgBigInt(buildId)
+        ? Build.query()
+            .findById(buildId)
+            .withGraphFetched("compareScreenshotBucket")
+        : null,
     ]);
 
     if (!build) {
