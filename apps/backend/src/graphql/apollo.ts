@@ -7,6 +7,7 @@ import { expressMiddleware } from "@as-integrations/express5";
 import * as Sentry from "@sentry/node";
 import { RequestHandler } from "express";
 
+import logger from "@/logger";
 import { HTTPError } from "@/util/error";
 
 import { getContext, type Context } from "./context";
@@ -64,14 +65,10 @@ const apolloSentryPlugin: ApolloServerPlugin<Context> = {
                 Sentry.captureException(error);
               });
             } else {
-              Sentry.withScope((scope) => {
-                scope.setTag("graphql", "wrong_query");
-                scope.setExtras({
-                  source: error.source && error.source.body,
-                  positions: error.positions,
-                });
-                Sentry.captureMessage(`GraphQLWrongQuery: ${error.message}`);
-              });
+              logger.info(
+                { operationName: ctx.operationName },
+                `GraphQLWrongQuery: ${error.message}`,
+              );
             }
           });
         }

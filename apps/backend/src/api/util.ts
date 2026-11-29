@@ -158,8 +158,8 @@ const DetailsSchema = z.array(z.object({ message: z.string() }));
 
 /**
  * Sentry's Express integration only reports 5xx errors on its own; the API
- * also wants its validation errors (400). An error the integration already
- * reported is not sent twice.
+ * also reports errors that are not HTTP errors, and logs its validation errors
+ * (400). An error the integration already reported is not sent twice.
  */
 const captureApiError: ErrorRequestHandler = (
   error: unknown,
@@ -167,14 +167,12 @@ const captureApiError: ErrorRequestHandler = (
   _res,
   next,
 ) => {
-  if (
-    !(error instanceof HTTPError) ||
-    error.statusCode === 400 ||
-    error.statusCode >= 500
-  ) {
+  if (!(error instanceof HTTPError) || error.statusCode >= 500) {
     Sentry.captureException(error, {
       mechanism: { type: "auto.middleware.express", handled: false },
     });
+  } else if (error.statusCode === 400) {
+    logger.info({ error }, error.message);
   }
   next(error);
 };

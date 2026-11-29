@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import pino from "pino";
 
 import config from "@/config";
+import { isExpectedError } from "@/sentry/expected-error";
 
 export type Logger = pino.Logger;
 
@@ -16,6 +17,10 @@ const logger = pino({
   hooks: {
     logMethod(inputArgs, method, level) {
       const parsed = parseArgs(inputArgs);
+      if (level >= 40 && parsed.error && isExpectedError(parsed.error)) {
+        this.info.apply(this, inputArgs);
+        return;
+      }
       // If warning or more and there is an error
       if (level >= 40 && parsed.error && parsed.reportToSentry) {
         Sentry.withScope((scope) => {
