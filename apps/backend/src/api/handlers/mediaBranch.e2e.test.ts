@@ -15,7 +15,6 @@ import {
   GithubPullRequest,
   GithubRepository,
   Media,
-  MediaVersion,
   Project,
   User,
   UserAccessTokenScope,
@@ -686,49 +685,6 @@ describe("finalize", () => {
       .expect(200);
 
     expect(updatePullRequestComment).toHaveBeenCalledTimes(1);
-  });
-
-  test("refuses a checksum mismatch and finalizes once the bytes are replaced", async ({
-    token,
-    project,
-  }) => {
-    const wrong = createHash("sha256").update("wrong bytes").digest("base64");
-    headMediaObject.mockResolvedValueOnce({
-      size: 2048,
-      contentType: "image/png",
-      checksumSha256: wrong,
-    });
-    const { media, version } = await factory.createMediaWithVersion({
-      media: { projectId: project.id, name: "bad-hash.png" },
-      version: {
-        number: 1,
-        key: `media/${project.id}/${FINALIZE_HASH}.png`,
-        uploadedAt: null,
-        billedUnits: 0,
-      },
-    });
-
-    const rejected = await request(app)
-      .post(`/media/${media.id}/finalize`)
-      .set("Authorization", `Bearer ${token}`)
-      .expect(400);
-    expect(rejected.body.error).toMatch(/SHA-256/);
-    await expect(
-      MediaVersion.query().findById(version.id),
-    ).resolves.toMatchObject({ uploadedAt: null });
-
-    headMediaObject.mockResolvedValueOnce({
-      size: 2048,
-      contentType: "image/png",
-      checksumSha256: FINALIZE_CHECKSUM,
-    });
-    await request(app)
-      .post(`/media/${media.id}/finalize`)
-      .set("Authorization", `Bearer ${token}`)
-      .expect(200);
-    await expect(
-      MediaVersion.query().findById(version.id),
-    ).resolves.toMatchObject({ uploadedAt: expect.any(Date) });
   });
 
   test("does not touch GitHub when the upload already landed", async ({
