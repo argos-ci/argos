@@ -80,6 +80,15 @@ export async function handleGitHubEvents(
           return;
         }
         case "changed": {
+          // Argos records only the plan. A change that keeps it (billing cycle,
+          // seats) is skipped before the lookup, which reports an account it
+          // cannot find.
+          if (
+            payload.previous_marketplace_purchase?.plan.id ===
+            payload.marketplace_purchase.plan?.id
+          ) {
+            return;
+          }
           const account = await getAccount(payload);
           if (!account) {
             eventLogger.error(
