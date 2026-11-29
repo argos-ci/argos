@@ -200,6 +200,11 @@ an optional `note`, never a timestamp column on the account or the
 subscription, nor a table per page. A new kind of email is a new type in
 `TeamOutreach` and in the column's check constraint.
 
+**An id from a request is checked before it reaches a query.** Ids are
+`bigint`, and Postgres rejects any other string with an error that answers 500.
+Test a path parameter or GraphQL `ID` with `isValidPgBigInt`
+(`src/database/util/biginteger.ts`) and treat a malformed one as not found.
+
 **Idempotent inserts:** never gate an insert on a prior existence check — two
 concurrent requests can both pass it and race on the primary key. Insert
 atomically with `onConflict([...]).ignore()` (or `.merge(...)`), and read the
