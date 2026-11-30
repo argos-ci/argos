@@ -45,7 +45,7 @@ const FileEntrySchema = z.object({
   size: z
     .number()
     .int()
-    .positive()
+    .nonnegative()
     .meta({
       description: `The size of the file in bytes, at most ${MAX_DEPLOYMENT_FILE_MB} MB. Argos accepts an upload of exactly this size.`,
     }),

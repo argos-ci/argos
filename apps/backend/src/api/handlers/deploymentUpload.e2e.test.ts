@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { test as base, beforeAll, expect } from "vitest";
@@ -160,4 +160,19 @@ test("publishes a PUT upload only once its bytes match the hash", async () => {
 
   const next = await createDeploymentWith(file);
   expect(next.uploadFiles).toEqual([]);
+});
+
+test("deploys an empty file", async () => {
+  const file = {
+    bytes: Buffer.alloc(0),
+    hash: createHash("sha256").digest("hex"),
+  };
+  const deployment = await createDeploymentWith(file);
+  const [upload] = deployment.uploadFiles;
+  invariant(upload, "new content gets an upload");
+
+  // Every empty file has the same hash, so an earlier run may have stored it
+  // already: the POST is what this run checks.
+  await uploadFileWithPostUrl(upload, file.bytes, "text/html");
+  await finalize(deployment.deploymentId).expect(200);
 });
