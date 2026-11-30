@@ -78,12 +78,10 @@ async function loadVisiblePresence(
 }
 
 /**
- * Drop what `loadVisiblePresence` cached for a user, so the next read sees the
- * current presence and team membership.
- *
- * A subscription's loaders live as long as it does: without this, every event
- * would repeat the `lastSeenAt` and `timezone` read for the first one, and a
- * viewer who left the shared team would keep seeing them.
+ * Clears the loaders `loadVisiblePresence` reads. A subscription's loaders live
+ * as long as it does: without this, every event would repeat the `lastSeenAt`
+ * and `timezone` read for the first one, and a viewer who left the shared team
+ * would keep seeing them.
  */
 function clearVisiblePresence(ctx: Context, targetUserId: string): void {
   invariant(ctx.auth, "presence is only resolved for an authenticated viewer");
