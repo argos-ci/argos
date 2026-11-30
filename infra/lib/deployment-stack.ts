@@ -88,6 +88,15 @@ export class ArgosDeploymentStack extends cdk.Stack {
         ? cdk.RemovalPolicy.RETAIN
         : cdk.RemovalPolicy.DESTROY,
       autoDeleteObjects: !isProduction,
+      lifecycleRules: [
+        {
+          // Files a deployment uploaded through `uploadUrl`, which finalize
+          // checks and copies to `content/` minutes later.
+          prefix: "uploads/",
+          expiration: cdk.Duration.days(1),
+          noncurrentVersionExpiration: cdk.Duration.days(1),
+        },
+      ],
     });
 
     // ----------------------------------------------------------------
@@ -137,7 +146,9 @@ export class ArgosDeploymentStack extends cdk.Stack {
             status: "Enabled",
             priority: 0,
             deleteMarkerReplication: { status: "Enabled" },
-            filter: {},
+            // `uploads/` expires within a day, and expirations aren't
+            // replicated.
+            filter: { prefix: "content/" },
             destination: {
               bucket: replicaBucketArn,
               storageClass: "STANDARD",

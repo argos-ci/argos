@@ -5,7 +5,7 @@ import type { PartialModelRow, TransactionOrKnex } from "objection";
 import config from "@/config";
 import { transaction } from "@/database";
 import { Build, BuildShard, File, Screenshot, Test } from "@/database/models";
-import { checkIfExists } from "@/storage/checkIfExists";
+import { findMissingKey } from "@/storage/checkIfExists";
 import { getS3Client } from "@/storage/s3";
 import { checkIsStorybookScreenshot } from "@/util/argos-sdk";
 import { boom } from "@/util/error";
@@ -77,44 +77,6 @@ type ScreenshotInput = {
 };
 
 /**
- * The S3 client's socket pool: more requests in flight would only queue.
- */
-const STORAGE_CHECK_CONCURRENCY = 50;
-
-/**
- * Throw unless every key has its object in the screenshots bucket.
- *
- * Stops at the first missing object, so a request listing thousands of keys it
- * never uploaded costs a few dozen requests, not one per key.
- */
-async function assertObjectsStored(keys: string[]): Promise<void> {
-  const s3 = getS3Client();
-  const Bucket = config.get("s3.screenshotsBucket");
-  const pending = [...keys];
-  const check = async () => {
-    try {
-      for (let Key = pending.pop(); Key !== undefined; Key = pending.pop()) {
-        if (!(await checkIfExists({ s3, Bucket, Key }))) {
-          throw boom(
-            400,
-            `No file was uploaded for key ${Key}. Upload it before updating the build.`,
-          );
-        }
-      }
-    } catch (error) {
-      pending.length = 0;
-      throw error;
-    }
-  };
-  await Promise.all(
-    Array.from(
-      { length: Math.min(STORAGE_CHECK_CONCURRENCY, keys.length) },
-      check,
-    ),
-  );
-}
-
-/**
  * Record the files of these screenshots and of their Playwright traces.
  *
  * Keys are SHA-256 hashes shared by every project, and `createBuild` skips the
@@ -146,17 +108,27 @@ export async function insertScreenshotFiles(
   const rowByKey = new Map(rows.map((row) => [row.key, row]));
 
   const unknownKeys = new Set(await getUnknownFileKeys([...rowByKey.keys()]));
+  const newRows = [...rowByKey.values()].filter((row) =>
+    unknownKeys.has(row.key),
+  );
 
-  if (unknownKeys.size === 0) {
+  if (newRows.length === 0) {
     return;
   }
 
-  await assertObjectsStored([...unknownKeys]);
+  const missingKey = await findMissingKey({
+    s3: getS3Client(),
+    Bucket: config.get("s3.screenshotsBucket"),
+    keys: newRows.map((row) => row.key),
+  });
+  if (missingKey) {
+    throw boom(
+      400,
+      `No file was uploaded for key ${missingKey}. Upload it before updating the build.`,
+    );
+  }
 
-  await File.query()
-    .insert([...rowByKey.values()].filter((row) => unknownKeys.has(row.key)))
-    .onConflict("key")
-    .ignore();
+  await File.query().insert(newRows).onConflict("key").ignore();
 }
 
 type InsertScreenshotsParams = {

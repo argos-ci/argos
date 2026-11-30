@@ -3,6 +3,7 @@ import type { TransactionOrKnex } from "objection";
 
 import config from "@/config";
 import { MediaDiff, MediaVersion } from "@/database/models";
+import { nullIfMissing } from "@/storage/checkIfExists";
 import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
 import { chunk } from "@/util/chunk";
 
@@ -23,28 +24,26 @@ export async function headMediaObject(key: string): Promise<{
   contentType: string | null;
   verified: boolean;
 } | null> {
-  try {
-    const result = await getS3Client().send(
+  const result = await nullIfMissing(
+    getS3Client().send(
       new HeadObjectCommand({
         Bucket: config.get("s3.screenshotsBucket"),
         Key: key,
         // Without this S3 omits stored checksums from HEAD responses.
         ChecksumMode: "ENABLED",
       }),
-    );
-    const hash = getMediaHashFromKey(key);
-    return {
-      size: result.ContentLength ?? 0,
-      contentType: result.ContentType ?? null,
-      verified:
-        hash !== null && result.ChecksumSHA256 === toS3ChecksumSha256(hash),
-    };
-  } catch (error) {
-    if (isNotFoundError(error)) {
-      return null;
-    }
-    throw error;
+    ),
+  );
+  if (!result) {
+    return null;
   }
+  const hash = getMediaHashFromKey(key);
+  return {
+    size: result.ContentLength ?? 0,
+    contentType: result.ContentType ?? null,
+    verified:
+      hash !== null && result.ChecksumSHA256 === toS3ChecksumSha256(hash),
+  };
 }
 
 /**
@@ -205,23 +204,4 @@ export async function getMediaDiffObjects(
     keys: diffs.map((diff) => diff.key).filter((key) => key !== null),
     diffIds: diffs.map((diff) => diff.id),
   };
-}
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== "object") {
-    return false;
-  }
-  if ("name" in error && error.name === "NotFound") {
-    return true;
-  }
-  // A bucket without `s3:ListBucket` answers 403 for a missing key rather than
-  // 404 — indistinguishable from absent, and treated as such.
-  return (
-    "$metadata" in error &&
-    typeof error.$metadata === "object" &&
-    error.$metadata !== null &&
-    "httpStatusCode" in error.$metadata &&
-    (error.$metadata.httpStatusCode === 404 ||
-      error.$metadata.httpStatusCode === 403)
-  );
 }

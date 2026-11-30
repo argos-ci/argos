@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import createKnex, { type Knex } from "knex";
@@ -70,10 +70,10 @@ function getConnectionConfig(): Knex.PgConnectionConfig {
 }
 
 /**
- * Load `db/structure.sql` into a database, the way `db:load` does. It goes
- * through `psql`: the file contains meta-commands the server cannot run.
+ * Run `psql` on a database. `db/structure.sql` goes through it, the way
+ * `db:load` loads it: the file contains meta-commands the server cannot run.
  */
-async function loadStructure(database: string): Promise<void> {
+async function runPsql(database: string, input: string[]): Promise<void> {
   const connection = getConnectionConfig();
   const args = ["--quiet", "--no-psqlrc", "-v", "ON_ERROR_STOP=1"];
 
@@ -89,7 +89,7 @@ async function loadStructure(database: string): Promise<void> {
     args.push("--username", connection.user);
   }
 
-  args.push("--file", STRUCTURE_PATH, database);
+  args.push(...input, database);
 
   const password =
     typeof connection.password === "string" ? connection.password : null;
@@ -150,13 +150,27 @@ export async function setupWorkerDatabases(workerCount: number): Promise<void> {
       outdated.push(database);
     }
 
-    await Promise.all(outdated.map(loadStructure));
+    await Promise.all(
+      outdated.map((database) => runPsql(database, ["--file", STRUCTURE_PATH])),
+    );
 
     for (const database of outdated) {
       await knex.raw(`COMMENT ON DATABASE ?? IS '${structureHash}'`, [
         database,
       ]);
     }
+
+    // The files of a deployment live in a DynamoDB table keyed by deployment
+    // id, which every test run and development environment shares: each run
+    // numbers its deployments where no other database's are.
+    await Promise.all(
+      Array.from({ length: workerCount }, (_, index) =>
+        runPsql(getWorkerDatabaseName(index + 1), [
+          "--command",
+          `SELECT setval('deployments_id_seq', ${randomInt(2 ** 40, 2 ** 47)})`,
+        ]),
+      ),
+    );
   } finally {
     await knex.destroy();
   }

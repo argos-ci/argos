@@ -1,17 +1,162 @@
 import { invariant } from "@argos/util/invariant";
+import {
+  CopyObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { BatchGetCommand, BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import pRetry from "p-retry";
 
+import config from "@/config";
+import type { Deployment } from "@/database/models/Deployment";
+import logger from "@/logger";
+import { nullIfMissing } from "@/storage/checkIfExists";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
+import {
+  getS3Client,
+  S3_CLIENT_MAX_SOCKETS,
+  toS3ChecksumSha256,
+} from "@/storage/s3";
 import { chunk } from "@/util/chunk";
 import { boom } from "@/util/error";
+import { findFirst } from "@/util/find-first";
 
 /**
  * The key of content in the deployments bucket, shared by every deployment
  * whose files hash to it.
  */
-export function getDeploymentContentKey(hash: string): string {
+function getDeploymentContentKey(hash: string): string {
   return `content/${hash}`;
+}
+
+/** Where a deployment's `uploadUrl` puts a file. */
+function getDeploymentUploadKey(deploymentId: string, hash: string): string {
+  return `uploads/${deploymentId}/${hash}`;
+}
+
+/** A copy of an upload that no signed URL can write to. */
+function getDeploymentCheckedUploadKey(
+  deploymentId: string,
+  hash: string,
+): string {
+  return `uploads/${deploymentId}/checked/${hash}`;
+}
+
+function getDeploymentsS3() {
+  return {
+    s3: getS3Client("us-east-1"),
+    Bucket: config.get("deployments.bucketName"),
+  };
+}
+
+/**
+ * Sign the uploads of a file of a deployment.
+ *
+ * `postUrl` and `fields` are a POST policy for the content key. Every field is
+ * an exact-match condition, and S3 refuses a body that doesn't hash to
+ * `x-amz-checksum-sha256`, so only the bytes the key names can land there.
+ *
+ * `uploadUrl` is a PUT for CLIs that predate the POST. It targets a key of
+ * this deployment, which finalize checks before publishing it.
+ */
+export async function signDeploymentContentUpload(input: {
+  deploymentId: string;
+  hash: string;
+  contentType: string;
+}) {
+  const { deploymentId, hash, contentType } = input;
+  const { s3, Bucket } = getDeploymentsS3();
+  const expiresIn = 1800; // 30 minutes
+  const [post, uploadUrl] = await Promise.all([
+    createPresignedPost(s3, {
+      Bucket,
+      Key: getDeploymentContentKey(hash),
+      Expires: expiresIn,
+      Fields: {
+        "Content-Type": contentType,
+        "x-amz-checksum-sha256": toS3ChecksumSha256(hash),
+      },
+    }),
+    getSignedUrl(
+      s3,
+      new PutObjectCommand({
+        Bucket,
+        Key: getDeploymentUploadKey(deploymentId, hash),
+        ContentType: contentType,
+      }),
+      { expiresIn },
+    ),
+  ]);
+  return { postUrl: post.url, fields: post.fields, uploadUrl };
+}
+
+/** The SHA-256 S3 stored with the content of `hash`, if it holds any. */
+export async function getDeploymentContentSha256(
+  hash: string,
+): Promise<string | null> {
+  const { s3, Bucket } = getDeploymentsS3();
+  const head = await nullIfMissing(
+    s3.send(
+      new HeadObjectCommand({
+        Bucket,
+        Key: getDeploymentContentKey(hash),
+        // Without this S3 omits stored checksums from HEAD responses.
+        ChecksumMode: "ENABLED",
+      }),
+    ),
+  );
+  return head?.ChecksumSHA256 ?? null;
+}
+
+/**
+ * Make sure the content key of `hash` holds bytes that hash to it.
+ *
+ * S3 checks a POST upload on the way in and keeps its SHA-256. A PUT upload
+ * sits in the deployment's upload key without one: S3 computes it while
+ * copying the upload to a key no URL is signed for, and only that copy is
+ * published, so a client writing to its upload key in between changes nothing.
+ */
+async function ensureDeploymentContent(input: {
+  deploymentId: string;
+  hash: string;
+}): Promise<"stored" | "published" | "missing" | "mismatch"> {
+  const { deploymentId, hash } = input;
+  const { s3, Bucket } = getDeploymentsS3();
+  const checksum = toS3ChecksumSha256(hash);
+
+  if ((await getDeploymentContentSha256(hash)) === checksum) {
+    return "stored";
+  }
+
+  const checkedKey = getDeploymentCheckedUploadKey(deploymentId, hash);
+  const checked = await nullIfMissing(
+    s3.send(
+      new CopyObjectCommand({
+        Bucket,
+        Key: checkedKey,
+        CopySource: `${Bucket}/${getDeploymentUploadKey(deploymentId, hash)}`,
+        ChecksumAlgorithm: "SHA256",
+      }),
+    ),
+  );
+  if (!checked) {
+    return "missing";
+  }
+  if (checked.CopyObjectResult?.ChecksumSHA256 !== checksum) {
+    return "mismatch";
+  }
+
+  await s3.send(
+    new CopyObjectCommand({
+      Bucket,
+      Key: getDeploymentContentKey(hash),
+      CopySource: `${Bucket}/${checkedKey}`,
+      ChecksumAlgorithm: "SHA256",
+    }),
+  );
+  return "published";
 }
 
 /**
@@ -82,28 +227,79 @@ export async function getExistingHashes(
 /**
  * Register a deployment's content in the files table so future deployments
  * skip uploading it. Hashes already registered are left as they are.
+ *
+ * The table is shared by every project, and `createDeployment` hands out no
+ * upload for a registered hash. A hash is registered only once the bucket
+ * holds bytes S3 has checked against it: otherwise a client could leave every
+ * later deployment with that hash serving a missing file, or its own bytes.
  */
-export async function registerDeploymentContent(
-  files: { content_hash: string; content_type: string }[],
-) {
-  const contentTypes = new Map(
-    files.map((file) => [file.content_hash, file.content_type]),
+export async function registerDeploymentContent(input: {
+  deployment: Deployment;
+  files: { content_hash: string; content_type: string; path: string }[];
+}) {
+  const { deployment, files } = input;
+  const fileByHash = new Map(files.map((file) => [file.content_hash, file]));
+  const registered = await getExistingHashes(new Set(fileByHash.keys()));
+  const unregistered = [...fileByHash.values()].filter(
+    (file) => !registered.has(file.content_hash),
   );
-  const registered = await getExistingHashes(new Set(contentTypes.keys()));
-  const unregistered = Array.from(contentTypes.keys()).filter(
-    (hash) => !registered.has(hash),
+
+  let publishedCount = 0;
+  const error = await findFirst(
+    unregistered,
+    async (file) => {
+      switch (
+        await ensureDeploymentContent({
+          deploymentId: deployment.id,
+          hash: file.content_hash,
+        })
+      ) {
+        case "stored":
+          return null;
+        case "published":
+          publishedCount++;
+          return null;
+        case "missing":
+          return boom(
+            400,
+            `No file was uploaded for ${file.path}. Upload every file in \`uploadFiles\`, then finalize the deployment.`,
+          );
+        case "mismatch":
+          return boom(
+            400,
+            `The file uploaded for ${file.path} doesn't match its hash. Upload the file the hash was computed from, then finalize the deployment.`,
+          );
+      }
+    },
+    S3_CLIENT_MAX_SOCKETS,
   );
+  if (error) {
+    throw error;
+  }
+
+  // Tells when no CLI uses the deprecated `uploadUrl` any more, so it can go.
+  if (publishedCount > 0) {
+    logger.info(
+      {
+        projectId: deployment.projectId,
+        deploymentId: deployment.id,
+        authSource: deployment.authSource,
+        fileCount: publishedCount,
+      },
+      "Legacy deployment upload published",
+    );
+  }
 
   const dynamo = getDynamoDBClient();
   const tableName = getTableName("files");
   // DynamoDB BatchWriteItem supports max 25 items per request
   for (const batch of chunk(unregistered, 25)) {
-    let requests = batch.map((hash) => ({
+    let requests = batch.map((file) => ({
       PutRequest: {
         Item: {
-          content_hash: hash,
-          s3_key: getDeploymentContentKey(hash),
-          content_type: contentTypes.get(hash),
+          content_hash: file.content_hash,
+          s3_key: getDeploymentContentKey(file.content_hash),
+          content_type: file.content_type,
           created_at: new Date().toISOString(),
         },
       },
