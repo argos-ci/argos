@@ -22,6 +22,14 @@ const test = base.extend<{
 }>({
   project: async ({}, use) => {
     await setupDatabase();
+    // Already recorded, so updating a build doesn't look for them in S3.
+    await factory.File.createMany(
+      3,
+      ["a", "b", "c"].map((char) => ({
+        key: key(char),
+        type: "screenshot" as const,
+      })),
+    );
     const account = await factory.TeamAccount.create({ slug: "awesome-team" });
     const project = await factory.Project.create({
       accountId: account.id,
