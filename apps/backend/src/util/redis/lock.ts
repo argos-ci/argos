@@ -40,6 +40,19 @@ end
 return 1
 `;
 
+async function setIfAbsent(
+  client: RedisClientType,
+  key: string,
+  value: string,
+  ttl: number,
+): Promise<boolean> {
+  const result = await client.set(key, value, {
+    expiration: { type: "PX", value: ttl },
+    condition: "NX",
+  });
+  return result === "OK";
+}
+
 async function acquireLock({
   client,
   name,
@@ -54,18 +67,11 @@ async function acquireLock({
   retryDelay: { min: number; max: number };
 }) {
   return new Promise<string>((resolve, reject) => {
-    function tryAcquire() {
+    function attempt() {
       const rdn = crypto.randomUUID();
-      client
-        .set(name, rdn, {
-          expiration: {
-            type: "PX",
-            value: timeout,
-          },
-          condition: "NX",
-        })
-        .then((result) => {
-          if (result === "OK") {
+      setIfAbsent(client, name, rdn, timeout)
+        .then((acquired) => {
+          if (acquired) {
             resolve(rdn);
           } else {
             const adjustedTimeout =
@@ -86,7 +92,7 @@ async function acquireLock({
               (span) => {
                 setTimeout(() => {
                   span.end();
-                  tryAcquire();
+                  attempt();
                 }, adjustedTimeout);
               },
             );
@@ -95,7 +101,7 @@ async function acquireLock({
         .catch(reject);
     }
 
-    tryAcquire();
+    attempt();
   });
 }
 
@@ -143,8 +149,6 @@ async function runLocked<T>({
     if (timer) {
       clearTimeout(timer);
     }
-    // Atomic compare-and-delete: avoid removing a claim that has since been
-    // taken over by another caller after our TTL expired.
     await client.eval(ATOMIC_RELEASE_SCRIPT, {
       keys: [name],
       arguments: [id],
@@ -207,14 +211,9 @@ export function createRedisLockClient(options: {
           const client = await options.getRedisClient();
           const id = crypto.randomUUID();
 
-          const tryClaim = () =>
-            client.set(claimKey, id, {
-              expiration: { type: "PX", value: keyTtl },
-              condition: "NX",
-            });
+          const tryClaim = () => setIfAbsent(client, claimKey, id, keyTtl);
 
-          let claimed = await tryClaim();
-          if (claimed !== "OK") {
+          if (!(await tryClaim())) {
             // Set rerun *before* retrying the claim. This ordering closes
             // the race: if the active runner is about to release, our
             // retry will succeed and we become the new runner; otherwise
@@ -222,8 +221,7 @@ export function createRedisLockClient(options: {
             await client.set(rerunKey, "1", {
               expiration: { type: "PX", value: keyTtl },
             });
-            claimed = await tryClaim();
-            if (claimed !== "OK") {
+            if (!(await tryClaim())) {
               return null;
             }
           }
@@ -347,11 +345,7 @@ export function createRedisLockClient(options: {
       const fullName = `lock.${hash}`;
       const client = await options.getRedisClient();
       const id = crypto.randomUUID();
-      const result = await client.set(fullName, id, {
-        expiration: { type: "PX", value: timeout },
-        condition: "NX",
-      });
-      if (result !== "OK") {
+      if (!(await setIfAbsent(client, fullName, id, timeout))) {
         return null;
       }
       return runLocked({ client, name: fullName, hash, id, timeout, task });
@@ -364,11 +358,7 @@ export function createRedisLockClient(options: {
      */
     async claim(key: CacheKey, ttl: number): Promise<boolean> {
       const client = await options.getRedisClient();
-      const result = await client.set(`claim.${hashCacheKey(key)}`, "1", {
-        expiration: { type: "PX", value: ttl },
-        condition: "NX",
-      });
-      return result === "OK";
+      return setIfAbsent(client, `claim.${hashCacheKey(key)}`, "1", ttl);
     },
   };
 }

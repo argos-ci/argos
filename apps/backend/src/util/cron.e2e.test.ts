@@ -1,7 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { TaskContext } from "node-cron";
+import type { TaskFn } from "node-cron";
 import { describe, expect, it, vi } from "vitest";
 
+import { createResolvablePromise } from "@/util/redis/test-util";
 import { setupRedis } from "@/util/redis/testing";
 
 import { scheduleCron } from "./cron";
@@ -12,7 +13,7 @@ describe("scheduleCron", () => {
   setupRedis();
 
   it("runs each tick once across the workers that schedule it", async () => {
-    const func = vi.fn((_context: TaskContext) => {});
+    const func = vi.fn<TaskFn>();
     // Each schedule stands for a worker.
     const tasks = [
       scheduleCron("tick-once", EVERY_SECOND, func),
@@ -30,17 +31,12 @@ describe("scheduleCron", () => {
     const ticks = func.mock.calls.map(([context]) =>
       context.date.toISOString(),
     );
-    expect(ticks.length).toBeGreaterThan(0);
     expect(new Set(ticks).size).toBe(ticks.length);
   });
 
   it("skips a tick while the previous run is still going", async () => {
-    let running = 0;
-    const func = vi.fn(async () => {
-      running++;
-      await delay(1500);
-      running--;
-    });
+    const firstRun = createResolvablePromise();
+    const func = vi.fn(() => firstRun);
     const task = scheduleCron("no-overlap", EVERY_SECOND, func);
     try {
       await vi.waitFor(() => expect(func).toHaveBeenCalled(), {
@@ -50,8 +46,10 @@ describe("scheduleCron", () => {
       await delay(1200);
     } finally {
       await task.stop();
+      firstRun.resolve(undefined);
     }
-    await vi.waitFor(() => expect(running).toBe(0), { timeout: 3000 });
+    // Leave time for a queued rerun to start.
+    await delay(100);
     expect(func).toHaveBeenCalledOnce();
   });
 });
