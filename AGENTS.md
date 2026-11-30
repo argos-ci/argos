@@ -258,7 +258,7 @@ Local test databases are too small for the plan or the cost to show.
   through `Team.getAccess`, not a raw `team_users` lookup.
 - **A page waiting on a change the server makes on its own (a job finishing)
   subscribes to it instead of polling.** Publish through `redisPubSub` after the
-  write and add a `Subscription` field, as `accountAvatarChanged` does. Return
+  write and add a `Subscription` field, as `accountChanged` does. Return
   the pub/sub iterator from `subscribe` and map each event in `resolve`: an
   async generator around it cannot be closed while it waits for a message, so
   it keeps its Redis listener after the client leaves. When the client read the

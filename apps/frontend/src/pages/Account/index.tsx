@@ -30,9 +30,9 @@ const AccountQuery = graphql(`
   }
 `);
 
-const AccountAvatarChangedSubscription = graphql(`
-  subscription Account_accountAvatarChanged($accountId: ID!) {
-    accountAvatarChanged(accountId: $accountId) {
+const AccountChangedSubscription = graphql(`
+  subscription Account_accountChanged($accountId: ID!) {
+    accountChanged(accountId: $accountId) {
       account {
         id
         avatar {
@@ -62,7 +62,7 @@ export const useAccountContext = () => {
  * from, and ends once the server no longer expects one.
  */
 function usePendingAvatar(account: Account) {
-  useSubscription(AccountAvatarChangedSubscription, {
+  useSubscription(AccountChangedSubscription, {
     variables: { accountId: account.id },
     skip: !(account.__typename === "Team" && account.avatarPending),
   });

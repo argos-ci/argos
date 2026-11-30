@@ -4,8 +4,8 @@ import { GitbeakerRequestError } from "@gitbeaker/rest";
 import gqlTag from "graphql-tag";
 import type { PartialModelRow } from "objection";
 
+import { publishAccountChanged, watchAccount } from "@/account/account-events";
 import { getAccountAvatar } from "@/account/avatar";
-import { watchAccountAvatar } from "@/account/avatar-events";
 import { disconnectGitHubAuth } from "@/auth/github";
 import { disconnectGitLabAuth } from "@/auth/gitlab";
 import { disconnectGoogleAuth } from "@/auth/google";
@@ -49,7 +49,7 @@ import {
   IAccountPermission,
   IAccountSubscriptionStatus,
   IResolvers,
-  ISubscriptionAccountAvatarChangedArgs,
+  ISubscriptionAccountChangedArgs,
   IUpdateAccountInput,
 } from "../__generated__/resolver-types";
 import type { Context } from "../context";
@@ -317,13 +317,13 @@ export const typeDefs = gql`
     authenticateWithEmail(input: AuthFromEmailInput!): AuthPayload!
   }
 
-  type AccountAvatarChangeEvent {
+  type AccountChangeEvent {
     account: Account!
   }
 
   extend type Subscription {
-    "Emitted with the account when the subscription starts, then whenever its avatar changes"
-    accountAvatarChanged(accountId: ID!): AccountAvatarChangeEvent!
+    "Emitted with the account when the subscription starts, then whenever its name, slug or avatar set on Argos changes"
+    accountChanged(accountId: ID!): AccountChangeEvent!
   }
 `;
 
@@ -671,7 +671,7 @@ export const resolvers: IResolvers = {
     teamById: accountByIdResolver,
   },
   Subscription: {
-    accountAvatarChanged: {
+    accountChanged: {
       // Authorize before opening the stream so an unpermitted subscription is
       // rejected upfront rather than after the first event.
       subscribe: async (_root, args, ctx) => {
@@ -687,11 +687,11 @@ export const resolvers: IResolvers = {
         // generator: a generator waiting for the next change cannot be closed
         // until one arrives, so every ended subscription would keep its Redis
         // listener.
-        return watchAccountAvatar(account.id);
+        return watchAccount(account.id);
       },
       resolve: async (
         _change: unknown,
-        args: ISubscriptionAccountAvatarChangedArgs,
+        args: ISubscriptionAccountChangedArgs,
       ) => {
         const account = await Account.query().findById(args.accountId);
         if (!account) {
@@ -796,6 +796,9 @@ export const resolvers: IResolvers = {
 
       const previousAccount = account.$clone();
       const updatedAccount = await account.$query().patchAndFetch(data);
+      if (data.name !== undefined || data.slug !== undefined) {
+        await publishAccountChanged(account.id);
+      }
 
       // If the spend limit has been updated, we may need to notify.
       if (
