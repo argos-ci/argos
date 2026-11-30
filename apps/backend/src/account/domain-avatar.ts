@@ -51,6 +51,25 @@ async function setTeamAvatarFromDomain(accountId: string) {
   await setDefaultAccountAvatar({ accountId, image: icon });
 }
 
+/**
+ * How long after a team is created its icon may still arrive: a first run of
+ * the job, icon.horse's timeout included, and the retry 10s after it.
+ */
+const DOMAIN_AVATAR_WINDOW_MS = 30_000;
+
+/**
+ * Whether the job may still give the team an icon. A page loaded before it
+ * lands would otherwise show the initial until the next full load.
+ */
+export function checkIsDomainAvatarPending(account: Account): boolean {
+  return (
+    account.teamId !== null &&
+    account.avatarKey === null &&
+    account.githubAccountId === null &&
+    Date.now() - new Date(account.createdAt).getTime() < DOMAIN_AVATAR_WINDOW_MS
+  );
+}
+
 export const teamAvatarJob = createJob<string>("teamAvatar", {
   perform: setTeamAvatarFromDomain,
 });

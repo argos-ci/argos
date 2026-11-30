@@ -6,6 +6,7 @@ import {
   storePublicFile,
 } from "@/storage/public-files";
 
+import { publishAccountAvatarChanged } from "./avatar-events";
 import { renderAvatarImage } from "./avatar-image";
 
 async function storeAvatarImage(image: Buffer): Promise<string> {
@@ -34,6 +35,7 @@ async function swapAvatarKey(
     const updated = await current.$query(trx).patchAndFetch({ avatarKey });
     return { updated, previousKey };
   });
+  await publishAccountAvatarChanged(accountId);
   if (previousKey) {
     await deletePublicFile(previousKey);
   }
@@ -84,5 +86,7 @@ export async function setDefaultAccountAvatar(args: {
     .patch({ avatarKey: key });
   if (patched === 0) {
     await deletePublicFile(key);
+    return;
   }
+  await publishAccountAvatarChanged(args.accountId);
 }

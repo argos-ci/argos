@@ -256,6 +256,13 @@ Local test databases are too small for the plan or the cost to show.
   on how the request authenticated — a team enforcing SAML keeps out members
   whose session or token did not come through its IdP. Resolve team membership
   through `Team.getAccess`, not a raw `team_users` lookup.
+- **A page waiting on a change the server makes on its own (a job finishing)
+  subscribes to it instead of polling.** Publish through `redisPubSub` after the
+  write and add a `Subscription` field, as `accountAvatarChanged` does. Return
+  the pub/sub iterator from `subscribe` and map each event in `resolve`: an
+  async generator around it cannot be closed while it waits for a message, so
+  it keeps its Redis listener after the client leaves. When the client read the
+  state before subscribing, pass `initial` so a change in between is not lost.
 
 ## Frontend
 
