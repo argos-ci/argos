@@ -109,6 +109,24 @@ const CommonRequestBodySchema = z.object({
   prHeadCommit: Sha1HashSchema.nullish().meta({
     description: "The head commit of the pull request",
   }),
+  commitDetails: z
+    .object({
+      sha: Sha1HashSchema.meta({
+        description:
+          "The commit described: `prHeadCommit` when it is set, `commit` otherwise",
+      }),
+      title: z.string().meta({
+        description: "The first line of the commit message",
+      }),
+      authorName: z.string().nullish().meta({
+        description: "The name of the commit author",
+      }),
+    })
+    .nullish()
+    .meta({
+      description:
+        "The title and author of the commit, shown in build notifications",
+    }),
   // To avoid breaking change, we keep referenceCommit instead of baseCommit
   referenceCommit: Sha1HashSchema.nullish().meta({
     description: "The commit to use as a reference for the build",
@@ -530,5 +548,12 @@ async function createBuildFromRequest(ctx: BuildContext) {
     mergeQueue: body.mergeQueue ?? false,
     mergeQueuePrNumbers: body.mergeQueuePrNumbers ?? null,
     subset: body.subset ?? false,
+    commitDetails: body.commitDetails
+      ? {
+          sha: body.commitDetails.sha,
+          title: body.commitDetails.title,
+          authorName: body.commitDetails.authorName ?? null,
+        }
+      : null,
   });
 }

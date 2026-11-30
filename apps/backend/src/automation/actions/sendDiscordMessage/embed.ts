@@ -1,7 +1,7 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
-import type { BuildCommit } from "@/build/commit";
+import { getBuildCommit, type BuildCommit } from "@/build/commit";
 import { getApprovalEmoji, getBuildLabel } from "@/build/label";
 import {
   getCommitUrl,
@@ -30,7 +30,6 @@ import {
 import { UnretryableError } from "@/job-core";
 
 import { type AutomationMessage } from "../../types/events";
-import { getAutomationCommit } from "../commit";
 
 const TEST_DISCLAIMER =
   "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.";
@@ -168,7 +167,7 @@ export async function buildDiscordEmbed(args: {
 
   const [buildUrl, commit, richBuild, [buildStatus]] = await Promise.all([
     build.getUrl(),
-    getAutomationCommit({ build, compareScreenshotBucket }),
+    getBuildCommit({ build, compareScreenshotBucket }),
     build.$clone().$fetchGraph(`
     [
       project.[

@@ -1,7 +1,7 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
-import type { BuildCommit } from "@/build/commit";
+import { getBuildCommit, type BuildCommit } from "@/build/commit";
 import { getApprovalEmoji, getBuildLabel } from "@/build/label";
 import {
   getCommitUrl,
@@ -27,7 +27,6 @@ import {
 } from "@/msteams/card";
 
 import { type AutomationMessage } from "../../types/events";
-import { getAutomationCommit } from "../commit";
 
 function testDisclaimerBlock(): AdaptiveCardElement {
   return {
@@ -183,7 +182,7 @@ export async function buildMsTeamsCard(args: {
 
   const [buildUrl, commit, richBuild, [buildStatus]] = await Promise.all([
     build.getUrl(),
-    getAutomationCommit({ build, compareScreenshotBucket }),
+    getBuildCommit({ build, compareScreenshotBucket }),
     build.$clone().$fetchGraph(`
     [
       project.[

@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 
 import type { AuthProjectSource } from "@/auth/payload";
 import { pushBuildNotification } from "@/build-notification";
+import { recordBuildCommit, type CommitDetails } from "@/commit";
 import { transaction } from "@/database";
 import {
   Build,
@@ -44,6 +45,7 @@ export async function createBuild(params: {
   runAttempt: number | null;
   skipped: boolean | null;
   subset: boolean;
+  commitDetails: CommitDetails | null;
 }) {
   const account = await params.project.$relatedQuery("account");
   invariant(account, "Account should be fetched");
@@ -126,6 +128,16 @@ export async function createBuild(params: {
     throw boom(
       400,
       "`mergeQueue` must be `true` when `mergeQueuePrNumbers` is provided",
+    );
+  }
+
+  if (
+    params.commitDetails &&
+    params.commitDetails.sha !== (params.prHeadCommit ?? params.commit)
+  ) {
+    throw boom(
+      400,
+      "`commitDetails.sha` must be `prHeadCommit` when it is set, `commit` otherwise",
     );
   }
 
@@ -246,6 +258,12 @@ export async function createBuild(params: {
     },
     { timeout: 40_000 }, // 40 seconds
   );
+
+  await recordBuildCommit({
+    project: params.project,
+    build,
+    details: params.commitDetails,
+  });
 
   if (pullRequest) {
     await subscribeBuildPullRequestCreator({

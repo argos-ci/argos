@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { Commit } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { buildSlackMessage } from "./message";
@@ -98,7 +99,7 @@ describe("buildSlackMessage", () => {
       expect(slackMessage.blocks).toMatchObject(expectedBlocks);
     });
 
-    it("shows the pull request head commit", async () => {
+    it("shows the pull request head commit with its title and author", async () => {
       const project = await factory.Project.create();
       const bucket = await factory.ScreenshotBucket.create({
         projectId: project.id,
@@ -108,6 +109,13 @@ describe("buildSlackMessage", () => {
         projectId: project.id,
         compareScreenshotBucketId: bucket.id,
         prHeadCommit: "b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8",
+      });
+      await Commit.query().insert({
+        projectId: project.id,
+        sha: "b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8",
+        title: "Fix the header",
+        authorName: "Jane Doe",
+        source: "cli",
       });
 
       const slackMessage = await buildSlackMessage({
@@ -123,9 +131,10 @@ describe("buildSlackMessage", () => {
           {
             type: "mrkdwn",
             text: expect.stringMatching(
-              /^\*Commit:\* <https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8\|b7e3d05>$/,
+              /^\*Commit:\* <https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8\|b7e3d05> Fix the header$/,
             ),
           },
+          { type: "mrkdwn", text: "*Author:* Jane Doe" },
         ]),
       });
     });

@@ -1,11 +1,11 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
+import { getBuildCommit } from "@/build/commit";
 import { Build } from "@/database/models";
 import { type SlackMessageBlock } from "@/slack/channel";
 
 import { type AutomationMessage } from "../../types/events";
-import { getAutomationCommit } from "../commit";
 import {
   buildReviewBlock,
   contextBlock,
@@ -35,7 +35,7 @@ export async function buildSlackMessage(args: {
 
   const [buildUrl, commit, richBuild, [buildStatus]] = await Promise.all([
     build.getUrl(),
-    getAutomationCommit({ build, compareScreenshotBucket }),
+    getBuildCommit({ build, compareScreenshotBucket }),
     build.$clone().$fetchGraph(`
     [
       project.[
