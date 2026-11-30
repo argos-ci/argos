@@ -10,7 +10,7 @@ const reviewChangeSchema = z.object({
 
 export type ReviewChangeType = z.infer<typeof reviewChangeSchema>["type"];
 
-export type ReviewChange = {
+type ReviewChange = {
   type: ReviewChangeType;
   review: BuildReview;
 };
@@ -36,10 +36,7 @@ export async function publishReviewChange(input: {
   });
 }
 
-/**
- * Every review change published for a build, until closed. Read each one with
- * {@link parseReviewChange}.
- */
+/** Read each change with {@link parseReviewChange}. */
 export function subscribeToReviewChanges(
   buildId: string,
 ): AsyncIterableIterator<unknown> {

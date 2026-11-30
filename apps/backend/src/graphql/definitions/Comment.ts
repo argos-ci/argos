@@ -49,8 +49,6 @@ import {
   type ICommentAnchorInput,
   type ICommentPermission,
   type IResolvers,
-  type ISubscriptionBuildCommentChangedArgs,
-  type ISubscriptionTestCommentChangedArgs,
 } from "../__generated__/resolver-types";
 import { assertCanViewBuild } from "../buildAccess";
 import type { Context } from "../context";
@@ -899,11 +897,7 @@ export const resolvers: IResolvers = {
         await assertCanViewBuild(args.buildId, ctx.auth);
         return subscribeToBuildCommentChanges(args.buildId);
       },
-      resolve: (
-        event: unknown,
-        _args: ISubscriptionBuildCommentChangedArgs,
-        ctx: Context,
-      ) => resolveCommentChange(event, ctx.loaders),
+      resolve: resolveCommentChange,
     },
     testCommentChanged: {
       subscribe: async (_root, args, ctx) => {
@@ -915,11 +909,7 @@ export const resolvers: IResolvers = {
         });
         return subscribeToTestCommentChanges(test.id);
       },
-      resolve: (
-        event: unknown,
-        _args: ISubscriptionTestCommentChangedArgs,
-        ctx: Context,
-      ) => resolveCommentChange(event, ctx.loaders),
+      resolve: resolveCommentChange,
     },
   },
 };
@@ -935,16 +925,10 @@ export const resolvers: IResolvers = {
  * against the current state — this is what makes live reactions and edited
  * mentions reflect reality across successive events.
  */
-function resolveCommentChange(
-  event: unknown,
-  loaders: Pick<
-    Context["loaders"],
-    "CommentReactions" | "CommentMentionedUserIds"
-  >,
-): { type: ICommentChangeType; comment: Comment } {
+function resolveCommentChange(event: unknown, _args: unknown, ctx: Context) {
   const change = parseCommentChange(event);
-  loaders.CommentReactions.clear(change.comment.id);
-  loaders.CommentMentionedUserIds.clear(change.comment.id);
+  ctx.loaders.CommentReactions.clear(change.comment.id);
+  ctx.loaders.CommentMentionedUserIds.clear(change.comment.id);
   return {
     type: COMMENT_CHANGE_EVENT_TYPE[change.type],
     comment: change.comment,

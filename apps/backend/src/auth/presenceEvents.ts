@@ -17,10 +17,6 @@ export async function publishUserPresenceChanged(input: {
   });
 }
 
-/**
- * Every presence change published for a user, until closed. Subscribers re-read
- * the user on each one, so the payload itself is never read.
- */
 export function subscribeToUserPresenceChanges(
   userId: string,
 ): AsyncIterableIterator<unknown> {

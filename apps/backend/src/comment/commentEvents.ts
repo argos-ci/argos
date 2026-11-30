@@ -12,7 +12,7 @@ const commentChangeSchema = z.object({
 
 export type CommentChangeType = z.infer<typeof commentChangeSchema>["type"];
 
-export type CommentChange = {
+type CommentChange = {
   type: CommentChangeType;
   comment: Comment;
 };
@@ -79,20 +79,14 @@ export async function publishCommentChange(input: {
   });
 }
 
-/**
- * Every comment change published for a build, until closed. Read each one with
- * {@link parseCommentChange}.
- */
+/** Read each change with {@link parseCommentChange}. */
 export function subscribeToBuildCommentChanges(
   buildId: string,
 ): AsyncIterableIterator<unknown> {
   return redisPubSub.subscribe(getBuildCommentChannel(buildId));
 }
 
-/**
- * Every comment change published for a test, until closed. Read each one with
- * {@link parseCommentChange}.
- */
+/** Read each change with {@link parseCommentChange}. */
 export function subscribeToTestCommentChanges(
   testId: string,
 ): AsyncIterableIterator<unknown> {
