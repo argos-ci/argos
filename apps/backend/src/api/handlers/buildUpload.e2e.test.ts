@@ -6,14 +6,16 @@ import z from "zod";
 
 import { File, type Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import {
+  type PostUploadTarget,
+  uploadFileWithPostUrl,
+} from "@/storage/testing";
 
 import { createTestHandlerApp } from "../test-util";
 import { createBuild } from "./createBuild";
 import { updateBuild } from "./updateBuild";
 
 const app = createTestHandlerApp(createBuild, updateBuild);
-
-type UploadTarget = { postUrl: string; fields: Record<string, string> };
 
 /**
  * Bytes no earlier run has uploaded. The bucket outlives the database, and a
@@ -24,20 +26,9 @@ function createUniqueFile(): { bytes: Buffer; key: string } {
   return { bytes, key: createHash("sha256").update(bytes).digest("hex") };
 }
 
-/** Only a real bucket answers whether the object is there. */
-function postFile(target: UploadTarget, bytes: Buffer): Promise<Response> {
-  const form = new FormData();
-  for (const [name, value] of Object.entries(target.fields)) {
-    form.append(name, value);
-  }
-  // The `file` field must come last.
-  form.append("file", new Blob([new Uint8Array(bytes)], { type: "image/png" }));
-  return fetch(target.postUrl, { method: "POST", body: form });
-}
-
 async function createBuildWith(
   key: string,
-): Promise<{ buildId: string; uploads: UploadTarget[] }> {
+): Promise<{ buildId: string; uploads: PostUploadTarget[] }> {
   const res = await request(app)
     .post("/builds")
     .set("Authorization", "Bearer the-awesome-token")
@@ -99,7 +90,7 @@ test("records a file only once its object is in storage", async () => {
 
   const [upload] = first.uploads;
   invariant(upload, "an unknown key gets an upload target");
-  expect((await postFile(upload, file.bytes)).status).toBe(204);
+  await uploadFileWithPostUrl(upload, file.bytes, "image/png");
   await updateBuildWith(first.buildId, file.key).expect(200);
   await expect(File.query().findOne({ key: file.key })).resolves.toMatchObject({
     type: "screenshot",

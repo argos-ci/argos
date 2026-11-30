@@ -1,5 +1,4 @@
 import { ScreenshotMetadata } from "@argos/schemas/screenshot-metadata";
-import { checkIsNonNullable } from "@argos/util/checkIsNonNullable";
 import { invariant } from "@argos/util/invariant";
 import type { PartialModelRow, TransactionOrKnex } from "objection";
 
@@ -122,53 +121,40 @@ async function assertObjectsStored(keys: string[]): Promise<void> {
  * upload of any key that already has a file. A key is recorded only once its
  * object is in storage: otherwise a key a client never uploaded would leave
  * every project whose screenshot later hashes to it without the file.
- *
- * Only existence is checked. S3 already refuses an upload through the signed
- * policy whose bytes don't hash to its key, and one through the deprecated PUT
- * URL carries no SHA-256 to compare.
  */
 export async function insertScreenshotFiles(
   screenshots: ScreenshotInput[],
 ): Promise<void> {
-  const screenshotByKey = new Map(
-    screenshots.map((screenshot) => [screenshot.key, screenshot]),
-  );
-  const pwTraceKeys = new Set(
-    screenshots
-      .map((screenshot) => screenshot.pwTraceKey)
-      .filter(checkIsNonNullable),
-  );
+  const rows = [
+    ...screenshots.map((screenshot) => ({
+      key: screenshot.key,
+      type: "screenshot" as const,
+      contentType: screenshot.contentType,
+    })),
+    ...screenshots.flatMap((screenshot) =>
+      screenshot.pwTraceKey
+        ? [
+            {
+              key: screenshot.pwTraceKey,
+              type: "playwrightTrace" as const,
+              contentType: "application/zip",
+            },
+          ]
+        : [],
+    ),
+  ];
+  const rowByKey = new Map(rows.map((row) => [row.key, row]));
 
-  const unknownKeys = await getUnknownFileKeys([
-    ...screenshotByKey.keys(),
-    ...pwTraceKeys,
-  ]);
+  const unknownKeys = new Set(await getUnknownFileKeys([...rowByKey.keys()]));
 
-  if (unknownKeys.length === 0) {
+  if (unknownKeys.size === 0) {
     return;
   }
 
-  await assertObjectsStored(unknownKeys);
+  await assertObjectsStored([...unknownKeys]);
 
   await File.query()
-    .insert(
-      unknownKeys.map((key) => {
-        if (pwTraceKeys.has(key)) {
-          return {
-            key,
-            type: "playwrightTrace" as const,
-            contentType: "application/zip",
-          };
-        }
-        const screenshot = screenshotByKey.get(key);
-        invariant(screenshot, `Screenshot not found for key ${key}`);
-        return {
-          key,
-          type: "screenshot" as const,
-          contentType: screenshot.contentType,
-        };
-      }),
-    )
+    .insert([...rowByKey.values()].filter((row) => unknownKeys.has(row.key)))
     .onConflict("key")
     .ignore();
 }
@@ -197,14 +183,6 @@ export async function insertScreenshots(
     return { all: 0, storybook: 0 };
   }
 
-  const fileKeys = new Set(
-    screenshots.flatMap((screenshot) =>
-      screenshot.pwTraceKey
-        ? [screenshot.key, screenshot.pwTraceKey]
-        : [screenshot.key],
-    ),
-  );
-
   return await transaction(params.trx, async (trx) => {
     const screenshotNames = params.screenshots.map(
       (screenshot) => screenshot.name,
@@ -213,7 +191,14 @@ export async function insertScreenshots(
     const [files, existing] = await Promise.all([
       File.query(trx)
         .select("id", "key", "type")
-        .whereIn("key", [...fileKeys]),
+        .whereIn(
+          "key",
+          screenshots.flatMap((screenshot) =>
+            screenshot.pwTraceKey
+              ? [screenshot.key, screenshot.pwTraceKey]
+              : [screenshot.key],
+          ),
+        ),
       Screenshot.query(trx)
         .select("name", "s3Id")
         .where("screenshotBucketId", params.build.compareScreenshotBucketId)
