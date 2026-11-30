@@ -5,7 +5,7 @@ import type { PartialModelRow, TransactionOrKnex } from "objection";
 import config from "@/config";
 import { transaction } from "@/database";
 import { Build, BuildShard, File, Screenshot, Test } from "@/database/models";
-import { checkIfExists } from "@/storage/checkIfExists";
+import { findMissingObject } from "@/storage/checkIfExists";
 import { getS3Client } from "@/storage/s3";
 import { checkIsStorybookScreenshot } from "@/util/argos-sdk";
 import { boom } from "@/util/error";
@@ -77,44 +77,6 @@ type ScreenshotInput = {
 };
 
 /**
- * The S3 client's socket pool: more requests in flight would only queue.
- */
-const STORAGE_CHECK_CONCURRENCY = 50;
-
-/**
- * Throw unless every key has its object in the screenshots bucket.
- *
- * Stops at the first missing object, so a request listing thousands of keys it
- * never uploaded costs a few dozen requests, not one per key.
- */
-async function assertObjectsStored(keys: string[]): Promise<void> {
-  const s3 = getS3Client();
-  const Bucket = config.get("s3.screenshotsBucket");
-  const pending = [...keys];
-  const check = async () => {
-    try {
-      for (let Key = pending.pop(); Key !== undefined; Key = pending.pop()) {
-        if (!(await checkIfExists({ s3, Bucket, Key }))) {
-          throw boom(
-            400,
-            `No file was uploaded for key ${Key}. Upload it before updating the build.`,
-          );
-        }
-      }
-    } catch (error) {
-      pending.length = 0;
-      throw error;
-    }
-  };
-  await Promise.all(
-    Array.from(
-      { length: Math.min(STORAGE_CHECK_CONCURRENCY, keys.length) },
-      check,
-    ),
-  );
-}
-
-/**
  * Record the files of these screenshots and of their Playwright traces.
  *
  * Keys are SHA-256 hashes shared by every project, and `createBuild` skips the
@@ -151,7 +113,17 @@ export async function insertScreenshotFiles(
     return;
   }
 
-  await assertObjectsStored([...unknownKeys]);
+  const missingKey = await findMissingObject({
+    s3: getS3Client(),
+    Bucket: config.get("s3.screenshotsBucket"),
+    keys: [...unknownKeys],
+  });
+  if (missingKey) {
+    throw boom(
+      400,
+      `No file was uploaded for key ${missingKey}. Upload it before updating the build.`,
+    );
+  }
 
   await File.query()
     .insert([...rowByKey.values()].filter((row) => unknownKeys.has(row.key)))
