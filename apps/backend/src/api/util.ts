@@ -218,8 +218,8 @@ export const errorHandler: ErrorRequestHandler = (
       },
       message,
     );
-  } else if (statusCode === 400) {
-    logger.info({ error }, message);
+  } else if (statusCode >= 400) {
+    logger.info({ error, statusCode }, message);
   }
 
   if (statusCode === 401) {
