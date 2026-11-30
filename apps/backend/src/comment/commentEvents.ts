@@ -12,7 +12,7 @@ const commentChangeSchema = z.object({
 
 export type CommentChangeType = z.infer<typeof commentChangeSchema>["type"];
 
-export type CommentChange = {
+type CommentChange = {
   type: CommentChangeType;
   comment: Comment;
 };
@@ -79,35 +79,28 @@ export async function publishCommentChange(input: {
   });
 }
 
-/**
- * Yield every comment change published on a channel until the iterator is
- * closed (when the GraphQL subscription ends). Each payload is validated then
- * rehydrated into a {@link Comment} model so the existing field resolvers can
- * resolve it.
- */
-async function* subscribeToChannel(
-  channel: string,
-): AsyncGenerator<CommentChange> {
-  const iterator = redisPubSub.subscribe(channel);
-  for await (const raw of iterator) {
-    const payload = commentChangeSchema.parse(raw);
-    yield {
-      type: payload.type,
-      comment: Comment.fromJson(payload.comment, { skipValidation: true }),
-    };
-  }
-}
-
-/** Yield every comment change published for a build. */
+/** Read each change with {@link parseCommentChange}. */
 export function subscribeToBuildCommentChanges(
   buildId: string,
-): AsyncGenerator<CommentChange> {
-  return subscribeToChannel(getBuildCommentChannel(buildId));
+): AsyncIterableIterator<unknown> {
+  return redisPubSub.subscribe(getBuildCommentChannel(buildId));
 }
 
-/** Yield every comment change published for a test. */
+/** Read each change with {@link parseCommentChange}. */
 export function subscribeToTestCommentChanges(
   testId: string,
-): AsyncGenerator<CommentChange> {
-  return subscribeToChannel(getTestCommentChannel(testId));
+): AsyncIterableIterator<unknown> {
+  return redisPubSub.subscribe(getTestCommentChannel(testId));
+}
+
+/**
+ * Validate a published comment change (it comes off the wire) and rehydrate it
+ * into a {@link Comment} model so the existing field resolvers can resolve it.
+ */
+export function parseCommentChange(event: unknown): CommentChange {
+  const payload = commentChangeSchema.parse(event);
+  return {
+    type: payload.type,
+    comment: Comment.fromJson(payload.comment, { skipValidation: true }),
+  };
 }

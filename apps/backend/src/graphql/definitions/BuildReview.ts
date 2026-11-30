@@ -11,6 +11,7 @@ import {
 } from "@/build/createBuildReview";
 import { dismissBuildReview } from "@/build/dismissBuildReview";
 import {
+  parseReviewChange,
   subscribeToReviewChanges,
   type ReviewChangeType,
 } from "@/build/reviewEvents";
@@ -258,16 +259,14 @@ export const resolvers: IResolvers = {
       // rejected upfront rather than after the first event.
       subscribe: async (_root, args, ctx) => {
         await assertCanViewBuild(args.buildId, ctx.auth);
-        return (async function* () {
-          for await (const change of subscribeToReviewChanges(args.buildId)) {
-            yield {
-              buildReviewChanged: {
-                type: REVIEW_CHANGE_EVENT_TYPE[change.type],
-                review: change.review,
-              },
-            };
-          }
-        })();
+        return subscribeToReviewChanges(args.buildId);
+      },
+      resolve: (event: unknown) => {
+        const change = parseReviewChange(event);
+        return {
+          type: REVIEW_CHANGE_EVENT_TYPE[change.type],
+          review: change.review,
+        };
       },
     },
   },

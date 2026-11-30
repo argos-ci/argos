@@ -38,13 +38,14 @@ import { sendNotification } from "@/notification";
 import {
   ISignupSource,
   type IResolvers,
+  type ISubscriptionUserPresenceChangedArgs,
   type ITeamUserLevel,
   type IUserType,
 } from "../__generated__/resolver-types";
 import type { Context } from "../context";
 import { deleteAccount, getAdminAccount } from "../services/account";
 import { assertCanViewUserPresence } from "../services/user-presence";
-import { badUserInput, forbidden, unauthenticated } from "../util";
+import { badUserInput, forbidden, notFound, unauthenticated } from "../util";
 import { commonAccountResolvers } from "./Account";
 import { paginateResult } from "./PageInfo";
 
@@ -784,18 +785,17 @@ export const resolvers: IResolvers = {
       // rejected upfront rather than after the first event.
       subscribe: async (_root, args, ctx) => {
         await assertCanViewUserPresence(args.userId, ctx.auth?.user ?? null);
-        return (async function* () {
-          for await (const change of subscribeToUserPresenceChanges(
-            args.userId,
-          )) {
-            const account = await Account.query().findOne({
-              userId: change.userId,
-            });
-            if (account) {
-              yield { userPresenceChanged: { user: account } };
-            }
-          }
-        })();
+        return subscribeToUserPresenceChanges(args.userId);
+      },
+      resolve: async (
+        _event: unknown,
+        args: ISubscriptionUserPresenceChangedArgs,
+      ) => {
+        const account = await Account.query().findOne({ userId: args.userId });
+        if (!account) {
+          throw notFound("User not found");
+        }
+        return { user: account };
       },
     },
   },

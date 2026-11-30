@@ -683,10 +683,6 @@ export const resolvers: IResolvers = {
         if (!account) {
           throw notFound("Account not found");
         }
-        // Returned as is and mapped by `resolve`, not wrapped in an async
-        // generator: a generator waiting for the next change cannot be closed
-        // until one arrives, so every ended subscription would keep its Redis
-        // listener.
         return watchAccount(account.id);
       },
       resolve: async (
