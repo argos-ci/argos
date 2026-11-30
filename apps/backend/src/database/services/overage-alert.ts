@@ -2,6 +2,7 @@ import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 
 import { Account, type Subscription } from "../models";
+import { checkIsDefaultSpendLimit } from "./spend-limit";
 
 export const OverageAlertThresholdSchema = z.union([
   z.literal(200),
@@ -20,7 +21,7 @@ type OverageAlert = {
   threshold: OverageAlertThreshold;
   currency: NonNullable<Subscription["currency"]>;
   spendLimit: number | null;
-  planName: string;
+  isDefaultSpendLimit: boolean;
 };
 
 /**
@@ -61,7 +62,6 @@ export async function claimOverageAlert(
     subscription?.currency,
     "A currency should be set if there is an additional screenshot cost",
   );
-  invariant(subscription.plan, "An active subscription without a plan");
 
   // The loaded account may predate a claim by a concurrent run, so the update
   // makes the check itself: no row updated means the alert was already claimed.
@@ -83,6 +83,9 @@ export async function claimOverageAlert(
     threshold,
     currency: subscription.currency,
     spendLimit,
-    planName: subscription.plan.displayName,
+    isDefaultSpendLimit: checkIsDefaultSpendLimit({
+      spendLimit,
+      plan: subscription.plan,
+    }),
   };
 }

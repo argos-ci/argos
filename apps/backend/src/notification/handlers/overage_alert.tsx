@@ -30,7 +30,7 @@ export const handler = defineNotificationHandler({
     accountName: z.string().nullish(),
     accountSlug: z.string(),
     spendLimit: z.number().nullable(),
-    planName: z.string(),
+    isDefaultSpendLimit: z.boolean(),
   }),
   previewData: {
     threshold: 200,
@@ -38,7 +38,7 @@ export const handler = defineNotificationHandler({
     accountName: "Acme",
     accountSlug: "acme",
     spendLimit: 5000,
-    planName: "Pro",
+    isDefaultSpendLimit: true,
   },
   // A note, not a warning: overage is what a usage-based plan is for, so the
   // email opens on why it is sent and keeps the amount out of the subject and
@@ -81,9 +81,18 @@ export const handler = defineNotificationHandler({
         </Paragraph>
       ) : isLast ? (
         <Paragraph>
-          The {props.planName} plan is limited to{" "}
-          {formatAmount(spendLimit, currency)} of overage. You can change this
-          amount in {spendManagementLink}.
+          {props.isDefaultSpendLimit ? (
+            <>
+              The Pro plan is limited to {formatAmount(spendLimit, currency)} of
+              overage by default. You can change this amount in{" "}
+              {spendManagementLink}.
+            </>
+          ) : (
+            <>
+              Your spend limit is {formatAmount(spendLimit, currency)}. You can
+              change it in {spendManagementLink}.
+            </>
+          )}
         </Paragraph>
       ) : (
         <Paragraph>

@@ -1,7 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 
-import { Account } from "../models";
+import { Account, Plan } from "../models";
 
 export const SpendLimitThresholdSchema = z.union([
   z.literal(50),
@@ -10,6 +10,30 @@ export const SpendLimitThresholdSchema = z.union([
 ]);
 
 type SpendLimitThreshold = z.infer<typeof SpendLimitThresholdSchema>;
+
+/**
+ * The spend limit a new team starts with, in its subscription's currency:
+ * past it, builds are paused until the period resets. Overage is charged only
+ * once a period closes, so without it nothing bounds what a card owes. The
+ * team can raise, lower or remove it from Spend Management.
+ */
+export const DEFAULT_SPEND_LIMIT = 5000;
+
+/**
+ * Whether a spend limit is the one a Pro team starts with. Emails and errors
+ * then call it the Pro plan's default, so a team that never set it knows
+ * where it comes from; the phrasing stays true for a team that typed the same
+ * amount itself.
+ */
+export function checkIsDefaultSpendLimit(input: {
+  spendLimit: number | null;
+  plan: Plan | null | undefined;
+}): boolean {
+  return (
+    input.spendLimit === DEFAULT_SPEND_LIMIT &&
+    Boolean(input.plan && Plan.checkIsProPlan(input.plan))
+  );
+}
 
 /**
  * Spend limit thresholds in percentage.
@@ -111,7 +135,39 @@ export async function getSpendLimitAlertData(input: {
     blockWhenSpendLimitIsReached: account.blockWhenSpendLimitIsReached,
     threshold,
     spendLimit: account.meteredSpendLimitByPeriod,
+    isDefaultSpendLimit: checkIsDefaultSpendLimit({
+      spendLimit: account.meteredSpendLimitByPeriod,
+      plan: subscription.plan,
+    }),
     currency: subscription.currency,
     periodEndDate: periodEnd.toISOString(),
   };
+}
+
+/**
+ * What a build or upload rejected by the spend limit answers. It ends up in
+ * CI logs, read by developers who may not know the team has a limit.
+ */
+export async function getSpendLimitRejectionMessage(input: {
+  action: "Build" | "Upload";
+  account: AccountWithSpendLimit;
+}): Promise<string> {
+  const { action, account } = input;
+  const subscription = await account
+    .$getSubscriptionManager()
+    .getActiveSubscription();
+  invariant(
+    subscription?.currency,
+    "A spend limit was reached on a subscription without a currency",
+  );
+  const spendLimit = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: subscription.currency,
+    maximumFractionDigits: 0,
+  }).format(account.meteredSpendLimitByPeriod);
+  const isDefault = checkIsDefaultSpendLimit({
+    spendLimit: account.meteredSpendLimitByPeriod,
+    plan: subscription.plan,
+  });
+  return `${action} rejected: your team has reached its spend limit of ${spendLimit}${isDefault ? ", the default for the Pro plan," : ""} for this billing period. An owner or billing member can raise or remove it in the team's billing settings.`;
 }

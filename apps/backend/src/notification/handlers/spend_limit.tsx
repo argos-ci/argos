@@ -11,6 +11,7 @@ import {
   EmailLayout,
   H1,
   Hi,
+  Link,
   Paragraph,
   Signature,
 } from "../../email/components";
@@ -28,6 +29,7 @@ export const handler = defineNotificationHandler({
     accountSlug: z.string(),
     blockWhenSpendLimitIsReached: z.boolean(),
     spendLimit: z.number(),
+    isDefaultSpendLimit: z.boolean(),
     currency: z.enum(["usd", "eur"]),
     periodEndDate: z.string(),
   }),
@@ -37,11 +39,13 @@ export const handler = defineNotificationHandler({
     accountSlug: "acme",
     blockWhenSpendLimitIsReached: true,
     spendLimit: 5000,
+    isDefaultSpendLimit: true,
     currency: "usd",
     periodEndDate: "2026-12-12T00:00:00.000Z",
   },
   // A new team starts with a spend limit it did not set, so every email says
-  // what the limit is, what it counts and how to change it.
+  // what the limit is, what it counts, where it comes from and how to change
+  // it.
   email: (props) => {
     const { threshold, blockWhenSpendLimitIsReached: pauses, ctx } = props;
     const accountName = props.accountName || props.accountSlug;
@@ -57,6 +61,12 @@ export const handler = defineNotificationHandler({
       `/${props.accountSlug}/settings/billing#spend-management`,
       baseUrl,
     ).href;
+    const spendManagementLink = (
+      <Link href={spendManagementHref}>Spend Management</Link>
+    );
+    const defaultLimit = props.isDefaultSpendLimit
+      ? `${formatAmount(props.spendLimit, props.currency)} is the default spend limit of the Pro plan. `
+      : "";
 
     const content = (() => {
       switch (threshold) {
@@ -84,8 +94,11 @@ export const handler = defineNotificationHandler({
                       Builds keep running once it is reached, and you get an
                       email when it is.
                     </>
-                  )}{" "}
-                  You can raise, lower or remove the limit in Spend Management.
+                  )}
+                </Paragraph>
+                <Paragraph>
+                  {defaultLimit}You can raise, lower or remove it in{" "}
+                  {spendManagementLink}.
                 </Paragraph>
               </>
             ),
@@ -104,9 +117,9 @@ export const handler = defineNotificationHandler({
                       and the CI jobs that upload screenshots to Argos fail.
                     </Paragraph>
                     <Paragraph>
-                      Builds resume on {resetDate}, when the period resets, or
-                      as soon as you raise or remove the limit in Spend
-                      Management.
+                      {defaultLimit}Builds resume on {resetDate}, when the
+                      period resets, or as soon as you raise or remove the limit
+                      in {spendManagementLink}.
                     </Paragraph>
                   </>
                 ),
@@ -123,8 +136,8 @@ export const handler = defineNotificationHandler({
                       growing until the period resets on {resetDate}.
                     </Paragraph>
                     <Paragraph>
-                      To stop builds at the limit, turn on Pause builds in Spend
-                      Management.
+                      {defaultLimit}To stop builds at the limit, turn on Pause
+                      builds in {spendManagementLink}.
                     </Paragraph>
                   </>
                 ),
