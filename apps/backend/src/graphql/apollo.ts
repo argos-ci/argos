@@ -7,6 +7,7 @@ import { expressMiddleware } from "@as-integrations/express5";
 import * as Sentry from "@sentry/node";
 import { RequestHandler } from "express";
 
+import logger from "@/logger";
 import { HTTPError } from "@/util/error";
 
 import { getContext, type Context } from "./context";
@@ -47,32 +48,26 @@ const apolloSentryPlugin: ApolloServerPlugin<Context> = {
                   : {}),
               });
             }
-            // Annotate the scope with the query and variables
+
+            // Logged inside the scope, so Sentry Logs name the user who sent
+            // the query.
+            if (!error.path || error.name !== "GraphQLError") {
+              logger.info(
+                { operationName: ctx.operationName },
+                `GraphQLWrongQuery: ${error.message}`,
+              );
+              return;
+            }
+
+            scope.setTag("graphql", "exec_error");
             scope.setExtras({
               operationName: ctx.operationName,
               variables: ctx.request.variables,
+              source: error.source && error.source.body,
+              positions: error.positions,
+              path: error.path,
             });
-
-            if (error.path && error.name === "GraphQLError") {
-              Sentry.withScope((scope) => {
-                scope.setTag("graphql", "exec_error");
-                scope.setExtras({
-                  source: error.source && error.source.body,
-                  positions: error.positions,
-                  path: error.path,
-                });
-                Sentry.captureException(error);
-              });
-            } else {
-              Sentry.withScope((scope) => {
-                scope.setTag("graphql", "wrong_query");
-                scope.setExtras({
-                  source: error.source && error.source.body,
-                  positions: error.positions,
-                });
-                Sentry.captureMessage(`GraphQLWrongQuery: ${error.message}`);
-              });
-            }
+            Sentry.captureException(error);
           });
         }
       },
