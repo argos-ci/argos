@@ -9,6 +9,7 @@ import { Deployment } from "@/database/models/Deployment";
 import { pushDeploymentNotification } from "@/deployment-notification";
 import {
   getExistingHashes,
+  MAX_DEPLOYMENT_FILE_BYTES,
   signDeploymentContentUpload,
 } from "@/deployment/content";
 import { getEnvironmentFromBranch } from "@/deployment/environment";
@@ -37,10 +38,19 @@ import {
 import { projectTokenAuth } from "../security";
 import { CreateAPIHandler } from "../util";
 
+const MEGABYTE = 1024 * 1024;
+const MAX_DEPLOYMENT_FILE_MB = MAX_DEPLOYMENT_FILE_BYTES / MEGABYTE;
+
 const FileEntrySchema = z.object({
   path: z.string().min(1),
   hash: Sha256HashSchema,
-  size: z.number().int().positive(),
+  size: z
+    .number()
+    .int()
+    .positive()
+    .meta({
+      description: `The size of the file in bytes, at most ${MAX_DEPLOYMENT_FILE_MB} MB. Argos accepts an upload of exactly this size.`,
+    }),
   contentType: z.string().min(1),
 });
 
@@ -201,6 +211,16 @@ export const createDeployment: CreateAPIHandler = ({ post }) => {
       );
     }
 
+    const oversized = files?.find(
+      (file) => file.size > MAX_DEPLOYMENT_FILE_BYTES,
+    );
+    if (oversized) {
+      throw boom(
+        400,
+        `${oversized.path} is ${Math.ceil(oversized.size / MEGABYTE)} MB, over the ${MAX_DEPLOYMENT_FILE_MB} MB limit for a deployment file. Make it smaller or leave it out of the deployment.`,
+      );
+    }
+
     const auth = await req.ctx.auth();
     assertAuthAttributes(auth, { sha: body.commit });
 
@@ -302,6 +322,7 @@ export const createDeployment: CreateAPIHandler = ({ post }) => {
         ...(await signDeploymentContentUpload({
           deploymentId: deployment.id,
           hash: file.hash,
+          size: file.size,
           contentType: file.contentType,
         })),
       })),
