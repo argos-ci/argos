@@ -9,7 +9,7 @@ import { Account, Media, MediaVersion, Project } from "@/database/models";
 import { generateRandomString } from "@/database/services/crypto";
 import { checkIsBlockedBySpendLimit } from "@/database/services/spend-limit";
 import { sendPlanLimitAlert } from "@/notification/plan-limit";
-import { getS3Client } from "@/storage/s3";
+import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
 import { endTrialToUnlockUsage } from "@/stripe";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
@@ -127,11 +127,11 @@ export async function createMedia(
     return { media, version, upload: null };
   }
 
-  // The key is content-addressed, so bytes uploaded once — by this media or by
-  // any earlier one — are already in the bucket. Re-running the same command
-  // then costs one HEAD instead of re-transferring a 500 MB video.
+  // The key is content-addressed, so bytes uploaded once, by this media or by
+  // any earlier one, are already in the bucket. Re-running the same command
+  // costs one HEAD instead of re-transferring a 500 MB video.
   const existingObject = await headMediaObject(key);
-  if (existingObject) {
+  if (existingObject?.verified) {
     return {
       media,
       version: await finalizeMedia(version, media),
@@ -139,8 +139,11 @@ export async function createMedia(
     };
   }
 
+  // A signed POST to the same key replaces an unverified object atomically
+  // with bytes S3 has checked.
   const upload = await createUploadTarget({
     key,
+    hash: params.hash,
     contentType: params.contentType,
     maxBytes: limits.maxFileBytes,
   });
@@ -327,12 +330,16 @@ async function upsertMediaVersion(
 }
 
 /**
- * Sign a POST policy S3 itself enforces, so an oversized or mistyped upload is
- * rejected **before** the bytes reach the bucket rather than after we have paid
- * to receive them.
+ * Sign a POST policy S3 itself enforces, so an oversized, mistyped or corrupt
+ * upload is rejected **before** the bytes reach the bucket rather than after we
+ * have paid to receive them.
+ *
+ * Every field becomes an exact-match condition of the policy, so the caller
+ * cannot swap the checksum, and S3 refuses a body that does not hash to it.
  */
 async function createUploadTarget(args: {
   key: string;
+  hash: string;
   contentType: string;
   maxBytes: number;
 }): Promise<{ url: string; fields: Record<string, string> }> {
@@ -340,7 +347,10 @@ async function createUploadTarget(args: {
     Bucket: config.get("s3.screenshotsBucket"),
     Key: args.key,
     Expires: UPLOAD_EXPIRES_IN_SECONDS,
-    Fields: { "Content-Type": args.contentType },
+    Fields: {
+      "Content-Type": args.contentType,
+      "x-amz-checksum-sha256": toS3ChecksumSha256(args.hash),
+    },
     Conditions: [
       ["content-length-range", 1, args.maxBytes],
       ["eq", "$Content-Type", args.contentType],
