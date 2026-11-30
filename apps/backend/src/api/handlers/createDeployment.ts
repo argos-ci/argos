@@ -1,18 +1,15 @@
 import { DeploymentEnvironmentSchema } from "@argos/schemas/deployment";
 import { invariant } from "@argos/util/invariant";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import pRetry from "p-retry";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
-import config from "@/config";
 import { Deployment } from "@/database/models/Deployment";
 import { pushDeploymentNotification } from "@/deployment-notification";
 import {
-  getDeploymentContentKey,
   getExistingHashes,
+  signDeploymentContentUpload,
 } from "@/deployment/content";
 import { getEnvironmentFromBranch } from "@/deployment/environment";
 import {
@@ -23,7 +20,6 @@ import { generateDeploymentSlug } from "@/deployment/slug";
 import { trySendProjectEvent } from "@/event/send";
 import { getOrCreatePullRequest } from "@/github-pull-request/create";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
-import { getS3Client } from "@/storage/s3";
 import { boom } from "@/util/error";
 
 import { assertAuthCanDeploy } from "../auth/deployment";
@@ -76,7 +72,15 @@ const RequestBodySchema = z.object({
 const UploadFileSchema = z.object({
   path: z.string(),
   hash: z.string(),
-  uploadUrl: z.url(),
+  postUrl: z.url().meta({
+    description:
+      "Upload the file with a `multipart/form-data` POST to this URL: `fields` first, then the file in a `file` field. S3 refuses a file whose content doesn't hash to `hash`.",
+  }),
+  fields: z.record(z.string(), z.string()),
+  uploadUrl: z.url().meta({
+    deprecated: true,
+    description: "Deprecated. Use `postUrl` and `fields` instead.",
+  }),
 });
 
 const ResponseSchema = z.object({
@@ -88,7 +92,7 @@ export const createDeploymentOperation = {
   operationId: "createDeployment",
   summary: "Create a deployment",
   description:
-    "Create a deployment hosted by Argos, or report one hosted elsewhere.\n\nWith `files`, Argos returns signed upload URLs for the files it doesn't already store. Files already present (matched by content hash) are reused and omitted from `uploadFiles`. Finalize the deployment once they are uploaded.\n\nWith `url`, the deployment is ready at once and `uploadFiles` is empty.\n\nThe environment is inferred from the branch when omitted.",
+    "Create a deployment hosted by Argos, or report one hosted elsewhere.\n\nWith `files`, Argos returns a signed upload for each file it doesn't already store. Files already present (matched by content hash) are reused and omitted from `uploadFiles`. Finalize the deployment once they are uploaded.\n\nWith `url`, the deployment is ready at once and `uploadFiles` is empty.\n\nThe environment is inferred from the branch when omitted.",
   tags: ["Deployments"],
   security: projectTokenAuth(["deployments:write"]),
   requestBody: {
@@ -291,25 +295,16 @@ export const createDeployment: CreateAPIHandler = ({ post }) => {
       return true;
     });
 
-    const s3 = getS3Client("us-east-1");
-    const bucketName = config.get("deployments.bucketName");
-
     const uploadFiles = await Promise.all(
-      filesToUpload.map(async (file) => {
-        const command = new PutObjectCommand({
-          Bucket: bucketName,
-          Key: getDeploymentContentKey(file.hash),
-          ContentType: file.contentType,
-        });
-        const uploadUrl = await getSignedUrl(s3, command, {
-          expiresIn: 1800, // 30 minutes
-        });
-        return {
-          path: file.path,
+      filesToUpload.map(async (file) => ({
+        path: file.path,
+        hash: file.hash,
+        ...(await signDeploymentContentUpload({
+          deploymentId: deployment.id,
           hash: file.hash,
-          uploadUrl,
-        };
-      }),
+          contentType: file.contentType,
+        })),
+      })),
     );
 
     res.status(201).send({
