@@ -97,6 +97,38 @@ describe("buildSlackMessage", () => {
       expect(slackMessage.text).toMatchInlineSnapshot(`"Build #1 completed"`);
       expect(slackMessage.blocks).toMatchObject(expectedBlocks);
     });
+
+    it("shows the pull request head commit", async () => {
+      const project = await factory.Project.create();
+      const bucket = await factory.ScreenshotBucket.create({
+        projectId: project.id,
+        commit: "a5028c0b1f4d5e2f3a6b7c8d9e0f1d2a3a4a5a6a",
+      });
+      const build = await factory.Build.create({
+        projectId: project.id,
+        compareScreenshotBucketId: bucket.id,
+        prHeadCommit: "b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8",
+      });
+
+      const slackMessage = await buildSlackMessage({
+        isTestMessage: false,
+        message: {
+          event: "build.completed",
+          payload: { build, compareScreenshotBucket: bucket },
+        },
+      });
+
+      expect(slackMessage.blocks.at(-1)).toMatchObject({
+        fields: expect.arrayContaining([
+          {
+            type: "mrkdwn",
+            text: expect.stringMatching(
+              /^\*Commit:\* <https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8\|b7e3d05>$/,
+            ),
+          },
+        ]),
+      });
+    });
   });
 
   describe("event: build.reviewed", () => {

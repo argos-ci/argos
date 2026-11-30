@@ -1,8 +1,13 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
+import type { BuildCommit } from "@/build/commit";
 import { getApprovalEmoji, getBuildLabel } from "@/build/label";
-import { getPullRequestUrl, getRepositoryUrl } from "@/build/repository-url";
+import {
+  getCommitUrl,
+  getPullRequestUrl,
+  getRepositoryUrl,
+} from "@/build/repository-url";
 import { getStatsMessage } from "@/build/stats";
 import {
   Build,
@@ -25,6 +30,7 @@ import {
 import { UnretryableError } from "@/job-core";
 
 import { type AutomationMessage } from "../../types/events";
+import { getAutomationCommit } from "../commit";
 
 const TEST_DISCLAIMER =
   "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.";
@@ -64,46 +70,38 @@ function buildReviewText(props: {
 /**
  * Build the embed fields describing the build.
  *
- * The three short ones are inline so Discord lays them out on a single row; the
- * PR is not, because its title is long enough to be unreadable in a third of
- * the embed width. That puts it on a row of its own, below.
+ * The short ones are inline so Discord lays them out on a single row; the PR
+ * and a commit with its title are not, because a title is long enough to be
+ * unreadable in a third of the embed width. That puts each on a row of its
+ * own, below.
  */
 function detailsFields(props: {
   build: Build;
   project: Project;
-  compareScreenshotBucket: ScreenshotBucket | null;
+  compareScreenshotBucket: ScreenshotBucket;
+  commit: BuildCommit;
   pullRequest: GithubPullRequest | OriginPullRequest | null;
 }): DiscordEmbedField[] {
-  const { build, compareScreenshotBucket, project, pullRequest } = props;
-  const commit = compareScreenshotBucket?.commit;
-  const commitShort = commit ? String(commit).substring(0, 7) : null;
+  const { build, commit, compareScreenshotBucket, project, pullRequest } =
+    props;
+  const commitShort = commit.sha.substring(0, 7);
   const statsMessage = build.stats
     ? getStatsMessage(build.stats, { isSubsetBuild: build.subset })
     : null;
-  const branch = compareScreenshotBucket?.branch;
+  const branch = compareScreenshotBucket.branch;
   const repositoryURL = getRepositoryUrl(project);
   const pullRequestUrl = pullRequest
     ? getPullRequestUrl(project, pullRequest)
     : null;
   const branchUrl =
     branch && repositoryURL ? `${repositoryURL}/tree/${branch}` : null;
-  const commitUrl =
-    commit && repositoryURL ? `${repositoryURL}/commit/${commit}` : null;
+  const commitUrl = getCommitUrl(project, commit.sha);
 
   return [
     statsMessage
       ? {
           name: "Screenshots",
           value: escapeDiscordText(truncate(statsMessage, MAX_LABEL_LENGTH)),
-          inline: true,
-        }
-      : null,
-    commitShort
-      ? {
-          name: "Commit",
-          value: commitUrl
-            ? link(commitShort, commitUrl)
-            : escapeDiscordText(commitShort),
           inline: true,
         }
       : null,
@@ -116,6 +114,22 @@ function detailsFields(props: {
           inline: true,
         }
       : null,
+    commit.authorName
+      ? {
+          name: "Author",
+          value: escapeDiscordText(commit.authorName),
+          inline: true,
+        }
+      : null,
+    {
+      name: "Commit",
+      value: `${
+        commitUrl
+          ? link(commitShort, commitUrl)
+          : escapeDiscordText(commitShort)
+      }${commit.title ? ` ${escapeDiscordText(commit.title)}` : ""}`,
+      inline: !commit.title,
+    },
     pullRequest
       ? {
           name: "PR",
@@ -150,10 +164,11 @@ export async function buildDiscordEmbed(args: {
   isTestMessage: boolean;
 }): Promise<DiscordEmbed> {
   const { message, isTestMessage } = args;
-  const { build } = message.payload;
+  const { build, compareScreenshotBucket } = message.payload;
 
-  const [buildUrl, richBuild, [buildStatus]] = await Promise.all([
+  const [buildUrl, commit, richBuild, [buildStatus]] = await Promise.all([
     build.getUrl(),
+    getAutomationCommit({ build, compareScreenshotBucket }),
     build.$clone().$fetchGraph(`
     [
       project.[
@@ -203,7 +218,8 @@ export async function buildDiscordEmbed(args: {
   const fields = detailsFields({
     build,
     project: richBuild.project,
-    compareScreenshotBucket: message.payload.compareScreenshotBucket,
+    compareScreenshotBucket,
+    commit,
     pullRequest: richBuild.pullRequest ?? richBuild.originPullRequest ?? null,
   });
 
@@ -220,7 +236,7 @@ export async function buildDiscordEmbed(args: {
       ),
     },
     description: truncate(description, EMBED_LIMITS.description),
-    ...(fields.length > 0 ? { fields } : {}),
+    fields,
     ...(isTestMessage ? { footer: { text: TEST_DISCLAIMER } } : {}),
   };
 }

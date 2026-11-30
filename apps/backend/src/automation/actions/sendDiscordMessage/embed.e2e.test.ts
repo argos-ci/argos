@@ -60,16 +60,16 @@ describe("buildDiscordEmbed", () => {
 
       expect(embed.fields).toMatchObject([
         {
-          name: "Commit",
+          name: "Branch",
           value: expect.stringMatching(
-            /^\[a5028c0\]\(https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/a5028c0b1f4d5e2f3a6b7c8d9e0f1d2a3a4a5a6a\)$/,
+            /^\[master\]\(https:\/\/github\.com\/login-\d+\/repo-\d+\/tree\/master\)$/,
           ),
           inline: true,
         },
         {
-          name: "Branch",
+          name: "Commit",
           value: expect.stringMatching(
-            /^\[master\]\(https:\/\/github\.com\/login-\d+\/repo-\d+\/tree\/master\)$/,
+            /^\[a5028c0\]\(https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/a5028c0b1f4d5e2f3a6b7c8d9e0f1d2a3a4a5a6a\)$/,
           ),
           inline: true,
         },
