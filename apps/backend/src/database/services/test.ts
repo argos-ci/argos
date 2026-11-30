@@ -583,7 +583,7 @@ async function queryActiveTestsInner(
     }
     if (search) {
       // A test's name is its screenshot's name (see
-      // `insertFilesAndScreenshots`), so matching `tests.name` is equivalent to
+      // `insertScreenshots`), so matching `tests.name` is equivalent to
       // matching the compare screenshot name.
       qb.whereILike("tests.name", `%${search}%`);
     }
