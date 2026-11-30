@@ -1,5 +1,5 @@
 import type { ErrorCode } from "@argos/error-types";
-import { AccountNameSchema } from "@argos/schemas/account";
+import { AccountNameSchema, TeamNameSchema } from "@argos/schemas/account";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { slugify } from "@argos/util/slug";
@@ -266,7 +266,20 @@ export async function getOrCreateUserAccountFromSaml(input: {
  * nothing they can act on. An `HTTPError` is what both API layers understand.
  */
 export function parseAccountName(name: string): string {
-  const parsed = AccountNameSchema.safeParse(name);
+  return parseName(AccountNameSchema, name);
+}
+
+/**
+ * Validate a name a user gives a team. Stricter than `parseAccountName`, which
+ * still serves names Argos takes from elsewhere, like a GitHub organization's
+ * login.
+ */
+export function parseTeamName(name: string): string {
+  return parseName(TeamNameSchema, name);
+}
+
+function parseName(schema: typeof AccountNameSchema, name: string): string {
+  const parsed = schema.safeParse(name);
   if (!parsed.success) {
     throw boom(400, parsed.error.issues[0]?.message ?? "Invalid name.", {
       field: "name",

@@ -17,6 +17,7 @@ import {
   authenticateWithEmail,
   checkAccountSlug,
   parseAccountName,
+  parseTeamName,
   requestEmailSignin,
   requestEmailSignup,
 } from "@/database/services/account";
@@ -735,7 +736,13 @@ export const resolvers: IResolvers = {
         // `null` clears the name, which the column allows; anything else has to
         // fit it, or the model rejects it as an error nothing maps.
         try {
-          data.name = input.name === null ? null : parseAccountName(input.name);
+          if (input.name === null) {
+            data.name = null;
+          } else if (account.type === "team") {
+            data.name = parseTeamName(input.name);
+          } else {
+            data.name = parseAccountName(input.name);
+          }
         } catch (error) {
           throw toGraphQLError(error);
         }
