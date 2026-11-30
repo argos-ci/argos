@@ -11,6 +11,7 @@ import config from "@/config";
 import { Build } from "@/database/models/Build";
 import { Project } from "@/database/models/Project";
 import { getUnknownFileKeys } from "@/database/services/file";
+import logger from "@/logger";
 import { getS3Client } from "@/storage/s3";
 import { getSignedObjectUrl } from "@/storage/signed-url";
 import { boom } from "@/util/error";
@@ -50,6 +51,12 @@ const MAX_UPLOAD_FILE_BYTES = 50 * 1024 * 1024;
  * uploads traces as ZIP archives.
  */
 const PLAYWRIGHT_TRACE_CONTENT_TYPE = "application/zip";
+
+/**
+ * `Deprecation` header (RFC 9745) of a response to the legacy PUT upload path:
+ * the day `@argos-ci/core` 6.1.0 moved to POST uploads.
+ */
+const LEGACY_UPLOAD_DEPRECATION = `@${new Date("2026-05-28T00:00:00Z").getTime() / 1000}`;
 
 /**
  * Maximum number of screenshots that can be registered in a single
@@ -173,7 +180,8 @@ const LegacyUploadRequestSchema = z.object({
     message: tooManyScreenshotsMessage,
   }).meta({
     deprecated: true,
-    description: "Keys of screenshot files",
+    description:
+      "Deprecated. Use `screenshots` instead. Keys of screenshot files, each answered with a `putUrl`.",
   }),
   screenshots: z.undefined().optional(),
 });
@@ -258,6 +266,25 @@ export const createBuild: CreateAPIHandler = ({ post }) => {
       body: req.ctx.body,
       project: await resolveAuthProject(auth, req.ctx.body.project),
     } satisfies BuildContext;
+
+    // S3 can't bind a presigned PUT to the SHA-256 its key declares, so this
+    // path is deprecated. The log counts the clients still on it.
+    if (!isSecureBuildRequest(ctx.body)) {
+      res.set("Deprecation", LEGACY_UPLOAD_DEPRECATION);
+      logger.info(
+        {
+          accountId: ctx.project.accountId,
+          projectId: ctx.project.id,
+          authSource: auth.source,
+          argosSdk: ctx.body.argosSdk,
+          userAgent: req.get("user-agent"),
+          screenshotKeyCount: ctx.body.screenshotKeys.length,
+          pwTraceKeyCount: ctx.body.pwTraceKeys?.length ?? 0,
+        },
+        "Legacy upload requested",
+      );
+    }
+
     await assertAuthPrHeadCommit(auth, {
       project: ctx.project,
       prHeadCommit: ctx.body.prHeadCommit,
