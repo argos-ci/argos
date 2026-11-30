@@ -1,7 +1,6 @@
 import type { MediaState, MediaVisibility } from "@argos/schemas/media";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 
 import config from "@/config";
 import { isUniqueViolationError } from "@/database/error";
@@ -9,7 +8,8 @@ import { Account, Media, MediaVersion, Project } from "@/database/models";
 import { generateRandomString } from "@/database/services/crypto";
 import { checkIsBlockedBySpendLimit } from "@/database/services/spend-limit";
 import { sendPlanLimitAlert } from "@/notification/plan-limit";
-import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
+import { signChecksumPost } from "@/storage/checksum-post";
+import { getS3Client } from "@/storage/s3";
 import { endTrialToUnlockUsage } from "@/stripe";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
@@ -18,9 +18,6 @@ import { finalizeMedia } from "./finalize";
 import { getMediaKey } from "./key";
 import { getMediaLimits, resolveExpiresAt, type MediaLimits } from "./limits";
 import { headMediaObject } from "./object";
-
-/** How long a signed upload target stays valid. */
-const UPLOAD_EXPIRES_IN_SECONDS = 1800; // 30 minutes
 
 /**
  * Length of the share token, in characters of {@link generateRandomString}'s
@@ -141,10 +138,13 @@ export async function createMedia(
 
   // A signed POST to the same key replaces an unverified object atomically
   // with bytes S3 has checked.
-  const upload = await createUploadTarget({
-    key,
-    hash: params.hash,
+  const upload = await signChecksumPost({
+    s3: getS3Client(),
+    Bucket: config.get("s3.screenshotsBucket"),
+    Key: key,
+    sha256: params.hash,
     contentType: params.contentType,
+    minBytes: 1,
     maxBytes: limits.maxFileBytes,
   });
 
@@ -327,36 +327,6 @@ async function upsertMediaVersion(
       return { media, version };
     },
   );
-}
-
-/**
- * Sign a POST policy S3 itself enforces, so an oversized, mistyped or corrupt
- * upload is rejected **before** the bytes reach the bucket rather than after we
- * have paid to receive them.
- *
- * Every field becomes an exact-match condition of the policy, so the caller
- * cannot swap the checksum, and S3 refuses a body that does not hash to it.
- */
-async function createUploadTarget(args: {
-  key: string;
-  hash: string;
-  contentType: string;
-  maxBytes: number;
-}): Promise<{ url: string; fields: Record<string, string> }> {
-  const { url, fields } = await createPresignedPost(getS3Client(), {
-    Bucket: config.get("s3.screenshotsBucket"),
-    Key: args.key,
-    Expires: UPLOAD_EXPIRES_IN_SECONDS,
-    Fields: {
-      "Content-Type": args.contentType,
-      "x-amz-checksum-sha256": toS3ChecksumSha256(args.hash),
-    },
-    Conditions: [
-      ["content-length-range", 1, args.maxBytes],
-      ["eq", "$Content-Type", args.contentType],
-    ],
-  });
-  return { url, fields };
 }
 
 /**

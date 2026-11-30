@@ -1,5 +1,4 @@
 import { SnapshotContentTypeSchema } from "@argos/schemas/content-type";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
@@ -12,7 +11,8 @@ import { Build } from "@/database/models/Build";
 import { Project } from "@/database/models/Project";
 import { getUnknownFileKeys } from "@/database/services/file";
 import logger from "@/logger";
-import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
+import { signChecksumPost } from "@/storage/checksum-post";
+import { getS3Client } from "@/storage/s3";
 import { getSignedObjectUrl } from "@/storage/signed-url";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
@@ -336,14 +336,10 @@ async function getLegacyUploads(keys: string[]): Promise<LegacyUpload[]> {
 /**
  * Get secure presigned POST policies for unknown file keys.
  *
- * Each policy is signed with conditions enforced by S3 on upload:
- *   - `content-length-range`: the body size must be within
- *     `[1, MAX_UPLOAD_FILE_BYTES]`.
- *   - `eq $Content-Type <contentType>`: the client must upload with exactly the
- *     content type declared at `createBuild` time.
- *   - `x-amz-checksum-sha256`: the body must hash to the key. Keys are shared
- *     by every project, so without it the first project to upload a key would
- *     decide the bytes behind everyone else's screenshot with that key.
+ * A key is the SHA-256 of its bytes, and S3 refuses a body that doesn't hash
+ * to it. Keys are shared by every project, so without that check the first
+ * project to upload a key would decide the bytes behind everyone else's
+ * screenshot with that key.
  */
 async function getSecureUploads(
   items: {
@@ -359,18 +355,14 @@ async function getSecureUploads(
   const screenshotsBucket = config.get("s3.screenshotsBucket");
   return Promise.all(
     unknownItems.map(async (item) => {
-      const { url, fields } = await createPresignedPost(s3, {
+      const { url, fields } = await signChecksumPost({
+        s3,
         Bucket: screenshotsBucket,
         Key: item.key,
-        Expires: 1800, // 30 minutes
-        Fields: {
-          "Content-Type": item.contentType,
-          "x-amz-checksum-sha256": toS3ChecksumSha256(item.key),
-        },
-        Conditions: [
-          ["content-length-range", 1, MAX_UPLOAD_FILE_BYTES],
-          ["eq", "$Content-Type", item.contentType],
-        ],
+        sha256: item.key,
+        contentType: item.contentType,
+        minBytes: 1,
+        maxBytes: MAX_UPLOAD_FILE_BYTES,
       });
       return { key: item.key, postUrl: url, fields };
     }),
