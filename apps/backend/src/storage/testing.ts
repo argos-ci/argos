@@ -1,4 +1,35 @@
+import { createHash, randomBytes } from "node:crypto";
 import { expect } from "vitest";
+
+/**
+ * Bytes no earlier run has uploaded, and their SHA-256. Buckets outlive the
+ * database, and a hash whose object is already there would pass without this
+ * run's upload.
+ */
+export function createUniqueFile(): { bytes: Buffer; hash: string } {
+  const bytes = randomBytes(64);
+  return { bytes, hash: createHash("sha256").update(bytes).digest("hex") };
+}
+
+/**
+ * Upload a file to a presigned PUT URL, expecting S3 to accept it.
+ */
+export async function uploadFileWithPutUrl(
+  url: string,
+  file: Buffer,
+  contentType: string,
+): Promise<void> {
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: new Uint8Array(file),
+  });
+  // S3 gives the reason for a rejection in the body.
+  expect({ status: response.status, body: await response.text() }).toEqual({
+    status: 200,
+    body: "",
+  });
+}
 
 /** A presigned POST target, as `createBuild` returns it. */
 export type PostUploadTarget = {

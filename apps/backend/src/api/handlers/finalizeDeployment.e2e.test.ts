@@ -5,7 +5,6 @@ import z from "zod";
 import { DeploymentAlias, ProjectDomain } from "@/database/models";
 import type { Deployment, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
-import { isolateDeploymentIds } from "@/deployment/testing";
 
 import { createTestHandlerApp } from "../test-util";
 import { finalizeDeployment } from "./finalizeDeployment";
@@ -43,7 +42,6 @@ const test = base.extend<{
 }>({
   project: async ({}, use) => {
     await setupDatabase();
-    await isolateDeploymentIds();
     const account = await factory.TeamAccount.create({
       slug: "awesome-team",
     });

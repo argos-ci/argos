@@ -108,27 +108,28 @@ export async function insertScreenshotFiles(
   const rowByKey = new Map(rows.map((row) => [row.key, row]));
 
   const unknownKeys = new Set(await getUnknownFileKeys([...rowByKey.keys()]));
+  const newRows = [...rowByKey.values()].filter((row) =>
+    unknownKeys.has(row.key),
+  );
 
-  if (unknownKeys.size === 0) {
+  if (newRows.length === 0) {
     return;
   }
 
-  const missingKey = await findMissingObject({
+  const missingRow = await findMissingObject({
     s3: getS3Client(),
     Bucket: config.get("s3.screenshotsBucket"),
-    keys: [...unknownKeys],
+    items: newRows,
+    getKey: (row) => row.key,
   });
-  if (missingKey) {
+  if (missingRow) {
     throw boom(
       400,
-      `No file was uploaded for key ${missingKey}. Upload it before updating the build.`,
+      `No file was uploaded for key ${missingRow.key}. Upload it before updating the build.`,
     );
   }
 
-  await File.query()
-    .insert([...rowByKey.values()].filter((row) => unknownKeys.has(row.key)))
-    .onConflict("key")
-    .ignore();
+  await File.query().insert(newRows).onConflict("key").ignore();
 }
 
 type InsertScreenshotsParams = {

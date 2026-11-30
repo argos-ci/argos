@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { test as base, beforeAll, expect } from "vitest";
@@ -6,7 +5,7 @@ import z from "zod";
 
 import type { Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
-import { isolateDeploymentIds } from "@/deployment/testing";
+import { createUniqueFile, uploadFileWithPutUrl } from "@/storage/testing";
 
 import { createTestHandlerApp } from "../test-util";
 import { createDeployment } from "./createDeployment";
@@ -14,18 +13,9 @@ import { finalizeDeployment } from "./finalizeDeployment";
 
 const app = createTestHandlerApp(createDeployment, finalizeDeployment);
 
-type UniqueFile = { bytes: Buffer; hash: string };
-
-/**
- * Content no earlier run has uploaded. The bucket outlives the database, and a
- * hash whose object is already there would pass without this run's upload.
- */
-function createUniqueFile(): UniqueFile {
-  const bytes = randomBytes(64);
-  return { bytes, hash: createHash("sha256").update(bytes).digest("hex") };
-}
-
-async function createDeploymentWith(file: UniqueFile): Promise<{
+async function createDeploymentWith(
+  file: ReturnType<typeof createUniqueFile>,
+): Promise<{
   deploymentId: string;
   uploadFiles: { path: string; hash: string; uploadUrl: string }[];
 }> {
@@ -58,7 +48,6 @@ const test = base.extend<{ project: Project }>({
   project: [
     async ({}, use) => {
       await setupDatabase();
-      await isolateDeploymentIds();
       const account = await factory.TeamAccount.create();
       const project = await factory.Project.create({ accountId: account.id });
       await factory.createProjectToken({
@@ -93,16 +82,7 @@ test("registers content only once it is in the bucket", async () => {
 
   const [upload] = first.uploadFiles;
   invariant(upload, "new content gets an upload URL");
-  const response = await fetch(upload.uploadUrl, {
-    method: "PUT",
-    headers: { "Content-Type": "text/html" },
-    body: new Uint8Array(file.bytes),
-  });
-  // S3 gives the reason for a rejection in the body.
-  expect({ status: response.status, body: await response.text() }).toEqual({
-    status: 200,
-    body: "",
-  });
+  await uploadFileWithPutUrl(upload.uploadUrl, file.bytes, "text/html");
   await finalize(first.deploymentId).expect(200);
 
   const third = await createDeploymentWith(file);
