@@ -13,7 +13,10 @@ import {
   removeAccountAvatar,
   setAccountAvatarFromUpload,
 } from "@/account/custom-avatar";
-import { teamAvatarJob } from "@/account/domain-avatar";
+import {
+  checkIsDomainAvatarPending,
+  teamAvatarJob,
+} from "@/account/domain-avatar";
 import { startSession } from "@/auth/login";
 import { getAuthMethodForTeam, type AuthViewer } from "@/auth/payload";
 import {
@@ -158,6 +161,8 @@ export const typeDefs = gql`
     email domain, rather than inferred from GitHub or drawn from its initial.
     """
     hasCustomAvatar: Boolean!
+    "Whether the icon Argos looks up from the creator's email domain may still arrive"
+    avatarPending: Boolean!
     hasForcedPlan: Boolean!
     gitlabAccessToken: String
     gitlabBaseUrl: String
@@ -697,6 +702,7 @@ export const resolvers: IResolvers = {
   Team: {
     ...commonAccountResolvers,
     hasCustomAvatar: (account) => account.avatarKey !== null,
+    avatarPending: (account) => checkIsDomainAvatarPending(account),
     me: async (account, _args, ctx) => {
       invariant(account.teamId, "not a team account");
 

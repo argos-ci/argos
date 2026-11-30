@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { useSuspenseQuery } from "@apollo/client/react";
+import { useSubscription, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { Outlet, useOutletContext, useParams } from "react-router";
 
@@ -22,7 +22,26 @@ const AccountQuery = graphql(`
       avatar {
         ...AccountAvatarFragment
       }
+      ... on Team {
+        avatarPending
+      }
       ...PaymentBanner_Account
+    }
+  }
+`);
+
+const AccountChangedSubscription = graphql(`
+  subscription Account_accountChanged($accountId: ID!) {
+    accountChanged(accountId: $accountId) {
+      account {
+        id
+        avatar {
+          ...AccountAvatarFragment
+        }
+        ... on Team {
+          avatarPending
+        }
+      }
     }
   }
 `);
@@ -37,7 +56,20 @@ export const useAccountContext = () => {
   return useOutletContext<OutletContext>();
 };
 
+/**
+ * A new team's icon is set by a job that can finish after the page has loaded.
+ * The subscription writes the avatar into the cache, which every avatar reads
+ * from, and ends once the server no longer expects one.
+ */
+function usePendingAvatar(account: Account) {
+  useSubscription(AccountChangedSubscription, {
+    variables: { accountId: account.id },
+    skip: !(account.__typename === "Team" && account.avatarPending),
+  });
+}
+
 function AccountTabs({ account }: { account: Account }) {
+  usePendingAvatar(account);
   return (
     <TabsLink className="flex min-h-0 flex-1 flex-col">
       <TabLinkList
