@@ -13,7 +13,7 @@ exports[`diff E2E > generates images with big diff 1`] = `
 {
   "contentType": "image/png",
   "height": 4469,
-  "score": 0.8096,
+  "score": 0.8096180353546655,
   "width": 1000,
 }
 `;
@@ -40,7 +40,7 @@ exports[`diff E2E > works with large size image 1`] = `
 {
   "contentType": "image/png",
   "height": 13358,
-  "score": 0.2332,
+  "score": 0.23321946066443747,
   "width": 900,
 }
 `;
