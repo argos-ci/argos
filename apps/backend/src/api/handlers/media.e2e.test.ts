@@ -1,13 +1,6 @@
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
-import {
-  test as base,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  vi,
-} from "vitest";
+import { test as base, beforeAll, describe, expect, vi } from "vitest";
 import z from "zod";
 
 import {
@@ -51,12 +44,8 @@ const PROJECT_PATH = "acme/awesome-project";
 
 // The signing and delete paths talk to S3. Nothing here is testing AWS — the
 // shared-key logic behind `deleteUnreferencedMediaObjects` has its own test.
-const headMediaObject = vi.hoisted(() =>
-  vi.fn<() => Promise<unknown>>(async () => null),
-);
-
 vi.mock("@/media/object", () => ({
-  headMediaObject,
+  headMediaObject: vi.fn(async () => null),
   deleteUnreferencedMediaObjects: vi.fn(async () => undefined),
   deleteUnreferencedMediaDiffObjects: vi.fn(async () => undefined),
   getMediaDiffObjects: vi.fn(async () => ({
@@ -156,10 +145,6 @@ beforeAll(async () => {
   await setupDatabase();
 });
 
-beforeEach(() => {
-  headMediaObject.mockClear();
-});
-
 describe("createMedia", () => {
   test("registers a media and returns a signed upload target", async ({
     projectToken,
@@ -197,31 +182,6 @@ describe("createMedia", () => {
     // Media is project-scoped, and a project token identifies its own project.
     const media = await Media.query().findById(res.body.media.id);
     expect(media?.projectId).toBe(project.id);
-  });
-
-  test("returns an uploaded version without calling S3", async ({
-    projectToken,
-    project,
-  }) => {
-    await factory.createMediaWithVersion({
-      media: { projectId: project.id, name: "early.png" },
-      version: { key: `media/${project.id}/${HASH}.png` },
-    });
-
-    const res = await request(app)
-      .post("/media")
-      .set("Authorization", `Bearer ${projectToken}`)
-      .send({
-        name: "early.png",
-        contentType: "image/png",
-        size: 2048,
-        hash: HASH,
-      })
-      .expect(201);
-
-    expect(res.body.upload).toBeNull();
-    expect(res.body.media.status).toBe("ready");
-    expect(headMediaObject).not.toHaveBeenCalled();
   });
 
   test("rejects a content type that is not an accepted media type", async ({

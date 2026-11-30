@@ -132,7 +132,7 @@ export async function createMedia(
   // any earlier one, are already in the bucket. Re-running the same command
   // costs one HEAD instead of re-transferring a 500 MB video. Only a stored
   // SHA-256 proves the object is the content the key names.
-  const existingObject = await headMediaObject(key);
+  const existingObject = await headMediaObject(key, { checksum: true });
   if (existingObject?.checksumSha256 === sha256HexToBase64(params.hash)) {
     return {
       media,

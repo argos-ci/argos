@@ -3,7 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import sharp from "sharp";
 import request from "supertest";
-import { test as base, beforeAll, expect } from "vitest";
+import { test as base, beforeAll, expect, vi } from "vitest";
 import z from "zod";
 
 import config from "@/config";
@@ -129,6 +129,13 @@ test("reuses bytes already uploaded under the same key", async ({ token }) => {
   // without it nothing proves the bytes can be reused.
   const second = await createMedia(token, { name: "second.png", ...png });
   expect(second).toMatchObject({ upload: null, media: { status: "ready" } });
+
+  // Re-running an unchanged upload is answered from the database alone.
+  const send = vi.spyOn(getS3Client(), "send");
+  const again = await createMedia(token, { name: "second.png", ...png });
+  expect(again.upload).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  send.mockRestore();
 });
 
 test("asks for a new upload over an object stored without a checksum", async ({

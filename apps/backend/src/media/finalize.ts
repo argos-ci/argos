@@ -47,7 +47,7 @@ export async function finalizeMedia(
     return version;
   }
 
-  const head = await headMediaObject(version.key);
+  const head = await headMediaObject(version.key, { checksum: true });
 
   if (!head) {
     throw boom(
@@ -59,12 +59,11 @@ export async function finalizeMedia(
   // Only an upload through the signed policy stores a SHA-256, and S3 refuses
   // one that does not match the key. What fails here is an older object without
   // a checksum, which other versions may still serve, so it is left in place.
-  if (
-    head.checksumSha256 !== sha256HexToBase64(getMediaHashFromKey(version.key))
-  ) {
+  const hash = getMediaHashFromKey(version.key);
+  if (!hash || head.checksumSha256 !== sha256HexToBase64(hash)) {
     throw boom(
       400,
-      "Argos can't verify this file against its SHA-256. Upload it again.",
+      "Argos can't verify this file against its SHA-256. Create the media again and upload the file to the new URL.",
     );
   }
 
