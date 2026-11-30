@@ -1,6 +1,6 @@
 import type { JSONSchema } from "objection";
 
-import { AutomatedActionJSONSchema } from "@/automation/actions";
+import { AutomatedActionJSONSchema } from "@/automation/actions/schema";
 
 import { Model } from "../util/model";
 import { jobModelSchema, JobStatus, timestampsSchema } from "../util/schemas";
