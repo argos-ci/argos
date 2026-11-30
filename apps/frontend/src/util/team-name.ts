@@ -1,6 +1,8 @@
 import { TeamNameSchema } from "@argos/schemas/account";
 import { invariant } from "@argos/util/invariant";
 
+import { capitalize } from "./string";
+
 /**
  * A `validate` rule for a team name field, refusing what the API refuses.
  */
@@ -54,10 +56,6 @@ export function getTeamNameFromDomain(domain: string): string | null {
   if (!label || label.startsWith("xn--")) {
     return null;
   }
-  const name = label
-    .split("-")
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+  const name = label.split("-").filter(Boolean).map(capitalize).join(" ");
   return TeamNameSchema.safeParse(name).success ? name : null;
 }

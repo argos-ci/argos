@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { Suspense, useEffect, useEffectEvent, useState } from "react";
 import { useSuspenseQuery } from "@apollo/client/react";
 import { TeamNameSchema } from "@argos/schemas/account";
 import { Helmet } from "react-helmet";
@@ -116,7 +116,11 @@ export function Component() {
                 </PageHeaderContent>
               </PageHeader>
               <div className="max-w-2xl">
-                <TeamNewForm defaultTeamName={name} />
+                {/* Its own boundary, so the header paints while the form
+                    waits for the domain it suggests a name from. */}
+                <Suspense fallback={<PageLoader />}>
+                  <TeamNewForm defaultTeamName={name} />
+                </Suspense>
               </div>
             </PageContainer>
           );

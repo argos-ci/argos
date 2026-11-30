@@ -1,10 +1,9 @@
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
-import { ACCOUNT_NAME_MAX_LENGTH } from "@argos/schemas/account";
 import { invariant } from "@argos/util/invariant";
 import { SubmitHandler, useForm } from "react-hook-form";
 
+import { useAssertAuthAccount } from "@/containers/Auth";
 import { graphql } from "@/gql";
-import type { TeamNewForm_MeQuery } from "@/gql/graphql";
 import { Form } from "@/ui/Form";
 import { FormCheckbox } from "@/ui/FormCheckbox";
 import { FormRootError } from "@/ui/FormRootError";
@@ -32,10 +31,6 @@ const MeQuery = graphql(`
       stripeCustomerId
       hasSubscribedToTrial
       eligibleAutoJoinDomain
-      teams {
-        id
-        name
-      }
     }
   }
 `);
@@ -64,18 +59,16 @@ export function useCreateTeamAndRedirect() {
  * The name of the company behind the user's email domain, unless one of their
  * teams already has it: a second team is rarely the company itself.
  */
-function getSuggestedTeamName(
-  me: NonNullable<TeamNewForm_MeQuery["me"]>,
-): string | null {
-  if (!me.eligibleAutoJoinDomain) {
-    return null;
-  }
-  const name = getTeamNameFromDomain(me.eligibleAutoJoinDomain);
+function getSuggestedTeamName(input: {
+  domain: string | null;
+  teams: { name: string | null }[];
+}): string | null {
+  const name = input.domain ? getTeamNameFromDomain(input.domain) : null;
   if (!name) {
     return null;
   }
   const lowerName = name.toLowerCase();
-  const isTaken = me.teams.some(
+  const isTaken = input.teams.some(
     (team) => team.name?.toLowerCase() === lowerName,
   );
   return isTaken ? null : name;
@@ -87,13 +80,20 @@ export function TeamNewForm(props: {
   cancelUrl?: (team: { id: string; slug: string }) => string;
 }) {
   const createTeamAndRedirect = useCreateTeamAndRedirect();
+  const authAccount = useAssertAuthAccount();
 
   const { data } = useSuspenseQuery(MeQuery);
   const { me } = data;
   invariant(me, "Expected a user");
   const form = useForm<Inputs>({
     defaultValues: {
-      name: props.defaultTeamName ?? getSuggestedTeamName(me) ?? "",
+      name:
+        props.defaultTeamName ??
+        getSuggestedTeamName({
+          domain: me.eligibleAutoJoinDomain,
+          teams: authAccount.teams,
+        }) ??
+        "",
       // Opt-in: opening a team to a whole email domain should be a decision,
       // not a default someone clicks past.
       enableDomainAutoJoin: false,
@@ -112,14 +112,7 @@ export function TeamNewForm(props: {
     <Form form={form} onSubmit={onSubmit}>
       <FormTextInput
         control={form.control}
-        {...form.register("name", {
-          required: "Team name is required",
-          maxLength: {
-            value: ACCOUNT_NAME_MAX_LENGTH,
-            message: `Team name must be ${ACCOUNT_NAME_MAX_LENGTH} characters or less`,
-          },
-          validate: validateTeamName,
-        })}
+        {...form.register("name", { validate: validateTeamName })}
         label="Team Name"
         autoFocus
         autoComplete="off"

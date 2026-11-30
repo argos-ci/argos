@@ -278,10 +278,7 @@ export function parseTeamName(name: string): string {
   return parseName(TeamNameSchema, name);
 }
 
-function parseName(
-  schema: typeof AccountNameSchema | typeof TeamNameSchema,
-  name: string,
-): string {
+function parseName(schema: typeof AccountNameSchema, name: string): string {
   const parsed = schema.safeParse(name);
   if (!parsed.success) {
     throw boom(400, parsed.error.issues[0]?.message ?? "Invalid name.", {

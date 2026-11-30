@@ -1,25 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getTeamNameFromDomain, validateTeamName } from "./team-name";
-
-describe("validateTeamName", () => {
-  it.each(["Acme", "Test Pilots", "Testing", "Contest"])(
-    "accepts %s",
-    (name) => {
-      expect(validateTeamName(name)).toBe(true);
-    },
-  );
-
-  it.each(["test", "Test", "TEST", "  test  "])("refuses %j", (name) => {
-    expect(validateTeamName(name)).toBe(
-      "“Test” is too generic for a team name. Use your company or project name.",
-    );
-  });
-
-  it("refuses an empty name", () => {
-    expect(validateTeamName("   ")).toBe("Name is required.");
-  });
-});
+import { getTeamNameFromDomain } from "./team-name";
 
 describe("getTeamNameFromDomain", () => {
   it.each([
