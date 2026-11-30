@@ -38,8 +38,8 @@ export const UserCardFragment = graphql(`
  * any open card recolors its dot live — no manual cache write needed.
  */
 const UserPresenceChangedSubscription = graphql(`
-  subscription UserCard_userPresenceChanged($userId: ID!) {
-    userPresenceChanged(userId: $userId) {
+  subscription UserCard_userPresenceChanged($userAccountId: ID!) {
+    userPresenceChanged(userAccountId: $userAccountId) {
       user {
         id
         lastSeenAt
@@ -272,7 +272,7 @@ function UserCard(props: { user: UserCardData }) {
   // handler. Skipped for cards built without an id (e.g. mention resolution)
   // and for bots, which have no presence.
   useSubscription(UserPresenceChangedSubscription, {
-    variables: { userId: user.id ?? "" },
+    variables: { userAccountId: user.id ?? "" },
     skip: !user.id || user.isBot,
   });
 

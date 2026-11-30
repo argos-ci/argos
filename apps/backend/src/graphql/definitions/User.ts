@@ -222,10 +222,7 @@ export const typeDefs = gql`
 
   extend type Subscription {
     "Emitted when the given user becomes active again."
-    userPresenceChanged(
-      "The id of the User to watch."
-      userId: ID!
-    ): UserPresenceChangeEvent!
+    userPresenceChanged(userAccountId: ID!): UserPresenceChangeEvent!
   }
 
   type UserEmail {
@@ -805,10 +802,7 @@ export const resolvers: IResolvers = {
       // Authorize before opening the stream so an unpermitted subscription is
       // rejected upfront rather than after the first event.
       subscribe: async (_root, args, ctx) => {
-        const userId = await getViewablePresenceUserId(
-          args.userId,
-          ctx.auth?.user ?? null,
-        );
+        const userId = await getViewablePresenceUserId(args.userAccountId, ctx);
         return subscribeToUserPresenceChanges(userId);
       },
       resolve: async (
@@ -816,7 +810,7 @@ export const resolvers: IResolvers = {
         args: ISubscriptionUserPresenceChangedArgs,
         ctx: Context,
       ) => {
-        const { account, userId } = await getUserAccount(args.userId);
+        const { account, userId } = await getUserAccount(args.userAccountId);
         clearVisiblePresence(ctx, userId);
         return { user: account };
       },
