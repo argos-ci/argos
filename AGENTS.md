@@ -366,18 +366,25 @@ has to earn its place by protecting something the project actually depends on.
 
 - Tests live next to the code. `*.e2e.test.ts` requires Redis/Postgres,
   `*.test.ts` otherwise.
-- `pnpm test:unit` (no infra) / `pnpm test:integration` (Postgres + Redis).
+- `pnpm test:unit` (no infra) / `pnpm test:integration` (Postgres, Redis,
+  RabbitMQ and DynamoDB Local from `docker compose up -d`, plus AWS credentials
+  for S3).
 - Use `apps/backend/src/database/testing/factory.ts` for fixtures, and
   `test.extend` (prefer one per file, creating models inside fixtures).
 - Keep fixtures small, reusable, independent, and split by concern so tests run
   in parallel. Avoid large shared setups.
 - Test API endpoints with `createTestHandlerApp` + `supertest`.
 - `test:integration` runs in parallel, and every test truncates the whole
-  database, so each worker owns a `test_<workerId>` database, a Redis database
-  and a queue prefix — set up by `vitest/vitest.e2e.global-setup.mts` (see
+  database, so each worker owns a `test_<workerId>` database, a Redis database,
+  a queue prefix and `test_<workerId>_*` DynamoDB tables — set up by
+  `vitest/vitest.e2e.global-setup.mts` (see
   `apps/backend/src/database/testing/workers.ts`). Nothing to create by hand:
   worker databases are built from `db/structure.sql` and rebuilt whenever it
-  changes. The `test` database is left alone, it belongs to Playwright.
+  changes, and DynamoDB tables are recreated empty on every run from
+  `DYNAMODB_TABLES`, so a table added in `infra/` goes there too. S3 stays on
+  the development bucket: tests rely on it enforcing upload checksums, which
+  LocalStack does not. The `test` database is left alone, it belongs to
+  Playwright.
 - Integration workers are reused across test files, so a file runs with the
   modules the previous one loaded. `vitest/vitest.e2e.config.mts` isolates the
   files that leave state behind, found by matching their source. A test that

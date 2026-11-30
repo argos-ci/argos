@@ -7,6 +7,10 @@
     "wildcardDomains": ["localhost"]
   },
   "logLevel": "silent",
+  "dynamodb": {
+    "endpoint": "http://localhost:8000",
+    "stage": "test"
+  },
   "s3": {
     "screenshotsBucket": "argos-ci-test",
     "publicImageBaseUrl": "https://files.argos-ci.com/test/"
