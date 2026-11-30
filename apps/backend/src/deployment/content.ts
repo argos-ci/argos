@@ -1,9 +1,5 @@
 import { invariant } from "@argos/util/invariant";
-import {
-  CopyObjectCommand,
-  HeadObjectCommand,
-  PutObjectCommand,
-} from "@aws-sdk/client-s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { BatchGetCommand, BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import pRetry from "p-retry";
@@ -11,17 +7,17 @@ import pRetry from "p-retry";
 import config from "@/config";
 import type { Deployment } from "@/database/models/Deployment";
 import logger from "@/logger";
-import { nullIfMissing } from "@/storage/checkIfExists";
 import {
   signChecksumPost,
   UPLOAD_EXPIRES_IN_SECONDS,
 } from "@/storage/checksum-post";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
 import {
-  getS3Client,
-  S3_CLIENT_MAX_SOCKETS,
-  toS3ChecksumSha256,
-} from "@/storage/s3";
+  ensureObjectSha256,
+  getObjectSha256,
+  type S3Object,
+} from "@/storage/object-sha256";
+import { getS3Client, S3_CLIENT_MAX_SOCKETS } from "@/storage/s3";
 import { chunk } from "@/util/chunk";
 import { boom } from "@/util/error";
 import { findFirst } from "@/util/find-first";
@@ -52,6 +48,10 @@ function getDeploymentsS3() {
     s3: getS3Client("us-east-1"),
     Bucket: config.get("deployments.bucketName"),
   };
+}
+
+function getDeploymentObject(Key: string): S3Object {
+  return { ...getDeploymentsS3(), Key };
 }
 
 const MEGABYTE = 1024 * 1024;
@@ -119,70 +119,10 @@ export async function signDeploymentContentUpload(input: {
 }
 
 /** The SHA-256 S3 stored with the content of `hash`, if it holds any. */
-export async function getDeploymentContentSha256(
+export function getDeploymentContentSha256(
   hash: string,
 ): Promise<string | null> {
-  const { s3, Bucket } = getDeploymentsS3();
-  const head = await nullIfMissing(
-    s3.send(
-      new HeadObjectCommand({
-        Bucket,
-        Key: getDeploymentContentKey(hash),
-        // Without this S3 omits stored checksums from HEAD responses.
-        ChecksumMode: "ENABLED",
-      }),
-    ),
-  );
-  return head?.ChecksumSHA256 ?? null;
-}
-
-/**
- * Make sure the content key of `hash` holds bytes that hash to it.
- *
- * S3 checks a POST upload on the way in and keeps its SHA-256. A PUT upload
- * sits in the deployment's upload key without one: S3 computes it while
- * copying the upload to a key no URL is signed for, and only that copy is
- * published, so a client writing to its upload key in between changes nothing.
- */
-async function ensureDeploymentContent(input: {
-  deploymentId: string;
-  hash: string;
-}): Promise<"stored" | "published" | "missing" | "mismatch"> {
-  const { deploymentId, hash } = input;
-  const { s3, Bucket } = getDeploymentsS3();
-  const checksum = toS3ChecksumSha256(hash);
-
-  if ((await getDeploymentContentSha256(hash)) === checksum) {
-    return "stored";
-  }
-
-  const checkedKey = getDeploymentCheckedUploadKey(deploymentId, hash);
-  const checked = await nullIfMissing(
-    s3.send(
-      new CopyObjectCommand({
-        Bucket,
-        Key: checkedKey,
-        CopySource: `${Bucket}/${getDeploymentUploadKey(deploymentId, hash)}`,
-        ChecksumAlgorithm: "SHA256",
-      }),
-    ),
-  );
-  if (!checked) {
-    return "missing";
-  }
-  if (checked.CopyObjectResult?.ChecksumSHA256 !== checksum) {
-    return "mismatch";
-  }
-
-  await s3.send(
-    new CopyObjectCommand({
-      Bucket,
-      Key: getDeploymentContentKey(hash),
-      CopySource: `${Bucket}/${checkedKey}`,
-      ChecksumAlgorithm: "SHA256",
-    }),
-  );
-  return "published";
+  return getObjectSha256(getDeploymentObject(getDeploymentContentKey(hash)));
 }
 
 /**
@@ -274,10 +214,17 @@ export async function registerDeploymentContent(input: {
   const error = await findFirst(
     unregistered,
     async (file) => {
+      const hash = file.content_hash;
       switch (
-        await ensureDeploymentContent({
-          deploymentId: deployment.id,
-          hash: file.content_hash,
+        await ensureObjectSha256({
+          sha256: hash,
+          target: getDeploymentObject(getDeploymentContentKey(hash)),
+          upload: getDeploymentObject(
+            getDeploymentUploadKey(deployment.id, hash),
+          ),
+          checked: getDeploymentObject(
+            getDeploymentCheckedUploadKey(deployment.id, hash),
+          ),
         })
       ) {
         case "stored":
