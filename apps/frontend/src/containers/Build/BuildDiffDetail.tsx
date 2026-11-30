@@ -89,6 +89,11 @@ import { useZoomTransform, ZoomPane } from "./Zoomer";
 const _BuildFragment = graphql(`
   fragment BuildDiffDetail_Build on Build {
     id
+    number
+    project {
+      id
+      name
+    }
     stats {
       total
     }
@@ -670,12 +675,17 @@ function ScreenshotContainer(props: {
   );
 }
 
+/** Prefix of downloaded screenshot file names, e.g. "my-project - Build #12". */
+function getFileNamePrefix(build: BuildFragmentDocument) {
+  return `${build.project.name} - Build #${build.number}`;
+}
+
 function BaseScreenshotActionsMenu({
   diff,
-  buildId,
+  fileNamePrefix,
 }: {
   diff: BuildDiffDetailDocument;
-  buildId: string;
+  fileNamePrefix: string;
 }) {
   const { baseScreenshot } = diff;
   invariant(baseScreenshot);
@@ -693,7 +703,7 @@ function BaseScreenshotActionsMenu({
             fetchBlob(baseScreenshot.originalUrl).then((blob) => {
               downloadBlob(
                 blob,
-                `Build #${buildId} - ${diff.name} - baseline.png`,
+                `${fileNamePrefix} - ${diff.name} - baseline.png`,
               );
             }),
           );
@@ -717,10 +727,10 @@ function extractDimensions(dimensions: {
 
 function BaseScreenshot({
   diff,
-  buildId,
+  fileNamePrefix,
 }: {
   diff: BuildDiffDetailDocument;
-  buildId: string;
+  fileNamePrefix: string;
 }) {
   const contained = useAtomValue(buildDiffFitContainedAtom);
   switch (diff.status) {
@@ -790,7 +800,10 @@ function BaseScreenshot({
           <ZoomPane
             dimensions={dimensions}
             controls={
-              <BaseScreenshotActionsMenu diff={diff} buildId={buildId} />
+              <BaseScreenshotActionsMenu
+                diff={diff}
+                fileNamePrefix={fileNamePrefix}
+              />
             }
           >
             <ScreenshotContainer dimensions={dimensions} contained={contained}>
@@ -813,7 +826,9 @@ function BaseScreenshot({
     }
     case ScreenshotDiffStatus.Ignored:
     case ScreenshotDiffStatus.Changed: {
-      return <BaseScreenshotChanged diff={diff} buildId={buildId} />;
+      return (
+        <BaseScreenshotChanged diff={diff} fileNamePrefix={fileNamePrefix} />
+      );
     }
     case ScreenshotDiffStatus.Pending: {
       return null;
@@ -825,9 +840,9 @@ function BaseScreenshot({
 
 function BaseScreenshotChanged(props: {
   diff: BuildDiffDetailDocument;
-  buildId: string;
+  fileNamePrefix: string;
 }) {
-  const { diff, buildId } = props;
+  const { diff, fileNamePrefix } = props;
   const contained = useAtomValue(buildDiffFitContainedAtom);
   const dimensions = useMemo(() => extractDimensions(diff), [diff]);
   const { layoutShift } = diff;
@@ -836,7 +851,12 @@ function BaseScreenshotChanged(props: {
   return (
     <ZoomPane
       dimensions={dimensions}
-      controls={<BaseScreenshotActionsMenu diff={diff} buildId={buildId} />}
+      controls={
+        <BaseScreenshotActionsMenu
+          diff={diff}
+          fileNamePrefix={fileNamePrefix}
+        />
+      }
       overlay={
         dimensions && layoutShift
           ? (paneSize) => (
@@ -869,15 +889,15 @@ function BaseScreenshotChanged(props: {
 
 function CompareScreenshotActionsMenu({
   diff,
-  buildId,
+  fileNamePrefix,
 }: {
   diff: BuildDiffDetailDocument;
-  buildId: string;
+  fileNamePrefix: string;
 }) {
   const overlayColor = useAtomValue(overlayColorAtom);
   const overlayOpacity = useAtomValue(overlayOpacityAtom);
   const getName = (identifier: string) => {
-    return `Build #${buildId} - ${diff.name} - ${identifier}.png`;
+    return `${fileNamePrefix} - ${diff.name} - ${identifier}.png`;
   };
 
   const { url: diffUrl, compareScreenshot } = diff;
@@ -953,7 +973,7 @@ function CompareScreenshot(props: {
   blendMode?: BlendViewMode | null;
 }) {
   const { diff, build, blendMode = null } = props;
-  const buildId = build.id;
+  const fileNamePrefix = getFileNamePrefix(build);
   const visible = useAtomValue(overlayVisibleAtom);
   const contained = useAtomValue(buildDiffFitContainedAtom);
   switch (diff.status) {
@@ -966,7 +986,10 @@ function CompareScreenshot(props: {
           <ZoomPane
             dimensions={dimensions}
             controls={
-              <CompareScreenshotActionsMenu diff={diff} buildId={buildId} />
+              <CompareScreenshotActionsMenu
+                diff={diff}
+                fileNamePrefix={fileNamePrefix}
+              />
             }
             overlay={
               dimensions
@@ -1007,7 +1030,10 @@ function CompareScreenshot(props: {
         <ZoomPane
           dimensions={dimensions}
           controls={
-            <CompareScreenshotActionsMenu diff={diff} buildId={buildId} />
+            <CompareScreenshotActionsMenu
+              diff={diff}
+              fileNamePrefix={fileNamePrefix}
+            />
           }
         >
           <ScreenshotContainer dimensions={dimensions} contained={contained}>
@@ -1027,7 +1053,10 @@ function CompareScreenshot(props: {
         <ZoomPane
           dimensions={dimensions}
           controls={
-            <CompareScreenshotActionsMenu diff={diff} buildId={buildId} />
+            <CompareScreenshotActionsMenu
+              diff={diff}
+              fileNamePrefix={fileNamePrefix}
+            />
           }
         >
           <ScreenshotContainer dimensions={dimensions} contained={contained}>
@@ -1048,7 +1077,10 @@ function CompareScreenshot(props: {
           <ZoomPane
             dimensions={dimensions}
             controls={
-              <CompareScreenshotActionsMenu diff={diff} buildId={buildId} />
+              <CompareScreenshotActionsMenu
+                diff={diff}
+                fileNamePrefix={fileNamePrefix}
+              />
             }
           >
             <ScreenshotContainer dimensions={dimensions} contained={contained}>
@@ -1124,7 +1156,7 @@ function CompareScreenshotChanged(props: {
   blendMode: BlendViewMode | null;
 }) {
   const { diff, build, diffVisible, contained, blendMode } = props;
-  const buildId = build.id;
+  const fileNamePrefix = getFileNamePrefix(build);
   const onionOpacity = useAtomValue(onionOpacityAtom);
   const swipePosition = useAtomValue(swipePositionAtom);
   const { url } = diff;
@@ -1152,7 +1184,10 @@ function CompareScreenshotChanged(props: {
           ref={paneRef}
           dimensions={dimensions}
           controls={
-            <CompareScreenshotActionsMenu diff={diff} buildId={buildId} />
+            <CompareScreenshotActionsMenu
+              diff={diff}
+              fileNamePrefix={fileNamePrefix}
+            />
           }
           overlay={
             dimensions
@@ -1501,7 +1536,10 @@ const BuildScreenshots = memo(
           <BaselineScreenshotHeader build={build} />
           <div className="relative flex min-h-0 flex-1 justify-center">
             <ScaleProvider>
-              <BaseScreenshot diff={diff} buildId={build.id} />
+              <BaseScreenshot
+                diff={diff}
+                fileNamePrefix={getFileNamePrefix(build)}
+              />
             </ScaleProvider>
           </div>
         </div>
