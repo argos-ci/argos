@@ -60,7 +60,10 @@ export type CreateMediaParams = {
    */
   branch: string | null;
   contentType: string;
-  /** Size the caller says the file is, enforced by S3 on upload. */
+  /**
+   * Size the caller says the file is, checked against the plan's limit.
+   * Finalize records the size that arrived.
+   */
   sizeBytes: number;
   /** SHA-256 of the file contents, hex encoded. Makes the key content-addressed. */
   hash: string;

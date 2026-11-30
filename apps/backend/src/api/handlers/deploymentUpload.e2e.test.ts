@@ -8,13 +8,14 @@ import type { Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import {
   getDeploymentContentSha256,
-  MAX_DEPLOYMENT_FILE_BYTES,
+  MAX_DEPLOYMENT_FILE_MB,
 } from "@/deployment/content";
 import { toS3ChecksumSha256 } from "@/storage/s3";
 import {
   createUniqueFile,
   postFile,
   type PostUploadTarget,
+  putFile,
   uploadFileWithPostUrl,
   uploadFileWithPutUrl,
 } from "@/storage/testing";
@@ -116,13 +117,12 @@ test("holds each file to the size it declares, up to the limit", async () => {
 
   const refused = await postDeployment({
     hash: file.hash,
-    size: MAX_DEPLOYMENT_FILE_BYTES + 1,
+    size: MAX_DEPLOYMENT_FILE_MB * 1024 * 1024 + 1,
   }).expect(400);
   expect(refused.body.error).toBe(
     "index.html is 51 MB, over the 50 MB limit for a deployment file. Make it smaller or leave it out of the deployment.",
   );
 
-  // The client picks the hash, so only the declared size bounds the upload.
   const { uploadFiles } = await createDeploymentWith(
     file,
     file.bytes.length - 1,
@@ -134,11 +134,7 @@ test("holds each file to the size it declares, up to the limit", async () => {
   expect(posted.status).toBe(400);
   expect(await posted.text()).toContain("<Code>EntityTooLarge</Code>");
 
-  const put = await fetch(upload.uploadUrl, {
-    method: "PUT",
-    headers: { "Content-Type": "text/html" },
-    body: new Uint8Array(file.bytes),
-  });
+  const put = await putFile(upload.uploadUrl, file.bytes, "text/html");
   expect(put.status).toBe(403);
   expect(await put.text()).toContain("<Code>SignatureDoesNotMatch</Code>");
 });

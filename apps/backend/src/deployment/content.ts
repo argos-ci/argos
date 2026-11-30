@@ -12,7 +12,10 @@ import config from "@/config";
 import type { Deployment } from "@/database/models/Deployment";
 import logger from "@/logger";
 import { nullIfMissing } from "@/storage/checkIfExists";
-import { signChecksumPost } from "@/storage/checksum-post";
+import {
+  signChecksumPost,
+  UPLOAD_EXPIRES_IN_SECONDS,
+} from "@/storage/checksum-post";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
 import {
   getS3Client,
@@ -51,8 +54,21 @@ function getDeploymentsS3() {
   };
 }
 
-/** The largest file a deployment can hold. */
-export const MAX_DEPLOYMENT_FILE_BYTES = 50 * 1024 * 1024;
+const MEGABYTE = 1024 * 1024;
+export const MAX_DEPLOYMENT_FILE_MB = 50;
+const MAX_DEPLOYMENT_FILE_BYTES = MAX_DEPLOYMENT_FILE_MB * MEGABYTE;
+
+export function assertDeploymentFileSizes(
+  files: { path: string; size: number }[],
+): void {
+  const oversized = files.find((file) => file.size > MAX_DEPLOYMENT_FILE_BYTES);
+  if (oversized) {
+    throw boom(
+      400,
+      `${oversized.path} is ${Math.ceil(oversized.size / MEGABYTE)} MB, over the ${MAX_DEPLOYMENT_FILE_MB} MB limit for a deployment file. Make it smaller or leave it out of the deployment.`,
+    );
+  }
+}
 
 /**
  * Sign the uploads of a file of a deployment.
@@ -96,7 +112,7 @@ export async function signDeploymentContentUpload(input: {
         ContentType: contentType,
         ContentLength: size,
       }),
-      { expiresIn: 1800 }, // 30 minutes
+      { expiresIn: UPLOAD_EXPIRES_IN_SECONDS },
     ),
   ]);
   return { postUrl: post.url, fields: post.fields, uploadUrl };

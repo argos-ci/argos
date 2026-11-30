@@ -11,6 +11,19 @@ export function createUniqueFile(): { bytes: Buffer; hash: string } {
   return { bytes, hash: createHash("sha256").update(bytes).digest("hex") };
 }
 
+/** Put a file to a presigned PUT URL. */
+export function putFile(
+  url: string,
+  file: Buffer,
+  contentType: string,
+): Promise<Response> {
+  return fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: new Uint8Array(file),
+  });
+}
+
 /**
  * Upload a file to a presigned PUT URL, expecting S3 to accept it.
  */
@@ -19,11 +32,7 @@ export async function uploadFileWithPutUrl(
   file: Buffer,
   contentType: string,
 ): Promise<void> {
-  const response = await fetch(url, {
-    method: "PUT",
-    headers: { "Content-Type": contentType },
-    body: new Uint8Array(file),
-  });
+  const response = await putFile(url, file, contentType);
   // S3 gives the reason for a rejection in the body.
   expect({ status: response.status, body: await response.text() }).toEqual({
     status: 200,

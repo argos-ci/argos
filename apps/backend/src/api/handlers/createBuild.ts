@@ -11,7 +11,10 @@ import { Build } from "@/database/models/Build";
 import { Project } from "@/database/models/Project";
 import { getUnknownFileKeys } from "@/database/services/file";
 import logger from "@/logger";
-import { signChecksumPost } from "@/storage/checksum-post";
+import {
+  signChecksumPost,
+  UPLOAD_EXPIRES_IN_SECONDS,
+} from "@/storage/checksum-post";
 import { getS3Client } from "@/storage/s3";
 import { getSignedObjectUrl } from "@/storage/signed-url";
 import { boom } from "@/util/error";
@@ -325,7 +328,7 @@ async function getLegacyUploads(keys: string[]): Promise<LegacyUpload[]> {
         s3,
         Key: key,
         Bucket: screenshotsBucket,
-        expiresIn: 1800, // 30 minutes
+        expiresIn: UPLOAD_EXPIRES_IN_SECONDS,
         method: "PUT",
       });
       return { key, putUrl };

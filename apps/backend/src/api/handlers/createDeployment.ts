@@ -8,8 +8,9 @@ import { ZodOpenApiOperationObject } from "zod-openapi";
 import { Deployment } from "@/database/models/Deployment";
 import { pushDeploymentNotification } from "@/deployment-notification";
 import {
+  assertDeploymentFileSizes,
   getExistingHashes,
-  MAX_DEPLOYMENT_FILE_BYTES,
+  MAX_DEPLOYMENT_FILE_MB,
   signDeploymentContentUpload,
 } from "@/deployment/content";
 import { getEnvironmentFromBranch } from "@/deployment/environment";
@@ -37,9 +38,6 @@ import {
 } from "../schema/util/error";
 import { projectTokenAuth } from "../security";
 import { CreateAPIHandler } from "../util";
-
-const MEGABYTE = 1024 * 1024;
-const MAX_DEPLOYMENT_FILE_MB = MAX_DEPLOYMENT_FILE_BYTES / MEGABYTE;
 
 const FileEntrySchema = z.object({
   path: z.string().min(1),
@@ -211,14 +209,8 @@ export const createDeployment: CreateAPIHandler = ({ post }) => {
       );
     }
 
-    const oversized = files?.find(
-      (file) => file.size > MAX_DEPLOYMENT_FILE_BYTES,
-    );
-    if (oversized) {
-      throw boom(
-        400,
-        `${oversized.path} is ${Math.ceil(oversized.size / MEGABYTE)} MB, over the ${MAX_DEPLOYMENT_FILE_MB} MB limit for a deployment file. Make it smaller or leave it out of the deployment.`,
-      );
+    if (files) {
+      assertDeploymentFileSizes(files);
     }
 
     const auth = await req.ctx.auth();
