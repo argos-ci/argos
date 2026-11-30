@@ -94,24 +94,19 @@ export async function getExistingHashes(
 export async function registerDeploymentContent(
   files: { content_hash: string; content_type: string; path: string }[],
 ) {
-  const contentTypes = new Map(
-    files.map((file) => [file.content_hash, file.content_type]),
-  );
-  const registered = await getExistingHashes(new Set(contentTypes.keys()));
-  const unregistered = Array.from(contentTypes.keys()).filter(
-    (hash) => !registered.has(hash),
+  const fileByHash = new Map(files.map((file) => [file.content_hash, file]));
+  const registered = await getExistingHashes(new Set(fileByHash.keys()));
+  const unregistered = [...fileByHash.values()].filter(
+    (file) => !registered.has(file.content_hash),
   );
 
-  const missingKey = await findMissingObject({
+  const missingFile = await findMissingObject({
     s3: getS3Client("us-east-1"),
     Bucket: config.get("deployments.bucketName"),
-    keys: unregistered.map(getDeploymentContentKey),
+    items: unregistered,
+    getKey: (file) => getDeploymentContentKey(file.content_hash),
   });
-  if (missingKey) {
-    const missingFile = files.find(
-      (file) => getDeploymentContentKey(file.content_hash) === missingKey,
-    );
-    invariant(missingFile, "A missing key comes from a file");
+  if (missingFile) {
     throw boom(
       400,
       `No file was uploaded for ${missingFile.path}. Upload every file in \`uploadFiles\`, then finalize the deployment.`,
@@ -122,12 +117,12 @@ export async function registerDeploymentContent(
   const tableName = getTableName("files");
   // DynamoDB BatchWriteItem supports max 25 items per request
   for (const batch of chunk(unregistered, 25)) {
-    let requests = batch.map((hash) => ({
+    let requests = batch.map((file) => ({
       PutRequest: {
         Item: {
-          content_hash: hash,
-          s3_key: getDeploymentContentKey(hash),
-          content_type: contentTypes.get(hash),
+          content_hash: file.content_hash,
+          s3_key: getDeploymentContentKey(file.content_hash),
+          content_type: file.content_type,
           created_at: new Date().toISOString(),
         },
       },

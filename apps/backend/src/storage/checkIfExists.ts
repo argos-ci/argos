@@ -30,34 +30,38 @@ export async function checkIfExists({
 const CHECK_CONCURRENCY = 50;
 
 /**
- * Find a key whose object is not in the bucket, or `null` when all are.
+ * Find an item whose object is not in the bucket, or `null` when all are.
  *
  * Stops at the first missing object, so a request listing thousands of keys it
  * never uploaded costs a few dozen requests, not one per key.
  */
-export async function findMissingObject(input: {
+export async function findMissingObject<T>({
+  s3,
+  Bucket,
+  items,
+  getKey,
+}: {
   s3: S3Client;
   Bucket: string;
-  keys: string[];
-}): Promise<string | null> {
-  const { s3, Bucket, keys } = input;
-  const pending = [...keys];
-  let missing: string | null = null;
-  const check = async () => {
+  items: T[];
+  getKey: (item: T) => string;
+}): Promise<T | null> {
+  const pending = [...items];
+  const check = async (): Promise<T | null> => {
     try {
-      for (let Key = pending.pop(); Key !== undefined; Key = pending.pop()) {
-        if (!(await checkIfExists({ s3, Bucket, Key }))) {
-          missing = Key;
-          pending.length = 0;
+      for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+        if (!(await checkIfExists({ s3, Bucket, Key: getKey(item) }))) {
+          return item;
         }
       }
-    } catch (error) {
+      return null;
+    } finally {
+      // The first worker to stop, missing object or error, stops the others.
       pending.length = 0;
-      throw error;
     }
   };
-  await Promise.all(
-    Array.from({ length: Math.min(CHECK_CONCURRENCY, keys.length) }, check),
+  const found = await Promise.all(
+    Array.from({ length: Math.min(CHECK_CONCURRENCY, items.length) }, check),
   );
-  return missing;
+  return found.find((item) => item !== null) ?? null;
 }

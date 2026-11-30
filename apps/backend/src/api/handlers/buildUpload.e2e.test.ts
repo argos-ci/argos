@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { test as base, beforeAll, expect } from "vitest";
@@ -7,6 +6,7 @@ import z from "zod";
 import { File, type Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import {
+  createUniqueFile,
   type PostUploadTarget,
   uploadFileWithPostUrl,
 } from "@/storage/testing";
@@ -16,15 +16,6 @@ import { createBuild } from "./createBuild";
 import { updateBuild } from "./updateBuild";
 
 const app = createTestHandlerApp(createBuild, updateBuild);
-
-/**
- * Bytes no earlier run has uploaded. The bucket outlives the database, and a
- * key whose object is already there would pass without this run's upload.
- */
-function createUniqueFile(): { bytes: Buffer; key: string } {
-  const bytes = randomBytes(64);
-  return { bytes, key: createHash("sha256").update(bytes).digest("hex") };
-}
 
 async function createBuildWith(
   key: string,
@@ -74,25 +65,27 @@ beforeAll(() => {
 
 test("records a file only once its object is in storage", async () => {
   const file = createUniqueFile();
-  const first = await createBuildWith(file.key);
+  const first = await createBuildWith(file.hash);
 
-  const refused = await updateBuildWith(first.buildId, file.key).expect(400);
+  const refused = await updateBuildWith(first.buildId, file.hash).expect(400);
   expect(refused.body.error).toBe(
-    `No file was uploaded for key ${file.key}. Upload it before updating the build.`,
+    `No file was uploaded for key ${file.hash}. Upload it before updating the build.`,
   );
 
   // Keys are shared by every project: a recorded key would spare the next
   // build its upload, and its screenshot would have no file behind it.
-  const second = await createBuildWith(file.key);
+  const second = await createBuildWith(file.hash);
   expect(second.uploads).toEqual([
-    expect.objectContaining({ key: file.key, postUrl: expect.any(String) }),
+    expect.objectContaining({ key: file.hash, postUrl: expect.any(String) }),
   ]);
 
   const [upload] = first.uploads;
   invariant(upload, "an unknown key gets an upload target");
   await uploadFileWithPostUrl(upload, file.bytes, "image/png");
-  await updateBuildWith(first.buildId, file.key).expect(200);
-  await expect(File.query().findOne({ key: file.key })).resolves.toMatchObject({
-    type: "screenshot",
-  });
+  await updateBuildWith(first.buildId, file.hash).expect(200);
+  await expect(File.query().findOne({ key: file.hash })).resolves.toMatchObject(
+    {
+      type: "screenshot",
+    },
+  );
 });

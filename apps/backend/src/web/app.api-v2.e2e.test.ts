@@ -11,7 +11,11 @@ import { Build, BuildShard, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { quitAmqp } from "@/job-core";
 import { getS3Client } from "@/storage";
-import { postFile, uploadFileWithPostUrl } from "@/storage/testing";
+import {
+  postFile,
+  uploadFileWithPostUrl,
+  uploadFileWithPutUrl,
+} from "@/storage/testing";
 import { setupRedis } from "@/util/redis/testing";
 
 import { createApp } from "./app";
@@ -39,19 +43,6 @@ function getSha256(file: Buffer) {
   return createHash("sha256").update(file).digest("hex");
 }
 
-async function uploadFileWithPutUrl(
-  upload: LegacyUploadEntry,
-  file: Buffer,
-  contentType: string,
-): Promise<void> {
-  const response = await fetch(upload.putUrl, {
-    method: "PUT",
-    headers: { "Content-Type": contentType },
-    body: new Uint8Array(file),
-  });
-  expect(response.status).toBe(200);
-}
-
 async function uploadFile(
   upload: UploadEntry,
   file: Buffer,
@@ -61,7 +52,7 @@ async function uploadFile(
     await uploadFileWithPostUrl(upload, file, contentType);
     return;
   }
-  await uploadFileWithPutUrl(upload, file, contentType);
+  await uploadFileWithPutUrl(upload.putUrl, file, contentType);
 }
 
 describe("api v2", () => {
@@ -205,12 +196,12 @@ describe("api v2", () => {
           throw new Error("Expected two upload targets");
         }
         await uploadFileWithPutUrl(
-          firstUpload,
+          firstUpload.putUrl,
           Buffer.from("legacy upload"),
           "image/jpeg",
         );
         await uploadFileWithPutUrl(
-          secondUpload,
+          secondUpload.putUrl,
           Buffer.from("legacy upload"),
           "image/jpeg",
         );
