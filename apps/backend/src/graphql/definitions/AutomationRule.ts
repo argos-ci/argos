@@ -4,9 +4,9 @@ import gqlTag from "graphql-tag";
 import { z } from "zod";
 
 import { testAutomation } from "@/automation";
-import { automationAction as discordAutomationAction } from "@/automation/actions/sendDiscordMessage";
-import { automationAction as msTeamsAutomationAction } from "@/automation/actions/sendMsTeamsMessage";
-import { automationAction } from "@/automation/actions/sendSlackMessage";
+import { payloadSchema as discordPayloadSchema } from "@/automation/actions/sendDiscordMessage/payload";
+import { payloadSchema as msTeamsPayloadSchema } from "@/automation/actions/sendMsTeamsMessage/payload";
+import { payloadSchema as slackPayloadSchema } from "@/automation/actions/sendSlackMessage/payload";
 import {
   AutomationActionRun,
   BuildReview,
@@ -264,9 +264,7 @@ export const resolvers: IResolvers = {
     actionPayload: async (action) => {
       switch (action.action) {
         case "sendSlackMessage": {
-          const payload = automationAction.payloadSchema.parse(
-            action.actionPayload,
-          );
+          const payload = slackPayloadSchema.parse(action.actionPayload);
           const slackChannel = await SlackChannel.query().findOne({
             slackId: payload.channelId,
           });
@@ -282,9 +280,7 @@ export const resolvers: IResolvers = {
           };
         }
         case "sendMsTeamsMessage": {
-          const payload = msTeamsAutomationAction.payloadSchema.parse(
-            action.actionPayload,
-          );
+          const payload = msTeamsPayloadSchema.parse(action.actionPayload);
           const webhook = await MsTeamsWebhook.query().findById(
             payload.webhookId,
           );
@@ -297,9 +293,7 @@ export const resolvers: IResolvers = {
           return { webhookId: webhook.id, name: webhook.name };
         }
         case "sendDiscordMessage": {
-          const payload = discordAutomationAction.payloadSchema.parse(
-            action.actionPayload,
-          );
+          const payload = discordPayloadSchema.parse(action.actionPayload);
           const webhook = await DiscordWebhook.query().findById(
             payload.webhookId,
           );

@@ -16,7 +16,7 @@ import type { QueryBuilder } from "objection";
 import { z } from "zod";
 
 import type { AuthViewer } from "@/auth/payload";
-import type { AutomationActionTypeDef } from "@/automation/actions";
+import type { AutomationActionTypeDef } from "@/automation/actions/schema";
 import {
   getSlackChannelById,
   getSlackChannelByName,

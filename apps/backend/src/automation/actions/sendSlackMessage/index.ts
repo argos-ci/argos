@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import { SlackChannel, type SlackInstallation } from "@/database/models";
 import { postMessageToSlackChannel } from "@/slack/channel";
 
@@ -8,15 +6,7 @@ import { defineAutomationAction } from "../../defineAutomationAction";
 import { type AutomationMessage } from "../../types/events";
 import { getAutomationMessage } from "../message";
 import { buildSlackMessage } from "./message";
-
-const payloadSchema = z.object({
-  channelId: z.string().min(1, "Channel ID is required"),
-});
-type Payload = z.infer<typeof payloadSchema>;
-
-// `io: "input"` keeps the schema permissive about unknown keys, matching how
-// payloads were validated before this action existed.
-const payloadJsonSchema = z.toJSONSchema(payloadSchema, { io: "input" });
+import { type Payload } from "./payload";
 
 type ExpandedPayload = {
   slackChannel: SlackChannel;
@@ -48,10 +38,7 @@ async function expandPayload(payload: Payload): Promise<ExpandedPayload> {
   return { slackChannel, slackInstallation: slackChannel.slackInstallation };
 }
 
-export const automationAction = defineAutomationAction({
-  name: "sendSlackMessage",
-  payloadSchema,
-  payloadJsonSchema,
+export const automationAction = defineAutomationAction<Payload>({
   process: async (input) => {
     const message = await getAutomationMessage(input.ctx.automationActionRun);
 

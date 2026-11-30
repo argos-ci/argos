@@ -1,119 +1,53 @@
-import type { AutomationActionType } from "@argos/schemas/automation-action";
-import { z } from "zod";
-
 import type { AutomationActionRun } from "@/database/models/AutomationActionRun";
 
 import type { AutomationAction } from "../defineAutomationAction";
 import type { AutomationMessage } from "../types/events";
+import type { AutomationActionTypeDef } from "./schema";
 import * as sendDiscordMessage from "./sendDiscordMessage";
 import * as sendMsTeamsMessage from "./sendMsTeamsMessage";
 import * as sendSlackMessage from "./sendSlackMessage";
 
-const AUTOMATION_ACTIONS = [
-  sendSlackMessage.automationAction,
-  sendMsTeamsMessage.automationAction,
-  sendDiscordMessage.automationAction,
-] satisfies AutomationAction<string, any>[];
-
-export const AutomationActionSchema = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal(sendSlackMessage.automationAction.name),
-    actionPayload: sendSlackMessage.automationAction.payloadSchema,
-  }),
-  z.object({
-    action: z.literal(sendMsTeamsMessage.automationAction.name),
-    actionPayload: sendMsTeamsMessage.automationAction.payloadSchema,
-  }),
-  z.object({
-    action: z.literal(sendDiscordMessage.automationAction.name),
-    actionPayload: sendDiscordMessage.automationAction.payloadSchema,
-  }),
-]);
-
-/**
- * JSON Schema used to validate `AutomationActionRun` rows.
- *
- * It deliberately does *not* use the `oneOf` produced by
- * `z.toJSONSchema(AutomationActionSchema)`.
- *
- * When validating a partial update, Objection strips `required` *recursively*
- * (`AjvValidator.jsonSchemaWithoutRequired` walks `oneOf`/`allOf`/`then`/…).
- * A patch like `{ processedAt }` then matches **every** `oneOf` branch
- * vacuously, and `oneOf` demands exactly one — so it fails. That is why this
- * only broke once a second action existed: with a single branch there was
- * nothing to be ambiguous about.
- *
- * Expressing the payload constraint as `if`/`then` on `action` has no such
- * ambiguity: it still validates fully on insert and stays inert on partial
- * updates. Do not "simplify" it back to `z.toJSONSchema` — that breaks every
- * `AutomationActionRun.patch()` in the job pipeline.
- */
-export const AutomatedActionJSONSchema = {
-  type: "object",
-  properties: {
-    action: {
-      type: "string",
-      enum: AUTOMATION_ACTIONS.map((action) => action.name),
-    },
-  },
-  allOf: AUTOMATION_ACTIONS.map((action) => {
-    // `$schema` belongs on the document root, not on an inlined subschema.
-    const { $schema: _root, ...actionPayload } = action.payloadJsonSchema;
-    return {
-      if: {
-        type: "object",
-        properties: { action: { const: action.name } },
-        required: ["action"],
-      },
-      then: {
-        type: "object",
-        properties: { actionPayload },
-        required: ["actionPayload"],
-      },
-    };
-  }),
+type ActionPayloads = {
+  [
+    Action in AutomationActionTypeDef as Action["action"]
+  ]: Action["actionPayload"];
 };
 
-export type AutomationActionTypeDef = z.infer<typeof AutomationActionSchema>;
-
-type AutomationActionsTypeDef = (typeof AUTOMATION_ACTIONS)[number];
-
-export function getAutomationAction<T extends AutomationActionType>(
-  name: T,
-): Extract<AutomationActionsTypeDef, { name: T }> {
-  const handler = AUTOMATION_ACTIONS.find((action) => action.name === name);
-  if (!handler) {
-    throw new Error(`AutomationAction not found: ${name}`);
-  }
-  return handler as Extract<AutomationActionsTypeDef, { name: T }>;
-}
+type ActionName = keyof ActionPayloads;
 
 /**
- * Payload of an action, as the handler looked up by name expects it.
- *
- * Looking the handler up loses the pairing the discriminated union carries:
- * TypeScript widens `process`/`test` to a union of signatures and then only
- * accepts a payload satisfying every action at once. `AutomationActionSchema`
- * has already validated the payload against this very action, so `never`
- * asserts the correlation the lookup cannot express.
+ * Keyed by the names in `AutomationActionSchema`: an action added there
+ * without a handler here, or the reverse, fails to type-check.
  */
-function asHandlerPayload(
-  actionPayload: AutomationActionTypeDef["actionPayload"],
-): never {
-  return actionPayload as never;
-}
+const AUTOMATION_ACTIONS: {
+  [Name in ActionName]: AutomationAction<ActionPayloads[Name]>;
+} = {
+  sendSlackMessage: sendSlackMessage.automationAction,
+  sendMsTeamsMessage: sendMsTeamsMessage.automationAction,
+  sendDiscordMessage: sendDiscordMessage.automationAction,
+};
+
+/**
+ * An action whose payload type follows its name. Typing the name as a
+ * generic keeps the pairing that `AutomationActionTypeDef` loses once its
+ * handler is looked up: the union would widen `process`/`test` to a union of
+ * signatures, which only accepts a payload satisfying every action at once.
+ */
+type ActionOf<Name extends ActionName> = {
+  action: Name;
+  actionPayload: ActionPayloads[Name];
+};
 
 /**
  * Run an action for real.
  */
-export async function processAutomationAction(args: {
-  action: AutomationActionTypeDef;
+export async function processAutomationAction<Name extends ActionName>(args: {
+  action: ActionOf<Name>;
   ctx: { automationActionRun: AutomationActionRun };
 }): Promise<void> {
   const { action, ctx } = args;
-  const handler = getAutomationAction(action.action);
-  await handler.process({
-    payload: asHandlerPayload(action.actionPayload),
+  await AUTOMATION_ACTIONS[action.action].process({
+    payload: action.actionPayload,
     ctx,
   });
 }
@@ -121,14 +55,13 @@ export async function processAutomationAction(args: {
 /**
  * Run an action in test mode, without persisting an action run.
  */
-export async function testAutomationAction(args: {
-  action: AutomationActionTypeDef;
+export async function testAutomationAction<Name extends ActionName>(args: {
+  action: ActionOf<Name>;
   message: AutomationMessage;
 }): Promise<void> {
   const { action, message } = args;
-  const handler = getAutomationAction(action.action);
-  await handler.test({
-    payload: asHandlerPayload(action.actionPayload),
+  await AUTOMATION_ACTIONS[action.action].test({
+    payload: action.actionPayload,
     message,
   });
 }

@@ -1,4 +1,5 @@
-import { testAutomationAction, type AutomationActionTypeDef } from "./actions";
+import { testAutomationAction } from "./actions";
+import { type AutomationActionTypeDef } from "./actions/schema";
 import { job } from "./job";
 import { triggerAutomation, TriggerAutomationProps } from "./triggerAutomation";
 import { type AutomationMessage } from "./types/events";
