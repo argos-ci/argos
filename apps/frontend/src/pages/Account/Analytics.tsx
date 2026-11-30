@@ -76,6 +76,7 @@ import { StatTile } from "@/ui/StatTile";
 import { Tooltip } from "@/ui/Tooltip";
 
 import { useAccountParams } from "./AccountParams";
+import { getCSVName } from "./analytics-csv";
 
 const AccountQuery = graphql(`
   query AccountUsage_account(
@@ -708,19 +709,6 @@ const PERCENT_FORMAT: Intl.NumberFormatOptions = {
   style: "percent",
   maximumFractionDigits: 0,
 };
-
-function getCSVName(props: {
-  account: string;
-  unit: string;
-  from: Date;
-  to: Date;
-  groupBy: TimeSeriesGroupBy;
-}) {
-  const { account, unit, from, to, groupBy } = props;
-  const fromStr = from.toISOString().slice(0, 10);
-  const toStr = to.toISOString().slice(0, 10);
-  return `${account}-${unit}-${fromStr}-${toStr}-${groupBy}.csv`;
-}
 
 function exportToCSV<TSerie extends Metric["series"][number]>(props: {
   metric: Omit<Metric, "series"> & { series: TSerie[] };
