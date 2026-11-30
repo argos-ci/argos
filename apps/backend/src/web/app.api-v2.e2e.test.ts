@@ -326,14 +326,14 @@ describe("api v2", () => {
       it("create a complete build", async () => {
         const screenshots = [
           {
-            key: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            key: "bfa29944c886edc008f8262f94d0840923768fe7ad67fbd4487e2d4943ff3faa",
             name: "first",
             baseName: "first-base",
             threshold: 0.3,
             path: join(__dirname, "__fixtures__", "screenshot_test.jpg"),
           },
           {
-            key: "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589",
+            key: "4800d781542d2b77f52d2dd915c5a5c3be8351eea2c31b2d956338f02e8a7cd3",
             name: "second",
             path: join(__dirname, "__fixtures__", "screenshot_test_2.jpg"),
             metadata: {
@@ -349,7 +349,7 @@ describe("api v2", () => {
             },
           },
           {
-            key: "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589",
+            key: "4800d781542d2b77f52d2dd915c5a5c3be8351eea2c31b2d956338f02e8a7cd3",
             name: "second-twin",
             path: join(__dirname, "__fixtures__", "screenshot_test_2.jpg"),
           },
@@ -480,7 +480,7 @@ describe("api v2", () => {
       it("create a complete monitoring build", async () => {
         const screenshots = [
           {
-            key: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            key: "bfa29944c886edc008f8262f94d0840923768fe7ad67fbd4487e2d4943ff3faa",
             name: "first",
             path: join(__dirname, "__fixtures__", "screenshot_test.jpg"),
           },
@@ -589,14 +589,14 @@ describe("api v2", () => {
       const screenshotGroups = [
         [
           {
-            key: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            key: "bfa29944c886edc008f8262f94d0840923768fe7ad67fbd4487e2d4943ff3faa",
             name: "first",
             path: join(__dirname, "__fixtures__", "screenshot_test.jpg"),
           },
         ],
         [
           {
-            key: "88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589",
+            key: "4800d781542d2b77f52d2dd915c5a5c3be8351eea2c31b2d956338f02e8a7cd3",
             name: "second",
             path: join(__dirname, "__fixtures__", "screenshot_test_2.jpg"),
           },

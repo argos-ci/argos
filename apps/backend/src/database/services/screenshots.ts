@@ -2,13 +2,13 @@ import { ScreenshotMetadata } from "@argos/schemas/screenshot-metadata";
 import { invariant } from "@argos/util/invariant";
 import type { PartialModelRow, TransactionOrKnex } from "objection";
 
-import config from "@/config";
 import { transaction } from "@/database";
 import { Build, BuildShard, File, Screenshot, Test } from "@/database/models";
-import { findMissingKey } from "@/storage/checkIfExists";
-import { getS3Client } from "@/storage/s3";
+import { S3_CLIENT_MAX_SOCKETS } from "@/storage/s3";
+import { ensureScreenshotFile } from "@/storage/screenshot-upload";
 import { checkIsStorybookScreenshot } from "@/util/argos-sdk";
 import { boom } from "@/util/error";
+import { findFirst } from "@/util/find-first";
 
 import { getUnknownFileKeys } from "./file";
 
@@ -80,13 +80,15 @@ type ScreenshotInput = {
  * Record the files of these screenshots and of their Playwright traces.
  *
  * Keys are SHA-256 hashes shared by every project, and `createBuild` skips the
- * upload of any key that already has a file. A key is recorded only once its
- * object is in storage: otherwise a key a client never uploaded would leave
- * every project whose screenshot later hashes to it without the file.
+ * upload of any key that already has a file. A key is recorded only once
+ * storage holds bytes S3 has checked against it: otherwise every project whose
+ * screenshot later hashes to it would show a missing file, or another file.
  */
-export async function insertScreenshotFiles(
-  screenshots: ScreenshotInput[],
-): Promise<void> {
+export async function insertScreenshotFiles(input: {
+  buildId: string;
+  screenshots: ScreenshotInput[];
+}): Promise<void> {
+  const { buildId, screenshots } = input;
   const rows = [
     ...screenshots.map((screenshot) => ({
       key: screenshot.key,
@@ -116,16 +118,29 @@ export async function insertScreenshotFiles(
     return;
   }
 
-  const missingKey = await findMissingKey({
-    s3: getS3Client(),
-    Bucket: config.get("s3.screenshotsBucket"),
-    keys: newRows.map((row) => row.key),
-  });
-  if (missingKey) {
-    throw boom(
-      400,
-      `No file was uploaded for key ${missingKey}. Upload it before updating the build.`,
-    );
+  const error = await findFirst(
+    newRows,
+    async ({ key }) => {
+      switch (await ensureScreenshotFile({ buildId, key })) {
+        case "stored":
+        case "published":
+          return null;
+        case "missing":
+          return boom(
+            400,
+            `No file was uploaded for key ${key}. Upload it before updating the build.`,
+          );
+        case "mismatch":
+          return boom(
+            400,
+            `The file uploaded for key ${key} doesn't match it. Upload the file the key was computed from, then update the build.`,
+          );
+      }
+    },
+    S3_CLIENT_MAX_SOCKETS,
+  );
+  if (error) {
+    throw error;
   }
 
   await File.query().insert(newRows).onConflict("key").ignore();

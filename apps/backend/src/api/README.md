@@ -10,12 +10,12 @@ The server creates the build along signed S3 URLs to upload the screenshots.
 
 Client must upload the screenshots using the signed URLs it got from the server before starting step 2. Clients send `screenshots` with `key` and `contentType` and receive `postUrl` with its `fields`, a policy S3 checks the upload against (size, content type and the SHA-256 the key declares).
 
-Clients older than `@argos-ci/core` 6.1.0 send `screenshotKeys` and receive `putUrl`. S3 checks nothing on that path, so it is deprecated: the response carries a `Deprecation` header, and every request is logged as "Legacy upload requested" with its project, account and `argosSdk`, to count the clients still on it.
+Clients older than `@argos-ci/core` 6.1.0 send `screenshotKeys` and receive `putUrl`. S3 checks nothing on a PUT, so it lands in an upload of the build in the public files bucket (`uploads/builds/<buildId>/<key>`), which step 2 checks before publishing it. The path is deprecated: the response carries a `Deprecation` header, and every request is logged as "Legacy upload requested" with its project, account and `argosSdk`, to count the clients still on it.
 
 ## 2. Update / Finalize — PUT /builds/:buildId
 
 The client sends the `screenshots` (`key` and `name`).
-The server verifies that the screenshots are present and mark the build as complete.
+The server records a file only once storage holds bytes whose SHA-256 is its key: a POST that S3 checked on the way in, or a legacy PUT that S3 hashes while copying it out of the build's upload. A missing or mismatched file answers 400. A `final` request marks the build as complete.
 
 ## Parallel mode
 

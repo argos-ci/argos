@@ -230,7 +230,10 @@ async function handleUpdateParallel(ctx: Context) {
     throw boom(400, "`parallelIndex` is required when `final` is `false`");
   }
 
-  await insertScreenshotFiles(body.screenshots);
+  await insertScreenshotFiles({
+    buildId: build.id,
+    screenshots: body.screenshots,
+  });
 
   const complete = await redisLock.acquire(
     ["update-build-parallel", build.id],
@@ -383,7 +386,10 @@ async function handleUpdateSingle(ctx: Context) {
   const { body, build } = ctx;
   const final = body.final ?? true;
   const metadata = body.metadata ?? null;
-  await insertScreenshotFiles(body.screenshots);
+  await insertScreenshotFiles({
+    buildId: build.id,
+    screenshots: body.screenshots,
+  });
   // Serialize the requests of a single build. The api-client aborts and retries
   // a request after a timeout while the server may still be processing the
   // original one, so two requests can run concurrently. Without a unique

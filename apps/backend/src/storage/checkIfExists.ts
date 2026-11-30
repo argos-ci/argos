@@ -1,10 +1,6 @@
 import { HeadObjectCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import type { HeadObjectCommandInput, S3Client } from "@aws-sdk/client-s3";
 
-import { findFirst } from "@/util/find-first";
-
-import { S3_CLIENT_MAX_SOCKETS } from "./s3";
-
 /**
  * The result of an S3 request on an object, or `null` when the object isn't
  * there.
@@ -34,20 +30,4 @@ export async function checkIfExists({
   ...input
 }: { s3: S3Client } & HeadObjectCommandInput) {
   return (await nullIfMissing(s3.send(new HeadObjectCommand(input)))) !== null;
-}
-
-/**
- * Find a key with no object in the bucket, or `null` when all are there.
- */
-export function findMissingKey(input: {
-  s3: S3Client;
-  Bucket: string;
-  keys: string[];
-}): Promise<string | null> {
-  const { s3, Bucket, keys } = input;
-  return findFirst(
-    keys,
-    async (Key) => ((await checkIfExists({ s3, Bucket, Key })) ? null : Key),
-    S3_CLIENT_MAX_SOCKETS,
-  );
 }

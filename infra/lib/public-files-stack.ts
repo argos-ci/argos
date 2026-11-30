@@ -90,8 +90,9 @@ export class ArgosPublicFilesStack extends cdk.Stack {
       ],
       lifecycleRules: [
         {
-          // The app deletes an upload once it has read it. This only catches
-          // the ones nobody finished: a closed tab, a failed request.
+          // The app deletes a browser upload once it has read it, so this
+          // catches the ones nobody finished: a closed tab, a failed request.
+          // Legacy screenshot uploads (`uploads/builds/`) only go this way.
           prefix: "uploads/",
           expiration: cdk.Duration.days(1),
         },

@@ -11,12 +11,9 @@ import { Build } from "@/database/models/Build";
 import { Project } from "@/database/models/Project";
 import { getUnknownFileKeys } from "@/database/services/file";
 import logger from "@/logger";
-import {
-  signChecksumPost,
-  UPLOAD_EXPIRES_IN_SECONDS,
-} from "@/storage/checksum-post";
+import { signChecksumPost } from "@/storage/checksum-post";
 import { getS3Client } from "@/storage/s3";
-import { getSignedObjectUrl } from "@/storage/signed-url";
+import { signLegacyScreenshotUpload } from "@/storage/screenshot-upload";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
 
@@ -318,21 +315,16 @@ type BuildContext = {
 /**
  * Get legacy signed PUT URLs for unknown file keys.
  */
-async function getLegacyUploads(keys: string[]): Promise<LegacyUpload[]> {
+async function getLegacyUploads(
+  buildId: string,
+  keys: string[],
+): Promise<LegacyUpload[]> {
   const unknownKeys = await getUnknownFileKeys(keys);
-  const s3 = getS3Client();
-  const screenshotsBucket = config.get("s3.screenshotsBucket");
   return Promise.all(
-    unknownKeys.map(async (key) => {
-      const putUrl = await getSignedObjectUrl({
-        s3,
-        Key: key,
-        Bucket: screenshotsBucket,
-        expiresIn: UPLOAD_EXPIRES_IN_SECONDS,
-        method: "PUT",
-      });
-      return { key, putUrl };
-    }),
+    unknownKeys.map(async (key) => ({
+      key,
+      putUrl: await signLegacyScreenshotUpload({ buildId, key }),
+    })),
   );
 }
 
@@ -381,7 +373,10 @@ function isSecureBuildRequest(
 /**
  * Get screenshots and pw traces from the request body.
  */
-async function getScreenshotAndPwTraces(body: RequestBody): Promise<{
+async function getScreenshotAndPwTraces(
+  body: RequestBody,
+  build: Build,
+): Promise<{
   screenshots: Upload[];
   pwTraces: Upload[];
 }> {
@@ -399,8 +394,8 @@ async function getScreenshotAndPwTraces(body: RequestBody): Promise<{
   }
 
   const [screenshots, pwTraces] = await Promise.all([
-    getLegacyUploads(body.screenshotKeys),
-    getLegacyUploads(body.pwTraceKeys ?? []),
+    getLegacyUploads(build.id, body.screenshotKeys),
+    getLegacyUploads(build.id, body.pwTraceKeys ?? []),
   ]);
   return { screenshots, pwTraces };
 }
@@ -436,11 +431,10 @@ async function createSkippedBuild(ctx: BuildContext): Promise<Build> {
  * Handle creating a single build.
  */
 async function handleCreateSingle(ctx: BuildContext): Promise<CreateResult> {
-  const { screenshots, pwTraces } = await getScreenshotAndPwTraces(ctx.body);
   const build = ctx.body.skipped
     ? await createSkippedBuild(ctx)
     : await createBuildFromRequest(ctx);
-  return { build, screenshots, pwTraces };
+  return { build, ...(await getScreenshotAndPwTraces(ctx.body, build)) };
 }
 
 /**
@@ -453,7 +447,6 @@ async function handleCreateParallel(ctx: BuildContext): Promise<CreateResult> {
     throw boom(400, "`parallelNonce` is required when `parallel` is `true`");
   }
 
-  const { screenshots, pwTraces } = await getScreenshotAndPwTraces(body);
   const buildName = getBuildName(body.name);
   const { parallelNonce } = body;
 
@@ -498,7 +491,7 @@ async function handleCreateParallel(ctx: BuildContext): Promise<CreateResult> {
     { timeout: 40_000 }, // 40 seconds
   );
 
-  return { build, screenshots, pwTraces };
+  return { build, ...(await getScreenshotAndPwTraces(body, build)) };
 }
 
 /**

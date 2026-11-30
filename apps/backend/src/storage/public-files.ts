@@ -12,6 +12,7 @@ import config from "@/config";
 import logger from "@/logger";
 import { boom } from "@/util/error";
 
+import type { S3Object } from "./object-sha256";
 import { getS3Client } from "./s3";
 import { getSignedObjectUrl } from "./signed-url";
 import { uploadFromBuffer } from "./upload";
@@ -25,6 +26,9 @@ import { uploadFromBuffer } from "./upload";
  * {@link consumeUpload}, and stores what it serves under `public/` with
  * {@link storePublicFile}. The CDN serves `public/` only: what people download
  * is always a file the app wrote, never the bytes someone sent.
+ *
+ * `uploads/` also takes uploads of other flows through {@link getUploadObject}.
+ * Its lifecycle rule expires them after a day.
  */
 
 /** Largest file the browser may upload, enforced by S3 through the policy. */
@@ -47,6 +51,18 @@ function getPublicFilesS3Client() {
 
 function getUploadKeyPrefix(userId: string) {
   return `uploads/${userId}/`;
+}
+
+/**
+ * An object in `uploads/` for an upload flow of its own. `path` must not start
+ * with a user id: those belong to {@link createUpload}.
+ */
+export function getUploadObject(path: string): S3Object {
+  return {
+    s3: getPublicFilesS3Client(),
+    Bucket: config.get("publicFiles.bucketName"),
+    Key: `uploads/${path}`,
+  };
 }
 
 /**
