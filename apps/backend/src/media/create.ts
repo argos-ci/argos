@@ -9,12 +9,11 @@ import { Account, Media, MediaVersion, Project } from "@/database/models";
 import { generateRandomString } from "@/database/services/crypto";
 import { checkIsBlockedBySpendLimit } from "@/database/services/spend-limit";
 import { sendPlanLimitAlert } from "@/notification/plan-limit";
-import { getS3Client } from "@/storage/s3";
+import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
 import { endTrialToUnlockUsage } from "@/stripe";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
 
-import { sha256HexToBase64 } from "./checksum";
 import { finalizeMedia } from "./finalize";
 import { getMediaKey } from "./key";
 import { getMediaLimits, resolveExpiresAt, type MediaLimits } from "./limits";
@@ -130,10 +129,9 @@ export async function createMedia(
 
   // The key is content-addressed, so bytes uploaded once, by this media or by
   // any earlier one, are already in the bucket. Re-running the same command
-  // costs one HEAD instead of re-transferring a 500 MB video. Only a stored
-  // SHA-256 proves the object is the content the key names.
-  const existingObject = await headMediaObject(key, { checksum: true });
-  if (existingObject?.checksumSha256 === sha256HexToBase64(params.hash)) {
+  // costs one HEAD instead of re-transferring a 500 MB video.
+  const existingObject = await headMediaObject(key);
+  if (existingObject?.verified) {
     return {
       media,
       version: await finalizeMedia(version, media),
@@ -141,9 +139,8 @@ export async function createMedia(
     };
   }
 
-  // An object without a checksum predates signed checksum uploads, and one with
-  // a different checksum is not this content. A signed POST to the same key
-  // replaces it atomically with bytes S3 has verified.
+  // A signed POST to the same key replaces an unverified object atomically
+  // with bytes S3 has checked.
   const upload = await createUploadTarget({
     key,
     hash: params.hash,
@@ -352,7 +349,7 @@ async function createUploadTarget(args: {
     Expires: UPLOAD_EXPIRES_IN_SECONDS,
     Fields: {
       "Content-Type": args.contentType,
-      "x-amz-checksum-sha256": sha256HexToBase64(args.hash),
+      "x-amz-checksum-sha256": toS3ChecksumSha256(args.hash),
     },
     Conditions: [
       ["content-length-range", 1, args.maxBytes],

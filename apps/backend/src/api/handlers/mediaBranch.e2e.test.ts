@@ -1,14 +1,6 @@
-import { createHash } from "node:crypto";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
-import {
-  test as base,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  vi,
-} from "vitest";
+import { test as base, beforeAll, describe, expect, vi } from "vitest";
 
 import {
   Account,
@@ -39,11 +31,6 @@ const app = createTestHandlerApp(
 
 const HASH = "b".repeat(64);
 const PROJECT_PATH = "acme/awesome-project";
-const FINALIZE_BYTES = Buffer.from("the uploaded PNG");
-const FINALIZE_HASH = createHash("sha256").update(FINALIZE_BYTES).digest("hex");
-const FINALIZE_CHECKSUM = createHash("sha256")
-  .update(FINALIZE_BYTES)
-  .digest("base64");
 
 // Overridable per test: `null` is "the bytes are not there", which is what the
 // create tests want; the finalize tests hand back a real object instead.
@@ -52,7 +39,7 @@ const headMediaObject = vi.hoisted(() =>
     () => Promise<{
       size: number;
       contentType: string;
-      checksumSha256?: string | null;
+      verified: boolean;
     } | null>
   >(async () => null),
 );
@@ -140,11 +127,6 @@ const test = base.extend<{
 
 beforeAll(async () => {
   await setupDatabase();
-});
-
-beforeEach(() => {
-  headMediaObject.mockReset();
-  headMediaObject.mockResolvedValue(null);
 });
 
 /** Upload a media against a branch and return the created row. */
@@ -617,7 +599,7 @@ describe("finalize", () => {
     headMediaObject.mockResolvedValueOnce({
       size: 2048,
       contentType: "image/png",
-      checksumSha256: FINALIZE_CHECKSUM,
+      verified: true,
     });
     const pullRequest = await factory.PullRequest.create({
       githubRepositoryId: repository.id,
@@ -628,12 +610,7 @@ describe("finalize", () => {
     });
     const { media } = await factory.createMediaWithVersion({
       media: { projectId: project.id, name: "late.png", branch: "feat/late" },
-      version: {
-        number: 1,
-        key: `media/${project.id}/${FINALIZE_HASH}.png`,
-        uploadedAt: null,
-        billedUnits: 0,
-      },
+      version: { number: 1, uploadedAt: null, billedUnits: 0 },
     });
 
     const res = await request(app)
@@ -657,7 +634,7 @@ describe("finalize", () => {
     headMediaObject.mockResolvedValueOnce({
       size: 2048,
       contentType: "image/png",
-      checksumSha256: FINALIZE_CHECKSUM,
+      verified: true,
     });
     const pullRequest = await factory.PullRequest.create({
       githubRepositoryId: repository.id,
@@ -671,12 +648,7 @@ describe("finalize", () => {
         name: "attached.png",
         githubPullRequestId: pullRequest.id,
       },
-      version: {
-        number: 1,
-        key: `media/${project.id}/${FINALIZE_HASH}.png`,
-        uploadedAt: null,
-        billedUnits: 0,
-      },
+      version: { number: 1, uploadedAt: null, billedUnits: 0 },
     });
 
     await request(app)

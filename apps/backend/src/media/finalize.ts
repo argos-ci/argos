@@ -3,10 +3,8 @@ import { getMediaUnits } from "@argos/schemas/media";
 import { Media, MediaVersion } from "@/database/models";
 import { boom } from "@/util/error";
 
-import { sha256HexToBase64 } from "./checksum";
 import { scheduleMediaDiff } from "./diff-schedule";
 import { inspectMediaObject, MediaContentMismatchError } from "./inspect";
-import { getMediaHashFromKey } from "./key";
 import { deleteUnreferencedMediaObjects, headMediaObject } from "./object";
 import { probeMediaPoster } from "./poster";
 
@@ -47,7 +45,7 @@ export async function finalizeMedia(
     return version;
   }
 
-  const head = await headMediaObject(version.key, { checksum: true });
+  const head = await headMediaObject(version.key);
 
   if (!head) {
     throw boom(
@@ -56,11 +54,8 @@ export async function finalizeMedia(
     );
   }
 
-  // Only an upload through the signed policy stores a SHA-256, and S3 refuses
-  // one that does not match the key. What fails here is an older object without
-  // a checksum, which other versions may still serve, so it is left in place.
-  const hash = getMediaHashFromKey(version.key);
-  if (!hash || head.checksumSha256 !== sha256HexToBase64(hash)) {
+  // Other versions may still serve an unverified object, so it is left in place.
+  if (!head.verified) {
     throw boom(
       400,
       "Argos can't verify this file against its SHA-256. Create the media again and upload the file to the new URL.",

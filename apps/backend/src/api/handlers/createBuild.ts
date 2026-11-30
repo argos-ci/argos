@@ -12,7 +12,7 @@ import { Build } from "@/database/models/Build";
 import { Project } from "@/database/models/Project";
 import { getUnknownFileKeys } from "@/database/services/file";
 import logger from "@/logger";
-import { getS3Client } from "@/storage/s3";
+import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
 import { getSignedObjectUrl } from "@/storage/signed-url";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
@@ -365,9 +365,7 @@ async function getSecureUploads(
         Expires: 1800, // 30 minutes
         Fields: {
           "Content-Type": item.contentType,
-          "x-amz-checksum-sha256": Buffer.from(item.key, "hex").toString(
-            "base64",
-          ),
+          "x-amz-checksum-sha256": toS3ChecksumSha256(item.key),
         },
         Conditions: [
           ["content-length-range", 1, MAX_UPLOAD_FILE_BYTES],
