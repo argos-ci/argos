@@ -6,12 +6,16 @@ import z from "zod";
 
 import type { Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
-import { getDeploymentContentSha256 } from "@/deployment/content";
+import {
+  getDeploymentContentSha256,
+  MAX_DEPLOYMENT_FILE_MB,
+} from "@/deployment/content";
 import { toS3ChecksumSha256 } from "@/storage/s3";
 import {
   createUniqueFile,
   postFile,
   type PostUploadTarget,
+  putFile,
   uploadFileWithPostUrl,
   uploadFileWithPutUrl,
 } from "@/storage/testing";
@@ -24,28 +28,25 @@ const app = createTestHandlerApp(createDeployment, finalizeDeployment);
 
 type UploadFile = PostUploadTarget & { hash: string; uploadUrl: string };
 
-async function createDeploymentWith(
-  file: ReturnType<typeof createUniqueFile>,
-): Promise<{
-  deploymentId: string;
-  uploadFiles: UploadFile[];
-}> {
-  const res = await request(app)
+function postDeployment(file: { hash: string; size: number }) {
+  return request(app)
     .post("/deployments")
     .set("Authorization", "Bearer the-awesome-token")
     .send({
       commit: "a".repeat(40),
       branch: "main",
-      files: [
-        {
-          path: "index.html",
-          hash: file.hash,
-          size: file.bytes.length,
-          contentType: "text/html",
-        },
-      ],
-    })
-    .expect(201);
+      files: [{ path: "index.html", contentType: "text/html", ...file }],
+    });
+}
+
+async function createDeploymentWith(
+  file: ReturnType<typeof createUniqueFile>,
+  size = file.bytes.length,
+): Promise<{
+  deploymentId: string;
+  uploadFiles: UploadFile[];
+}> {
+  const res = await postDeployment({ hash: file.hash, size }).expect(201);
   return res.body;
 }
 
@@ -109,6 +110,33 @@ test("S3 refuses a POST whose bytes don't match the hash", async () => {
   const response = await postFile(upload, randomBytes(64), "text/html");
   expect(response.status).toBe(400);
   expect(await response.text()).toContain("<Code>BadDigest</Code>");
+});
+
+test("holds each file to the size it declares, up to the limit", async () => {
+  const file = createUniqueFile();
+
+  const refused = await postDeployment({
+    hash: file.hash,
+    size: MAX_DEPLOYMENT_FILE_MB * 1024 * 1024 + 1,
+  }).expect(400);
+  expect(refused.body.error).toBe(
+    "index.html is 51 MB, over the 50 MB limit for a deployment file. Make it smaller or leave it out of the deployment.",
+  );
+
+  const { uploadFiles } = await createDeploymentWith(
+    file,
+    file.bytes.length - 1,
+  );
+  const [upload] = uploadFiles;
+  invariant(upload, "new content gets an upload");
+
+  const posted = await postFile(upload, file.bytes, "text/html");
+  expect(posted.status).toBe(400);
+  expect(await posted.text()).toContain("<Code>EntityTooLarge</Code>");
+
+  const put = await putFile(upload.uploadUrl, file.bytes, "text/html");
+  expect(put.status).toBe(403);
+  expect(await put.text()).toContain("<Code>SignatureDoesNotMatch</Code>");
 });
 
 test("publishes a PUT upload only once its bytes match the hash", async () => {

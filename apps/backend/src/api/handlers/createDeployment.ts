@@ -8,7 +8,9 @@ import { ZodOpenApiOperationObject } from "zod-openapi";
 import { Deployment } from "@/database/models/Deployment";
 import { pushDeploymentNotification } from "@/deployment-notification";
 import {
+  assertDeploymentFileSizes,
   getExistingHashes,
+  MAX_DEPLOYMENT_FILE_MB,
   signDeploymentContentUpload,
 } from "@/deployment/content";
 import { getEnvironmentFromBranch } from "@/deployment/environment";
@@ -40,7 +42,13 @@ import { CreateAPIHandler } from "../util";
 const FileEntrySchema = z.object({
   path: z.string().min(1),
   hash: Sha256HashSchema,
-  size: z.number().int().positive(),
+  size: z
+    .number()
+    .int()
+    .positive()
+    .meta({
+      description: `The size of the file in bytes, at most ${MAX_DEPLOYMENT_FILE_MB} MB. Argos accepts an upload of exactly this size.`,
+    }),
   contentType: z.string().min(1),
 });
 
@@ -201,6 +209,10 @@ export const createDeployment: CreateAPIHandler = ({ post }) => {
       );
     }
 
+    if (files) {
+      assertDeploymentFileSizes(files);
+    }
+
     const auth = await req.ctx.auth();
     assertAuthAttributes(auth, { sha: body.commit });
 
@@ -302,6 +314,7 @@ export const createDeployment: CreateAPIHandler = ({ post }) => {
         ...(await signDeploymentContentUpload({
           deploymentId: deployment.id,
           hash: file.hash,
+          size: file.size,
           contentType: file.contentType,
         })),
       })),

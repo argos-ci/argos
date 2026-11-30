@@ -5,7 +5,6 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { BatchGetCommand, BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import pRetry from "p-retry";
 
@@ -13,6 +12,10 @@ import config from "@/config";
 import type { Deployment } from "@/database/models/Deployment";
 import logger from "@/logger";
 import { nullIfMissing } from "@/storage/checkIfExists";
+import {
+  signChecksumPost,
+  UPLOAD_EXPIRES_IN_SECONDS,
+} from "@/storage/checksum-post";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
 import {
   getS3Client,
@@ -51,33 +54,55 @@ function getDeploymentsS3() {
   };
 }
 
+const MEGABYTE = 1024 * 1024;
+export const MAX_DEPLOYMENT_FILE_MB = 50;
+const MAX_DEPLOYMENT_FILE_BYTES = MAX_DEPLOYMENT_FILE_MB * MEGABYTE;
+
+export function assertDeploymentFileSizes(
+  files: { path: string; size: number }[],
+): void {
+  const oversized = files.find((file) => file.size > MAX_DEPLOYMENT_FILE_BYTES);
+  if (oversized) {
+    throw boom(
+      400,
+      `${oversized.path} is ${Math.ceil(oversized.size / MEGABYTE)} MB, over the ${MAX_DEPLOYMENT_FILE_MB} MB limit for a deployment file. Make it smaller or leave it out of the deployment.`,
+    );
+  }
+}
+
 /**
  * Sign the uploads of a file of a deployment.
  *
- * `postUrl` and `fields` are a POST policy for the content key. Every field is
- * an exact-match condition, and S3 refuses a body that doesn't hash to
- * `x-amz-checksum-sha256`, so only the bytes the key names can land there.
+ * `postUrl` and `fields` are a POST policy for the content key, so only the
+ * bytes the key names can land there.
  *
  * `uploadUrl` is a PUT for CLIs that predate the POST. It targets a key of
  * this deployment, which finalize checks before publishing it.
+ *
+ * Both accept exactly `size` bytes: the client picks the hash, so the size it
+ * declares is what keeps a file under {@link MAX_DEPLOYMENT_FILE_BYTES}.
  */
 export async function signDeploymentContentUpload(input: {
   deploymentId: string;
   hash: string;
+  size: number;
   contentType: string;
 }) {
-  const { deploymentId, hash, contentType } = input;
+  const { deploymentId, hash, size, contentType } = input;
+  invariant(
+    size <= MAX_DEPLOYMENT_FILE_BYTES,
+    "the file size is checked before signing its upload",
+  );
   const { s3, Bucket } = getDeploymentsS3();
-  const expiresIn = 1800; // 30 minutes
   const [post, uploadUrl] = await Promise.all([
-    createPresignedPost(s3, {
+    signChecksumPost({
+      s3,
       Bucket,
       Key: getDeploymentContentKey(hash),
-      Expires: expiresIn,
-      Fields: {
-        "Content-Type": contentType,
-        "x-amz-checksum-sha256": toS3ChecksumSha256(hash),
-      },
+      sha256: hash,
+      contentType,
+      minBytes: size,
+      maxBytes: size,
     }),
     getSignedUrl(
       s3,
@@ -85,8 +110,9 @@ export async function signDeploymentContentUpload(input: {
         Bucket,
         Key: getDeploymentUploadKey(deploymentId, hash),
         ContentType: contentType,
+        ContentLength: size,
       }),
-      { expiresIn },
+      { expiresIn: UPLOAD_EXPIRES_IN_SECONDS },
     ),
   ]);
   return { postUrl: post.url, fields: post.fields, uploadUrl };
