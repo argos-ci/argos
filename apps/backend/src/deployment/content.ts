@@ -12,7 +12,7 @@ import pRetry from "p-retry";
 import config from "@/config";
 import type { Deployment } from "@/database/models/Deployment";
 import logger from "@/logger";
-import { isMissingObjectError } from "@/storage/checkIfExists";
+import { nullIfMissing } from "@/storage/checkIfExists";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
 import {
   getS3Client,
@@ -31,10 +31,7 @@ function getDeploymentContentKey(hash: string): string {
   return `content/${hash}`;
 }
 
-/**
- * Where a deployment's `uploadUrl` puts a file. A presigned PUT accepts any
- * bytes, so it never targets the shared content key.
- */
+/** Where a deployment's `uploadUrl` puts a file. */
 function getDeploymentUploadKey(deploymentId: string, hash: string): string {
   return `uploads/${deploymentId}/${hash}`;
 }
@@ -68,11 +65,7 @@ export async function signDeploymentContentUpload(input: {
   deploymentId: string;
   hash: string;
   contentType: string;
-}): Promise<{
-  postUrl: string;
-  fields: Record<string, string>;
-  uploadUrl: string;
-}> {
+}) {
   const { deploymentId, hash, contentType } = input;
   const { s3, Bucket } = getDeploymentsS3();
   const expiresIn = 1800; // 30 minutes
@@ -99,24 +92,22 @@ export async function signDeploymentContentUpload(input: {
   return { postUrl: post.url, fields: post.fields, uploadUrl };
 }
 
-async function getStoredSha256(Key: string): Promise<string | null> {
+/** The SHA-256 S3 stored with the content of `hash`, if it holds any. */
+export async function getDeploymentContentSha256(
+  hash: string,
+): Promise<string | null> {
   const { s3, Bucket } = getDeploymentsS3();
-  try {
-    const head = await s3.send(
+  const head = await nullIfMissing(
+    s3.send(
       new HeadObjectCommand({
         Bucket,
-        Key,
+        Key: getDeploymentContentKey(hash),
         // Without this S3 omits stored checksums from HEAD responses.
         ChecksumMode: "ENABLED",
       }),
-    );
-    return head.ChecksumSHA256 ?? null;
-  } catch (error) {
-    if (isMissingObjectError(error)) {
-      return null;
-    }
-    throw error;
-  }
+    ),
+  );
+  return head?.ChecksumSHA256 ?? null;
 }
 
 /**
@@ -134,28 +125,24 @@ async function ensureDeploymentContent(input: {
   const { deploymentId, hash } = input;
   const { s3, Bucket } = getDeploymentsS3();
   const checksum = toS3ChecksumSha256(hash);
-  const contentKey = getDeploymentContentKey(hash);
 
-  if ((await getStoredSha256(contentKey)) === checksum) {
+  if ((await getDeploymentContentSha256(hash)) === checksum) {
     return "stored";
   }
 
   const checkedKey = getDeploymentCheckedUploadKey(deploymentId, hash);
-  let checked;
-  try {
-    checked = await s3.send(
+  const checked = await nullIfMissing(
+    s3.send(
       new CopyObjectCommand({
         Bucket,
         Key: checkedKey,
         CopySource: `${Bucket}/${getDeploymentUploadKey(deploymentId, hash)}`,
         ChecksumAlgorithm: "SHA256",
       }),
-    );
-  } catch (error) {
-    if (isMissingObjectError(error)) {
-      return "missing";
-    }
-    throw error;
+    ),
+  );
+  if (!checked) {
+    return "missing";
   }
   if (checked.CopyObjectResult?.ChecksumSHA256 !== checksum) {
     return "mismatch";
@@ -164,7 +151,7 @@ async function ensureDeploymentContent(input: {
   await s3.send(
     new CopyObjectCommand({
       Bucket,
-      Key: contentKey,
+      Key: getDeploymentContentKey(hash),
       CopySource: `${Bucket}/${checkedKey}`,
       ChecksumAlgorithm: "SHA256",
     }),
@@ -258,38 +245,39 @@ export async function registerDeploymentContent(input: {
   );
 
   let publishedCount = 0;
-  const problem = await findFirst(
+  const error = await findFirst(
     unregistered,
     async (file) => {
-      const result = await ensureDeploymentContent({
-        deploymentId: deployment.id,
-        hash: file.content_hash,
-      });
-      switch (result) {
+      switch (
+        await ensureDeploymentContent({
+          deploymentId: deployment.id,
+          hash: file.content_hash,
+        })
+      ) {
         case "stored":
           return null;
         case "published":
           publishedCount++;
           return null;
         case "missing":
+          return boom(
+            400,
+            `No file was uploaded for ${file.path}. Upload every file in \`uploadFiles\`, then finalize the deployment.`,
+          );
         case "mismatch":
-          return { file, result };
+          return boom(
+            400,
+            `The file uploaded for ${file.path} doesn't match its hash. Upload the file the hash was computed from, then finalize the deployment.`,
+          );
       }
     },
     S3_CLIENT_MAX_SOCKETS,
   );
-  if (problem) {
-    const { file } = problem;
-    throw boom(
-      400,
-      problem.result === "missing"
-        ? `No file was uploaded for ${file.path}. Upload every file in \`uploadFiles\`, then finalize the deployment.`
-        : `The file uploaded for ${file.path} doesn't match its hash. Upload the file the hash was computed from, then finalize the deployment.`,
-    );
+  if (error) {
+    throw error;
   }
 
-  // S3 can't bind a presigned PUT to the SHA-256 its key declares, so
-  // `uploadUrl` is deprecated. The log counts the clients still on it.
+  // Tells when no CLI uses the deprecated `uploadUrl` any more, so it can go.
   if (publishedCount > 0) {
     logger.info(
       {

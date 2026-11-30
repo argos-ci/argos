@@ -1,18 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { invariant } from "@argos/util/invariant";
-import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import request from "supertest";
 import { test as base, beforeAll, expect } from "vitest";
 import z from "zod";
 
-import config from "@/config";
 import type { Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
-import { isMissingObjectError } from "@/storage/checkIfExists";
-import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
+import { getDeploymentContentSha256 } from "@/deployment/content";
+import { toS3ChecksumSha256 } from "@/storage/s3";
 import {
   createUniqueFile,
   postFile,
+  type PostUploadTarget,
   uploadFileWithPostUrl,
   uploadFileWithPutUrl,
 } from "@/storage/testing";
@@ -23,13 +22,7 @@ import { finalizeDeployment } from "./finalizeDeployment";
 
 const app = createTestHandlerApp(createDeployment, finalizeDeployment);
 
-type UploadFile = {
-  path: string;
-  hash: string;
-  postUrl: string;
-  fields: Record<string, string>;
-  uploadUrl: string;
-};
+type UploadFile = PostUploadTarget & { hash: string; uploadUrl: string };
 
 async function createDeploymentWith(
   file: ReturnType<typeof createUniqueFile>,
@@ -60,25 +53,6 @@ function finalize(deploymentId: string) {
   return request(app)
     .post(`/deployments/${deploymentId}/finalize`)
     .set("Authorization", "Bearer the-awesome-token");
-}
-
-/** The SHA-256 S3 stored for the content of a hash, if it holds any. */
-async function getContentChecksum(hash: string): Promise<string | null> {
-  try {
-    const head = await getS3Client("us-east-1").send(
-      new HeadObjectCommand({
-        Bucket: config.get("deployments.bucketName"),
-        Key: `content/${hash}`,
-        ChecksumMode: "ENABLED",
-      }),
-    );
-    return head.ChecksumSHA256 ?? null;
-  } catch (error) {
-    if (isMissingObjectError(error)) {
-      return null;
-    }
-    throw error;
-  }
 }
 
 const test = base.extend<{ project: Project }>({
@@ -135,7 +109,7 @@ test("S3 refuses a POST whose bytes don't match the hash", async () => {
   const response = await postFile(upload, randomBytes(64), "text/html");
   expect(response.status).toBe(400);
   expect(await response.text()).toContain("<Code>BadDigest</Code>");
-  expect(await getContentChecksum(file.hash)).toBeNull();
+  expect(await getDeploymentContentSha256(file.hash)).toBeNull();
 });
 
 test("publishes a PUT upload only once its bytes match the hash", async () => {
@@ -144,19 +118,17 @@ test("publishes a PUT upload only once its bytes match the hash", async () => {
   const [upload] = deployment.uploadFiles;
   invariant(upload, "new content gets an upload");
 
-  // A presigned PUT accepts any bytes, so they never reach the content key
-  // unchecked.
   await uploadFileWithPutUrl(upload.uploadUrl, randomBytes(64), "text/html");
-  expect(await getContentChecksum(file.hash)).toBeNull();
+  expect(await getDeploymentContentSha256(file.hash)).toBeNull();
   const refused = await finalize(deployment.deploymentId).expect(400);
   expect(refused.body.error).toBe(
     "The file uploaded for index.html doesn't match its hash. Upload the file the hash was computed from, then finalize the deployment.",
   );
-  expect(await getContentChecksum(file.hash)).toBeNull();
+  expect(await getDeploymentContentSha256(file.hash)).toBeNull();
 
   await uploadFileWithPutUrl(upload.uploadUrl, file.bytes, "text/html");
   await finalize(deployment.deploymentId).expect(200);
-  expect(await getContentChecksum(file.hash)).toBe(
+  expect(await getDeploymentContentSha256(file.hash)).toBe(
     toS3ChecksumSha256(file.hash),
   );
 

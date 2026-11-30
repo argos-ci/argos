@@ -6,16 +6,24 @@ import { findFirst } from "@/util/find-first";
 import { S3_CLIENT_MAX_SOCKETS } from "./s3";
 
 /**
- * Whether an S3 error means the object isn't there.
+ * The result of an S3 request on an object, or `null` when the object isn't
+ * there.
  *
  * Without `s3:ListBucket`, S3 answers a missing key with 403, not 404.
  */
-export function isMissingObjectError(error: unknown): boolean {
-  return (
-    error instanceof S3ServiceException &&
-    (error.$metadata.httpStatusCode === 403 ||
-      error.$metadata.httpStatusCode === 404)
-  );
+export async function nullIfMissing<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    if (
+      error instanceof S3ServiceException &&
+      (error.$metadata.httpStatusCode === 403 ||
+        error.$metadata.httpStatusCode === 404)
+    ) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -25,15 +33,7 @@ export async function checkIfExists({
   s3,
   ...input
 }: { s3: S3Client } & HeadObjectCommandInput) {
-  try {
-    await s3.send(new HeadObjectCommand(input));
-    return true;
-  } catch (error) {
-    if (isMissingObjectError(error)) {
-      return false;
-    }
-    throw error;
-  }
+  return (await nullIfMissing(s3.send(new HeadObjectCommand(input)))) !== null;
 }
 
 /**
