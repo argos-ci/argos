@@ -8,7 +8,9 @@ The server creates the build along signed S3 URLs to upload the screenshots.
 
 ## _Client requirement_
 
-Client must upload the screenshots using the signed URLs it got from the server before starting step 2. Legacy clients send `screenshotKeys` and receive `putUrl`; new clients send `screenshots` with `key` and `contentType` and receive `postUrl` with its `fields`.
+Client must upload the screenshots using the signed URLs it got from the server before starting step 2. Clients send `screenshots` with `key` and `contentType` and receive `postUrl` with its `fields`, a policy S3 checks the upload against (size, content type and the SHA-256 the key declares).
+
+Clients older than `@argos-ci/core` 6.1.0 send `screenshotKeys` and receive `putUrl`. S3 checks nothing on that path, so it is deprecated: the response carries a `Deprecation` header, and every request is logged as "Legacy upload requested" with its project, account and `argosSdk`, to count the clients still on it.
 
 ## 2. Update / Finalize — PUT /builds/:buildId
 
