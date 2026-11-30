@@ -16,6 +16,7 @@ import {
 
 import logger from "@/logger";
 import { getProtectedResourceMetadataUrl } from "@/oauth/metadata";
+import { isExpectedError } from "@/sentry/expected-error";
 import { boom, HTTPError } from "@/util/error";
 import { asyncHandler } from "@/web/util";
 
@@ -158,8 +159,8 @@ const DetailsSchema = z.array(z.object({ message: z.string() }));
 
 /**
  * Sentry's Express integration only reports 5xx errors on its own; the API
- * also reports errors that are not HTTP errors, and logs its validation errors
- * (400). An error the integration already reported is not sent twice.
+ * also reports errors that are not HTTP errors. An error the integration
+ * already reported is not sent twice.
  */
 const captureApiError: ErrorRequestHandler = (
   error: unknown,
@@ -167,12 +168,16 @@ const captureApiError: ErrorRequestHandler = (
   _res,
   next,
 ) => {
-  if (!(error instanceof HTTPError) || error.statusCode >= 500) {
+  // An expected error is left to the log `errorHandler` writes: Sentry would
+  // only drop it, and log it a second time.
+  const report =
+    error instanceof HTTPError
+      ? error.statusCode >= 500
+      : !isExpectedError(error);
+  if (report) {
     Sentry.captureException(error, {
       mechanism: { type: "auto.middleware.express", handled: false },
     });
-  } else if (error.statusCode === 400) {
-    logger.info({ error }, error.message);
   }
   next(error);
 };
@@ -206,10 +211,15 @@ export const errorHandler: ErrorRequestHandler = (
     error instanceof Error ? error.message : "Internal server error";
 
   if (statusCode >= 500) {
-    logger.error({
-      error,
-      reportToSentry: false, // There is already a middleware handling this
-    });
+    logger.error(
+      {
+        error,
+        reportToSentry: false, // There is already a middleware handling this
+      },
+      message,
+    );
+  } else if (statusCode === 400) {
+    logger.info({ error }, message);
   }
 
   if (statusCode === 401) {

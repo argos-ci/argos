@@ -48,28 +48,26 @@ const apolloSentryPlugin: ApolloServerPlugin<Context> = {
                   : {}),
               });
             }
-            // Annotate the scope with the query and variables
-            scope.setExtras({
-              operationName: ctx.operationName,
-              variables: ctx.request.variables,
-            });
 
-            if (error.path && error.name === "GraphQLError") {
-              Sentry.withScope((scope) => {
-                scope.setTag("graphql", "exec_error");
-                scope.setExtras({
-                  source: error.source && error.source.body,
-                  positions: error.positions,
-                  path: error.path,
-                });
-                Sentry.captureException(error);
-              });
-            } else {
+            // Logged inside the scope, so Sentry Logs name the user who sent
+            // the query.
+            if (!error.path || error.name !== "GraphQLError") {
               logger.info(
                 { operationName: ctx.operationName },
                 `GraphQLWrongQuery: ${error.message}`,
               );
+              return;
             }
+
+            scope.setTag("graphql", "exec_error");
+            scope.setExtras({
+              operationName: ctx.operationName,
+              variables: ctx.request.variables,
+              source: error.source && error.source.body,
+              positions: error.positions,
+              path: error.path,
+            });
+            Sentry.captureException(error);
           });
         }
       },
