@@ -44,8 +44,11 @@ import {
 } from "../__generated__/resolver-types";
 import type { Context } from "../context";
 import { deleteAccount, getAdminAccount } from "../services/account";
-import { assertCanViewUserPresence } from "../services/user-presence";
-import { badUserInput, forbidden, notFound, unauthenticated } from "../util";
+import {
+  getUserAccount,
+  getViewablePresenceUserId,
+} from "../services/user-presence";
+import { badUserInput, forbidden, unauthenticated } from "../util";
 import { commonAccountResolvers } from "./Account";
 import { paginateResult } from "./PageInfo";
 
@@ -72,6 +75,21 @@ async function loadVisiblePresence(
     return null;
   }
   return ctx.loaders.Presence.load(targetUserId);
+}
+
+/**
+ * Clears the loaders `loadVisiblePresence` reads. A subscription's loaders live
+ * as long as it does: without this, every event would repeat the `lastSeenAt`
+ * and `timezone` read for the first one, and a viewer who left the shared team
+ * would keep seeing them.
+ */
+function clearVisiblePresence(ctx: Context, targetUserId: string): void {
+  invariant(ctx.auth, "presence is only resolved for an authenticated viewer");
+  ctx.loaders.UsersShareTeam.clear({
+    aUserId: ctx.auth.user.id,
+    bUserId: targetUserId,
+  });
+  ctx.loaders.Presence.clear(targetUserId);
 }
 
 /**
@@ -204,7 +222,7 @@ export const typeDefs = gql`
 
   extend type Subscription {
     "Emitted when the given user becomes active again."
-    userPresenceChanged(userId: ID!): UserPresenceChangeEvent!
+    userPresenceChanged(userAccountId: ID!): UserPresenceChangeEvent!
   }
 
   type UserEmail {
@@ -784,17 +802,16 @@ export const resolvers: IResolvers = {
       // Authorize before opening the stream so an unpermitted subscription is
       // rejected upfront rather than after the first event.
       subscribe: async (_root, args, ctx) => {
-        await assertCanViewUserPresence(args.userId, ctx.auth?.user ?? null);
-        return subscribeToUserPresenceChanges(args.userId);
+        const userId = await getViewablePresenceUserId(args.userAccountId, ctx);
+        return subscribeToUserPresenceChanges(userId);
       },
       resolve: async (
         _event: unknown,
         args: ISubscriptionUserPresenceChangedArgs,
+        ctx: Context,
       ) => {
-        const account = await Account.query().findOne({ userId: args.userId });
-        if (!account) {
-          throw notFound("User not found");
-        }
+        const { account, userId } = await getUserAccount(args.userAccountId);
+        clearVisiblePresence(ctx, userId);
         return { user: account };
       },
     },
