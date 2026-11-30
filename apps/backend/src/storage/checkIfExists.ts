@@ -37,23 +37,17 @@ export async function checkIfExists({
 }
 
 /**
- * Find an item whose object is not in the bucket, or `null` when all are.
+ * Find a key with no object in the bucket, or `null` when all are there.
  */
-export async function findMissingObject<T>({
-  s3,
-  Bucket,
-  items,
-  getKey,
-}: {
+export function findMissingKey(input: {
   s3: S3Client;
   Bucket: string;
-  items: T[];
-  getKey: (item: T) => string;
-}): Promise<T | null> {
+  keys: string[];
+}): Promise<string | null> {
+  const { s3, Bucket, keys } = input;
   return findFirst(
-    items,
-    async (item) =>
-      (await checkIfExists({ s3, Bucket, Key: getKey(item) })) ? null : item,
+    keys,
+    async (Key) => ((await checkIfExists({ s3, Bucket, Key })) ? null : Key),
     S3_CLIENT_MAX_SOCKETS,
   );
 }

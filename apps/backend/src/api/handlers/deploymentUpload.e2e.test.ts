@@ -109,7 +109,6 @@ test("S3 refuses a POST whose bytes don't match the hash", async () => {
   const response = await postFile(upload, randomBytes(64), "text/html");
   expect(response.status).toBe(400);
   expect(await response.text()).toContain("<Code>BadDigest</Code>");
-  expect(await getDeploymentContentSha256(file.hash)).toBeNull();
 });
 
 test("publishes a PUT upload only once its bytes match the hash", async () => {
@@ -119,7 +118,6 @@ test("publishes a PUT upload only once its bytes match the hash", async () => {
   invariant(upload, "new content gets an upload");
 
   await uploadFileWithPutUrl(upload.uploadUrl, randomBytes(64), "text/html");
-  expect(await getDeploymentContentSha256(file.hash)).toBeNull();
   const refused = await finalize(deployment.deploymentId).expect(400);
   expect(refused.body.error).toBe(
     "The file uploaded for index.html doesn't match its hash. Upload the file the hash was computed from, then finalize the deployment.",

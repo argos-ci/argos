@@ -5,7 +5,7 @@ import type { PartialModelRow, TransactionOrKnex } from "objection";
 import config from "@/config";
 import { transaction } from "@/database";
 import { Build, BuildShard, File, Screenshot, Test } from "@/database/models";
-import { findMissingObject } from "@/storage/checkIfExists";
+import { findMissingKey } from "@/storage/checkIfExists";
 import { getS3Client } from "@/storage/s3";
 import { checkIsStorybookScreenshot } from "@/util/argos-sdk";
 import { boom } from "@/util/error";
@@ -116,16 +116,15 @@ export async function insertScreenshotFiles(
     return;
   }
 
-  const missingRow = await findMissingObject({
+  const missingKey = await findMissingKey({
     s3: getS3Client(),
     Bucket: config.get("s3.screenshotsBucket"),
-    items: newRows,
-    getKey: (row) => row.key,
+    keys: newRows.map((row) => row.key),
   });
-  if (missingRow) {
+  if (missingKey) {
     throw boom(
       400,
-      `No file was uploaded for key ${missingRow.key}. Upload it before updating the build.`,
+      `No file was uploaded for key ${missingKey}. Upload it before updating the build.`,
     );
   }
 
