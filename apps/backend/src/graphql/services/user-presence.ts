@@ -1,6 +1,7 @@
-import { TeamUser, type User } from "@/database/models";
+import { Account, TeamUser, type User } from "@/database/models";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 
-import { forbidden, unauthenticated } from "../util";
+import { forbidden, notFound, unauthenticated } from "../util";
 
 /**
  * Whether two users share at least one team. A user always "shares" with
@@ -23,21 +24,41 @@ async function usersShareTeam(
 }
 
 /**
+ * The account a `User` id designates, with its user id. A `User` node's id is
+ * its account id, while presence is stored and published under the user id.
+ */
+export async function getUserAccount(
+  id: string,
+): Promise<{ account: Account; userId: string }> {
+  const account = isValidPgBigInt(id)
+    ? await Account.query().findById(id)
+    : undefined;
+  if (!account?.userId) {
+    throw notFound("User not found");
+  }
+  return { account, userId: account.userId };
+}
+
+/**
+ * The user id whose presence a `User` id designates, once the viewer is
+ * allowed to see it.
+ *
  * Presence (last seen, timezone) is personal data: visible only to the user
  * themselves or someone who shares a team with them. Mirrors how `User.sessions`
  * is owner-gated. Used by the subscription, which must authorize before opening
  * the stream; the equivalent field-level gate is batched via the
  * `UsersShareTeam` loader.
  */
-export async function assertCanViewUserPresence(
-  targetUserId: string,
+export async function getViewablePresenceUserId(
+  id: string,
   viewer: User | null,
-): Promise<void> {
+): Promise<string> {
   if (!viewer) {
     throw unauthenticated();
   }
-  if (await usersShareTeam(viewer.id, targetUserId)) {
-    return;
+  const { userId } = await getUserAccount(id);
+  if (!(await usersShareTeam(viewer.id, userId))) {
+    throw forbidden();
   }
-  throw forbidden();
+  return userId;
 }
