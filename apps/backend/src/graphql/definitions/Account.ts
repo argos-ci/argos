@@ -25,6 +25,7 @@ import {
   queryAccountProjects,
 } from "@/database/services/project";
 import {
+  checkHasSpendLimit,
   getSpendLimitAlertData,
   getSpendLimitThreshold,
 } from "@/database/services/spend-limit";
@@ -777,7 +778,7 @@ export const resolvers: IResolvers = {
           ]);
 
           // If there is threshold, we don't need to notify.
-          if (!threshold) {
+          if (!threshold || !checkHasSpendLimit(updatedAccount)) {
             return;
           }
 

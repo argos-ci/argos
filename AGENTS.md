@@ -146,7 +146,13 @@ without a change.
 
 - Never use `!` (non-null assertion). Use `invariant` for required values.
   Passing `invariant` a value whose type is never falsy is a type error: the
-  check could never fail, so delete it instead of silencing it.
+  check could never fail, so delete it instead of silencing it. Its message
+  describes the failure, since that is when it is read: "A spend limit was
+  reached on a subscription without a currency", not "…with a currency".
+- When a function needs a nullable field of its argument to be set, require it
+  in the parameter's type (`Account & { meteredSpendLimitByPeriod: number }`)
+  and narrow at the call site with a type guard, rather than asserting it
+  inside: the caller is the one that knows the value is there.
 - Program by assertion, not by defense: when a value is _expected_ to be present
   (a context provided by an ancestor, a required param, an invariant of the call
   site), assert it with `invariant` (or a hook built on it, e.g.

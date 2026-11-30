@@ -5,6 +5,7 @@ import { pushBuildNotification } from "@/build-notification";
 import { Build, Project, ScreenshotDiff } from "@/database/models";
 import { claimOverageAlert } from "@/database/services/overage-alert";
 import {
+  checkHasSpendLimit,
   getSpendLimitAlertData,
   getSpendLimitThreshold,
 } from "@/database/services/spend-limit";
@@ -66,7 +67,7 @@ async function updateUsage(project: Project) {
 
     await updateStripeUsage({ account, screenshots, includedScreenshots });
 
-    if (spendLimitThreshold !== null) {
+    if (spendLimitThreshold !== null && checkHasSpendLimit(account)) {
       await sendNotification({
         type: "spend_limit",
         data: await getSpendLimitAlertData({

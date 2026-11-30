@@ -79,17 +79,23 @@ export async function checkIsBlockedBySpendLimit(
   return currentCost > account.meteredSpendLimitByPeriod;
 }
 
+type AccountWithSpendLimit = Account & { meteredSpendLimitByPeriod: number };
+
+export function checkHasSpendLimit(
+  account: Account,
+): account is AccountWithSpendLimit {
+  return account.meteredSpendLimitByPeriod !== null;
+}
+
 /**
  * What the spend limit email needs to say how much the limit is and, once it
  * pauses builds, when they resume.
  */
 export async function getSpendLimitAlertData(input: {
-  account: Account;
+  account: AccountWithSpendLimit;
   threshold: SpendLimitThreshold;
 }) {
   const { account, threshold } = input;
-  const spendLimit = account.meteredSpendLimitByPeriod;
-  invariant(spendLimit !== null, "A spend limit alert needs a spend limit");
   const manager = account.$getSubscriptionManager();
   const [subscription, periodEnd] = await Promise.all([
     manager.getActiveSubscription(),
@@ -97,14 +103,14 @@ export async function getSpendLimitAlertData(input: {
   ]);
   invariant(
     subscription?.currency,
-    "A spend limit is reached on a subscription with a currency",
+    "A spend limit was reached on a subscription without a currency",
   );
   return {
     accountName: account.name,
     accountSlug: account.slug,
     blockWhenSpendLimitIsReached: account.blockWhenSpendLimitIsReached,
     threshold,
-    spendLimit,
+    spendLimit: account.meteredSpendLimitByPeriod,
     currency: subscription.currency,
     periodEndDate: periodEnd.toISOString(),
   };

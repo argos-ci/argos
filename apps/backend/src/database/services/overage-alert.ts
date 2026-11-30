@@ -61,7 +61,7 @@ export async function claimOverageAlert(
     subscription?.currency,
     "A currency should be set if there is an additional screenshot cost",
   );
-  invariant(subscription.plan, "An active subscription has a plan");
+  invariant(subscription.plan, "An active subscription without a plan");
 
   // The loaded account may predate a claim by a concurrent run, so the update
   // makes the check itself: no row updated means the alert was already claimed.
