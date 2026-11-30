@@ -78,21 +78,6 @@ async function loadVisiblePresence(
 }
 
 /**
- * Clears the loaders `loadVisiblePresence` reads. A subscription's loaders live
- * as long as it does: without this, every event would repeat the `lastSeenAt`
- * and `timezone` read for the first one, and a viewer who left the shared team
- * would keep seeing them.
- */
-function clearVisiblePresence(ctx: Context, targetUserId: string): void {
-  invariant(ctx.auth, "presence is only resolved for an authenticated viewer");
-  ctx.loaders.UsersShareTeam.clear({
-    aUserId: ctx.auth.user.id,
-    bUserId: targetUserId,
-  });
-  ctx.loaders.Presence.clear(targetUserId);
-}
-
-/**
  * The team id behind a slug the caller may open to email-domain auto-join.
  *
  * Taken as a slug because that is what the welcome page's URL carries, so the
@@ -808,10 +793,8 @@ export const resolvers: IResolvers = {
       resolve: async (
         _event: unknown,
         args: ISubscriptionUserPresenceChangedArgs,
-        ctx: Context,
       ) => {
-        const { account, userId } = await getUserAccount(args.userAccountId);
-        clearVisiblePresence(ctx, userId);
+        const { account } = await getUserAccount(args.userAccountId);
         return { user: account };
       },
     },
