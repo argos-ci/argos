@@ -51,7 +51,6 @@ import {
   type IResolvers,
 } from "../__generated__/resolver-types";
 import { assertCanViewBuild } from "../buildAccess";
-import type { Context } from "../context";
 import { getMediaForUser } from "../mediaAccess";
 import { getTestForUser } from "../testAccess";
 import {
@@ -914,21 +913,8 @@ export const resolvers: IResolvers = {
   },
 };
 
-/**
- * Turn a published comment change into the event a GraphQL subscription sends,
- * dropping the per-comment loader caches on the way.
- *
- * Field resolvers run with the subscription's loaders, whose per-comment caches
- * would otherwise pin the reactions and mentions seen on the first event. Those
- * relations live in their own tables (not the comment row that travels through
- * Redis), so dropping the changed comment's cached entries resolves each event
- * against the current state — this is what makes live reactions and edited
- * mentions reflect reality across successive events.
- */
-function resolveCommentChange(event: unknown, _args: unknown, ctx: Context) {
+function resolveCommentChange(event: unknown) {
   const change = parseCommentChange(event);
-  ctx.loaders.CommentReactions.clear(change.comment.id);
-  ctx.loaders.CommentMentionedUserIds.clear(change.comment.id);
   return {
     type: COMMENT_CHANGE_EVENT_TYPE[change.type],
     comment: change.comment,

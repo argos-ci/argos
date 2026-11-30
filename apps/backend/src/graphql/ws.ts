@@ -1,5 +1,13 @@
 import type { Server } from "node:http";
-import { parse, specifiedRules, validate } from "graphql";
+import {
+  createSourceEventStream,
+  execute,
+  parse,
+  specifiedRules,
+  validate,
+  type ExecutionArgs,
+  type ExecutionResult,
+} from "graphql";
 import { useServer } from "graphql-ws/use/ws";
 import { WebSocketServer } from "ws";
 
@@ -7,6 +15,7 @@ import config from "@/config";
 import parentLogger from "@/logger";
 
 import { getWebSocketContext } from "./context";
+import { createLoaders } from "./loaders";
 import {
   operationParseOptions,
   OperationLimitsRule,
@@ -52,6 +61,53 @@ function isAllowedOrigin(origin: string | undefined): boolean {
 }
 
 /**
+ * graphql's `subscribe`, except that each event executes with loaders of its
+ * own. graphql 16 executes every event with the subscription's context, so its
+ * loaders would serve the first event's reads for as long as the subscription
+ * lives. graphql 17 does the same with `perEventContextResolver`, but Apollo
+ * Server does not support graphql 17 yet.
+ *
+ * The events are mapped by a plain iterator that forwards `return()` to the
+ * source stream. An async generator would only handle `return()` once the next
+ * event arrives, keeping the Redis listener of an ended subscription.
+ */
+async function subscribe(
+  args: ExecutionArgs,
+): Promise<AsyncIterableIterator<ExecutionResult> | ExecutionResult> {
+  const stream = await createSourceEventStream(args);
+  if (!(Symbol.asyncIterator in stream)) {
+    return stream;
+  }
+  const source = stream[Symbol.asyncIterator]();
+  const events: AsyncIterableIterator<ExecutionResult> = {
+    async next() {
+      const event = await source.next();
+      if (event.done) {
+        return { done: true, value: undefined };
+      }
+      return {
+        done: false,
+        value: await execute({
+          ...args,
+          rootValue: event.value,
+          contextValue: Object.assign({}, args.contextValue, {
+            loaders: createLoaders(),
+          }),
+        }),
+      };
+    },
+    async return() {
+      await source.return?.();
+      return { done: true, value: undefined };
+    },
+    [Symbol.asyncIterator]() {
+      return events;
+    },
+  };
+  return events;
+}
+
+/**
  * Attach a graphql-ws WebSocket server to the HTTP server so GraphQL
  * subscriptions are served over `/graphql` — the same path as queries and
  * mutations, since WebSocket upgrades and plain HTTP requests do not collide.
@@ -69,6 +125,7 @@ export function createGraphQLWebSocketServer(httpServer: Server): void {
       validate: (operationSchema, document) =>
         validate(operationSchema, document, validationRules),
       context: (ctx) => getWebSocketContext(ctx.extra.request),
+      subscribe,
       onConnect: (ctx) => {
         const { origin } = ctx.extra.request.headers;
         if (!isAllowedOrigin(origin)) {
