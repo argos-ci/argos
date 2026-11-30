@@ -7,9 +7,9 @@ import { getOrCreatePendingBuildReview } from "@/build/pendingReview";
 import { isReviewableBuildStatus } from "@/build/reviewableStatus";
 import { addCommentReaction } from "@/comment/addCommentReaction";
 import {
+  parseCommentChange,
   subscribeToBuildCommentChanges,
   subscribeToTestCommentChanges,
-  type CommentChange,
   type CommentChangeType,
 } from "@/comment/commentEvents";
 import { createComment } from "@/comment/createComment";
@@ -49,6 +49,8 @@ import {
   type ICommentAnchorInput,
   type ICommentPermission,
   type IResolvers,
+  type ISubscriptionBuildCommentChangedArgs,
+  type ISubscriptionTestCommentChangedArgs,
 } from "../__generated__/resolver-types";
 import { assertCanViewBuild } from "../buildAccess";
 import type { Context } from "../context";
@@ -895,12 +897,13 @@ export const resolvers: IResolvers = {
       // rejected upfront rather than after the first event.
       subscribe: async (_root, args, ctx) => {
         await assertCanViewBuild(args.buildId, ctx.auth);
-        return mapCommentChanges(
-          subscribeToBuildCommentChanges(args.buildId),
-          ctx.loaders,
-          (event) => ({ buildCommentChanged: event }),
-        );
+        return subscribeToBuildCommentChanges(args.buildId);
       },
+      resolve: (
+        event: unknown,
+        _args: ISubscriptionBuildCommentChangedArgs,
+        ctx: Context,
+      ) => resolveCommentChange(event, ctx.loaders),
     },
     testCommentChanged: {
       subscribe: async (_root, args, ctx) => {
@@ -910,44 +913,40 @@ export const resolvers: IResolvers = {
           permission: "view",
           message: "You cannot view this test",
         });
-        return mapCommentChanges(
-          subscribeToTestCommentChanges(test.id),
-          ctx.loaders,
-          (event) => ({ testCommentChanged: event }),
-        );
+        return subscribeToTestCommentChanges(test.id);
       },
+      resolve: (
+        event: unknown,
+        _args: ISubscriptionTestCommentChangedArgs,
+        ctx: Context,
+      ) => resolveCommentChange(event, ctx.loaders),
     },
   },
 };
 
 /**
- * Turn a stream of comment changes into the payloads a GraphQL subscription
- * yields, dropping the per-comment loader caches on the way.
+ * Turn a published comment change into the event a GraphQL subscription sends,
+ * dropping the per-comment loader caches on the way.
  *
- * Field resolvers run with the connection's shared loaders, whose per-comment
- * caches would otherwise pin the reactions and mentions seen on the first event.
- * Those relations live in their own tables (not the comment row that travels
- * through Redis), so dropping the changed comment's cached entries resolves each
- * event against the current state — this is what makes live reactions and edited
+ * Field resolvers run with the subscription's loaders, whose per-comment caches
+ * would otherwise pin the reactions and mentions seen on the first event. Those
+ * relations live in their own tables (not the comment row that travels through
+ * Redis), so dropping the changed comment's cached entries resolves each event
+ * against the current state — this is what makes live reactions and edited
  * mentions reflect reality across successive events.
  */
-async function* mapCommentChanges<TPayload>(
-  changes: AsyncGenerator<CommentChange>,
+function resolveCommentChange(
+  event: unknown,
   loaders: Pick<
     Context["loaders"],
     "CommentReactions" | "CommentMentionedUserIds"
   >,
-  toPayload: (event: {
-    type: ICommentChangeType;
-    comment: Comment;
-  }) => TPayload,
-): AsyncGenerator<TPayload> {
-  for await (const change of changes) {
-    loaders.CommentReactions.clear(change.comment.id);
-    loaders.CommentMentionedUserIds.clear(change.comment.id);
-    yield toPayload({
-      type: COMMENT_CHANGE_EVENT_TYPE[change.type],
-      comment: change.comment,
-    });
-  }
+): { type: ICommentChangeType; comment: Comment } {
+  const change = parseCommentChange(event);
+  loaders.CommentReactions.clear(change.comment.id);
+  loaders.CommentMentionedUserIds.clear(change.comment.id);
+  return {
+    type: COMMENT_CHANGE_EVENT_TYPE[change.type],
+    comment: change.comment,
+  };
 }

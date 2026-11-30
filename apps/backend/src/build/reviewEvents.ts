@@ -37,20 +37,24 @@ export async function publishReviewChange(input: {
 }
 
 /**
- * Yield every review change published for a build until the iterator is closed
- * (when the GraphQL subscription ends). Each payload is validated then
- * rehydrated into a {@link BuildReview} model so the existing field resolvers
- * can resolve it.
+ * Every review change published for a build, until closed. Read each one with
+ * {@link parseReviewChange}.
  */
-export async function* subscribeToReviewChanges(
+export function subscribeToReviewChanges(
   buildId: string,
-): AsyncGenerator<ReviewChange> {
-  const iterator = redisPubSub.subscribe(getReviewChannel(buildId));
-  for await (const raw of iterator) {
-    const payload = reviewChangeSchema.parse(raw);
-    yield {
-      type: payload.type,
-      review: BuildReview.fromJson(payload.review, { skipValidation: true }),
-    };
-  }
+): AsyncIterableIterator<unknown> {
+  return redisPubSub.subscribe(getReviewChannel(buildId));
+}
+
+/**
+ * Validate a published review change (it comes off the wire) and rehydrate it
+ * into a {@link BuildReview} model so the existing field resolvers can resolve
+ * it.
+ */
+export function parseReviewChange(event: unknown): ReviewChange {
+  const payload = reviewChangeSchema.parse(event);
+  return {
+    type: payload.type,
+    review: BuildReview.fromJson(payload.review, { skipValidation: true }),
+  };
 }

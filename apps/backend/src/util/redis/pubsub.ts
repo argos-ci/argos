@@ -61,6 +61,12 @@ export function createRedisPubSubClient(options: {
      * and GraphQL does when a subscription ends — removes the listener and
      * leaves the shared connection open for the other subscribers.
      *
+     * `return()` closes it at once, even while a `next()` waits for a message.
+     * An async generator wrapped around it loses that: it only handles
+     * `return()` once the next message arrives, so on a quiet channel the
+     * listener outlives the subscription. Return the iterator from a GraphQL
+     * `subscribe` as is and map each event in the field's `resolve`.
+     *
      * `initial`, when given, is yielded first, as soon as Redis has registered
      * the subscriber. A caller that re-reads state on every value then also
      * sees a change published before its subscription took effect.
