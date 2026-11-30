@@ -217,7 +217,7 @@ export const finalizeDeployment: CreateAPIHandler = ({ post }) => {
     // Get all file hashes from this deployment
     const files = await getDeploymentFileHashes(deploymentId);
 
-    await registerDeploymentContent(files);
+    await registerDeploymentContent({ deployment, files });
 
     const [readyDeployment, projectWithAccount] = await Promise.all([
       // Update deployment status to ready

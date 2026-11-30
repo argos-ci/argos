@@ -18,3 +18,6 @@ export const getS3Client: typeof getS3ClientBase = memoize(getS3ClientBase);
 export function toS3ChecksumSha256(hexHash: string): string {
   return Buffer.from(hexHash, "hex").toString("base64");
 }
+
+/** The S3 client's socket pool: more requests in flight would only queue. */
+export const S3_CLIENT_MAX_SOCKETS = 50;
