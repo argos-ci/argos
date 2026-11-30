@@ -16,6 +16,7 @@ describe("redis-lock", () => {
     await client.del("lock.x");
     await client.del("coalesce.x");
     await client.del("coalesce-rerun.x");
+    await client.del("claim.x");
   });
 
   afterEach(async () => {
@@ -44,6 +45,42 @@ describe("redis-lock", () => {
     expect(spy2).toHaveBeenCalledExactlyOnceWith("second");
     await l1;
     await l2;
+  });
+
+  describe("tryAcquire", () => {
+    it("runs the task and releases the lock", async () => {
+      const lock = createRedisLockClient({
+        getRedisClient: async () => client,
+      });
+      expect(await lock.tryAcquire(["x"], async () => "first")).toBe("first");
+      expect(await lock.tryAcquire(["x"], async () => "second")).toBe("second");
+    });
+
+    it("skips the task while the lock is held", async () => {
+      const lock = createRedisLockClient({
+        getRedisClient: async () => client,
+      });
+      const p1 = createResolvablePromise();
+      const l1 = lock.tryAcquire(["x"], async () => p1);
+      await delay(10);
+      const task = vi.fn(async () => "second");
+      expect(await lock.tryAcquire(["x"], task)).toBeNull();
+      expect(task).not.toHaveBeenCalled();
+      p1.resolve("first");
+      expect(await l1).toBe("first");
+    });
+  });
+
+  describe("claim", () => {
+    it("lets one caller claim the key until it expires", async () => {
+      const lock = createRedisLockClient({
+        getRedisClient: async () => client,
+      });
+      expect(await lock.claim(["x"], 50)).toBe(true);
+      expect(await lock.claim(["x"], 50)).toBe(false);
+      await delay(60);
+      expect(await lock.claim(["x"], 50)).toBe(true);
+    });
   });
 
   describe("coalesce", () => {
