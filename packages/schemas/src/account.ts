@@ -20,3 +20,16 @@ export const AccountNameSchema = z
   .max(ACCOUNT_NAME_MAX_LENGTH, {
     message: `Name must be ${ACCOUNT_NAME_MAX_LENGTH} characters or less.`,
   });
+
+/**
+ * Validation for a team name: an account name, minus the placeholder people
+ * type to try Argos out. A team's name is what members, invites and emails
+ * show, so the team is asked for one people will recognize.
+ */
+export const TeamNameSchema = AccountNameSchema.refine(
+  (name) => name.toLowerCase() !== "test",
+  {
+    message:
+      "“Test” is too generic for a team name. Use your company or project name.",
+  },
+);

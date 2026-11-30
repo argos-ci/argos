@@ -32,6 +32,7 @@ import { StandalonePage } from "@/ui/Layout";
 import { Link } from "@/ui/Link";
 import { useObjectRef } from "@/ui/useObjectRef";
 import { formatCurrency } from "@/util/intl";
+import { validateTeamName } from "@/util/team-name";
 
 import mermaidImg from "./signup/mermaid.svg";
 import metaImg from "./signup/meta.svg";
@@ -226,6 +227,7 @@ function FormStep(props: {
       value: ACCOUNT_NAME_MAX_LENGTH,
       message: `Name must be ${ACCOUNT_NAME_MAX_LENGTH} characters or less`,
     },
+    validate: (value) => !isPro || validateTeamName(value),
   });
   const nameRef = useObjectRef(registerName.ref);
   useEffect(() => {

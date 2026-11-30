@@ -44,7 +44,10 @@ import {
   UserEmail,
   type User,
 } from "@/database/models";
-import { getOrCreateUserByVerifiedEmail } from "@/database/services/account";
+import {
+  getOrCreateUserByVerifiedEmail,
+  parseTeamName,
+} from "@/database/services/account";
 import {
   checkCanBillAddOns,
   checkIsYearlyPlan,
@@ -1117,7 +1120,7 @@ export const resolvers: IResolvers = {
       let teamAccount;
       try {
         teamAccount = await createTeamAccount({
-          name: args.input.name,
+          name: parseTeamName(args.input.name),
           ownerId: auth.user.id,
         });
       } catch (error) {

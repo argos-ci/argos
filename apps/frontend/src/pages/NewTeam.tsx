@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { useSuspenseQuery } from "@apollo/client/react";
-import { AccountNameSchema } from "@argos/schemas/account";
+import { TeamNameSchema } from "@argos/schemas/account";
 import { Helmet } from "react-helmet";
 import { useSearchParams } from "react-router";
 
@@ -93,7 +93,7 @@ export function Component() {
   // one the API refuses would only bounce back to this page a round-trip later,
   // so a name that cannot be a team goes to the form instead, prefilled and
   // editable.
-  if (name && autoSubmit && AccountNameSchema.safeParse(name).success) {
+  if (name && autoSubmit && TeamNameSchema.safeParse(name).success) {
     return <AuthGuard>{() => <JoinOrCreateTeam name={name} />}</AuthGuard>;
   }
 
