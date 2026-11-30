@@ -5,11 +5,16 @@ export const setup = async () => {
   // setup file before running any of them, and reading the configuration loads
   // `.env`, which must happen after the base global setup defined its
   // environment variables.
-  const { setupWorkerDatabases, flushWorkerRedisDatabases, getWorkerEnv } =
-    await import("../apps/backend/src/database/testing/workers");
+  const {
+    setupWorkerDatabases,
+    flushWorkerRedisDatabases,
+    resetWorkerDynamoDBTables,
+    getWorkerEnv,
+  } = await import("../apps/backend/src/database/testing/workers");
 
   await setupWorkerDatabases(E2E_WORKERS);
   await flushWorkerRedisDatabases(E2E_WORKERS);
+  await resetWorkerDynamoDBTables(E2E_WORKERS);
 
   // Workers inherit this process environment, each one picks the entry matching
   // its own id.

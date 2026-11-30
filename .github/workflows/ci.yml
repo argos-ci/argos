@@ -129,7 +129,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Start services
-        run: scripts/ci-services.sh start
+        run: scripts/ci-services.sh start dynamodb
 
       - name: Setup Node.js & install dependencies
         uses: ./.github/actions/setup-deps
@@ -140,7 +140,7 @@ jobs:
         run: pnpm exec -- turbo run build --filter='./packages/*'
 
       - name: Wait for services
-        run: scripts/ci-services.sh wait
+        run: scripts/ci-services.sh wait dynamodb
 
       - name: Test
         run: pnpm run test:integration --shard=${{ matrix.shard }}/3
