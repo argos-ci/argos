@@ -27,7 +27,7 @@ export function TooltipCard(props: {
   );
   return (
     <div className="flex gap-2">
-      <div className="mt-1 flex shrink-0">{icon}</div>
+      <div className="flex h-lh shrink-0 items-center">{icon}</div>
       {/* `min-w-0` lets this column shrink to the tooltip's width. Without it
           the column keeps its max-content width, and the title runs past the
           rounded corner and is sliced off by the popup's `overflow-hidden`. */}
