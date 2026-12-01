@@ -14,7 +14,7 @@ export const RepositoryIcons: Record<RepositoryType, React.ElementType> = {
 const repositoryLabels = {
   GithubRepository: "GitHub",
   GitlabProject: "GitLab",
-  OriginRepository: "Cursor Origin",
+  OriginRepository: "Grok Origin",
 };
 
 export const getRepositoryLabel = (repositoryType: RepositoryType) => {

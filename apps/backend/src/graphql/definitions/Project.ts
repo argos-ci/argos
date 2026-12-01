@@ -492,11 +492,11 @@ export const typeDefs = gql`
     linkGitlabProject(input: LinkGitlabProjectInput!): Project!
     "Unlink Gitlab Project"
     unlinkGitlabProject(input: UnlinkGitlabProjectInput!): Project!
-    "Import a Cursor Origin repository as a new project"
+    "Import a Grok Origin repository as a new project"
     importOriginProject(input: ImportOriginProjectInput!): Project!
-    "Link a Cursor Origin repository to a project"
+    "Link a Grok Origin repository to a project"
     linkOriginRepository(input: LinkOriginRepositoryInput!): Project!
-    "Unlink the Cursor Origin repository of a project"
+    "Unlink the Grok Origin repository of a project"
     unlinkOriginRepository(input: UnlinkOriginRepositoryInput!): Project!
     "Transfer Project to another account"
     transferProject(input: TransferProjectInput!): Project!
@@ -676,16 +676,16 @@ async function getAccountOriginRepository(props: {
   originRepositoryId: string;
 }): Promise<OriginRepository> {
   if (!props.account.originInstallationId) {
-    throw badUserInput("The account has no Cursor Origin installation");
+    throw badUserInput("The account has no Grok Origin installation");
   }
   if (!isValidPgBigInt(props.originRepositoryId)) {
-    throw badUserInput("Cursor Origin repository not found");
+    throw badUserInput("Grok Origin repository not found");
   }
   const repository = await OriginRepository.query()
     .findById(props.originRepositoryId)
     .where({ originInstallationId: props.account.originInstallationId });
   if (!repository) {
-    throw badUserInput("Cursor Origin repository not found");
+    throw badUserInput("Grok Origin repository not found");
   }
   return repository;
 }
@@ -724,7 +724,7 @@ const importOriginProject = async (props: {
     project,
     email: props.creator.user.email,
     account,
-    source: "Cursor Origin",
+    source: "Grok Origin",
   });
 
   return project;

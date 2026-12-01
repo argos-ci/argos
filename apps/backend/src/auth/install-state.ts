@@ -4,7 +4,7 @@ import { z } from "zod";
 import config from "@/config";
 
 /**
- * The `state` Argos puts in an app install URL (Cursor Origin, the GitHub
+ * The `state` Argos puts in an app install URL (Grok Origin, the GitHub
  * light app) and reads back when the provider sends the user back. It names
  * the Argos account the installation is for.
  *

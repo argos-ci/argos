@@ -5,7 +5,7 @@ import { timestampsSchema } from "../util/schemas";
 import { OriginRepository } from "./OriginRepository";
 
 /**
- * An installation of the Argos app into a Cursor Origin namespace.
+ * An installation of the Argos app into a Grok Origin namespace.
  *
  * Mirrors {@link GithubInstallation}: Origin apps follow the GitHub App model,
  * an app is installed into an owner and mints short-lived installation tokens.

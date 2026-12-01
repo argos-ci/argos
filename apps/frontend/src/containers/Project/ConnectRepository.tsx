@@ -443,8 +443,8 @@ export function ConnectRepository(props: ConnectRepositoryProps) {
             className="text-center text-lg"
             style={{ textWrap: "balance" } as React.CSSProperties}
           >
-            To import a project from Cursor Origin, install the Argos app on
-            your Origin codebase first.
+            To import a project from Grok Origin, install the Argos app on your
+            Origin codebase first.
           </div>
           <div className="flex items-center justify-center gap-4">
             {account.originInstallUrl && (
@@ -541,7 +541,7 @@ export function ConnectRepository(props: ConnectRepositoryProps) {
               <OriginButton
                 onClick={() => setAndStoreProvider(GitProvider.Origin)}
               >
-                Cursor Origin
+                Grok Origin
               </OriginButton>
             )}
           </div>
@@ -585,7 +585,7 @@ export function ConnectRepository(props: ConnectRepositoryProps) {
               <OriginButton
                 onClick={() => setAndStoreProvider(GitProvider.Origin)}
               >
-                Continue with Cursor Origin
+                Continue with Grok Origin
               </OriginButton>
             )}
           </div>

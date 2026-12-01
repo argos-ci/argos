@@ -7,10 +7,10 @@ import { OriginPullRequest } from "./OriginPullRequest";
 import { Project } from "./Project";
 
 /**
- * A Cursor Origin repository the Argos app can reach.
+ * A Grok Origin repository the Argos app can reach.
  *
  * Origin has no public repositories — visibility is "internal" (the whole
- * Cursor team) or "private" — so unlike {@link GithubRepository} there is no
+ * team) or "private" — so unlike {@link GithubRepository} there is no
  * `private` flag: every Origin repository is private to Argos.
  */
 export class OriginRepository extends Model {

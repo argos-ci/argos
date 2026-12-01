@@ -270,8 +270,10 @@ loggedTest(
     await expect(
       page.getByRole("option", { name: "Open in Codex" }),
     ).toHaveAttribute("href", /^codex:\/\/new\?prompt=/);
-    const cursorItem = page.getByRole("option", { name: "Open in Cursor" });
-    await expect(cursorItem).toHaveAttribute(
+    const grokBuildItem = page.getByRole("option", {
+      name: "Open in Grok Build",
+    });
+    await expect(grokBuildItem).toHaveAttribute(
       "href",
       /^cursor:\/\/anysphere\.cursor-deeplink\/prompt\?text=/,
     );
@@ -302,7 +304,7 @@ loggedTest(
     // on a dialog.
     if (browserName === "chromium") {
       await openMenu();
-      await page.getByRole("option", { name: "Open in Cursor" }).click();
+      await page.getByRole("option", { name: "Open in Grok Build" }).click();
       await page.reload();
       await expect(fixButton).toHaveAttribute(
         "href",

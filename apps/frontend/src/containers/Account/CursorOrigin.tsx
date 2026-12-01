@@ -33,9 +33,9 @@ export function AccountCursorOrigin(props: {
   return (
     <Card>
       <CardBody>
-        <CardTitle id="cursor-origin">Cursor Origin</CardTitle>
+        <CardTitle id="grok-origin">Grok Origin</CardTitle>
         <CardParagraph>
-          Install the Argos app on your Cursor Origin codebase to get status
+          Install the Argos app on your Grok Origin codebase to get status
           checks and comments on your Origin pull requests.
         </CardParagraph>
         {installation && (
@@ -64,7 +64,7 @@ export function AccountCursorOrigin(props: {
             href="https://argos-ci.com/docs/learn/integrations/cursor-origin-integration"
             target="_blank"
           >
-            Cursor Origin integration
+            Grok Origin integration
           </Link>
           .
         </p>

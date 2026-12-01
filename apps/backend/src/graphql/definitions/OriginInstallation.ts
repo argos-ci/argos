@@ -9,7 +9,7 @@ import type { IResolvers } from "../__generated__/resolver-types";
 const { gql } = gqlTag;
 
 export const typeDefs = gql`
-  "An installation of the Argos app into a Cursor Origin namespace."
+  "An installation of the Argos app into a Grok Origin namespace."
   type OriginInstallation implements Node {
     id: ID!
     "URL slug of the namespace the app is installed into."

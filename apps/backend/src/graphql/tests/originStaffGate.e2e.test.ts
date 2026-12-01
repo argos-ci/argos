@@ -15,7 +15,7 @@ import { expectNoGraphQLError } from "../testing";
 import { createApolloServerApp } from "./util";
 
 /**
- * The Cursor Origin integration is merged but not released: it is staff-only.
+ * The Grok Origin integration is merged but not released: it is staff-only.
  * These pin the server side of that, which is the side that matters — the UI
  * hiding the buttons is cosmetic, and a non-staff admin can call the API
  * directly.
@@ -69,7 +69,7 @@ async function createOriginInstallation(account: Account) {
   return { installation, repository };
 }
 
-describe("Cursor Origin staff gate", () => {
+describe("Grok Origin staff gate", () => {
   const originalAppId = config.get("origin.appId");
 
   beforeAll(() => {

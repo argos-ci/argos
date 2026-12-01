@@ -386,7 +386,7 @@ export function createConfig() {
     },
     origin: {
       appId: {
-        doc: "Cursor Origin app ID (`app_…`), also the JWT issuer and key ID",
+        doc: "Grok Origin app ID (`app_…`), also the JWT issuer and key ID",
         format: String,
         default: "",
         env: "ORIGIN_APP_ID",

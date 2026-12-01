@@ -16,7 +16,7 @@ export type SendOriginNotificationContext = SendNotificationContext & {
 };
 
 /**
- * Get a context for sending Cursor Origin notifications.
+ * Get a context for sending Grok Origin notifications.
  */
 export async function getOriginNotificationContext(
   ctx: SendNotificationContext,
