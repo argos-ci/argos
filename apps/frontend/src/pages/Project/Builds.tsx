@@ -109,6 +109,9 @@ const ProjectBuildsQuery = graphql(`
           name
           branch
           commit
+          commitDetails {
+            ...CommitInfo_Commit
+          }
           mode
           mergeQueue
           subset
@@ -230,6 +233,7 @@ function BuildRow({
             className="inline-flex max-w-full items-center"
             repository={project.repository}
             commit={build.commit}
+            details={build.commitDetails}
           />
         </div>
       </div>

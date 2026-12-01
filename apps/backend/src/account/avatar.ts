@@ -29,6 +29,17 @@ export function getAvatarColor(id: string | number): string {
 }
 
 /**
+ * Get a deterministic color for a text, such as an email.
+ */
+export function getTextAvatarColor(text: string): string {
+  let hash = 0;
+  for (const char of text) {
+    hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
+  }
+  return getAvatarColor(hash);
+}
+
+/**
  * Get a function that returns the GitHub avatar URL for a given login and size.
  */
 export function getGitHubAvatarFactory(args: { login: string }) {

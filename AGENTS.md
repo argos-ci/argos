@@ -214,6 +214,8 @@ Data rules:
   paths. Markup about to be copied moves to `@/ui` with a `*.stories.tsx`.
 - Align an icon with the first line of text by wrapping it in
   `flex h-lh items-center`, not with `mt-*`.
+- Give an inline element that can wrap and has horizontal padding (a title
+  link) `box-decoration-clone`: otherwise only its first line is indented.
 - A new component a user sees ships a `*.stories.tsx` next to it, wherever it
   lives, with one story per state (open and closed, empty, long text, each
   status): Argos screenshots stories, while e2e reaches only a few states. Keep

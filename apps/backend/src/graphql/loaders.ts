@@ -27,6 +27,7 @@ import {
   CommentMention,
   CommentNotificationSubscription,
   CommentReaction,
+  Commit,
   Deployment,
   DeploymentAlias,
   DiscordWebhook,
@@ -61,6 +62,7 @@ import {
   TeamUser,
   Test,
   User,
+  UserEmail,
   UserSession,
   WebhookDelivery,
 } from "@/database/models";
@@ -88,10 +90,12 @@ import {
   getAppOctokit,
   GhApiInstallation,
 } from "@/github";
+import type { GithubNoreplyUser } from "@/github/noreply-email";
 import { getMediaPairKey, getOppositeMediaState } from "@/media/pair";
 import { MAX_PULL_REQUEST_MEDIAS, queryProjectMedia } from "@/media/query";
 import { getLatestMediaVersions } from "@/media/version";
 import { getTestAllMetrics } from "@/metrics/test";
+import { getProjectMemberIds } from "@/project/members";
 import {
   getProjectsByWebhookId,
   WEBHOOK_DELIVERY_LIST_COLUMNS,
@@ -429,6 +433,118 @@ function createLatestBuildByProjectAndCommitLoader() {
     {
       cacheKeyFn: (key) => `${key.projectId}:${key.commitSha}`,
     },
+  );
+}
+
+function createCommitByProjectAndShaLoader() {
+  return new DataLoader<
+    { projectId: string; sha: string },
+    Commit | null,
+    string
+  >(
+    async (keys) => {
+      const commits = await Commit.query().whereIn(
+        ["projectId", "sha"],
+        keys.map((key) => [key.projectId, key.sha]),
+      );
+      const commitsByKey = new Map(
+        commits.map((commit) => [`${commit.projectId}:${commit.sha}`, commit]),
+      );
+      return keys.map(
+        (key) => commitsByKey.get(`${key.projectId}:${key.sha}`) ?? null,
+      );
+    },
+    { cacheKeyFn: (key) => `${key.projectId}:${key.sha}` },
+  );
+}
+
+/**
+ * The user holding a verified email. Emails are matched as given and in lower
+ * case, which the primary key on `user_emails.email` serves.
+ */
+function createUserIdByVerifiedEmailLoader() {
+  return new DataLoader<string, string | null>(async (emails) => {
+    const candidates = [
+      ...new Set(emails.flatMap((email) => [email, email.toLowerCase()])),
+    ];
+    const userEmails = await UserEmail.query()
+      .select("email", "userId")
+      .whereIn("email", candidates)
+      .where("verified", true);
+    const userIdsByEmail = new Map(
+      userEmails.map((userEmail) => [userEmail.email, userEmail.userId]),
+    );
+    return emails.map(
+      (email) =>
+        userIdsByEmail.get(email) ??
+        userIdsByEmail.get(email.toLowerCase()) ??
+        null,
+    );
+  });
+}
+
+/**
+ * The user whose Argos account is linked to a GitHub user, found by id, or by
+ * login (as given and in lower case) when only the login is known.
+ */
+function createUserIdByGithubUserLoader() {
+  return new DataLoader<GithubNoreplyUser, string | null, string>(
+    async (githubUsers) => {
+      const githubIds = githubUsers.flatMap((githubUser) =>
+        githubUser.githubId === null ? [] : [githubUser.githubId],
+      );
+      const logins = [
+        ...new Set(
+          githubUsers.flatMap((githubUser) =>
+            githubUser.githubId === null
+              ? [githubUser.login, githubUser.login.toLowerCase()]
+              : [],
+          ),
+        ),
+      ];
+      const githubAccounts = await GithubAccount.query()
+        .select("id", "githubId", "login")
+        .where((query) =>
+          query.whereIn("githubId", githubIds).orWhereIn("login", logins),
+        );
+      const accounts = await Account.query()
+        .select("githubAccountId", "userId")
+        .whereIn(
+          "githubAccountId",
+          githubAccounts.map((githubAccount) => githubAccount.id),
+        )
+        .whereNotNull("userId");
+      return githubUsers.map((githubUser) => {
+        const githubAccount = githubAccounts.find((githubAccount) =>
+          githubUser.githubId === null
+            ? githubAccount.login.toLowerCase() ===
+              githubUser.login.toLowerCase()
+            : githubAccount.githubId === githubUser.githubId,
+        );
+        const account = githubAccount
+          ? accounts.find(
+              (account) => account.githubAccountId === githubAccount.id,
+            )
+          : null;
+        return account?.userId ?? null;
+      });
+    },
+    {
+      cacheKeyFn: (githubUser) =>
+        `${githubUser.githubId ?? ""}:${githubUser.login.toLowerCase()}`,
+    },
+  );
+}
+
+function createProjectMemberIdsLoader() {
+  return new DataLoader<Project, Set<string>, string>(
+    async (projects) =>
+      Promise.all(
+        projects.map(
+          async (project) => new Set(await getProjectMemberIds(project)),
+        ),
+      ),
+    { cacheKeyFn: (project) => project.id },
   );
 }
 
@@ -2258,6 +2374,9 @@ export const createLoaders = () => ({
   UserLastSeenAtByUserId: createUserLastSeenAtByUserIdLoader(),
   UsersShareTeam: createUsersShareTeamLoader(),
   AccountFromRelation: createAccountFromRelationLoader(),
+  ProjectMemberIds: createProjectMemberIdsLoader(),
+  UserIdByGithubUser: createUserIdByGithubUserLoader(),
+  UserIdByVerifiedEmail: createUserIdByVerifiedEmailLoader(),
   ProjectTeamUserLevel: createProjectTeamUserLevelLoader(),
   AutomationRunActionRuns: createAutomationRunActionRunsLoader(),
   ProjectTokenProjects: createProjectTokenProjectsLoader(),
@@ -2333,6 +2452,7 @@ export const createLoaders = () => ({
   LatestChangeDiffLoader: createLatestChangeDiffLoader(),
   ChangeOccurrencesSinceLoader: createChangeOccurrencesSinceLoader(),
   LatestAutomationRun: createLatestAutomationRunLoader(),
+  CommitByProjectAndSha: createCommitByProjectAndShaLoader(),
   LatestDeploymentByProjectAndCommit:
     createLatestDeploymentByProjectAndCommitLoader(),
   LatestProductionDeploymentByProject:

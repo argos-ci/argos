@@ -111,6 +111,7 @@ describe("createBuild", () => {
             sha: "b".repeat(40),
             title: "Fix the header",
             authorName: "Jane Doe",
+            authorEmail: "jane@acme.com",
           },
         })
         .expect(201);
@@ -122,6 +123,7 @@ describe("createBuild", () => {
       expect(commit).toMatchObject({
         title: "Fix the header",
         authorName: "Jane Doe",
+        authorEmail: "jane@acme.com",
         source: "cli",
       });
     });

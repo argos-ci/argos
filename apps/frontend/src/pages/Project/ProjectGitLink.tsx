@@ -1,5 +1,9 @@
 import { GitBranchIcon, GitCommitIcon } from "@primer/octicons-react";
 
+import {
+  CommitInfoTooltip,
+  type CommitInfoCommit,
+} from "@/containers/CommitInfo";
 import { Link } from "@/ui/Link";
 import { Truncable } from "@/ui/Truncable";
 
@@ -51,21 +55,29 @@ export function ProjectBranchLink(props: {
 export function ProjectCommitLink(props: {
   repository: ProjectRepository;
   commit: string;
+  /** Shown on hover: the commit's title and author. */
+  details?: CommitInfoCommit | null;
   className?: string;
 }) {
-  return (
+  const url = getGitRefUrl({
+    repository: props.repository,
+    type: "commit",
+    value: props.commit,
+  });
+  const link = (
     <Link
       className={props.className}
       variant="neutral"
       target="_blank"
-      href={getGitRefUrl({
-        repository: props.repository,
-        type: "commit",
-        value: props.commit,
-      })}
+      href={url}
     >
       <GitCommitIcon className="mr-[0.4em] size-3 shrink-0" />
       <span className="truncate">{props.commit.slice(0, 7)}</span>
     </Link>
+  );
+  return (
+    <CommitInfoTooltip commit={props.details} url={url ?? null}>
+      {link}
+    </CommitInfoTooltip>
   );
 }

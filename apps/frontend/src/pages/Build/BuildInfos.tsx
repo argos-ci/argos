@@ -33,6 +33,9 @@ const _BuildFragment = graphql(`
     concludedAt
     name
     commit
+    commitDetails {
+      ...CommitInfo_Commit
+    }
     branch
     mode
     mergeQueue
@@ -272,7 +275,11 @@ export function BuildInfos(props: {
 
       <Dt>Changes commit</Dt>
       <Dd>
-        <CommitLink repoUrl={props.repoUrl} commit={build.commit} />
+        <CommitLink
+          repoUrl={props.repoUrl}
+          commit={build.commit}
+          details={build.commitDetails}
+        />
       </Dd>
 
       {build.metadata?.testReport?.status && (
