@@ -132,14 +132,11 @@ export async function createBuild(params: {
     );
   }
 
-  if (
-    params.commitDetails &&
-    params.commitDetails.sha !==
-      getBuildCommitSha(
-        { prHeadCommit: params.prHeadCommit },
-        { commit: params.commit },
-      )
-  ) {
+  const commitSha = getBuildCommitSha(
+    { prHeadCommit: params.prHeadCommit },
+    { commit: params.commit },
+  );
+  if (params.commitDetails && params.commitDetails.sha !== commitSha) {
     throw boom(
       400,
       "`commitDetails.sha` must be `prHeadCommit` when it is set, `commit` otherwise",
@@ -266,7 +263,7 @@ export async function createBuild(params: {
 
   await recordBuildCommit({
     project: params.project,
-    build,
+    sha: commitSha,
     details: params.commitDetails,
   });
 

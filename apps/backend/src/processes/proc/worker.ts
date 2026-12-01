@@ -5,7 +5,7 @@ import { job as automationActionRunJob } from "@/automation/job";
 import { job as buildJob } from "@/build";
 import { job as buildNotificationJob } from "@/build-notification";
 import { partialBuildJob } from "@/build/partial";
-import { buildCommitJob } from "@/commit";
+import { commitJob } from "@/commit";
 import config from "@/config";
 import {
   enqueueMonthlyReports,
@@ -78,6 +78,7 @@ const requeuedJobs = [
   automationActionRunJob,
   buildJob,
   buildNotificationJob,
+  commitJob,
   deploymentNotificationJob,
   githubPullRequestJob,
   notificationWorkflowJob,
@@ -130,8 +131,8 @@ scheduleCron("monthly-report", "0 8 * * *", async () => {
 createJobWorker(
   automationActionRunJob,
   buildJob,
-  buildCommitJob,
   buildNotificationJob,
+  commitJob,
   deploymentNotificationJob,
   githubDeploymentJob,
   githubPullRequestJob,

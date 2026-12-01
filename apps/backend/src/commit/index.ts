@@ -3,17 +3,10 @@ import { GitbeakerRequestError } from "@gitbeaker/rest";
 import type { WithGraphModel } from "objection";
 
 import { checkHasActiveAutomationRule } from "@/automation";
-import { getBuildCommitSha } from "@/build/commit";
-import {
-  Build,
-  Commit,
-  GithubRepository,
-  type CommitSource,
-  type Project,
-} from "@/database/models";
+import { Commit, GithubRepository, Project } from "@/database/models";
 import { checkOctokitErrorStatus, getInstallationOctokit } from "@/github";
 import { getGitlabClientForProject } from "@/gitlab";
-import { createJob } from "@/job-core";
+import { createModelJob } from "@/job-core";
 
 /**
  * Commit titles and author names are written by whoever pushes, so they are
@@ -21,34 +14,22 @@ import { createJob } from "@/job-core";
  */
 const MAX_LENGTH = 100;
 
-type CommitInput = {
-  projectId: string;
-  sha: string;
+type CommitMessage = {
   /** Only the first line is kept, so a whole commit message fits too. */
   title: string;
   authorName?: string | null | undefined;
-  source: CommitSource;
 };
 
-export type CommitDetails = Pick<CommitInput, "sha" | "title" | "authorName">;
+export type CommitDetails = CommitMessage & { sha: string };
 
-type ProviderCommit = Pick<CommitInput, "title" | "authorName" | "source">;
-
-/**
- * Record the title and author of a commit, unless the project has them already.
- */
-async function saveCommit(input: CommitInput): Promise<void> {
-  const [title = ""] = input.title.split("\n", 1);
-  await Commit.query()
-    .insert({
-      projectId: input.projectId,
-      sha: input.sha,
-      title: truncate(title.trim(), MAX_LENGTH) || null,
-      authorName: truncate(input.authorName?.trim() ?? "", MAX_LENGTH) || null,
-      source: input.source,
-    })
-    .onConflict(["projectId", "sha"])
-    .ignore();
+function toCommitFields(
+  message: CommitMessage,
+): Pick<Commit, "title" | "authorName"> {
+  const [title = ""] = message.title.split("\n", 1);
+  return {
+    title: truncate(title.trim(), MAX_LENGTH) || null,
+    authorName: truncate(message.authorName?.trim() ?? "", MAX_LENGTH) || null,
+  };
 }
 
 async function fetchGitHubCommit(
@@ -57,7 +38,7 @@ async function fetchGitHubCommit(
     "[githubAccount, repoInstallations.installation]"
   >,
   sha: string,
-): Promise<ProviderCommit | null> {
+): Promise<CommitMessage | null> {
   const installation = GithubRepository.pickBestInstallation(repository);
   if (!installation) {
     return null;
@@ -86,18 +67,13 @@ async function fetchGitHubCommit(
       return {
         title: suite.head_commit.message,
         authorName: suite.head_commit.author?.name,
-        source: "github",
       };
     }
     const { data } = await octokit.rest.git.getCommit({
       ...params,
       commit_sha: sha,
     });
-    return {
-      title: data.message,
-      authorName: data.author.name,
-      source: "github",
-    };
+    return { title: data.message, authorName: data.author.name };
   } catch (error) {
     if (
       checkOctokitErrorStatus(404, error) ||
@@ -112,7 +88,7 @@ async function fetchGitHubCommit(
 async function fetchGitLabCommit(
   project: WithGraphModel<Project, "gitlabProject">,
   sha: string,
-): Promise<ProviderCommit | null> {
+): Promise<CommitMessage | null> {
   if (!project.gitlabProject) {
     return null;
   }
@@ -130,11 +106,7 @@ async function fetchGitLabCommit(
       gitlab.gitlabProjectId,
       sha,
     );
-    return {
-      title: commit.message,
-      authorName: commit.author_name,
-      source: "gitlab",
-    };
+    return { title: commit.message, authorName: commit.author_name };
   } catch (error) {
     if (
       error instanceof GitbeakerRequestError &&
@@ -146,38 +118,26 @@ async function fetchGitLabCommit(
   }
 }
 
-async function fetchBuildCommit(buildId: string): Promise<void> {
-  const build = await Build.query()
-    .findById(buildId)
-    .withGraphFetched("compareScreenshotBucket")
+async function fetchCommit(commit: Commit): Promise<void> {
+  const project = await Project.query()
+    .findById(commit.projectId)
+    .withGraphFetched(
+      "[gitlabProject, githubRepository.[githubAccount, repoInstallations.installation]]",
+    )
     .throwIfNotFound();
-  const sha = getBuildCommitSha(build, build.compareScreenshotBucket);
-
-  const existing = await Commit.query()
-    .select("id")
-    .findOne({ projectId: build.projectId, sha });
-  if (existing) {
-    return;
+  const message = project.githubRepository
+    ? await fetchGitHubCommit(project.githubRepository, commit.sha)
+    : await fetchGitLabCommit(project, commit.sha);
+  if (message) {
+    await commit.$query().patch(toCommitFields(message));
   }
-
-  const { project } = await build.$fetchGraph(
-    "project.[gitlabProject, githubRepository.[githubAccount, repoInstallations.installation]]",
-  );
-  const commit = project.githubRepository
-    ? await fetchGitHubCommit(project.githubRepository, sha)
-    : await fetchGitLabCommit(project, sha);
-  if (!commit) {
-    return;
-  }
-  await saveCommit({ projectId: build.projectId, sha, ...commit });
 }
 
 /**
- * Fetch the title and author of a new build's commit from its repository's
- * provider.
+ * Fetch the title and author of a commit from its repository's provider.
  */
-export const buildCommitJob = createJob<string>("buildCommit", {
-  perform: fetchBuildCommit,
+export const commitJob = createModelJob("commit", Commit, fetchCommit, {
+  ignoreMissing: true,
 });
 
 /**
@@ -187,18 +147,50 @@ export const buildCommitJob = createJob<string>("buildCommit", {
  */
 export async function recordBuildCommit(input: {
   project: Project;
-  build: Build;
-  details: CommitDetails | null;
+  /** The commit the build shows, see `getBuildCommitSha`. */
+  sha: string;
+  details: CommitMessage | null;
 }): Promise<void> {
-  const { project, build, details } = input;
+  const { project, sha, details } = input;
+
   if (details) {
-    await saveCommit({ projectId: project.id, source: "cli", ...details });
+    const fields = {
+      ...toCommitFields(details),
+      source: "cli" as const,
+      jobStatus: "complete" as const,
+    };
+    // On an ignored conflict Objection hands back the input, without an id.
+    const [inserted] = await Commit.query()
+      .insert([{ projectId: project.id, sha, ...fields }])
+      .onConflict(["projectId", "sha"])
+      .ignore()
+      .returning("id");
+    // The provider could not tell, or is yet to: what the CLI sent wins.
+    if (!inserted?.id) {
+      await Commit.query()
+        .where({ projectId: project.id, sha })
+        .where((query) =>
+          query.whereNot("jobStatus", "complete").orWhereNull("title"),
+        )
+        .patch(fields);
+    }
     return;
   }
-  if (!project.githubRepositoryId && !project.gitlabProjectId) {
+
+  const source = project.githubRepositoryId
+    ? "github"
+    : project.gitlabProjectId
+      ? "gitlab"
+      : null;
+  if (!source || !(await checkHasActiveAutomationRule(project.id))) {
     return;
   }
-  if (await checkHasActiveAutomationRule(project.id)) {
-    await buildCommitJob.push(build.id);
+  const [inserted] = await Commit.query()
+    .insert([{ projectId: project.id, sha, source, jobStatus: "pending" }])
+    .onConflict(["projectId", "sha"])
+    .ignore()
+    .returning("id");
+  if (inserted?.id) {
+    await commitJob.push(inserted.id);
   }
 }

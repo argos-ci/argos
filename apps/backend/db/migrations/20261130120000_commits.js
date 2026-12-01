@@ -15,8 +15,14 @@ export const up = async (knex) => {
     table.string("title", 255);
     table.string("authorName", 255);
     table.enum("source", ["cli", "github", "gitlab"]).notNullable();
+    table.specificType("jobStatus", "job_status").notNullable();
     table.unique(["projectId", "sha"]);
   });
+  // The sweep that queues again the fetches no job picked up.
+  await knex.raw(`
+    CREATE INDEX commits_pending_createdat_idx
+    ON commits ("createdAt") WHERE "jobStatus" = 'pending'
+  `);
 };
 
 /**

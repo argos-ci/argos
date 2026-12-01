@@ -1,5 +1,9 @@
 import { Model } from "../util/model";
-import { timestampsSchema } from "../util/schemas";
+import {
+  jobModelSchema,
+  type JobStatus,
+  timestampsSchema,
+} from "../util/schemas";
 
 const COMMIT_SOURCES = [
   /** Sent by the CLI with the build, so written by whoever holds its token. */
@@ -24,6 +28,7 @@ export class Commit extends Model {
   static override jsonSchema = {
     allOf: [
       timestampsSchema,
+      jobModelSchema,
       {
         type: "object" as const,
         required: ["projectId", "sha", "source"],
@@ -44,4 +49,6 @@ export class Commit extends Model {
   title!: string | null;
   authorName!: string | null;
   source!: CommitSource;
+  /** `pending` until the provider has answered; rows the CLI sent start `complete`. */
+  jobStatus!: JobStatus;
 }

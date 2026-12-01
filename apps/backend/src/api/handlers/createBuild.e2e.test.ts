@@ -126,6 +126,38 @@ describe("createBuild", () => {
       });
     });
 
+    test("fills in a commit still waiting for its provider", async ({
+      project,
+    }) => {
+      await Commit.query().insert({
+        projectId: project.id,
+        sha: "a".repeat(40),
+        source: "github",
+        jobStatus: "pending",
+      });
+
+      await request(app)
+        .post("/builds")
+        .set("Authorization", "Bearer the-awesome-token")
+        .send({
+          commit: "a".repeat(40),
+          branch: "main",
+          screenshots: [],
+          commitDetails: { sha: "a".repeat(40), title: "Fix the header" },
+        })
+        .expect(201);
+
+      const commit = await Commit.query().findOne({
+        projectId: project.id,
+        sha: "a".repeat(40),
+      });
+      expect(commit).toMatchObject({
+        title: "Fix the header",
+        source: "cli",
+        jobStatus: "complete",
+      });
+    });
+
     test("rejects the details of the test-merge commit", async () => {
       await request(app)
         .post("/builds")

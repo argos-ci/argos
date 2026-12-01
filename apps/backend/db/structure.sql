@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 6jROJwvtgUk2qRlhzOmf0uehh2MhMX1Wkhgk0fa6SkfmCElOQ9hAEdUkpcN4J8l
+\restrict 4dJLcVLHEtRWh5Gio9iMKBOzbEC8PqgHPhvXk3w0hd38YbwgcWcvQzSXI7X28fh
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -757,6 +757,7 @@ CREATE TABLE public.commits (
     title character varying(255),
     "authorName" character varying(255),
     source text NOT NULL,
+    "jobStatus" public.job_status NOT NULL,
     CONSTRAINT commits_source_check CHECK ((source = ANY (ARRAY['cli'::text, 'github'::text, 'gitlab'::text])))
 );
 
@@ -5677,6 +5678,13 @@ CREATE INDEX comments_testid_createdat_index ON public.comments USING btree ("te
 
 
 --
+-- Name: commits_pending_createdat_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX commits_pending_createdat_idx ON public.commits USING btree ("createdAt") WHERE ("jobStatus" = 'pending'::public.job_status);
+
+
+--
 -- Name: deployment_aliases_deploymentid_type_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7699,7 +7707,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 6jROJwvtgUk2qRlhzOmf0uehh2MhMX1Wkhgk0fa6SkfmCElOQ9hAEdUkpcN4J8l
+\unrestrict 4dJLcVLHEtRWh5Gio9iMKBOzbEC8PqgHPhvXk3w0hd38YbwgcWcvQzSXI7X28fh
 
 -- Knex migrations
 

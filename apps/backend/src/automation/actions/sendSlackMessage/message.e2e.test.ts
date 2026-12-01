@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Commit } from "@/database/models";
@@ -116,6 +117,7 @@ describe("buildSlackMessage", () => {
         title: "Ping <!channel> or <https://example.com|here>",
         authorName: "Jane <Doe>",
         source: "cli",
+        jobStatus: "complete",
       });
 
       const slackMessage = await buildSlackMessage({
@@ -135,6 +137,46 @@ describe("buildSlackMessage", () => {
             ),
           },
           { type: "mrkdwn", text: "*Author:* Jane &lt;Doe&gt;" },
+        ]),
+      });
+    });
+
+    it("waits for the commit fetch still pending", async () => {
+      const project = await factory.Project.create({
+        githubRepositoryId: null,
+      });
+      const bucket = await factory.ScreenshotBucket.create({
+        projectId: project.id,
+        commit: "a5028c0b1f4d5e2f3a6b7c8d9e0f1d2a3a4a5a6a",
+      });
+      const build = await factory.Build.create({
+        projectId: project.id,
+        compareScreenshotBucketId: bucket.id,
+      });
+      const commit = await Commit.query().insert({
+        projectId: project.id,
+        sha: bucket.commit,
+        source: "github",
+        jobStatus: "pending",
+      });
+      const fetched = delay(300).then(() =>
+        commit
+          .$query()
+          .patch({ title: "Fix the header", jobStatus: "complete" }),
+      );
+
+      const slackMessage = await buildSlackMessage({
+        isTestMessage: false,
+        message: {
+          event: "build.completed",
+          payload: { build, compareScreenshotBucket: bucket },
+        },
+      });
+      await fetched;
+
+      expect(slackMessage.blocks.at(-1)).toMatchObject({
+        fields: expect.arrayContaining([
+          { type: "mrkdwn", text: "*Commit:* a5028c0 Fix the header" },
         ]),
       });
     });
