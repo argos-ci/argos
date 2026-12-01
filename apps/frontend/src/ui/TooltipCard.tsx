@@ -34,19 +34,24 @@ export function TooltipCard(props: {
       <div className="min-w-0">
         <div>
           {/* The title wraps rather than truncating: the tooltip is where a
-              title cut short elsewhere can be read in full. */}
+              title cut short elsewhere can be read in full. An inline element
+              is padded only where it starts and ends, so
+              `box-decoration-clone` gives each wrapped line the same indent
+              as the first one and the details below. */}
           {href ? (
             <a
               href={href}
               target={target}
               rel={target === "_blank" ? "noopener noreferrer" : undefined}
               onClick={onLinkClick}
-              className="hover:bg-hover rounded-sm px-1 wrap-break-word"
+              className="hover:bg-hover rounded-sm box-decoration-clone px-1 wrap-break-word"
             >
               {label}
             </a>
           ) : (
-            <span className="px-1 wrap-break-word">{label}</span>
+            <span className="box-decoration-clone px-1 wrap-break-word">
+              {label}
+            </span>
           )}
         </div>
         {details ? (
