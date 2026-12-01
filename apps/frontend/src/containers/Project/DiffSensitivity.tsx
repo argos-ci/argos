@@ -6,6 +6,7 @@ import {
   useController,
   useFieldArray,
   useForm,
+  useWatch,
   type UseFormReturn,
 } from "react-hook-form";
 
@@ -20,10 +21,12 @@ import { FormRadio, FormRadioGroup } from "@/ui/FormRadio";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
 import { Link } from "@/ui/Link";
-import { RadioOption, RadioOptionGroup } from "@/ui/RadioOption";
+import { StepSlider } from "@/ui/StepSlider";
+import { SwitchField } from "@/ui/Switch";
 import {
   DIFF_ANTIALIASING_OPTIONS,
   DIFF_PRESET_OPTIONS,
+  getDiffPresetOption,
   validateColorThreshold,
   validateMinDiffArea,
 } from "@/util/diff-config";
@@ -55,13 +58,21 @@ const UpdateDiffConfigMutation = graphql(`
 
 type Project = DocumentType<typeof _ProjectFragment>;
 
-const CUSTOM = "custom";
-
 export type DiffSensitivityInputs = {
-  preset: DiffPreset | typeof CUSTOM;
+  preset: DiffPreset;
+  custom: boolean;
   detectors: { colorThreshold: string; minDiffArea: string }[];
   antialiasing: DiffAntialiasing;
 };
+
+function toDetectorInputs(
+  detectors: readonly { colorThreshold: number; minDiffArea: string }[],
+): DiffSensitivityInputs["detectors"] {
+  return detectors.map((detector) => ({
+    colorThreshold: String(detector.colorThreshold),
+    minDiffArea: detector.minDiffArea,
+  }));
+}
 
 export function ProjectDiffSensitivity(props: { project: Project }) {
   const { project } = props;
@@ -70,12 +81,9 @@ export function ProjectDiffSensitivity(props: { project: Project }) {
   return (
     <DiffSensitivityForm
       defaultValues={{
-        preset: diffConfig.preset ?? CUSTOM,
-        // A preset's detectors too, so choosing "Custom" starts from them.
-        detectors: diffConfig.detectors.map((detector) => ({
-          colorThreshold: String(detector.colorThreshold),
-          minDiffArea: detector.minDiffArea,
-        })),
+        preset: diffConfig.preset ?? DiffPreset.Standard,
+        custom: diffConfig.preset === null,
+        detectors: toDetectorInputs(diffConfig.detectors),
         antialiasing: diffConfig.antialiasing,
       }}
       onSubmit={async (data) => {
@@ -83,31 +91,21 @@ export function ProjectDiffSensitivity(props: { project: Project }) {
           mutation: UpdateDiffConfigMutation,
           variables: {
             id: project.id,
-            diffConfig:
-              data.preset === CUSTOM
-                ? {
-                    custom: {
-                      detectors: data.detectors.map((detector) => ({
-                        colorThreshold: Number(detector.colorThreshold),
-                        minDiffArea: detector.minDiffArea.trim(),
-                      })),
-                      antialiasing: data.antialiasing,
-                    },
-                  }
-                : { preset: data.preset },
+            diffConfig: data.custom
+              ? {
+                  custom: {
+                    detectors: data.detectors.map((detector) => ({
+                      colorThreshold: Number(detector.colorThreshold),
+                      minDiffArea: detector.minDiffArea.trim(),
+                    })),
+                    antialiasing: data.antialiasing,
+                  },
+                }
+              : { preset: data.preset },
           },
         });
       }}
     />
-  );
-}
-
-function checkIsPresetValue(
-  value: unknown,
-): value is DiffSensitivityInputs["preset"] {
-  return (
-    value === CUSTOM ||
-    DIFF_PRESET_OPTIONS.some((option) => option.value === value)
   );
 }
 
@@ -117,11 +115,12 @@ export function DiffSensitivityForm(props: {
 }) {
   const { defaultValues, onSubmit } = props;
   const form = useForm<DiffSensitivityInputs>({ defaultValues });
-  const labelId = useId();
+  const customId = useId();
   const { field: preset } = useController({
     control: form.control,
     name: "preset",
   });
+  const custom = useWatch({ control: form.control, name: "custom" });
 
   return (
     <Card>
@@ -133,36 +132,46 @@ export function DiffSensitivityForm(props: {
         }}
       >
         <CardBody>
-          <CardTitle id={labelId}>Diff sensitivity</CardTitle>
+          <CardTitle>Diff sensitivity</CardTitle>
           <CardParagraph>
             How much a screenshot has to differ from its baseline to be reported
             as changed. Settings the SDK sends for a screenshot win over this
             one.
           </CardParagraph>
-          <RadioOptionGroup
-            aria-labelledby={labelId}
+          <StepSlider
+            aria-label="Diff sensitivity"
+            steps={DIFF_PRESET_OPTIONS}
             value={preset.value}
-            onValueChange={(value) => {
-              if (checkIsPresetValue(value)) {
-                preset.onChange(value);
-              }
-            }}
-          >
-            {DIFF_PRESET_OPTIONS.map((option) => (
-              <RadioOption
-                key={option.value}
-                value={option.value}
-                label={option.label}
-                description={option.description}
-              />
-            ))}
-            <RadioOption
-              value={CUSTOM}
-              label="Custom"
-              description="Set each detector yourself, when no preset fits."
+            onValueChange={preset.onChange}
+            disabled={custom}
+          />
+          <div className="mt-6 flex items-start gap-3">
+            <SwitchField
+              id={customId}
+              control={form.control}
+              name="custom"
+              size="sm"
+              className="mt-0.5"
+              onCheckedChange={(checked) => {
+                // A project on a preset starts from that preset's detectors.
+                if (checked && !defaultValues.custom) {
+                  const option = getDiffPresetOption(form.getValues("preset"));
+                  form.setValue(
+                    "detectors",
+                    toDetectorInputs(option.config.detectors),
+                  );
+                  form.setValue("antialiasing", DiffAntialiasing.Classic);
+                }
+              }}
             />
-          </RadioOptionGroup>
-          {preset.value === CUSTOM && <CustomDiffConfigFields form={form} />}
+            <label htmlFor={customId} className="flex flex-col select-none">
+              <span className="text-sm font-medium">Custom detectors</span>
+              <span className="text-low text-xs">
+                Set each detector yourself, when no preset fits.
+              </span>
+            </label>
+          </div>
+          {custom && <CustomDiffConfigFields form={form} />}
           {form.formState.isDirty && (
             <Callout className="mt-4">
               Only new builds use the new settings. Ignored changes are matched
@@ -197,7 +206,7 @@ function CustomDiffConfigFields(props: {
   // The fields stay registered once hidden: a preset is saved without them.
   const unlessPreset =
     (validate: (value: string) => true | string) => (value: string) =>
-      form.getValues("preset") !== CUSTOM || validate(value);
+      !form.getValues("custom") || validate(value);
 
   return (
     <div className="mt-6 flex flex-col gap-6">

@@ -5,6 +5,14 @@ import {
   type ResolvedDiffConfig,
 } from "@argos/schemas/diff";
 import { invariant } from "@argos/util/invariant";
+import {
+  ArmchairIcon,
+  FeatherIcon,
+  MicroscopeIcon,
+  ScaleIcon,
+  ScanEyeIcon,
+  type LucideIcon,
+} from "lucide-react";
 import type { z } from "zod";
 
 import { DiffAntialiasing, DiffPreset } from "@/gql/graphql";
@@ -14,11 +22,13 @@ export const DIFF_PRESET_OPTIONS: {
   value: DiffPreset;
   label: string;
   description: string;
+  icon: LucideIcon;
   config: ResolvedDiffConfig;
 }[] = [
   {
     value: DiffPreset.Strict,
     label: "Strict",
+    icon: MicroscopeIcon,
     config: DIFF_PRESET_CONFIGS.strict,
     description:
       "Every changed pixel, except anti-aliasing. For components and icons that render the same every time.",
@@ -26,6 +36,7 @@ export const DIFF_PRESET_OPTIONS: {
   {
     value: DiffPreset.Sensitive,
     label: "Sensitive",
+    icon: ScanEyeIcon,
     config: DIFF_PRESET_CONFIGS.sensitive,
     description:
       "Changes from 5 pixels, including a one-shade color change on a small element. Photos may report compression noise.",
@@ -33,6 +44,7 @@ export const DIFF_PRESET_OPTIONS: {
   {
     value: DiffPreset.Standard,
     label: "Standard",
+    icon: ScaleIcon,
     config: DIFF_PRESET_CONFIGS.standard,
     description:
       "Changes from 20 pixels, and faint color changes over 3% of the screenshot. The default.",
@@ -40,6 +52,7 @@ export const DIFF_PRESET_OPTIONS: {
   {
     value: DiffPreset.Tolerant,
     label: "Tolerant",
+    icon: FeatherIcon,
     config: DIFF_PRESET_CONFIGS.tolerant,
     description:
       "Changes from 50 pixels, and faint color changes over 10% of the screenshot.",
@@ -47,6 +60,7 @@ export const DIFF_PRESET_OPTIONS: {
   {
     value: DiffPreset.Relaxed,
     label: "Relaxed",
+    icon: ArmchairIcon,
     config: DIFF_PRESET_CONFIGS.relaxed,
     description:
       "Changes from 200 pixels, and faint color changes over a quarter of the screenshot. For charts, maps and photos.",

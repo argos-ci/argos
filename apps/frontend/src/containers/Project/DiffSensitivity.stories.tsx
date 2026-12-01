@@ -11,6 +11,7 @@ import {
 
 const standard: DiffSensitivityInputs = {
   preset: DiffPreset.Standard,
+  custom: false,
   detectors: DIFF_PRESET_CONFIGS.standard.detectors.map((detector) => ({
     colorThreshold: String(detector.colorThreshold),
     minDiffArea: detector.minDiffArea,
@@ -42,7 +43,8 @@ export const Standard: Story = {};
 export const Custom: Story = {
   args: {
     defaultValues: {
-      preset: "custom",
+      preset: DiffPreset.Standard,
+      custom: true,
       detectors: [
         { colorThreshold: "0.1", minDiffArea: "3px" },
         { colorThreshold: "0.0225", minDiffArea: "1%" },
@@ -55,7 +57,7 @@ export const Custom: Story = {
 export const Changed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("radio", { name: "Sensitive" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Tolerant" }));
     await expect(
       canvas.getByText(/Only new builds use the new settings/),
     ).toBeVisible();
