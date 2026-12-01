@@ -233,6 +233,10 @@ Data rules:
 array, and `data` is JSON, so no migration.
 `recipients` are user ids you compute; nothing discovers them.
 
+An email links to a page once. When its button opens a page, the text names
+that page without linking it: a link with the same button right below reads as
+noise.
+
 ## Rich-text comments (TipTap)
 
 - The extension list is duplicated in `apps/backend/src/comment/schema.ts`

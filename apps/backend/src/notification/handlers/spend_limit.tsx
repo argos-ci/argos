@@ -11,7 +11,6 @@ import {
   EmailLayout,
   H1,
   Hi,
-  Link,
   Paragraph,
   Signature,
 } from "../../email/components";
@@ -61,9 +60,6 @@ export const handler = defineNotificationHandler({
       `/${props.accountSlug}/settings/billing#spend-management`,
       baseUrl,
     ).href;
-    const spendManagementLink = (
-      <Link href={spendManagementHref}>Spend Management</Link>
-    );
     const defaultLimit = props.isDefaultSpendLimit
       ? `${formatAmount(props.spendLimit, props.currency)} is the default spend limit of the Pro plan. `
       : "";
@@ -97,8 +93,8 @@ export const handler = defineNotificationHandler({
                   )}
                 </Paragraph>
                 <Paragraph>
-                  {defaultLimit}You can raise, lower or remove it in{" "}
-                  {spendManagementLink}.
+                  {defaultLimit}You can raise, lower or remove it in Spend
+                  Management.
                 </Paragraph>
               </>
             ),
@@ -119,7 +115,7 @@ export const handler = defineNotificationHandler({
                     <Paragraph>
                       {defaultLimit}Builds resume on {resetDate}, when the
                       period resets, or as soon as you raise or remove the limit
-                      in {spendManagementLink}.
+                      in Spend Management.
                     </Paragraph>
                   </>
                 ),
@@ -137,7 +133,7 @@ export const handler = defineNotificationHandler({
                     </Paragraph>
                     <Paragraph>
                       {defaultLimit}To stop builds at the limit, turn on Pause
-                      builds in {spendManagementLink}.
+                      builds in Spend Management.
                     </Paragraph>
                   </>
                 ),

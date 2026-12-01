@@ -72,12 +72,11 @@ export const handler = defineNotificationHandler({
       spendLimit === null ? (
         <Paragraph>
           {isLast
-            ? "If you would like to keep track of your usage as it grows, you can set a spend limit in "
-            : "If you would like more visibility on your usage, you can set a spend limit in "}
-          {spendManagementLink}. Argos then lets you know at 50%, 75% and 100%
-          of the amount you choose, and can pause builds at that point if you
-          prefer. Learn more in the{" "}
-          <Link href={spendManagementDocsHref}>documentation</Link>.
+            ? "If you would like to keep track of your usage as it grows, you can set a spend limit in Spend Management. "
+            : "If you would like more visibility on your usage, you can set a spend limit in Spend Management. "}
+          Argos then lets you know at 50%, 75% and 100% of the amount you
+          choose, and can pause builds at that point if you prefer. Learn more
+          in the <Link href={spendManagementDocsHref}>documentation</Link>.
         </Paragraph>
       ) : isLast ? (
         <Paragraph>
