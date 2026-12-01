@@ -55,7 +55,7 @@ function getDeploymentsS3() {
 }
 
 const MEGABYTE = 1024 * 1024;
-export const MAX_DEPLOYMENT_FILE_MB = 50;
+export const MAX_DEPLOYMENT_FILE_MB = 100;
 const MAX_DEPLOYMENT_FILE_BYTES = MAX_DEPLOYMENT_FILE_MB * MEGABYTE;
 
 export function assertDeploymentFileSizes(

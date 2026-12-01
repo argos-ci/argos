@@ -120,7 +120,7 @@ test("holds each file to the size it declares, up to the limit", async () => {
     size: MAX_DEPLOYMENT_FILE_MB * 1024 * 1024 + 1,
   }).expect(400);
   expect(refused.body.error).toBe(
-    "index.html is 51 MB, over the 50 MB limit for a deployment file. Make it smaller or leave it out of the deployment.",
+    "index.html is 101 MB, over the 100 MB limit for a deployment file. Make it smaller or leave it out of the deployment.",
   );
 
   const { uploadFiles } = await createDeploymentWith(
