@@ -41,8 +41,7 @@ export const handler = defineNotificationHandler({
     isDefaultSpendLimit: true,
   },
   // A note, not a warning: overage is what a usage-based plan is for, so the
-  // email opens on why it is sent and keeps the amount out of the subject and
-  // the title, where it would read as if the team had done something wrong.
+  // body opens on why the email is sent.
   email: (props) => {
     const { threshold, currency, spendLimit, ctx } = props;
     const accountName = props.accountName || props.accountSlug;
@@ -106,9 +105,7 @@ export const handler = defineNotificationHandler({
           preview="A quick update on your usage, so your next invoice holds no surprise."
           preferencesUrl={ctx.preferencesUrl}
         >
-          <H1>
-            {isLast ? "A last note on your usage" : "A note on your usage"}
-          </H1>
+          <H1>{amount} of overage this billing period</H1>
           <Hi name={ctx.user.name} />
           {opening}
           <Paragraph>
