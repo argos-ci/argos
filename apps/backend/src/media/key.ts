@@ -38,7 +38,13 @@ export function getMediaKey(args: {
   contentType: string;
 }): string {
   const extension = getExtensionForContentType(args.contentType);
-  return `media/${args.projectId}/${args.hash}.${extension}`;
+  // The API accepts either case, and the same bytes must land on one key.
+  return `media/${args.projectId}/${args.hash.toLowerCase()}.${extension}`;
+}
+
+/** The hash a media key was built from, or `null` for a key that names none. */
+export function getMediaHashFromKey(key: string): string | null {
+  return /^media\/[^/]+\/([0-9a-fA-F]{64})\.[^.]+$/.exec(key)?.[1] ?? null;
 }
 
 /**

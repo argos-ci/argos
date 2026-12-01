@@ -1,11 +1,14 @@
 import { ScreenshotMetadata } from "@argos/schemas/screenshot-metadata";
-import { checkIsNonNullable } from "@argos/util/checkIsNonNullable";
 import { invariant } from "@argos/util/invariant";
 import type { PartialModelRow, TransactionOrKnex } from "objection";
 
+import config from "@/config";
 import { transaction } from "@/database";
 import { Build, BuildShard, File, Screenshot, Test } from "@/database/models";
+import { findMissingKey } from "@/storage/checkIfExists";
+import { getS3Client } from "@/storage/s3";
 import { checkIsStorybookScreenshot } from "@/util/argos-sdk";
+import { boom } from "@/util/error";
 
 import { getUnknownFileKeys } from "./file";
 
@@ -62,27 +65,86 @@ const getOrCreateTests = async ({
   return [...tests, ...addedTests];
 };
 
-type InsertFilesAndScreenshotsParams = {
-  screenshots: {
-    key: string;
-    name: string;
-    metadata?: ScreenshotMetadata | null | undefined;
-    pwTraceKey?: string | null | undefined;
-    threshold?: number | null | undefined;
-    baseName?: string | string[] | null | undefined;
-    parentName?: string | null | undefined;
-    contentType: string;
-  }[];
+type ScreenshotInput = {
+  key: string;
+  name: string;
+  metadata?: ScreenshotMetadata | null | undefined;
+  pwTraceKey?: string | null | undefined;
+  threshold?: number | null | undefined;
+  baseName?: string | string[] | null | undefined;
+  parentName?: string | null | undefined;
+  contentType: string;
+};
+
+/**
+ * Record the files of these screenshots and of their Playwright traces.
+ *
+ * Keys are SHA-256 hashes shared by every project, and `createBuild` skips the
+ * upload of any key that already has a file. A key is recorded only once its
+ * object is in storage: otherwise a key a client never uploaded would leave
+ * every project whose screenshot later hashes to it without the file.
+ */
+export async function insertScreenshotFiles(
+  screenshots: ScreenshotInput[],
+): Promise<void> {
+  const rows = [
+    ...screenshots.map((screenshot) => ({
+      key: screenshot.key,
+      type: "screenshot" as const,
+      contentType: screenshot.contentType,
+    })),
+    ...screenshots.flatMap((screenshot) =>
+      screenshot.pwTraceKey
+        ? [
+            {
+              key: screenshot.pwTraceKey,
+              type: "playwrightTrace" as const,
+              contentType: "application/zip",
+            },
+          ]
+        : [],
+    ),
+  ];
+  const rowByKey = new Map(rows.map((row) => [row.key, row]));
+
+  const unknownKeys = new Set(await getUnknownFileKeys([...rowByKey.keys()]));
+  const newRows = [...rowByKey.values()].filter((row) =>
+    unknownKeys.has(row.key),
+  );
+
+  if (newRows.length === 0) {
+    return;
+  }
+
+  const missingKey = await findMissingKey({
+    s3: getS3Client(),
+    Bucket: config.get("s3.screenshotsBucket"),
+    keys: newRows.map((row) => row.key),
+  });
+  if (missingKey) {
+    throw boom(
+      400,
+      `No file was uploaded for key ${missingKey}. Upload it before updating the build.`,
+    );
+  }
+
+  await File.query().insert(newRows).onConflict("key").ignore();
+}
+
+type InsertScreenshotsParams = {
+  screenshots: ScreenshotInput[];
   build: Build;
   shard?: BuildShard | null | undefined;
   trx?: TransactionOrKnex;
 };
 
 /**
+ * Insert screenshots, whose files {@link insertScreenshotFiles} has recorded.
+ *
  * @returns The number of screenshots inserted
  */
-export async function insertFilesAndScreenshots(
-  params: InsertFilesAndScreenshotsParams,
+export async function insertScreenshots(
+  params: InsertScreenshotsParams,
 ): Promise<{
   all: number;
   storybook: number;
@@ -93,52 +155,7 @@ export async function insertFilesAndScreenshots(
     return { all: 0, storybook: 0 };
   }
 
-  const screenshotByKey = screenshots.reduce<
-    Record<string, InsertFilesAndScreenshotsParams["screenshots"][number]>
-  >((acc, screenshot) => {
-    acc[screenshot.key] = screenshot;
-    return acc;
-  }, {});
-
-  const screenshotKeys = Object.keys(screenshotByKey);
-  const pwTraceKeys = screenshots
-    .map((screenshot) => screenshot.pwTraceKey)
-    .filter(checkIsNonNullable);
-
-  const unknownKeys = await getUnknownFileKeys(
-    [...screenshotKeys, ...pwTraceKeys],
-    params.trx,
-  );
-
   return await transaction(params.trx, async (trx) => {
-    if (params.screenshots.length === 0) {
-      return { all: 0, storybook: 0 };
-    }
-
-    if (unknownKeys.length > 0) {
-      await File.query(trx)
-        .insert(
-          unknownKeys.map((key) => {
-            if (pwTraceKeys.includes(key)) {
-              return {
-                key,
-                type: "playwrightTrace" as const,
-                contentType: "application/zip",
-              };
-            }
-            const screenshot = screenshotByKey[key];
-            invariant(screenshot, `Screenshot not found for key ${key}`);
-            return {
-              key,
-              type: "screenshot" as const,
-              contentType: screenshot.contentType,
-            };
-          }),
-        )
-        .onConflict("key")
-        .ignore();
-    }
-
     const screenshotNames = params.screenshots.map(
       (screenshot) => screenshot.name,
     );
@@ -146,7 +163,14 @@ export async function insertFilesAndScreenshots(
     const [files, existing] = await Promise.all([
       File.query(trx)
         .select("id", "key", "type")
-        .whereIn("key", [...screenshotKeys, ...pwTraceKeys]),
+        .whereIn(
+          "key",
+          screenshots.flatMap((screenshot) =>
+            screenshot.pwTraceKey
+              ? [screenshot.key, screenshot.pwTraceKey]
+              : [screenshot.key],
+          ),
+        ),
       Screenshot.query(trx)
         .select("name", "s3Id")
         .where("screenshotBucketId", params.build.compareScreenshotBucketId)
@@ -174,9 +198,7 @@ export async function insertFilesAndScreenshots(
       existing.map((screenshot) => [screenshot.name, screenshot.s3Id]),
     );
     const screenshotsToInsert = params.screenshots.reduce<
-      (InsertFilesAndScreenshotsParams["screenshots"][number] & {
-        resolvedName: string;
-      })[]
+      (ScreenshotInput & { resolvedName: string })[]
     >((acc, screenshot) => {
       let index = 0;
       let name = screenshot.name;

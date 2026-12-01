@@ -10,6 +10,7 @@ import {
   checkLabelHeldByAnotherProject,
   ensureProductionInternalProjectDomain,
 } from "@/database/services/project-domain";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 import { pushDeploymentNotification } from "@/deployment-notification";
 import { getDeploymentAliases } from "@/deployment/alias";
 import { registerDeploymentContent } from "@/deployment/content";
@@ -188,7 +189,9 @@ export const finalizeDeployment: CreateAPIHandler = ({ post }) => {
     const { deploymentId } = req.ctx.params;
     const [auth, initialDeployment] = await Promise.all([
       req.ctx.auth(),
-      Deployment.query().findById(deploymentId),
+      isValidPgBigInt(deploymentId)
+        ? Deployment.query().findById(deploymentId)
+        : null,
     ]);
     let deployment = initialDeployment;
     if (!deployment) {
@@ -214,7 +217,7 @@ export const finalizeDeployment: CreateAPIHandler = ({ post }) => {
     // Get all file hashes from this deployment
     const files = await getDeploymentFileHashes(deploymentId);
 
-    await registerDeploymentContent(files);
+    await registerDeploymentContent({ deployment, files });
 
     const [readyDeployment, projectWithAccount] = await Promise.all([
       // Update deployment status to ready

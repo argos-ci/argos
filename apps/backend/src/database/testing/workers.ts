@@ -2,11 +2,18 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
+import {
+  CreateTableCommand,
+  DeleteTableCommand,
+  ResourceNotFoundException,
+  type CreateTableCommandInput,
+} from "@aws-sdk/client-dynamodb";
 import createKnex, { type Knex } from "knex";
 import { createClient } from "redis";
 
 import config from "@/config";
 import { getKnexConfig } from "@/config/database";
+import { createDynamoDBClient, getTableName } from "@/storage/dynamodb";
 import { resolveFromPackageRoot } from "@/util/paths";
 
 const execFileAsync = promisify(execFile);
@@ -23,7 +30,35 @@ const MAX_WORKERS = 15;
 const STRUCTURE_PATH = resolveFromPackageRoot("db/structure.sql");
 
 /**
- * Both setups below wipe everything they touch, so make sure they can only run
+ * The DynamoDB tables of the backend, keyed as `infra/lib/deployment-stack.ts`
+ * defines them.
+ */
+const DYNAMODB_TABLES: (Pick<
+  CreateTableCommandInput,
+  "KeySchema" | "AttributeDefinitions"
+> & { name: string })[] = [
+  {
+    name: "files",
+    KeySchema: [{ AttributeName: "content_hash", KeyType: "HASH" }],
+    AttributeDefinitions: [
+      { AttributeName: "content_hash", AttributeType: "S" },
+    ],
+  },
+  {
+    name: "deployment_files",
+    KeySchema: [
+      { AttributeName: "deployment_id", KeyType: "HASH" },
+      { AttributeName: "path", KeyType: "RANGE" },
+    ],
+    AttributeDefinitions: [
+      { AttributeName: "deployment_id", AttributeType: "S" },
+      { AttributeName: "path", AttributeType: "S" },
+    ],
+  },
+];
+
+/**
+ * The setups below wipe everything they touch, so make sure they can only run
  * against the test infrastructure.
  */
 function assertCanSetupWorkers(workerCount: number): void {
@@ -47,6 +82,7 @@ type WorkerEnv = {
   PG_DATABASE: string;
   REDIS_URL: string;
   AMQP_QUEUE_PREFIX: string;
+  DYNAMODB_STAGE: string;
 };
 
 /**
@@ -62,6 +98,7 @@ export function getWorkerEnv(workerId: number): WorkerEnv {
     PG_DATABASE: getWorkerDatabaseName(workerId),
     REDIS_URL: redisUrl.href,
     AMQP_QUEUE_PREFIX: `${config.get("amqp.queuePrefix")}${workerId}:`,
+    DYNAMODB_STAGE: `${config.get("dynamodb.stage")}_${workerId}`,
   };
 }
 
@@ -182,4 +219,52 @@ export async function flushWorkerRedisDatabases(
       }
     }),
   );
+}
+
+/**
+ * Recreate the DynamoDB tables of each test worker, so that a run never sees
+ * the rows left by the previous one: they are keyed by ids the worker database
+ * numbers, which start over when it is rebuilt.
+ */
+export async function resetWorkerDynamoDBTables(
+  workerCount: number,
+): Promise<void> {
+  assertCanSetupWorkers(workerCount);
+
+  if (!config.get("dynamodb.endpoint")) {
+    throw new Error("Test workers need DynamoDB Local: set DYNAMODB_ENDPOINT");
+  }
+
+  const client = createDynamoDBClient();
+
+  try {
+    await Promise.all(
+      Array.from({ length: workerCount }, (_, index) =>
+        DYNAMODB_TABLES.map(async ({ name, ...table }) => {
+          const tableName = getTableName(
+            name,
+            getWorkerEnv(index + 1).DYNAMODB_STAGE,
+          );
+
+          try {
+            await client.send(new DeleteTableCommand({ TableName: tableName }));
+          } catch (error) {
+            if (!(error instanceof ResourceNotFoundException)) {
+              throw error;
+            }
+          }
+
+          await client.send(
+            new CreateTableCommand({
+              ...table,
+              TableName: tableName,
+              BillingMode: "PAY_PER_REQUEST",
+            }),
+          );
+        }),
+      ).flat(),
+    );
+  } finally {
+    client.destroy();
+  }
 }

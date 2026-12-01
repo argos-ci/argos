@@ -77,5 +77,21 @@ describe("createBuild", () => {
     expect(policy.conditions).toContainEqual({
       "x-amz-checksum-sha256": checksum,
     });
+    expect(res.headers["deprecation"]).toBeUndefined();
+  });
+
+  test("marks the legacy PUT upload path as deprecated", async () => {
+    const res = await request(app)
+      .post("/builds")
+      .set("Authorization", "Bearer the-awesome-token")
+      .send({
+        commit: "a".repeat(40),
+        branch: "main",
+        screenshotKeys: ["cd".repeat(32)],
+      })
+      .expect(201);
+
+    expect(res.body.screenshots[0].putUrl).toBeTypeOf("string");
+    expect(res.headers["deprecation"]).toBe("@1779926400");
   });
 });

@@ -1,43 +1,48 @@
-import { TeamUser, type User } from "@/database/models";
+import { Account } from "@/database/models";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 
-import { forbidden, unauthenticated } from "../util";
+import type { Context } from "../context";
+import { forbidden, notFound, unauthenticated } from "../util";
 
 /**
- * Whether two users share at least one team. A user always "shares" with
- * themselves.
+ * The account a user account id designates, with its user id, under which
+ * presence is stored and published.
  */
-async function usersShareTeam(
-  aUserId: string,
-  bUserId: string,
-): Promise<boolean> {
-  if (aUserId === bUserId) {
-    return true;
+export async function getUserAccount(
+  userAccountId: string,
+): Promise<{ account: Account; userId: string }> {
+  const account = isValidPgBigInt(userAccountId)
+    ? await Account.query().findById(userAccountId)
+    : undefined;
+  if (!account?.userId) {
+    throw notFound("User not found");
   }
-  const rows = await TeamUser.query()
-    .whereIn("userId", [aUserId, bUserId])
-    .select("userId", "teamId");
-  const aTeamIds = new Set(
-    rows.filter((row) => row.userId === aUserId).map((row) => row.teamId),
-  );
-  return rows.some((row) => row.userId === bUserId && aTeamIds.has(row.teamId));
+  return { account, userId: account.userId };
 }
 
 /**
+ * The user id behind a user account id, once the viewer is allowed to see that
+ * user's presence.
+ *
  * Presence (last seen, timezone) is personal data: visible only to the user
  * themselves or someone who shares a team with them. Mirrors how `User.sessions`
  * is owner-gated. Used by the subscription, which must authorize before opening
- * the stream; the equivalent field-level gate is batched via the
- * `UsersShareTeam` loader.
+ * the stream; the `User` presence fields check the same loader.
  */
-export async function assertCanViewUserPresence(
-  targetUserId: string,
-  viewer: User | null,
-): Promise<void> {
-  if (!viewer) {
+export async function getViewablePresenceUserId(
+  userAccountId: string,
+  ctx: Context,
+): Promise<string> {
+  if (!ctx.auth) {
     throw unauthenticated();
   }
-  if (await usersShareTeam(viewer.id, targetUserId)) {
-    return;
+  const { userId } = await getUserAccount(userAccountId);
+  const canView = await ctx.loaders.UsersShareTeam.load({
+    aUserId: ctx.auth.user.id,
+    bUserId: userId,
+  });
+  if (!canView) {
+    throw forbidden();
   }
-  throw forbidden();
+  return userId;
 }

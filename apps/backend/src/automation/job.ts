@@ -1,7 +1,8 @@
 import { AutomationActionRun } from "@/database/models";
 import { createModelJob } from "@/job-core";
 
-import { AutomationActionSchema, processAutomationAction } from "./actions";
+import { processAutomationAction } from "./actions";
+import { AutomationActionSchema } from "./actions/schema";
 import { AutomationActionFailureError } from "./automationActionError";
 
 export async function processAutomationActionRun(

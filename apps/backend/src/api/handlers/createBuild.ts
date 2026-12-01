@@ -1,5 +1,4 @@
 import { SnapshotContentTypeSchema } from "@argos/schemas/content-type";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
@@ -11,6 +10,11 @@ import config from "@/config";
 import { Build } from "@/database/models/Build";
 import { Project } from "@/database/models/Project";
 import { getUnknownFileKeys } from "@/database/services/file";
+import logger from "@/logger";
+import {
+  signChecksumPost,
+  UPLOAD_EXPIRES_IN_SECONDS,
+} from "@/storage/checksum-post";
 import { getS3Client } from "@/storage/s3";
 import { getSignedObjectUrl } from "@/storage/signed-url";
 import { boom } from "@/util/error";
@@ -50,6 +54,12 @@ const MAX_UPLOAD_FILE_BYTES = 50 * 1024 * 1024;
  * uploads traces as ZIP archives.
  */
 const PLAYWRIGHT_TRACE_CONTENT_TYPE = "application/zip";
+
+/**
+ * `Deprecation` header (RFC 9745) of a response to the legacy PUT upload path:
+ * the day `@argos-ci/core` 6.1.0 moved to POST uploads.
+ */
+const LEGACY_UPLOAD_DEPRECATION = `@${new Date("2026-05-28T00:00:00Z").getTime() / 1000}`;
 
 /**
  * Maximum number of screenshots that can be registered in a single
@@ -173,7 +183,8 @@ const LegacyUploadRequestSchema = z.object({
     message: tooManyScreenshotsMessage,
   }).meta({
     deprecated: true,
-    description: "Keys of screenshot files",
+    description:
+      "Deprecated. Use `screenshots` instead. Keys of screenshot files, each answered with a `putUrl`.",
   }),
   screenshots: z.undefined().optional(),
 });
@@ -258,6 +269,25 @@ export const createBuild: CreateAPIHandler = ({ post }) => {
       body: req.ctx.body,
       project: await resolveAuthProject(auth, req.ctx.body.project),
     } satisfies BuildContext;
+
+    // S3 can't bind a presigned PUT to the SHA-256 its key declares, so this
+    // path is deprecated. The log counts the clients still on it.
+    if (!isSecureBuildRequest(ctx.body)) {
+      res.set("Deprecation", LEGACY_UPLOAD_DEPRECATION);
+      logger.info(
+        {
+          accountId: ctx.project.accountId,
+          projectId: ctx.project.id,
+          authSource: auth.source,
+          argosSdk: ctx.body.argosSdk,
+          userAgent: req.get("user-agent"),
+          screenshotKeyCount: ctx.body.screenshotKeys.length,
+          pwTraceKeyCount: ctx.body.pwTraceKeys?.length ?? 0,
+        },
+        "Legacy upload requested",
+      );
+    }
+
     await assertAuthPrHeadCommit(auth, {
       project: ctx.project,
       prHeadCommit: ctx.body.prHeadCommit,
@@ -298,7 +328,7 @@ async function getLegacyUploads(keys: string[]): Promise<LegacyUpload[]> {
         s3,
         Key: key,
         Bucket: screenshotsBucket,
-        expiresIn: 1800, // 30 minutes
+        expiresIn: UPLOAD_EXPIRES_IN_SECONDS,
         method: "PUT",
       });
       return { key, putUrl };
@@ -309,14 +339,10 @@ async function getLegacyUploads(keys: string[]): Promise<LegacyUpload[]> {
 /**
  * Get secure presigned POST policies for unknown file keys.
  *
- * Each policy is signed with conditions enforced by S3 on upload:
- *   - `content-length-range`: the body size must be within
- *     `[1, MAX_UPLOAD_FILE_BYTES]`.
- *   - `eq $Content-Type <contentType>`: the client must upload with exactly the
- *     content type declared at `createBuild` time.
- *   - `x-amz-checksum-sha256`: the body must hash to the key. Keys are shared
- *     by every project, so without it the first project to upload a key would
- *     decide the bytes behind everyone else's screenshot with that key.
+ * A key is the SHA-256 of its bytes, and S3 refuses a body that doesn't hash
+ * to it. Keys are shared by every project, so without that check the first
+ * project to upload a key would decide the bytes behind everyone else's
+ * screenshot with that key.
  */
 async function getSecureUploads(
   items: {
@@ -332,20 +358,14 @@ async function getSecureUploads(
   const screenshotsBucket = config.get("s3.screenshotsBucket");
   return Promise.all(
     unknownItems.map(async (item) => {
-      const { url, fields } = await createPresignedPost(s3, {
+      const { url, fields } = await signChecksumPost({
+        s3,
         Bucket: screenshotsBucket,
         Key: item.key,
-        Expires: 1800, // 30 minutes
-        Fields: {
-          "Content-Type": item.contentType,
-          "x-amz-checksum-sha256": Buffer.from(item.key, "hex").toString(
-            "base64",
-          ),
-        },
-        Conditions: [
-          ["content-length-range", 1, MAX_UPLOAD_FILE_BYTES],
-          ["eq", "$Content-Type", item.contentType],
-        ],
+        sha256: item.key,
+        contentType: item.contentType,
+        minBytes: 1,
+        maxBytes: MAX_UPLOAD_FILE_BYTES,
       });
       return { key: item.key, postUrl: url, fields };
     }),

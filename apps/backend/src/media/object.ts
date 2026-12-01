@@ -3,35 +3,47 @@ import type { TransactionOrKnex } from "objection";
 
 import config from "@/config";
 import { MediaDiff, MediaVersion } from "@/database/models";
-import { getS3Client } from "@/storage/s3";
+import { nullIfMissing } from "@/storage/checkIfExists";
+import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
 import { chunk } from "@/util/chunk";
+
+import { getMediaHashFromKey } from "./key";
 
 /**
  * Read an uploaded object's metadata, or `null` when it isn't there.
  *
  * A missing object is a normal answer — the caller finalized before the upload
  * finished, or the same bytes have never been uploaded before — not an error.
+ *
+ * `verified` says S3 stored a SHA-256 equal to the hash the key names. Only an
+ * upload through the signed policy stores one, and S3 refuses bytes that don't
+ * match it, so an unverified object was uploaded before the policy signed it.
  */
-export async function headMediaObject(
-  key: string,
-): Promise<{ size: number; contentType: string | null } | null> {
-  try {
-    const result = await getS3Client().send(
+export async function headMediaObject(key: string): Promise<{
+  size: number;
+  contentType: string | null;
+  verified: boolean;
+} | null> {
+  const result = await nullIfMissing(
+    getS3Client().send(
       new HeadObjectCommand({
         Bucket: config.get("s3.screenshotsBucket"),
         Key: key,
+        // Without this S3 omits stored checksums from HEAD responses.
+        ChecksumMode: "ENABLED",
       }),
-    );
-    return {
-      size: result.ContentLength ?? 0,
-      contentType: result.ContentType ?? null,
-    };
-  } catch (error) {
-    if (isNotFoundError(error)) {
-      return null;
-    }
-    throw error;
+    ),
+  );
+  if (!result) {
+    return null;
   }
+  const hash = getMediaHashFromKey(key);
+  return {
+    size: result.ContentLength ?? 0,
+    contentType: result.ContentType ?? null,
+    verified:
+      hash !== null && result.ChecksumSHA256 === toS3ChecksumSha256(hash),
+  };
 }
 
 /**
@@ -192,23 +204,4 @@ export async function getMediaDiffObjects(
     keys: diffs.map((diff) => diff.key).filter((key) => key !== null),
     diffIds: diffs.map((diff) => diff.id),
   };
-}
-
-function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== "object") {
-    return false;
-  }
-  if ("name" in error && error.name === "NotFound") {
-    return true;
-  }
-  // A bucket without `s3:ListBucket` answers 403 for a missing key rather than
-  // 404 — indistinguishable from absent, and treated as such.
-  return (
-    "$metadata" in error &&
-    typeof error.$metadata === "object" &&
-    error.$metadata !== null &&
-    "httpStatusCode" in error.$metadata &&
-    (error.$metadata.httpStatusCode === 404 ||
-      error.$metadata.httpStatusCode === 403)
-  );
 }

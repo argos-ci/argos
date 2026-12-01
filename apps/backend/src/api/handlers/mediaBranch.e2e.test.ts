@@ -35,9 +35,13 @@ const PROJECT_PATH = "acme/awesome-project";
 // Overridable per test: `null` is "the bytes are not there", which is what the
 // create tests want; the finalize tests hand back a real object instead.
 const headMediaObject = vi.hoisted(() =>
-  vi.fn<() => Promise<{ size: number; contentType: string } | null>>(
-    async () => null,
-  ),
+  vi.fn<
+    () => Promise<{
+      size: number;
+      contentType: string;
+      verified: boolean;
+    } | null>
+  >(async () => null),
 );
 vi.mock("@/media/object", () => ({
   headMediaObject,
@@ -595,6 +599,7 @@ describe("finalize", () => {
     headMediaObject.mockResolvedValueOnce({
       size: 2048,
       contentType: "image/png",
+      verified: true,
     });
     const pullRequest = await factory.PullRequest.create({
       githubRepositoryId: repository.id,
@@ -629,6 +634,7 @@ describe("finalize", () => {
     headMediaObject.mockResolvedValueOnce({
       size: 2048,
       contentType: "image/png",
+      verified: true,
     });
     const pullRequest = await factory.PullRequest.create({
       githubRepositoryId: repository.id,

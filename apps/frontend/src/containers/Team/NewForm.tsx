@@ -1,15 +1,15 @@
-import { useApolloClient, useQuery } from "@apollo/client/react";
-import { ACCOUNT_NAME_MAX_LENGTH } from "@argos/schemas/account";
+import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { clsx } from "clsx";
 import { SubmitHandler, useForm } from "react-hook-form";
 
+import { useAssertAuthAccount } from "@/containers/Auth";
 import { graphql } from "@/gql";
 import { Form } from "@/ui/Form";
 import { FormCheckbox } from "@/ui/FormCheckbox";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormSubmit } from "@/ui/FormSubmit";
 import { FormTextInput } from "@/ui/FormTextInput";
+import { getTeamNameFromDomain, validateTeamName } from "@/util/team-name";
 
 const CreateTeamMutation = graphql(`
   mutation NewTeam_createTeam($name: String!, $autoJoinDomain: String) {
@@ -55,29 +55,53 @@ export function useCreateTeamAndRedirect() {
   };
 }
 
+/**
+ * The name of the company behind the user's email domain, unless one of their
+ * teams already has it: a second team is rarely the company itself.
+ */
+function getSuggestedTeamName(input: {
+  domain: string | null;
+  teams: { name: string | null }[];
+}): string | null {
+  const name = input.domain ? getTeamNameFromDomain(input.domain) : null;
+  if (!name) {
+    return null;
+  }
+  const lowerName = name.toLowerCase();
+  const isTaken = input.teams.some(
+    (team) => team.name?.toLowerCase() === lowerName,
+  );
+  return isTaken ? null : name;
+}
+
 export function TeamNewForm(props: {
   defaultTeamName?: string | null;
   successUrl?: (team: { id: string; slug: string }) => string;
   cancelUrl?: (team: { id: string; slug: string }) => string;
 }) {
   const createTeamAndRedirect = useCreateTeamAndRedirect();
+  const authAccount = useAssertAuthAccount();
 
-  const { data, error } = useQuery(MeQuery);
-  if (error) {
-    throw error;
-  }
+  const { data } = useSuspenseQuery(MeQuery);
+  const { me } = data;
+  invariant(me, "Expected a user");
   const form = useForm<Inputs>({
     defaultValues: {
-      name: props.defaultTeamName ?? "",
+      name:
+        props.defaultTeamName ??
+        getSuggestedTeamName({
+          domain: me.eligibleAutoJoinDomain,
+          teams: authAccount.teams,
+        }) ??
+        "",
       // Opt-in: opening a team to a whole email domain should be a decision,
       // not a default someone clicks past.
       enableDomainAutoJoin: false,
     },
   });
-  // Null while the query is in flight, and for anyone whose verified addresses
-  // are all on consumer providers — a domain shared with strangers is no basis
-  // for letting them into a team.
-  const autoJoinDomain = data?.me?.eligibleAutoJoinDomain ?? null;
+  // Null for anyone whose verified addresses are all on consumer providers — a
+  // domain shared with strangers is no basis for letting them into a team.
+  const autoJoinDomain = me.eligibleAutoJoinDomain;
   const onSubmit: SubmitHandler<Inputs> = async (data) => {
     await createTeamAndRedirect({
       name: data.name,
@@ -88,13 +112,7 @@ export function TeamNewForm(props: {
     <Form form={form} onSubmit={onSubmit}>
       <FormTextInput
         control={form.control}
-        {...form.register("name", {
-          required: "Team name is required",
-          maxLength: {
-            value: ACCOUNT_NAME_MAX_LENGTH,
-            message: `Team name must be ${ACCOUNT_NAME_MAX_LENGTH} characters or less`,
-          },
-        })}
+        {...form.register("name", { validate: validateTeamName })}
         label="Team Name"
         autoFocus
         autoComplete="off"
@@ -112,13 +130,8 @@ export function TeamNewForm(props: {
           description={`Anyone who verifies an @${autoJoinDomain} address will see this team when they sign up and can join without an invite. You can change this later in the team settings.`}
         />
       ) : null}
-      <p
-        className={clsx(
-          "text-default mt-4 text-sm font-medium",
-          !data && "invisible",
-        )}
-      >
-        {!data?.me?.hasSubscribedToTrial
+      <p className="text-default mt-4 text-sm font-medium">
+        {!me.hasSubscribedToTrial
           ? "Continue will start a 14-day Pro plan trial"
           : "You will be redirected to Stripe to complete the subscription"}
         .

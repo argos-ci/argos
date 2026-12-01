@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
 import { Deployment } from "@/database/models/Deployment";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 import { boom } from "@/util/error";
 
 import { findAuthProject } from "../auth/project";
@@ -52,7 +53,9 @@ export const getDeployment: CreateAPIHandler = ({ get }) => {
     const { deploymentId } = req.ctx.params;
     const [auth, deployment] = await Promise.all([
       req.ctx.auth(),
-      Deployment.query().findById(deploymentId),
+      isValidPgBigInt(deploymentId)
+        ? Deployment.query().findById(deploymentId)
+        : null,
     ]);
     if (!deployment) {
       throw boom(404, "Deployment not found");

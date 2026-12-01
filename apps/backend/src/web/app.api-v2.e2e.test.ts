@@ -11,6 +11,11 @@ import { Build, BuildShard, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { quitAmqp } from "@/job-core";
 import { getS3Client } from "@/storage";
+import {
+  postFile,
+  uploadFileWithPostUrl,
+  uploadFileWithPutUrl,
+} from "@/storage/testing";
 import { setupRedis } from "@/util/redis/testing";
 
 import { createApp } from "./app";
@@ -38,56 +43,6 @@ function getSha256(file: Buffer) {
   return createHash("sha256").update(file).digest("hex");
 }
 
-/**
- * Post a file with the presigned POST policy returned by createBuild.
- *
- * S3 enforces the policy's conditions itself, not Argos: the size limit
- * (`content-length-range`) and the SHA-256 of the bytes, which must match the
- * key. LocalStack enforces neither, so only a run against S3 tests them.
- */
-function postFile(
-  upload: SecureUploadEntry,
-  file: Buffer,
-  contentType: string,
-): Promise<Response> {
-  const formData = new FormData();
-  for (const [name, value] of Object.entries(upload.fields)) {
-    formData.append(name, value);
-  }
-  // The `file` field must come last.
-  formData.append(
-    "file",
-    new Blob([new Uint8Array(file)], { type: contentType }),
-  );
-  return fetch(upload.postUrl, { method: "POST", body: formData });
-}
-
-async function uploadFileWithPostUrl(
-  upload: SecureUploadEntry,
-  file: Buffer,
-  contentType: string,
-): Promise<void> {
-  const response = await postFile(upload, file, contentType);
-  // S3 gives the reason for a rejection in the body.
-  expect({ status: response.status, body: await response.text() }).toEqual({
-    status: 204,
-    body: "",
-  });
-}
-
-async function uploadFileWithPutUrl(
-  upload: LegacyUploadEntry,
-  file: Buffer,
-  contentType: string,
-): Promise<void> {
-  const response = await fetch(upload.putUrl, {
-    method: "PUT",
-    headers: { "Content-Type": contentType },
-    body: new Uint8Array(file),
-  });
-  expect(response.status).toBe(200);
-}
-
 async function uploadFile(
   upload: UploadEntry,
   file: Buffer,
@@ -97,7 +52,7 @@ async function uploadFile(
     await uploadFileWithPostUrl(upload, file, contentType);
     return;
   }
-  await uploadFileWithPutUrl(upload, file, contentType);
+  await uploadFileWithPutUrl(upload.putUrl, file, contentType);
 }
 
 describe("api v2", () => {
@@ -241,12 +196,12 @@ describe("api v2", () => {
           throw new Error("Expected two upload targets");
         }
         await uploadFileWithPutUrl(
-          firstUpload,
+          firstUpload.putUrl,
           Buffer.from("legacy upload"),
           "image/jpeg",
         );
         await uploadFileWithPutUrl(
-          secondUpload,
+          secondUpload.putUrl,
           Buffer.from("legacy upload"),
           "image/jpeg",
         );

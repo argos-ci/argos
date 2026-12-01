@@ -1,12 +1,4 @@
-import { z } from "zod";
-
 import { redisPubSub } from "@/util/redis";
-
-const presenceChangeSchema = z.object({
-  userId: z.string(),
-});
-
-export type PresenceChange = z.infer<typeof presenceChangeSchema>;
 
 function getPresenceChannel(userId: string): string {
   return `user-presence-change:${userId}`;
@@ -25,16 +17,8 @@ export async function publishUserPresenceChanged(input: {
   });
 }
 
-/**
- * Yield every presence change published for a user until the iterator is closed
- * (when the GraphQL subscription ends). Each payload is validated before being
- * surfaced (these values come off the wire).
- */
-export async function* subscribeToUserPresenceChanges(
+export function subscribeToUserPresenceChanges(
   userId: string,
-): AsyncGenerator<PresenceChange> {
-  const iterator = redisPubSub.subscribe(getPresenceChannel(userId));
-  for await (const raw of iterator) {
-    yield presenceChangeSchema.parse(raw);
-  }
+): AsyncIterableIterator<unknown> {
+  return redisPubSub.subscribe(getPresenceChannel(userId));
 }

@@ -40,6 +40,19 @@ end
 return 1
 `;
 
+async function setIfAbsent(
+  client: RedisClientType,
+  key: string,
+  value: string,
+  ttl: number,
+): Promise<boolean> {
+  const result = await client.set(key, value, {
+    expiration: { type: "PX", value: ttl },
+    condition: "NX",
+  });
+  return result === "OK";
+}
+
 async function acquireLock({
   client,
   name,
@@ -54,18 +67,11 @@ async function acquireLock({
   retryDelay: { min: number; max: number };
 }) {
   return new Promise<string>((resolve, reject) => {
-    function tryAcquire() {
+    function attempt() {
       const rdn = crypto.randomUUID();
-      client
-        .set(name, rdn, {
-          expiration: {
-            type: "PX",
-            value: timeout,
-          },
-          condition: "NX",
-        })
-        .then((result) => {
-          if (result === "OK") {
+      setIfAbsent(client, name, rdn, timeout)
+        .then((acquired) => {
+          if (acquired) {
             resolve(rdn);
           } else {
             const adjustedTimeout =
@@ -86,7 +92,7 @@ async function acquireLock({
               (span) => {
                 setTimeout(() => {
                   span.end();
-                  tryAcquire();
+                  attempt();
                 }, adjustedTimeout);
               },
             );
@@ -95,8 +101,59 @@ async function acquireLock({
         .catch(reject);
     }
 
-    tryAcquire();
+    attempt();
   });
+}
+
+/**
+ * Run a task under a lock the caller already holds, and release it once the
+ * task settles or times out.
+ */
+async function runLocked<T>({
+  client,
+  name,
+  hash,
+  id,
+  timeout,
+  task,
+}: {
+  client: RedisClientType;
+  name: string;
+  hash: string;
+  id: string;
+  timeout: number;
+  task: () => Promise<T>;
+}): Promise<T> {
+  let timer: NodeJS.Timeout | null = null;
+  try {
+    return await Sentry.startSpan(
+      {
+        name: "redis.lock.task",
+        attributes: {
+          "argos.lock.name": name,
+          "argos.lock.hash": hash,
+          "argos.lock.timeout_ms": timeout,
+        },
+      },
+      () =>
+        Promise.race([
+          task(),
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error(`Lock timeout "${hash}" after ${timeout}ms`));
+            }, timeout);
+          }),
+        ]),
+    );
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    await client.eval(ATOMIC_RELEASE_SCRIPT, {
+      keys: [name],
+      arguments: [id],
+    });
+  }
 }
 
 /**
@@ -154,14 +211,9 @@ export function createRedisLockClient(options: {
           const client = await options.getRedisClient();
           const id = crypto.randomUUID();
 
-          const tryClaim = () =>
-            client.set(claimKey, id, {
-              expiration: { type: "PX", value: keyTtl },
-              condition: "NX",
-            });
+          const tryClaim = () => setIfAbsent(client, claimKey, id, keyTtl);
 
-          let claimed = await tryClaim();
-          if (claimed !== "OK") {
+          if (!(await tryClaim())) {
             // Set rerun *before* retrying the claim. This ordering closes
             // the race: if the active runner is about to release, our
             // retry will succeed and we become the new runner; otherwise
@@ -169,8 +221,7 @@ export function createRedisLockClient(options: {
             await client.set(rerunKey, "1", {
               expiration: { type: "PX", value: keyTtl },
             });
-            claimed = await tryClaim();
-            if (claimed !== "OK") {
+            if (!(await tryClaim())) {
               return null;
             }
           }
@@ -275,44 +326,39 @@ export function createRedisLockClient(options: {
             timeout,
             retryDelay,
           });
-          let timer: NodeJS.Timeout | null = null;
-          try {
-            const result = (await Sentry.startSpan(
-              {
-                name: "redis.lock.task",
-                attributes: {
-                  "argos.lock.name": fullName,
-                  "argos.lock.hash": hash,
-                  "argos.lock.timeout_ms": timeout,
-                },
-              },
-              () =>
-                Promise.race([
-                  task(),
-                  new Promise((_resolve, reject) => {
-                    timer = setTimeout(() => {
-                      reject(
-                        new Error(`Lock timeout "${hash}" after ${timeout}ms`),
-                      );
-                    }, timeout);
-                  }),
-                ]),
-            )) as T;
-            return result;
-          } finally {
-            if (timer) {
-              clearTimeout(timer);
-            }
-            // Atomic compare-and-delete: avoid removing a claim that has
-            // since been taken over by another caller after our TTL
-            // expired.
-            await client.eval(ATOMIC_RELEASE_SCRIPT, {
-              keys: [fullName],
-              arguments: [id],
-            });
-          }
+          return runLocked({ client, name: fullName, hash, id, timeout, task });
         },
       );
+    },
+
+    /**
+     * Run the task under the lock if it is free. Unlike `acquire`, it never
+     * waits: while another caller holds the lock, it resolves `null` without
+     * running the task.
+     */
+    async tryAcquire<T>(
+      key: CacheKey,
+      task: () => Promise<T>,
+      { timeout = 20000 }: { timeout?: number } = {},
+    ): Promise<T | null> {
+      const hash = hashCacheKey(key);
+      const fullName = `lock.${hash}`;
+      const client = await options.getRedisClient();
+      const id = crypto.randomUUID();
+      if (!(await setIfAbsent(client, fullName, id, timeout))) {
+        return null;
+      }
+      return runLocked({ client, name: fullName, hash, id, timeout, task });
+    },
+
+    /**
+     * Claim the key for `ttl` ms: resolves `true` for the first caller and
+     * `false` for every other one until the claim expires. Nothing releases
+     * it early.
+     */
+    async claim(key: CacheKey, ttl: number): Promise<boolean> {
+      const client = await options.getRedisClient();
+      return setIfAbsent(client, `claim.${hashCacheKey(key)}`, "1", ttl);
     },
   };
 }

@@ -7,6 +7,7 @@ import { Card, CardBody, CardParagraph, CardTitle } from "@/ui/Card";
 import { Form } from "@/ui/Form";
 import { FormCardFooter } from "@/ui/FormCardFooter";
 import { FormTextInput } from "@/ui/FormTextInput";
+import { validateTeamName } from "@/util/team-name";
 
 const _AccountFragment = graphql(`
   fragment AccountChangeName_Account on Account {
@@ -61,11 +62,13 @@ export const AccountChangeName = (props: {
           <FormTextInput
             control={form.control}
             {...form.register("name", {
-              required: "Please enter a name",
+              required: "Name is required",
               maxLength: {
                 value: 40,
                 message: "Name must be 40 characters or less",
               },
+              validate: (value) =>
+                account.__typename !== "Team" || validateTeamName(value),
             })}
             label="Name"
             hiddenLabel

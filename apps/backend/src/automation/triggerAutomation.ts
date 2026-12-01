@@ -22,7 +22,7 @@ import {
   type ScreenshotBucket,
 } from "@/database/models";
 
-import { getAutomationAction } from "./actions";
+import { AutomationActionSchema } from "./actions/schema";
 import type { AutomationMessage } from "./types/events";
 
 function getBuildFromPayload(message: AutomationMessage) {
@@ -224,26 +224,23 @@ export async function triggerAutomation(
 
         const actionRuns = await AutomationActionRun.query(trx).insertAndFetch(
           automationRule.then.map((ruleAction) => {
-            const { action: actionName, actionPayload: payload } = ruleAction;
-            const actionDefinition = getAutomationAction(actionName);
-
             const {
               success: parsingSuccess,
               error: parsingError,
-              data: validatedPayload,
-            } = actionDefinition.payloadSchema.safeParse(payload);
+              data: validatedAction,
+            } = AutomationActionSchema.safeParse(ruleAction);
 
             invariant(
               parsingSuccess,
-              `Invalid payload for action ${actionName}: ${parsingError}`,
+              `Invalid payload for action ${ruleAction.action}: ${parsingError}`,
             );
 
             return {
               conclusion: null,
               failureReason: null,
               automationRunId: automationRun.id,
-              action: actionName,
-              actionPayload: validatedPayload,
+              action: validatedAction.action,
+              actionPayload: validatedAction.actionPayload,
               processedAt: null,
               completedAt: null,
               jobStatus: "pending" as const,

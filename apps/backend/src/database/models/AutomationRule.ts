@@ -3,7 +3,7 @@ import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import type { JSONSchema } from "objection";
 import { z } from "zod";
 
-import { AutomationActionSchema } from "@/automation/actions";
+import { AutomationActionSchema } from "@/automation/actions/schema";
 
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";

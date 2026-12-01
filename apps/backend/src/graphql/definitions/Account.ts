@@ -4,6 +4,7 @@ import { GitbeakerRequestError } from "@gitbeaker/rest";
 import gqlTag from "graphql-tag";
 import type { PartialModelRow } from "objection";
 
+import { publishAccountChanged, watchAccount } from "@/account/account-events";
 import { getAccountAvatar } from "@/account/avatar";
 import { disconnectGitHubAuth } from "@/auth/github";
 import { disconnectGitLabAuth } from "@/auth/gitlab";
@@ -16,6 +17,7 @@ import {
   authenticateWithEmail,
   checkAccountSlug,
   parseAccountName,
+  parseTeamName,
   requestEmailSignin,
   requestEmailSignup,
 } from "@/database/services/account";
@@ -52,6 +54,7 @@ import {
   IAccountPermission,
   IAccountSubscriptionStatus,
   IResolvers,
+  ISubscriptionAccountChangedArgs,
   IUpdateAccountInput,
 } from "../__generated__/resolver-types";
 import type { Context } from "../context";
@@ -66,6 +69,7 @@ import { primeActiveTestMetrics } from "../services/test";
 import {
   badUserInput,
   forbidden,
+  notFound,
   toGraphQLError,
   unauthenticated,
 } from "../util";
@@ -316,6 +320,15 @@ export const typeDefs = gql`
     requestEmailSignin(email: String!): Boolean!
     "Authenticate from email"
     authenticateWithEmail(input: AuthFromEmailInput!): AuthPayload!
+  }
+
+  type AccountChangeEvent {
+    account: Account!
+  }
+
+  extend type Subscription {
+    "Emitted with the account when the subscription starts, then whenever its name, slug or avatar set on Argos changes"
+    accountChanged(accountId: ID!): AccountChangeEvent!
   }
 `;
 
@@ -662,6 +675,33 @@ export const resolvers: IResolvers = {
     accountById: accountByIdResolver,
     teamById: accountByIdResolver,
   },
+  Subscription: {
+    accountChanged: {
+      // Authorize before opening the stream so an unpermitted subscription is
+      // rejected upfront rather than after the first event.
+      subscribe: async (_root, args, ctx) => {
+        const account = await accountByIdResolver(
+          null,
+          { id: args.accountId },
+          ctx,
+        );
+        if (!account) {
+          throw notFound("Account not found");
+        }
+        return watchAccount(account.id);
+      },
+      resolve: async (
+        _change: unknown,
+        args: ISubscriptionAccountChangedArgs,
+      ) => {
+        const account = await Account.query().findById(args.accountId);
+        if (!account) {
+          throw notFound("Account not found");
+        }
+        return { account };
+      },
+    },
+  },
   Mutation: {
     updateAccount: async (_root, args, ctx) => {
       const { id, ...input } = args.input;
@@ -700,7 +740,13 @@ export const resolvers: IResolvers = {
         // `null` clears the name, which the column allows; anything else has to
         // fit it, or the model rejects it as an error nothing maps.
         try {
-          data.name = input.name === null ? null : parseAccountName(input.name);
+          if (input.name === null) {
+            data.name = null;
+          } else if (account.type === "team") {
+            data.name = parseTeamName(input.name);
+          } else {
+            data.name = parseAccountName(input.name);
+          }
         } catch (error) {
           throw toGraphQLError(error);
         }
@@ -757,6 +803,9 @@ export const resolvers: IResolvers = {
 
       const previousAccount = account.$clone();
       const updatedAccount = await account.$query().patchAndFetch(data);
+      if (data.name !== undefined || data.slug !== undefined) {
+        await publishAccountChanged(account.id);
+      }
 
       // If the spend limit has been updated, we may need to notify.
       if (

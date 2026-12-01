@@ -1,7 +1,6 @@
 import type { MediaState, MediaVisibility } from "@argos/schemas/media";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 
 import config from "@/config";
 import { isUniqueViolationError } from "@/database/error";
@@ -13,6 +12,7 @@ import {
   getSpendLimitRejectionMessage,
 } from "@/database/services/spend-limit";
 import { sendPlanLimitAlert } from "@/notification/plan-limit";
+import { signChecksumPost } from "@/storage/checksum-post";
 import { getS3Client } from "@/storage/s3";
 import { endTrialToUnlockUsage } from "@/stripe";
 import { boom } from "@/util/error";
@@ -22,9 +22,6 @@ import { finalizeMedia } from "./finalize";
 import { getMediaKey } from "./key";
 import { getMediaLimits, resolveExpiresAt, type MediaLimits } from "./limits";
 import { headMediaObject } from "./object";
-
-/** How long a signed upload target stays valid. */
-const UPLOAD_EXPIRES_IN_SECONDS = 1800; // 30 minutes
 
 /**
  * Length of the share token, in characters of {@link generateRandomString}'s
@@ -67,7 +64,10 @@ export type CreateMediaParams = {
    */
   branch: string | null;
   contentType: string;
-  /** Size the caller says the file is, enforced by S3 on upload. */
+  /**
+   * Size the caller says the file is, checked against the plan's limit.
+   * Finalize records the size that arrived.
+   */
   sizeBytes: number;
   /** SHA-256 of the file contents, hex encoded. Makes the key content-addressed. */
   hash: string;
@@ -131,11 +131,11 @@ export async function createMedia(
     return { media, version, upload: null };
   }
 
-  // The key is content-addressed, so bytes uploaded once — by this media or by
-  // any earlier one — are already in the bucket. Re-running the same command
-  // then costs one HEAD instead of re-transferring a 500 MB video.
+  // The key is content-addressed, so bytes uploaded once, by this media or by
+  // any earlier one, are already in the bucket. Re-running the same command
+  // costs one HEAD instead of re-transferring a 500 MB video.
   const existingObject = await headMediaObject(key);
-  if (existingObject) {
+  if (existingObject?.verified) {
     return {
       media,
       version: await finalizeMedia(version, media),
@@ -143,9 +143,15 @@ export async function createMedia(
     };
   }
 
-  const upload = await createUploadTarget({
-    key,
+  // A signed POST to the same key replaces an unverified object atomically
+  // with bytes S3 has checked.
+  const upload = await signChecksumPost({
+    s3: getS3Client(),
+    Bucket: config.get("s3.screenshotsBucket"),
+    Key: key,
+    sha256: params.hash,
     contentType: params.contentType,
+    minBytes: 1,
     maxBytes: limits.maxFileBytes,
   });
 
@@ -328,29 +334,6 @@ async function upsertMediaVersion(
       return { media, version };
     },
   );
-}
-
-/**
- * Sign a POST policy S3 itself enforces, so an oversized or mistyped upload is
- * rejected **before** the bytes reach the bucket rather than after we have paid
- * to receive them.
- */
-async function createUploadTarget(args: {
-  key: string;
-  contentType: string;
-  maxBytes: number;
-}): Promise<{ url: string; fields: Record<string, string> }> {
-  const { url, fields } = await createPresignedPost(getS3Client(), {
-    Bucket: config.get("s3.screenshotsBucket"),
-    Key: args.key,
-    Expires: UPLOAD_EXPIRES_IN_SECONDS,
-    Fields: { "Content-Type": args.contentType },
-    Conditions: [
-      ["content-length-range", 1, args.maxBytes],
-      ["eq", "$Content-Type", args.contentType],
-    ],
-  });
-  return { url, fields };
 }
 
 /**

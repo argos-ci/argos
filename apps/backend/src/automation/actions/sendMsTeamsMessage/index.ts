@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import { MsTeamsWebhook } from "@/database/models";
 import { postCardToMsTeamsWebhook } from "@/msteams/webhook";
 
@@ -8,15 +6,7 @@ import { defineAutomationAction } from "../../defineAutomationAction";
 import { type AutomationMessage } from "../../types/events";
 import { getAutomationMessage } from "../message";
 import { buildMsTeamsCard } from "./card";
-
-const payloadSchema = z.object({
-  webhookId: z.string().min(1, "Webhook ID is required"),
-});
-type Payload = z.infer<typeof payloadSchema>;
-
-// `io: "input"` keeps the schema permissive about unknown keys, matching how
-// payloads were validated before this action existed.
-const payloadJsonSchema = z.toJSONSchema(payloadSchema, { io: "input" });
+import { type Payload } from "./payload";
 
 /**
  * Resolve the webhook referenced by the payload.
@@ -35,10 +25,7 @@ async function expandPayload(payload: Payload): Promise<MsTeamsWebhook> {
   return webhook;
 }
 
-export const automationAction = defineAutomationAction({
-  name: "sendMsTeamsMessage",
-  payloadSchema,
-  payloadJsonSchema,
+export const automationAction = defineAutomationAction<Payload>({
   process: async (input) => {
     const message = await getAutomationMessage(input.ctx.automationActionRun);
 
