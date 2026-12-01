@@ -1,3 +1,4 @@
+import { normalizeDiffConfig, type DiffConfig } from "@argos/schemas/diff";
 import { ProjectNameSchema } from "@argos/schemas/project";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
@@ -305,6 +306,7 @@ export type UpdateProjectInput = {
   awaitingReviewStatus?: Project["awaitingReviewStatus"] | undefined;
   defaultUserLevel?: Project["defaultUserLevel"] | undefined;
   ignoreConfig?: ResolvedIgnoreConfig | null | undefined;
+  diffConfig?: DiffConfig | null | undefined;
   deploymentEnabled?: boolean | undefined;
   deploymentAuth?: DeploymentAuth | undefined;
   githubDeploymentEnabled?: boolean | undefined;
@@ -370,6 +372,10 @@ export async function updateProject(args: {
     data.ignoreConfig = input.ignoreConfig
       ? normalizeIgnoreConfig(input.ignoreConfig)
       : null;
+  }
+
+  if (input.diffConfig !== undefined) {
+    data.diffConfig = input.diffConfig && normalizeDiffConfig(input.diffConfig);
   }
 
   if (

@@ -20,9 +20,14 @@ import { getArgosBotUserId } from "@/util/argos-bot";
 import { chunk } from "@/util/chunk";
 import { redisLock } from "@/util/redis";
 
+import {
+  getDiffSettings,
+  getDiffSettingsConfig,
+  type DiffSettings,
+} from "./diff/config";
 import { diffImages } from "./diff/image";
 import { diffTexts } from "./diff/text";
-import type { DiffOptions, DiffResult } from "./diff/types";
+import type { DiffResult } from "./diff/types";
 
 type ComputeDiffContext = {
   s3: S3Client;
@@ -91,10 +96,12 @@ export async function computeScreenshotDiff(
     });
   }
 
+  const { settings } = getDiffSettings({
+    screenshot: headScreenshot,
+    project: build.project,
+  });
   const result = baseFileHandle
-    ? await diffFiles(baseFileHandle, headFileHandle, {
-        threshold: headScreenshot.threshold ?? undefined,
-      })
+    ? await diffFiles(baseFileHandle, headFileHandle, settings)
     : null;
 
   const resultFile = result?.file;
@@ -166,6 +173,7 @@ export async function computeScreenshotDiff(
       fileId: diffFile ? diffFile.file.id : null,
       fingerprint: diffFile ? diffFile.fingerprint : null,
       layoutShift: (diffFile && result?.layoutShift) || null,
+      diffConfig: result ? getDiffSettingsConfig(settings) : null,
     });
 
   await Promise.all([
@@ -282,7 +290,7 @@ async function insertAutoIgnoredChange(args: {
 async function diffFiles(
   base: S3FileHandle,
   head: S3FileHandle,
-  options: DiffOptions,
+  settings: DiffSettings,
 ): Promise<DiffResult> {
   if (base.getKey() === head.getKey()) {
     return { score: 0 };
@@ -299,7 +307,7 @@ async function diffFiles(
   // If we are comparing images.
   if (headImage) {
     invariant(baseImage, "baseImage should exist");
-    return diffImages(baseImage, headImage, options);
+    return diffImages(baseImage, headImage, settings);
   }
 
   // Else we compare files as text.

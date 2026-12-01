@@ -1,3 +1,4 @@
+import type { DiffConfig } from "@argos/schemas/diff";
 import { ScreenshotMetadata } from "@argos/schemas/screenshot-metadata";
 import { invariant } from "@argos/util/invariant";
 import type { PartialModelRow, TransactionOrKnex } from "objection";
@@ -71,6 +72,7 @@ type ScreenshotInput = {
   metadata?: ScreenshotMetadata | null | undefined;
   pwTraceKey?: string | null | undefined;
   threshold?: number | null | undefined;
+  diff?: DiffConfig | null | undefined;
   baseName?: string | string[] | null | undefined;
   parentName?: string | null | undefined;
   contentType: string;
@@ -275,6 +277,7 @@ export async function insertScreenshots(
           playwrightTraceFileId: pwTraceFile?.id ?? null,
           buildShardId: params.shard?.id ?? null,
           threshold: screenshot.threshold ?? null,
+          diffConfig: screenshot.diff ?? null,
           // The legacy `baseName` column is no longer written; everything goes
           // through `baseNames`, which supports several candidates.
           baseNames: normalizeBaseNames(screenshot.baseName),

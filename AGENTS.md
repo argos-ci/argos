@@ -93,7 +93,13 @@ without a change.
 ## TypeScript
 
 - No `!` non-null assertions: use `invariant`. An `invariant` on a value whose
-  type is never falsy is a type error, so delete it.
+  type is never falsy is a type error, so delete it. Its message describes the
+  failure, since that is when it is read: "A spend limit was reached on a
+  subscription without a currency", not "…with a currency".
+- When a function needs a nullable field of its argument to be set, require it
+  in the parameter's type (`Account & { meteredSpendLimitByPeriod: number }`)
+  and narrow at the call site with a type guard, rather than asserting it
+  inside: the caller is the one that knows the value is there.
 - Assert, don't defend. A value that must be present (an ancestor's context, a
   required param, a call-site invariant) gets `invariant`, or a hook built on
   it like `useNonNullable` or `useProjectPermission`, and is then used
@@ -234,6 +240,10 @@ Data rules:
 `NotificationWorkflowType` and the `sendNotification` props derive from that
 array, and `data` is JSON, so no migration.
 `recipients` are user ids you compute; nothing discovers them.
+
+An email links to a page once. When its button opens a page, the text names
+that page without linking it: a link with the same button right below reads as
+noise.
 
 ## Rich-text comments (TipTap)
 

@@ -1,4 +1,5 @@
 import { SnapshotContentTypeSchema } from "@argos/schemas/content-type";
+import { DiffConfigSchema } from "@argos/schemas/diff";
 import { ScreenshotMetadataSchema } from "@argos/schemas/screenshot-metadata";
 import { z } from "zod";
 
@@ -21,8 +22,21 @@ export const ScreenshotInputSchema = z
     parentName: z.string().nullish(),
     metadata: ScreenshotMetadataSchema.nullish(),
     pwTraceKey: z.string().regex(SHA256_REGEX).nullish(),
-    threshold: z.number().min(0).max(1).nullish(),
+    threshold: z.number().min(0).max(1).nullish().meta({
+      deprecated: true,
+      description:
+        "Deprecated: use `diff`. Diff sensitivity between 0 and 1, where 0.5 is the `standard` preset.",
+    }),
+    diff: DiffConfigSchema.nullish().meta({
+      description:
+        "How this screenshot is compared with its baseline: a preset name or custom detectors. Without it, the project's settings apply.",
+    }),
     contentType: SnapshotContentTypeSchema.default("image/png"),
+  })
+  .refine((input) => input.diff == null || input.threshold == null, {
+    error:
+      "Send either `diff` or `threshold`, not both. `threshold` is deprecated.",
+    path: ["threshold"],
   })
   .meta({
     description: "Screenshot input",

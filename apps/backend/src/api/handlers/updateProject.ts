@@ -1,3 +1,4 @@
+import { DiffConfigSchema } from "@argos/schemas/diff";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
@@ -63,6 +64,10 @@ const UpdateProjectBodySchema = z
         "Access given to team members that are not contributors on this project. `null` gives them none.",
     }),
     ignoreConfig: IgnoreConfigSchema,
+    diffConfig: DiffConfigSchema.nullable().meta({
+      description:
+        "How the project's screenshots are compared: a preset name or custom detectors. The SDK can still set it for a screenshot. `null` restores the default (`standard`). Changing it changes the masks of new diffs, so ignored changes stop matching until they are ignored again.",
+    }),
     deploymentEnabled: z.boolean().meta({
       description:
         "Turn Argos hosting on or off. When `false`, Argos stops serving the deployments it hosts. Deployments hosted elsewhere are not affected.",

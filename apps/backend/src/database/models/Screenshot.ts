@@ -1,3 +1,4 @@
+import type { DiffConfig } from "@argos/schemas/diff";
 import {
   ScreenshotMetadata,
   ScreenshotMetadataJSONSchema,
@@ -6,7 +7,7 @@ import { invariant } from "@argos/util/invariant";
 import type { JSONSchema, ModelObject, RelationMappings } from "objection";
 
 import { Model } from "../util/model";
-import { timestampsSchema } from "../util/schemas";
+import { diffConfigJsonSchema, timestampsSchema } from "../util/schemas";
 import { BuildShard } from "./BuildShard";
 import { File } from "./File";
 import { ScreenshotBucket } from "./ScreenshotBucket";
@@ -16,7 +17,7 @@ export class Screenshot extends Model {
   static override tableName = "screenshots";
 
   static override get jsonAttributes() {
-    return ["metadata", "baseNames"];
+    return ["metadata", "baseNames", "diffConfig"];
   }
 
   static override jsonSchema = {
@@ -51,6 +52,7 @@ export class Screenshot extends Model {
           playwrightTraceFileId: { type: ["string", "null"] },
           buildShardId: { type: ["string", "null"] },
           threshold: { type: ["number", "null"], minimum: 0, maximum: 1 },
+          diffConfig: diffConfigJsonSchema,
         },
       },
     ],
@@ -71,7 +73,13 @@ export class Screenshot extends Model {
   metadata!: ScreenshotMetadata | null;
   playwrightTraceFileId!: string | null;
   buildShardId!: string | null;
+  /**
+   * @deprecated Superseded by `diffConfig`. Still sent by SDKs released
+   * before it, and compared with exactly as it always was.
+   */
   threshold!: number | null;
+  /** The diff settings the SDK sent for this screenshot. */
+  diffConfig!: DiffConfig | null;
 
   /**
    * The names to look for in the base bucket, in priority order: the first one
@@ -126,6 +134,7 @@ export class Screenshot extends Model {
       metadata: model.metadata,
       playwrightTraceFileId: model.playwrightTraceFileId,
       threshold: model.threshold,
+      diffConfig: model.diffConfig,
       baseName: model.baseName,
       baseNames: model.baseNames,
       parentName: model.parentName,

@@ -44,7 +44,7 @@ describe("getProject", () => {
         .set("Authorization", "Bearer invalid-token")
         .expect((res) => {
           expect(res.body.error).toBe(
-            `Project not found in Argos. If the issue persists, verify your token. (token: "invalid-token").`,
+            "Project not found in Argos. If the issue persists, verify your token.",
           );
         })
         .expect(401);
@@ -83,6 +83,7 @@ describe("getProject", () => {
           deploymentAuth: "domain-private",
           defaultUserLevel: null,
           ignoreConfig: { enabled: true, autoIgnore: { changes: 3 } },
+          diffConfig: "standard",
         });
       });
   });
@@ -114,7 +115,7 @@ describe("getProject", () => {
       .set("Authorization", "Bearer the-awesome-token")
       .expect((res) => {
         expect(res.body.error).toBe(
-          `Project not found in Argos. If the issue persists, verify your token. (token: "the-awesome-token").`,
+          "Project not found in Argos. If the issue persists, verify your token.",
         );
       })
       .expect(401);

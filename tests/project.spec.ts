@@ -114,6 +114,7 @@ loggedTest("project settings", async ({ page, team, auth, project }) => {
     { name: "Access management", id: "access-management" },
     { name: "Git", id: "git" },
     { name: "Baseline builds", id: "baseline-builds" },
+    { name: "Diff sensitivity", id: "diff-sensitivity" },
     { name: "Flaky detection", id: "flaky-detection" },
     { name: "Deployments", id: "deployments" },
   ];
@@ -133,6 +134,40 @@ loggedTest("project settings", async ({ page, team, auth, project }) => {
     });
   }
 });
+
+loggedTest(
+  "project settings - change the diff sensitivity",
+  async ({ page, team, auth, project }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    await page.goto(
+      `/${team.account.slug}/${project.name}/settings/diff-sensitivity`,
+    );
+    const slider = page.getByRole("slider", { name: "Diff sensitivity" });
+    await expect(slider).toHaveAttribute("aria-valuetext", /^Standard:/);
+
+    await page.getByRole("button", { name: "Tolerant" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status")).toHaveText("Saved");
+    await page.reload();
+    await expect(slider).toHaveAttribute("aria-valuetext", /^Tolerant:/);
+
+    const custom = page.getByRole("switch", { name: /Custom detectors/ });
+    await custom.click();
+    const colorThreshold = page.getByRole("spinbutton", {
+      name: "Color threshold of detector 1",
+    });
+    await expect(colorThreshold).toHaveValue("0.2");
+    await colorThreshold.fill("0.25");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status")).toHaveText("Saved");
+    await page.reload();
+    await expect(custom).toBeChecked();
+    await expect(colorThreshold).toHaveValue("0.25");
+    await expect(
+      page.getByRole("textbox", { name: "Minimum area of detector 2" }),
+    ).toHaveValue("10%");
+  },
+);
 
 loggedTest(
   "project settings - remove a contributor from the project",

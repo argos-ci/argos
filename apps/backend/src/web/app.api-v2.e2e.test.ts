@@ -93,7 +93,7 @@ describe("api v2", () => {
           })
           .expect((res) => {
             expect(res.body.error).toBe(
-              `Project not found in Argos. If the issue persists, verify your token. (token: "nop").`,
+              "Project not found in Argos. If the issue persists, verify your token.",
             );
           })
           .expect(401);

@@ -191,6 +191,50 @@ describe("updateProject", () => {
     });
   });
 
+  test("writes the diff settings", async ({ project, token }) => {
+    const custom = {
+      detectors: [{ colorThreshold: 0.1, minDiffArea: "3px" }],
+      antialiasing: "subpixel",
+    };
+    const patch = (diffConfig: unknown) =>
+      request(app)
+        .patch("/projects/acme/web")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ diffConfig })
+        .expect(200);
+
+    expect((await patch(custom)).body.diffConfig).toEqual(custom);
+    expect((await Project.query().findById(project.id))?.diffConfig).toEqual(
+      custom,
+    );
+
+    expect((await patch("strict")).body.diffConfig).toBe("strict");
+    expect((await Project.query().findById(project.id))?.diffConfig).toBe(
+      "strict",
+    );
+
+    // `null` restores the default, which is stored as nothing.
+    expect((await patch(null)).body.diffConfig).toBe("standard");
+    expect((await Project.query().findById(project.id))?.diffConfig).toBeNull();
+  });
+
+  test("400s on diff settings, saying what to write", async ({ token }) => {
+    const res = await request(app)
+      .patch("/projects/acme/web")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        diffConfig: { detectors: [{ colorThreshold: 0.1, minDiffArea: "20" }] },
+      })
+      .expect(400);
+    expect(res.body.details).toEqual([
+      {
+        message: expect.stringContaining(
+          'Use a pixel count like "20px", a share of the image like "0.5%"',
+        ),
+      },
+    ]);
+  });
+
   test("400s on an unknown enum value", async ({ token }) => {
     await request(app)
       .patch("/projects/acme/web")

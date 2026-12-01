@@ -49,7 +49,10 @@ function decodeToken(bearerToken: string, marker: string) {
     const parsed = JSON.parse(payload);
     return AuthTokenPayloadSchema.parse(parsed);
   } catch {
-    throw boom(401, `Invalid token (token: "${bearerToken}")`);
+    throw boom(
+      401,
+      "This tokenless token is not valid. Update the Argos SDK or set ARGOS_TOKEN.",
+    );
   }
 }
 
@@ -162,7 +165,10 @@ const inProgressRunStore = redisCache.createStore({
       });
 
     if (!githubRun) {
-      throw boom(404, `GitHub run not found (token: "${lookup.bearerToken}")`);
+      throw boom(
+        404,
+        `GitHub run not found: run ${lookup.runId} in ${lookup.owner}/${lookup.repository}.`,
+      );
     }
 
     const isRunInProgress =
@@ -174,7 +180,7 @@ const inProgressRunStore = redisCache.createStore({
     if (!isRunInProgress) {
       throw boom(
         401,
-        `GitHub job is not in progress (token: "${lookup.bearerToken}")`,
+        `GitHub job is not in progress: run ${lookup.runId} in ${lookup.owner}/${lookup.repository}. Upload while the workflow is running.`,
       );
     }
 
@@ -234,7 +240,7 @@ export async function resolveTokenlessGitHubActionsContext(
     if (!matching) {
       throw boom(
         400,
-        `Project "${authData.project}" not found for GitHub repository (token: "${bearerToken}"). Ensure the project slug matches an Argos project linked to this repository.`,
+        `Project "${authData.project}" is not linked to GitHub repository ${authData.owner}/${authData.repository}. Check the project slug.`,
       );
     }
 
@@ -245,7 +251,7 @@ export async function resolveTokenlessGitHubActionsContext(
     if (projects.length > 1) {
       throw boom(
         400,
-        `Multiple projects found for GitHub repository (token: "${bearerToken}"). Please specify a project slug or a project token.`,
+        `Multiple projects found for GitHub repository ${authData.owner}/${authData.repository}. Set ARGOS_PROJECT to pick one, or use a project token.`,
       );
     }
 

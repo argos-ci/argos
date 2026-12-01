@@ -91,6 +91,7 @@ import {
   toGraphQLError,
   unauthenticated,
 } from "../util";
+import { fromGraphQLDiffConfigInput } from "./DiffConfig";
 import { paginateResult } from "./PageInfo";
 
 const { gql } = gqlTag;
@@ -290,6 +291,8 @@ export const typeDefs = gql`
     defaultUserLevel: ProjectUserLevel
     "Ignore feature configuration"
     ignoreConfig: IgnoreConfig!
+    "How the project's screenshots are compared, unless the SDK sets it"
+    diffConfig: DiffConfig!
     "Changes currently ignored in this project, most recently ignored first by default"
     ignoredChanges(
       after: Int = 0
@@ -399,6 +402,8 @@ export const typeDefs = gql`
     awaitingReviewStatus: AwaitingReviewStatus
     defaultUserLevel: ProjectUserLevel
     ignoreConfig: IgnoreConfigInput
+    "null restores the default"
+    diffConfig: DiffConfigInput
     deploymentEnabled: Boolean
     deploymentAuth: DeploymentAuth
     githubDeploymentEnabled: Boolean
@@ -823,6 +828,7 @@ export const resolvers: IResolvers = {
     buildsCount: async (project, _args, ctx) => {
       return ctx.loaders.ProjectBuildsCountByProjectId.load(project.id);
     },
+    diffConfig: (project) => project.$getDiffConfig(),
     ignoreConfig: (project) => {
       return project.$getIgnoreConfig();
     },
@@ -1273,6 +1279,9 @@ export const resolvers: IResolvers = {
                       autoIgnore: args.input.ignoreConfig.autoIgnore ?? null,
                     }
                   : null,
+            diffConfig:
+              args.input.diffConfig &&
+              fromGraphQLDiffConfigInput(args.input.diffConfig),
             deploymentEnabled: args.input.deploymentEnabled ?? undefined,
             deploymentAuth: args.input.deploymentAuth
               ? fromGraphQLDeploymentAuth(args.input.deploymentAuth)

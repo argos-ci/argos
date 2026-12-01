@@ -15,12 +15,3 @@ export type DiffResult = {
   /** Content that moved rather than changed, when it explains part of the mask. */
   layoutShift?: Shift | undefined;
 };
-
-export type DiffOptions = {
-  /**
-   * A threshold between 0 and 1 to adjust the sensitivity of the diff.
-   * A lower threshold will result in more differences being detected.
-   * @default 0.5
-   */
-  threshold?: number | undefined;
-};

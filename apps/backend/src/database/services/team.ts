@@ -7,6 +7,7 @@ import { Team } from "../models/Team";
 import { TeamUser } from "../models/TeamUser";
 import { transaction } from "../transaction";
 import { parseAccountName } from "./account";
+import { DEFAULT_SPEND_LIMIT } from "./spend-limit";
 
 const resolveTeamSlug = async (name: string, index = 0): Promise<string> => {
   const nameSlug = slugify(name);
@@ -44,6 +45,8 @@ export const createTeamAccount = async (props: {
       name,
       slug,
       teamId: team.id,
+      meteredSpendLimitByPeriod: DEFAULT_SPEND_LIMIT,
+      blockWhenSpendLimitIsReached: true,
     };
     if (props.githubAccountId) {
       accountData.githubAccountId = props.githubAccountId;

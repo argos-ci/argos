@@ -79,7 +79,7 @@ async function getAuthPayloadFromProjectToken(
   if (!projectToken) {
     throw boom(
       401,
-      `Project not found in Argos. If the issue persists, verify your token. (token: "${bearer}").`,
+      "Project not found in Argos. If the issue persists, verify your token.",
     );
   }
 
@@ -135,7 +135,7 @@ export async function getAuthProjectPayloadFromBearerToken(
   if (UserAccessToken.isValidUserAccessToken(bearer)) {
     throw boom(
       401,
-      "This endpoint is not accessible with a user access token, only with a an Argos project token.",
+      "This endpoint requires a project token, not a personal access token.",
     );
   }
 
@@ -162,7 +162,7 @@ export async function getAuthProjectPayloadFromBearerToken(
   if (!project) {
     throw boom(
       401,
-      `Project not found. Ensure a project exists in Argos (https://app.argos-ci.com) and restart your test after setup. Persisting issue? Consider adding 'ARGOS_TOKEN' to your CI environment variables. (token: "${bearer}").`,
+      "No Argos project is linked to this GitHub repository. Create one at https://app.argos-ci.com or set ARGOS_TOKEN.",
     );
   }
 

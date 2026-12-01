@@ -1,13 +1,13 @@
 import { diff, type Shift } from "@argos-ci/iris";
+import { DEFAULT_DIFF_PRESET } from "@argos/schemas/diff";
 import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
 
 import logger from "@/logger";
 import { tmpName, type Dimensions, type ImageHandle } from "@/storage";
 
-import type { DiffOptions, DiffResult } from "../types";
-
-const DEFAULT_THRESHOLD = 0.5;
+import { getIrisDiffOptions, type DiffSettings } from "../config";
+import type { DiffResult } from "../types";
 
 /**
  * Most blocks and areas a shift may draw to be kept. Content that moved reads
@@ -49,13 +49,20 @@ function comparisonBytes(base: Dimensions, head: Dimensions): number {
 export async function diffImages(
   base: ImageHandle,
   head: ImageHandle,
-  options: DiffOptions,
+  settings: DiffSettings = { config: DEFAULT_DIFF_PRESET },
 ): Promise<DiffResult> {
-  const threshold = options.threshold ?? DEFAULT_THRESHOLD;
   return Sentry.startSpan(
     {
       name: "diffImages",
-      attributes: { "argos.diff.threshold": threshold },
+      attributes:
+        "threshold" in settings
+          ? { "argos.diff.threshold": settings.threshold }
+          : {
+              "argos.diff.preset":
+                typeof settings.config === "string"
+                  ? settings.config
+                  : "custom",
+            },
     },
     async (span) => {
       const [baseSize, headSize] = await Promise.all([
@@ -78,7 +85,7 @@ export async function diffImages(
         tmpName({ postfix: ".png" }),
       ]);
       const result = await diff(basePath, headPath, {
-        threshold,
+        ...getIrisDiffOptions(settings),
         output,
         exactScore: true,
       });
