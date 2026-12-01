@@ -14,4 +14,8 @@ export type DiffResult = {
   };
   /** Content that moved rather than changed, when it explains part of the mask. */
   layoutShift?: Shift | undefined;
+  /** What each detector saw, in the order the settings list them. */
+  detectors?: { reported: boolean; score: number }[];
+  /** The images were not compared: they take more memory than allowed. */
+  tooLarge?: true;
 };

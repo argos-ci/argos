@@ -50,7 +50,12 @@ export async function diffImages(
   base: ImageHandle,
   head: ImageHandle,
   settings: DiffSettings = { config: DEFAULT_DIFF_PRESET },
+  options: {
+    /** Most memory the comparison may take. */
+    maxBytes?: number;
+  } = {},
 ): Promise<DiffResult> {
+  const { maxBytes = MAX_COMPARISON_BYTES } = options;
   return Sentry.startSpan(
     {
       name: "diffImages",
@@ -70,13 +75,13 @@ export async function diffImages(
         head.getDimensions(),
       ]);
       const bytes = comparisonBytes(baseSize, headSize);
-      if (bytes > MAX_COMPARISON_BYTES) {
+      if (bytes > maxBytes) {
         // Refused from the headers, before a pixel is decoded: an image this
         // large would take the worker down with every job it holds. Reported
         // as a change without a mask, as a text snapshot is.
         logger.warn({ baseSize, headSize, bytes }, "Images too large to diff");
         span.setAttribute("argos.diff.too_large", true);
-        return { score: 1 };
+        return { score: 1, tooLarge: true };
       }
 
       const [basePath, headPath, output] = await Promise.all([
@@ -99,8 +104,12 @@ export async function diffImages(
           ? { "argos.diff.tier": result.tier }
           : {}),
       });
+      const detectors = result.tiers.map((tier) => ({
+        reported: tier.reported,
+        score: tier.score,
+      }));
       if (result.score === 0) {
-        return { score: 0 };
+        return { score: 0, detectors };
       }
 
       invariant(
@@ -121,6 +130,7 @@ export async function diffImages(
           result.shift && checkIsLayoutShift(result.shift)
             ? result.shift
             : undefined,
+        detectors,
       };
     },
   );

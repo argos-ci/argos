@@ -41,6 +41,10 @@ import {
   deleteMediaCommentOperation,
   deleteTestCommentOperation,
 } from "./handlers/deleteComment";
+import {
+  createDiffRerunOperation,
+  getDiffRerunOperation,
+} from "./handlers/diffReruns";
 import { dismissReviewOperation } from "./handlers/dismissReview";
 import { exchangeGitHubActionsOidcTokenOperation } from "./handlers/exchangeGitHubActionsOidcToken";
 import { exchangeGitHubActionsTokenlessTokenOperation } from "./handlers/exchangeGitHubActionsTokenlessToken";
@@ -488,6 +492,12 @@ export const zodSchema = {
     },
     "/projects/{owner}/{project}/builds/{buildNumber}/diffs": {
       get: listBuildDiffsOperation,
+    },
+    "/projects/{owner}/{project}/builds/{buildNumber}/diff-reruns": {
+      post: createDiffRerunOperation,
+    },
+    "/projects/{owner}/{project}/builds/{buildNumber}/diff-reruns/{rerunId}": {
+      get: getDiffRerunOperation,
     },
     "/projects/{owner}/{project}/changes/{changeId}/ignore": {
       post: ignoreChangeOperation,

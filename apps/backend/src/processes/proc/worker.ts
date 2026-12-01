@@ -13,6 +13,7 @@ import {
 } from "@/database/services/monthly-report";
 import { job as deploymentNotificationJob } from "@/deployment-notification";
 import { reconcilePendingCustomDomains } from "@/deployment/custom-domain";
+import { diffRerunJob } from "@/diff-rerun/job";
 import { purgeProjectEvents } from "@/event/feed";
 import { githubDeploymentJob } from "@/github-deployment/job";
 import { githubPullRequestJob } from "@/github-pull-request/job";
@@ -80,6 +81,7 @@ const requeuedJobs = [
   buildNotificationJob,
   commitJob,
   deploymentNotificationJob,
+  diffRerunJob,
   githubPullRequestJob,
   notificationWorkflowJob,
   originPullRequestJob,
@@ -134,6 +136,7 @@ createJobWorker(
   buildNotificationJob,
   commitJob,
   deploymentNotificationJob,
+  diffRerunJob,
   githubDeploymentJob,
   githubPullRequestJob,
   mediaDiffJob,
