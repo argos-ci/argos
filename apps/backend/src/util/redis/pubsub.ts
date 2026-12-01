@@ -5,8 +5,8 @@ import parentLogger from "@/logger";
 const logger = parentLogger.child({ module: "redis-pubsub" });
 
 /**
- * Create a Redis-backed publish/subscribe client used to power GraphQL
- * subscriptions.
+ * Create a Redis-backed publish/subscribe client, used by GraphQL subscriptions
+ * and by workers waiting on a model job (`findSettled`).
  *
  * Publishing reuses the shared Redis connection. Subscribing needs a dedicated
  * connection (a connection in subscriber mode cannot run regular commands), so
@@ -74,7 +74,7 @@ export function createRedisPubSubClient(options: {
     subscribe(
       channel: string,
       options: { initial?: unknown } = {},
-    ): AsyncIterableIterator<unknown> {
+    ): Required<AsyncIterableIterator<unknown>> {
       // Yields the raw parsed payloads; the caller is responsible for
       // validating their shape (these values come off the wire).
       //
@@ -135,7 +135,7 @@ export function createRedisPubSubClient(options: {
         }
       }
 
-      const iterator: AsyncIterableIterator<unknown> = {
+      const iterator: Required<AsyncIterableIterator<unknown>> = {
         async next(): Promise<IteratorResult<unknown>> {
           if (closed) {
             return { done: true, value: undefined };

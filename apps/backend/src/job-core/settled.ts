@@ -1,6 +1,7 @@
+import type { JobStatus } from "@/database/util/schemas";
 import { redisPubSub } from "@/util/redis";
 
-type JobRow = { id: string; jobStatus: string };
+type JobRow = { id: string; jobStatus: JobStatus };
 
 function getSettledChannel(queue: string, id: string): string {
   return `model-job.settled.${queue}.${id}`;
@@ -19,9 +20,8 @@ export async function announceSettled(queue: string, id: string) {
 }
 
 /**
- * Read a row and, while its job is pending or in progress, read it again each
- * time `announceSettled` says it settled, for up to `timeout` milliseconds.
- * Resolves the row as it stands then: still pending if the wait ran out.
+ * See `ModelJob.findSettled`. `find` reads the row, and runs again on each
+ * announcement.
  */
 export async function findSettled<TRow extends JobRow>(input: {
   queue: string;
@@ -34,14 +34,14 @@ export async function findSettled<TRow extends JobRow>(input: {
     return row;
   }
 
-  // The row is read again once the subscription is in place (`initial`): a job
-  // settling before then is in that read, one settling after is announced.
   const events = redisPubSub.subscribe(getSettledChannel(queue, row.id), {
     initial: null,
   });
-  const timer = setTimeout(() => void events.return?.(), timeout);
+  const timer = setTimeout(() => void events.return(), timeout);
   try {
-    while (!(await events.next()).done) {
+    // The first pass runs on `initial`, once Redis has registered the
+    // subscriber: a job that settled since the read above is in this read.
+    for await (const _event of events) {
       row = await find();
       if (!row || checkIsSettled(row)) {
         break;
@@ -49,7 +49,6 @@ export async function findSettled<TRow extends JobRow>(input: {
     }
   } finally {
     clearTimeout(timer);
-    await events.return?.();
   }
   return row;
 }

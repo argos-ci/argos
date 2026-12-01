@@ -1,5 +1,3 @@
-import { queryAutomationRules } from "@/database/services/automation-rule";
-
 import { testAutomationAction } from "./actions";
 import { type AutomationActionTypeDef } from "./actions/schema";
 import { job } from "./job";
@@ -16,20 +14,6 @@ export async function triggerAndRunAutomation(
   if (actionRuns.length > 0) {
     await job.push(...actionRuns.map((run) => run.id));
   }
-}
-
-/**
- * Whether an event of the project may trigger an automation, so that what its
- * actions show can be prepared before the event.
- */
-export async function checkHasActiveAutomationRule(
-  projectId: string,
-): Promise<boolean> {
-  const rule = await queryAutomationRules({ projectId, active: true })
-    .select("id")
-    .limit(1)
-    .first();
-  return Boolean(rule);
 }
 
 /**

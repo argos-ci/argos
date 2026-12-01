@@ -1,8 +1,6 @@
 import { getBuildCommitSha } from "@/build/commit";
 import type { Build, Commit, ScreenshotBucket } from "@/database/models";
 
-// Apart from `record.ts`: the automation actions read commits, and recording
-// one reaches back into the automation module.
 import { commitJob } from "./job";
 
 /**

@@ -1,5 +1,5 @@
-import { checkHasActiveAutomationRule } from "@/automation";
 import { Commit, type Project } from "@/database/models";
+import { checkHasActiveAutomationRule } from "@/database/services/automation-rule";
 
 import { commitJob, toCommitFields, type CommitMessage } from "./job";
 
