@@ -16,6 +16,12 @@ const commit = {
   sha: "325dca4c3c4fd4d1aedaecf536ad1a0a09610706",
   title: "fix(api): accept empty files in deployments",
   authorName: "Jane Doe",
+  authorAvatar: {
+    __typename: "AccountAvatar",
+    url: null,
+    color: "#4527a0",
+    initial: "J",
+  },
 } satisfies Commit;
 
 const url = `https://github.com/acme/sparkle/commit/${commit.sha}`;
@@ -47,7 +53,7 @@ type Story = StoryObj<typeof meta>;
 export const TitleAndAuthor: Story = {};
 
 export const WithoutAuthor: Story = {
-  args: { commit: { ...commit, authorName: null } },
+  args: { commit: { ...commit, authorName: null, authorAvatar: null } },
 };
 
 export const LongTitle: Story = {
@@ -66,5 +72,7 @@ export const WithoutRepository: Story = {
 
 // Argos has not recorded the commit: hovering the SHA opens nothing.
 export const NotRecorded: Story = {
-  args: { commit: { ...commit, title: null, authorName: null } },
+  args: {
+    commit: { ...commit, title: null, authorName: null, authorAvatar: null },
+  },
 };

@@ -391,9 +391,11 @@ export const resolvers: IResolvers = {
         sha,
       });
       return {
+        projectId: build.projectId,
         sha,
         title: commit?.title ?? null,
         authorName: commit?.authorName ?? null,
+        authorEmail: commit?.authorEmail ?? null,
       };
     },
     branch: async (build, _args, ctx) => {

@@ -17,15 +17,23 @@ export type CommitMessage = {
   /** Only the first line is kept, so a whole commit message fits too. */
   title: string;
   authorName?: string | null | undefined;
+  authorEmail?: string | null | undefined;
 };
+
+/** An email cut short would match nobody, so a longer one is dropped. */
+function toAuthorEmail(email: string | null | undefined): string | null {
+  const trimmed = email?.trim();
+  return trimmed && trimmed.length <= 255 ? trimmed : null;
+}
 
 export function toCommitFields(
   message: CommitMessage,
-): Pick<Commit, "title" | "authorName"> {
+): Pick<Commit, "title" | "authorName" | "authorEmail"> {
   const [title = ""] = message.title.split("\n", 1);
   return {
     title: truncate(title.trim(), MAX_LENGTH) || null,
     authorName: truncate(message.authorName?.trim() ?? "", MAX_LENGTH) || null,
+    authorEmail: toAuthorEmail(message.authorEmail),
   };
 }
 
@@ -64,13 +72,18 @@ async function fetchGitHubCommit(
       return {
         title: suite.head_commit.message,
         authorName: suite.head_commit.author?.name,
+        authorEmail: suite.head_commit.author?.email,
       };
     }
     const { data } = await octokit.rest.git.getCommit({
       ...params,
       commit_sha: sha,
     });
-    return { title: data.message, authorName: data.author.name };
+    return {
+      title: data.message,
+      authorName: data.author.name,
+      authorEmail: data.author.email,
+    };
   } catch (error) {
     if (
       checkOctokitErrorStatus(404, error) ||
@@ -103,7 +116,11 @@ async function fetchGitLabCommit(
       gitlab.gitlabProjectId,
       sha,
     );
-    return { title: commit.message, authorName: commit.author_name };
+    return {
+      title: commit.message,
+      authorName: commit.author_name,
+      authorEmail: commit.author_email,
+    };
   } catch (error) {
     if (
       error instanceof GitbeakerRequestError &&

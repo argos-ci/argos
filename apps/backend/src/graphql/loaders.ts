@@ -62,6 +62,7 @@ import {
   TeamUser,
   Test,
   User,
+  UserEmail,
   UserSession,
   WebhookDelivery,
 } from "@/database/models";
@@ -93,6 +94,7 @@ import { getMediaPairKey, getOppositeMediaState } from "@/media/pair";
 import { MAX_PULL_REQUEST_MEDIAS, queryProjectMedia } from "@/media/query";
 import { getLatestMediaVersions } from "@/media/version";
 import { getTestAllMetrics } from "@/metrics/test";
+import { getProjectMemberIds } from "@/project/members";
 import {
   getProjectsByWebhookId,
   WEBHOOK_DELIVERY_LIST_COLUMNS,
@@ -453,6 +455,44 @@ function createCommitByProjectAndShaLoader() {
     },
     { cacheKeyFn: (key) => `${key.projectId}:${key.sha}` },
   );
+}
+
+/**
+ * The user holding a verified email. Emails are matched as given and in lower
+ * case, which the primary key on `user_emails.email` serves.
+ */
+function createUserIdByVerifiedEmailLoader() {
+  return new DataLoader<string, string | null>(async (emails) => {
+    const candidates = [
+      ...new Set(emails.flatMap((email) => [email, email.toLowerCase()])),
+    ];
+    const userEmails = await UserEmail.query()
+      .select("email", "userId")
+      .whereIn("email", candidates)
+      .where("verified", true);
+    const userIdsByEmail = new Map(
+      userEmails.map((userEmail) => [userEmail.email, userEmail.userId]),
+    );
+    return emails.map(
+      (email) =>
+        userIdsByEmail.get(email) ??
+        userIdsByEmail.get(email.toLowerCase()) ??
+        null,
+    );
+  });
+}
+
+function createProjectMemberIdsLoader() {
+  return new DataLoader<string, Set<string>>(async (projectIds) => {
+    const projects = await Project.query().findByIds([...projectIds]);
+    return Promise.all(
+      projectIds.map(async (projectId) => {
+        const project = projects.find((project) => project.id === projectId);
+        invariant(project, "Project not found");
+        return new Set(await getProjectMemberIds(project));
+      }),
+    );
+  });
 }
 
 function createAccountFromRelationLoader() {
@@ -2281,6 +2321,8 @@ export const createLoaders = () => ({
   UserLastSeenAtByUserId: createUserLastSeenAtByUserIdLoader(),
   UsersShareTeam: createUsersShareTeamLoader(),
   AccountFromRelation: createAccountFromRelationLoader(),
+  ProjectMemberIds: createProjectMemberIdsLoader(),
+  UserIdByVerifiedEmail: createUserIdByVerifiedEmailLoader(),
   ProjectTeamUserLevel: createProjectTeamUserLevelLoader(),
   AutomationRunActionRuns: createAutomationRunActionRunsLoader(),
   ProjectTokenProjects: createProjectTokenProjectsLoader(),

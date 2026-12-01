@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 4dJLcVLHEtRWh5Gio9iMKBOzbEC8PqgHPhvXk3w0hd38YbwgcWcvQzSXI7X28fh
+\restrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -758,6 +758,7 @@ CREATE TABLE public.commits (
     "authorName" character varying(255),
     source text NOT NULL,
     "jobStatus" public.job_status NOT NULL,
+    "authorEmail" character varying(255),
     CONSTRAINT commits_source_check CHECK ((source = ANY (ARRAY['cli'::text, 'github'::text, 'gitlab'::text])))
 );
 
@@ -7707,7 +7708,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4dJLcVLHEtRWh5Gio9iMKBOzbEC8PqgHPhvXk3w0hd38YbwgcWcvQzSXI7X28fh
+\unrestrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
 
 -- Knex migrations
 
@@ -8005,3 +8006,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026112
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261127150000_team-outreach.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261127160000_team-outreach-enterprise.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261130120000_commits.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201120000_commit-author-email.js', 1, NOW());

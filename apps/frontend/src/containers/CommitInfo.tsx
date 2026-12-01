@@ -3,11 +3,16 @@ import { GitCommitIcon } from "@primer/octicons-react";
 import { DocumentType, graphql } from "@/gql";
 import { Tooltip } from "@/ui/Tooltip";
 
+import { AccountAvatar } from "./AccountAvatar";
+
 const _CommitInfoFragment = graphql(`
   fragment CommitInfo_Commit on Commit {
     sha
     title
     authorName
+    authorAvatar {
+      ...AccountAvatarFragment
+    }
   }
 `);
 
@@ -44,7 +49,16 @@ function CommitInfo(props: { commit: CommitInfoCommit; url: string | null }) {
           <div className="px-1 wrap-break-word">{label}</div>
         )}
         {commit.authorName ? (
-          <div className="text-low px-1">Authored by {commit.authorName}</div>
+          <div className="text-low flex items-center gap-1 px-1">
+            Authored by
+            {commit.authorAvatar ? (
+              <AccountAvatar
+                avatar={commit.authorAvatar}
+                className="size-4 shrink-0"
+              />
+            ) : null}
+            <span className="min-w-0 truncate">{commit.authorName}</span>
+          </div>
         ) : null}
       </div>
     </div>

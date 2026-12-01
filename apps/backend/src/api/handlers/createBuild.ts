@@ -121,6 +121,10 @@ const CommonRequestBodySchema = z.object({
       authorName: z.string().nullish().meta({
         description: "The name of the commit author",
       }),
+      authorEmail: z.string().nullish().meta({
+        description:
+          "The email of the commit author, used to show their Argos avatar. Never displayed.",
+      }),
     })
     .nullish()
     .meta({

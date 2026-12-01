@@ -37,6 +37,7 @@ export class Commit extends Model {
           sha: { type: "string" },
           title: { type: ["string", "null"] },
           authorName: { type: ["string", "null"] },
+          authorEmail: { type: ["string", "null"] },
           source: { type: "string", enum: [...COMMIT_SOURCES] },
         },
       },
@@ -48,6 +49,8 @@ export class Commit extends Model {
   /** First line of the commit message. */
   title!: string | null;
   authorName!: string | null;
+  /** Matched against the verified emails of the project's members, never shown. */
+  authorEmail!: string | null;
   source!: CommitSource;
   /** `pending` until the provider has answered; rows the CLI sent start `complete`. */
   jobStatus!: JobStatus;

@@ -51,6 +51,7 @@ const config: CodegenConfig = {
           Build: "../../database/models/index.js#Build",
           BuildReview: "../../database/models/index.js#BuildReview",
           Comment: "../../database/models/index.js#Comment",
+          Commit: "../definitions/Commit.js#CommitParent",
           CommentAnchor: "../../database/models/index.js#CommentAnchor",
           CommentReactionGroup:
             "../../comment/reactions.js#CommentReactionGroup",
