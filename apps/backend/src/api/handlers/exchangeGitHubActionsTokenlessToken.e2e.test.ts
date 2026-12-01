@@ -231,7 +231,7 @@ describe("exchangeGitHubActionsTokenlessToken", () => {
         .expect(400)
         .expect((res) => {
           expect(res.body.error).toBe(
-            `Multiple projects found for GitHub repository (token: "${bearer}"). Please specify a project slug or a project token.`,
+            "Multiple projects found for GitHub repository argos-ci/argos. Set ARGOS_PROJECT to pick one, or use a project token.",
           );
         });
     });
@@ -271,7 +271,7 @@ describe("exchangeGitHubActionsTokenlessToken", () => {
         .expect(400)
         .expect((res) => {
           expect(res.body.error).toBe(
-            `Project "team-a/unknown" not found for GitHub repository (token: "${bearer}"). Ensure the project slug matches an Argos project linked to this repository.`,
+            'Project "team-a/unknown" is not linked to GitHub repository argos-ci/argos. Check the project slug.',
           );
         });
     });
