@@ -82,8 +82,8 @@ const KNOWN_APPS: KnownApp[] = [
   },
   {
     id: "cursor",
-    displayName: "Cursor",
-    homepage: "https://cursor.com",
+    displayName: "Grok Build",
+    homepage: "https://grok.com/product/build",
     match: {
       clientUriHosts: ["cursor.com", "cursor.sh"],
       redirectHosts: ["cursor.com", "cursor.sh"],

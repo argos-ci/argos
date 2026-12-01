@@ -8,7 +8,7 @@ import { redisLock } from "@/util/redis";
 import { getCommentBody } from "./comment";
 
 /**
- * Post the Argos comment on a Cursor Origin pull request.
+ * Post the Argos comment on a Grok Origin pull request.
  */
 export async function postOriginComment(args: {
   originPullRequestId: string;

@@ -140,7 +140,7 @@ function getCaller(req: Request): Caller {
 
 /**
  * Authenticate before rate-limiting, because the limiter needs to know who is
- * calling: hosted connectors (claude.ai, ChatGPT, Cursor) serve all their
+ * calling: hosted connectors (claude.ai, ChatGPT, Grok Build) serve all their
  * users from a handful of egress IPs, and a budget per IP would be shared by
  * every one of those users. Tool calls re-authenticate inside the API layer.
  */

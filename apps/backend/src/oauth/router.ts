@@ -251,7 +251,7 @@ const RegistrationSchema = z.object({
 
 /**
  * Dynamic Client Registration is unauthenticated (RFC 7591). Hosted MCP
- * connectors (claude.ai, ChatGPT, Cursor's cloud agents) register a client for
+ * connectors (claude.ai, ChatGPT, Grok Build's cloud agents) register a client for
  * each of their users from a handful of shared egress IPs, so this per-IP
  * budget has to fit a connector's whole user base. What bounds anonymous spam
  * is `purgeAbandonedClients`, which drops the clients nobody authorized.

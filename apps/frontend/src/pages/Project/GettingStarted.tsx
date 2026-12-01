@@ -420,7 +420,7 @@ function InstallStep(props: {
           </RadioGroup>
           {tokenSetup}
           <p className="text-low text-sm">
-            Copy this prompt into your AI assistant (Claude Code, Cursor,
+            Copy this prompt into your AI assistant (Claude Code, Grok Build,
             Copilot…), or follow the{" "}
             <Link href={framework.docsURL} target="_blank">
               {framework.name} quickstart

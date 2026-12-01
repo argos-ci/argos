@@ -1,7 +1,7 @@
 import type { User } from "@/database/models";
 
 /**
- * Whether the Cursor Origin integration is available to a user.
+ * Whether the Grok Origin integration is available to a user.
  *
  * The integration is merged but not released: staff-only, so it can be
  * exercised against the real Origin API without being offered to users. Every

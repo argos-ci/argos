@@ -236,9 +236,9 @@ export const typeDefs = gql`
     msTeamsWebhooks: [MsTeamsWebhook!]!
     discordWebhooks: [DiscordWebhook!]!
     githubAccount: GithubAccount
-    "The Cursor Origin installation linked to the account."
+    "The Grok Origin installation linked to the account."
     originInstallation: OriginInstallation
-    "URL to install the Argos app on Cursor Origin for this account, admins only."
+    "URL to install the Argos app on Grok Origin for this account, admins only."
     originInstallUrl: String
     metrics(input: AccountMetricsInput!): AccountMetrics!
     meteredSpendLimitByPeriod: Int
@@ -302,7 +302,7 @@ export const typeDefs = gql`
     updateAccount(input: UpdateAccountInput!): Account!
     "Uninstall Slack"
     uninstallSlack(input: UninstallSlackInput!): Account!
-    "Refresh the repositories reachable through the account's Cursor Origin installation"
+    "Refresh the repositories reachable through the account's Grok Origin installation"
     syncOriginInstallation(input: SyncOriginInstallationInput!): Account!
     "Disconnect GitHub Account"
     disconnectGitHubAuth(input: DisconnectGitHubAuthInput!): Account!

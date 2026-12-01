@@ -229,7 +229,7 @@ describe("createReview", () => {
       .send({ event: "APPROVE" })
       .expect(200);
 
-    expect(res.body.agent).toEqual({ id: "cursor", name: "Cursor" });
+    expect(res.body.agent).toEqual({ id: "cursor", name: "Grok Build" });
     const review = await BuildReview.query().findById(res.body.id);
     expect(review?.agent).toBe("cursor");
   });

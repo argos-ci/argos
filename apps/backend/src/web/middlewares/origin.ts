@@ -151,7 +151,7 @@ router.get(
     await originInstallationSyncJob.push(installation.id);
 
     const url = new URL(
-      `/${account.slug}/settings/integrations#cursor-origin`,
+      `/${account.slug}/settings/integrations#grok-origin`,
       config.get("server.url"),
     );
     res.redirect(String(url));

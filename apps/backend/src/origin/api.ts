@@ -9,7 +9,7 @@ const logger = parentLogger.child({ module: "origin/api" });
 
 /**
  * A thin, typed client over the Origin REST API
- * (https://cursor.com/docs/api/origin).
+ * (https://docs.grok.com/build/agents-window/api/origin).
  *
  * Only the endpoints Argos uses are covered. Responses are protobuf-mapped
  * JSON, so fields holding a default value — empty arrays, `false`, `0`, `""` —

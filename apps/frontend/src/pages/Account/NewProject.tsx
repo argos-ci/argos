@@ -127,7 +127,7 @@ function CreateProjectForm(props: { accountSlug: string }) {
     <Form form={form} onSubmit={onSubmit}>
       <p className="text-low mb-4 text-sm">
         Start with just a name. You can connect a{" "}
-        {originEnabled ? "GitHub, GitLab or Cursor Origin" : "GitHub or GitLab"}{" "}
+        {originEnabled ? "GitHub, GitLab or Grok Origin" : "GitHub or GitLab"}{" "}
         repository later from your project settings.
       </p>
       <FormTextInput

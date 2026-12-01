@@ -6,7 +6,7 @@ import { ClaudeIcon, CodexIcon, CursorIcon } from "@/containers/agent-icons";
  * Each `getURL` is that agent's own deep link: opening it starts the agent
  * installed on the machine with the prompt typed in but not sent, so the prompt
  * never leaves the user's computer. Each caps how much it carries — around
- * 14,000 characters for Claude, 8,000 for Cursor — well above the prompts Argos
+ * 14,000 characters for Claude, 8,000 for Grok Build — well above the prompts Argos
  * builds.
  *
  * Claude Code's own `claude-cli://` scheme is deliberately absent. It opens a
@@ -34,9 +34,9 @@ export const AI_AGENTS = [
   },
   {
     id: "cursor",
-    name: "Cursor",
+    name: "Grok Build",
     Icon: CursorIcon,
-    // https://cursor.com/docs/integrations/deeplinks
+    // https://docs.grok.com/build/agents-window/reference/deeplinks
     getURL: (prompt: string) =>
       `cursor://anysphere.cursor-deeplink/prompt?text=${encodeURIComponent(prompt)}`,
   },

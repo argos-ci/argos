@@ -3,7 +3,7 @@ import { Button, ButtonIcon, ButtonProps } from "@/ui/Button";
 import { useAuth } from "./Auth";
 
 /**
- * Whether the Cursor Origin integration is offered to the viewer.
+ * Whether the Grok Origin integration is offered to the viewer.
  *
  * Staff-only while it is unreleased: merged so it can be exercised against the
  * real Origin API, not offered to users. The server enforces the same rule —
@@ -18,7 +18,7 @@ export function useOriginEnabled(): boolean {
 }
 
 /**
- * Cursor Origin mark: the isometric cube of the Cursor logo.
+ * Grok Origin mark: the isometric cube of the Cursor logo.
  */
 export function CursorOriginLogo(props: React.SVGProps<SVGSVGElement>) {
   return (

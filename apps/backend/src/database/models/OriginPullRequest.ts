@@ -6,7 +6,7 @@ import { Build } from "./Build";
 import { OriginRepository } from "./OriginRepository";
 
 /**
- * A pull request on a Cursor Origin repository.
+ * A pull request on a Grok Origin repository.
  *
  * Mirrors {@link GithubPullRequest}. Origin has no forks, so there is no
  * `headFromFork`, and its API only exposes an author's id and email, so there
