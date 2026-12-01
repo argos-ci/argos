@@ -20,14 +20,17 @@ const STALLED_JOB_DELAY_MS = 10 * 60 * 1000;
  */
 const STALLED_JOB_MAX_AGE_MS = 24 * 3600 * 1000;
 
-export interface ModelJob<
-  TModel extends ObjectionModel = ObjectionModel,
-> extends Job<string> {
+export interface ModelJob extends Job<string> {
   /**
    * Queue again the pending rows no job ever picked up: the push that follows
    * their commit can fail, and nothing else would send them.
    */
   requeueStalled: (now: Date) => Promise<void>;
+}
+
+export interface AwaitableModelJob<
+  TModel extends ObjectionModel,
+> extends ModelJob {
   /**
    * Find a row and wait, up to `timeout` milliseconds, while its job is pending
    * or in progress. Resolves the row as it stands then: settled as soon as its
@@ -39,36 +42,61 @@ export interface ModelJob<
   ) => Promise<TModel | undefined>;
 }
 
+type ModelJobParams<TModelConstructor extends ModelClass<any>> = JobParams & {
+  /**
+   * Treat a row deleted before its job ran as done, for rows that cascade
+   * away with their parent. Otherwise a missing row is an error, retried in
+   * case it is not committed yet.
+   */
+  ignoreMissing?: boolean;
+  /**
+   * When a pending row was handed to the queue, what `requeueStalled`
+   * measures its wait from.
+   * @default "createdAt"
+   */
+  queuedAtColumn?: keyof InstanceType<TModelConstructor> & string;
+  /**
+   * Announce each settled row, so callers can `findSettled` it. Opt-in: the
+   * announcement is a Redis round trip that jobs settling thousands of rows a
+   * build, nobody waiting on them, would pay for nothing.
+   */
+  awaitable?: boolean;
+};
+
+type Perform<TModelConstructor extends ModelClass<any>> = (
+  model: InstanceType<TModelConstructor>,
+  ctx: JobContext,
+) => void | Promise<void>;
+
 export function createModelJob<TModelConstructor extends ModelClass<any>>(
   queue: string,
   Model: TModelConstructor,
-  perform: (
-    model: InstanceType<TModelConstructor>,
-    ctx: JobContext,
-  ) => void | Promise<void>,
-  params?: JobParams & {
-    /**
-     * Treat a row deleted before its job ran as done, for rows that cascade
-     * away with their parent. Otherwise a missing row is an error, retried in
-     * case it is not committed yet.
-     */
-    ignoreMissing?: boolean;
-    /**
-     * When a pending row was handed to the queue, what `requeueStalled`
-     * measures its wait from.
-     * @default "createdAt"
-     */
-    queuedAtColumn?: keyof InstanceType<TModelConstructor> & string;
-  },
-): ModelJob<InstanceType<TModelConstructor>> {
+  perform: Perform<TModelConstructor>,
+  params: ModelJobParams<TModelConstructor> & { awaitable: true },
+): AwaitableModelJob<InstanceType<TModelConstructor>>;
+export function createModelJob<TModelConstructor extends ModelClass<any>>(
+  queue: string,
+  Model: TModelConstructor,
+  perform: Perform<TModelConstructor>,
+  params?: ModelJobParams<TModelConstructor>,
+): ModelJob;
+export function createModelJob<TModelConstructor extends ModelClass<any>>(
+  queue: string,
+  Model: TModelConstructor,
+  perform: Perform<TModelConstructor>,
+  params: ModelJobParams<TModelConstructor> = {},
+): ModelJob | AwaitableModelJob<InstanceType<TModelConstructor>> {
   const {
     ignoreMissing = false,
     queuedAtColumn = "createdAt",
+    awaitable = false,
     ...jobParams
-  } = params ?? {};
+  } = params;
   const settle = async (id: string, jobStatus: "complete" | "error") => {
     await Model.query().patch({ jobStatus }).where({ id });
-    await announceSettled(job.queue, id);
+    if (awaitable) {
+      await announceSettled(job.queue, id);
+    }
   };
   const job = createJob<string>(
     queue,
@@ -97,7 +125,7 @@ export function createModelJob<TModelConstructor extends ModelClass<any>>(
     },
     jobParams,
   );
-  const modelJob: ModelJob<InstanceType<TModelConstructor>> = {
+  const modelJob: ModelJob = {
     ...job,
     async requeueStalled(now) {
       const stalled: { id: string }[] = await Model.query()
@@ -117,6 +145,12 @@ export function createModelJob<TModelConstructor extends ModelClass<any>>(
         await modelJob.push(...stalled.map((row) => row.id));
       }
     },
+  };
+  if (!awaitable) {
+    return modelJob;
+  }
+  const awaitableJob: AwaitableModelJob<InstanceType<TModelConstructor>> = {
+    ...modelJob,
     findSettled: (where, { timeout }) =>
       findSettled({
         queue: job.queue,
@@ -124,5 +158,5 @@ export function createModelJob<TModelConstructor extends ModelClass<any>>(
         timeout,
       }),
   };
-  return modelJob;
+  return awaitableJob;
 }

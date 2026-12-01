@@ -135,4 +135,5 @@ async function fetchCommit(commit: Commit): Promise<void> {
  */
 export const commitJob = createModelJob("commit", Commit, fetchCommit, {
   ignoreMissing: true,
+  awaitable: true,
 });
