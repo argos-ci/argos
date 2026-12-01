@@ -1,3 +1,4 @@
+import { DiffConfigSchema } from "@argos/schemas/diff";
 import { z } from "zod";
 
 import { GithubRepository, type Project } from "@/database/models";
@@ -120,6 +121,10 @@ export const ProjectSchema = z
     deploymentAuth: DeploymentAuth,
     defaultUserLevel: ProjectUserLevel.nullable(),
     ignoreConfig: IgnoreConfigSchema,
+    diffConfig: DiffConfigSchema.meta({
+      description:
+        "How the project's screenshots are compared, unless the SDK sets it for a screenshot. `standard` by default.",
+    }),
   })
   .meta({
     description: "Project",
@@ -189,5 +194,6 @@ export async function serializeProject(
     deploymentAuth: project.deploymentAuth,
     defaultUserLevel: project.defaultUserLevel,
     ignoreConfig: project.$getIgnoreConfig(),
+    diffConfig: project.$getDiffConfig(),
   };
 }

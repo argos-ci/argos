@@ -1,3 +1,4 @@
+import type { DiffConfig } from "@argos/schemas/diff";
 import { invariant } from "@argos/util/invariant";
 import { ValidationError } from "objection";
 import type { JSONSchema, Pojo, RelationMappings } from "objection";
@@ -5,7 +6,11 @@ import { z } from "zod";
 
 import { Model } from "../util/model";
 import type { JobStatus } from "../util/schemas";
-import { jobModelSchema, timestampsSchema } from "../util/schemas";
+import {
+  diffConfigJsonSchema,
+  jobModelSchema,
+  timestampsSchema,
+} from "../util/schemas";
 import { Build } from "./Build";
 import { File } from "./File";
 import { Screenshot } from "./Screenshot";
@@ -55,7 +60,7 @@ export class ScreenshotDiff extends Model {
   static override tableName = "screenshot_diffs";
 
   static override get jsonAttributes() {
-    return ["layoutShift"];
+    return ["layoutShift", "diffConfig"];
   }
 
   static override jsonSchema = {
@@ -77,6 +82,7 @@ export class ScreenshotDiff extends Model {
           group: { type: ["string", "null"] },
           ignored: { type: "boolean" },
           layoutShift: layoutShiftJsonSchema,
+          diffConfig: diffConfigJsonSchema,
         },
       },
     ],
@@ -102,6 +108,11 @@ export class ScreenshotDiff extends Model {
    * be shown without it.
    */
   layoutShift!: ScreenshotDiffLayoutShift | null;
+  /**
+   * The diff settings this diff was computed with, `null` for the default.
+   * Kept here because a project's settings change after its builds.
+   */
+  diffConfig!: DiffConfig | null;
 
   static override get relationMappings(): RelationMappings {
     return {

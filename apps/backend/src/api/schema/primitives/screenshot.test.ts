@@ -71,4 +71,31 @@ describe("ScreenshotInputSchema", () => {
       ).toThrow();
     }
   });
+
+  it("accepts diff settings as a preset or as detectors", () => {
+    expect(ScreenshotInputSchema.parse({ ...base, diff: "strict" }).diff).toBe(
+      "strict",
+    );
+    const custom = {
+      detectors: [{ colorThreshold: 0.1, minDiffArea: "3px" }],
+    };
+    expect(ScreenshotInputSchema.parse({ ...base, diff: custom }).diff).toEqual(
+      custom,
+    );
+  });
+
+  it("rejects diff settings sent with a legacy threshold", () => {
+    const result = ScreenshotInputSchema.safeParse({
+      ...base,
+      diff: "strict",
+      threshold: 0.2,
+    });
+    expect(result.error?.issues).toMatchObject([
+      {
+        path: ["threshold"],
+        message:
+          "Send either `diff` or `threshold`, not both. `threshold` is deprecated.",
+      },
+    ]);
+  });
 });
