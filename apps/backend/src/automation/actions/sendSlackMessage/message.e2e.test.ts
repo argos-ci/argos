@@ -1,8 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { commitJob } from "@/commit/job";
 import { Commit } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import logger from "@/logger";
 
 import { buildSlackMessage } from "./message";
 
@@ -159,12 +161,13 @@ describe("buildSlackMessage", () => {
         source: "github",
         jobStatus: "pending",
       });
-      const fetched = delay(300).then(() =>
-        commit
-          .$query()
-          .patch({ title: "Fix the header", jobStatus: "complete" }),
+      // The provider answered, and the job is about to settle the row.
+      await commit.$query().patch({ title: "Fix the header" });
+      const settled = delay(300).then(() =>
+        commitJob.run(commit.id, { logger }),
       );
 
+      const start = Date.now();
       const slackMessage = await buildSlackMessage({
         isTestMessage: false,
         message: {
@@ -172,8 +175,9 @@ describe("buildSlackMessage", () => {
           payload: { build, compareScreenshotBucket: bucket },
         },
       });
-      await fetched;
+      await settled;
 
+      expect(Date.now() - start).toBeLessThan(4_000);
       expect(slackMessage.blocks.at(-1)).toMatchObject({
         fields: expect.arrayContaining([
           { type: "mrkdwn", text: "*Commit:* a5028c0 Fix the header" },

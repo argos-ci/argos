@@ -4,7 +4,7 @@ import { invariant } from "@argos/util/invariant";
 import type { AuthProjectSource } from "@/auth/payload";
 import { pushBuildNotification } from "@/build-notification";
 import { getBuildCommitSha } from "@/build/commit";
-import { recordBuildCommit, type CommitDetails } from "@/commit";
+import { recordBuildCommit, type CommitDetails } from "@/commit/record";
 import { transaction } from "@/database";
 import {
   Build,

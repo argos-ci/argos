@@ -5,7 +5,7 @@ import { job as automationActionRunJob } from "@/automation/job";
 import { job as buildJob } from "@/build";
 import { job as buildNotificationJob } from "@/build-notification";
 import { partialBuildJob } from "@/build/partial";
-import { commitJob } from "@/commit";
+import { commitJob } from "@/commit/job";
 import config from "@/config";
 import {
   enqueueMonthlyReports,

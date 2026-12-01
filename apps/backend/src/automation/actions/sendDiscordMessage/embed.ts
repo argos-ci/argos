@@ -1,7 +1,6 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
-import { getBuildCommit, type BuildCommit } from "@/build/commit";
 import { getApprovalEmoji, getBuildLabel } from "@/build/label";
 import {
   getCommitUrl,
@@ -9,6 +8,7 @@ import {
   getRepositoryUrl,
 } from "@/build/repository-url";
 import { getStatsMessage } from "@/build/stats";
+import { getBuildCommit, type BuildCommit } from "@/commit/read";
 import {
   Build,
   type Account,

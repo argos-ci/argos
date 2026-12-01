@@ -143,6 +143,10 @@ export function createRedisPubSubClient(options: {
           // Wait for the subscription to be established so a connection
           // failure surfaces here instead of hanging forever.
           await ready;
+          // Closed while subscribing: nothing would ever resolve a pull.
+          if (closed) {
+            return { done: true, value: undefined };
+          }
           if (pushQueue.length > 0) {
             return { value: pushQueue.shift(), done: false };
           }
