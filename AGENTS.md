@@ -149,6 +149,12 @@ Data rules:
   store), no constraint covers the race. Take a `redisLock` keyed on the row in
   the function that checks and creates, and read the row inside it. The job
   runner's `[queue, id]` lock doesn't cover other callers.
+- Server code waiting on a model job reads the row with
+  `job.findSettled(where, { timeout })`, never a polling loop. Create the job
+  with `awaitable: true`: it then announces each settled row through
+  `redisPubSub`, and `findSettled` reads the row again once subscribed, so
+  nothing settling in between is missed. Settle rows through the job; a status
+  written elsewhere wakes no one.
 - A query added to every build (the build job, an upload, a finalize) ships
   with its cost: `EXPLAIN (ANALYZE)` on a throwaway database seeded with about
   a million screenshots and buckets of 1k, 10k and 50k, compared with the

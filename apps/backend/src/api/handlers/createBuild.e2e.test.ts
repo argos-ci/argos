@@ -2,7 +2,7 @@ import request from "supertest";
 import { test as base, beforeAll, describe, expect } from "vitest";
 import z from "zod";
 
-import type { Project } from "@/database/models";
+import { Commit, type Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { createTestHandlerApp } from "../test-util";
@@ -93,5 +93,83 @@ describe("createBuild", () => {
 
     expect(res.body.screenshots[0].putUrl).toBeTypeOf("string");
     expect(res.headers["deprecation"]).toBe("@1779926400");
+  });
+
+  describe("with commit details", () => {
+    test("records the title and author for the notifications", async ({
+      project,
+    }) => {
+      await request(app)
+        .post("/builds")
+        .set("Authorization", "Bearer the-awesome-token")
+        .send({
+          commit: "a".repeat(40),
+          prHeadCommit: "b".repeat(40),
+          branch: "main",
+          screenshots: [],
+          commitDetails: {
+            sha: "b".repeat(40),
+            title: "Fix the header",
+            authorName: "Jane Doe",
+          },
+        })
+        .expect(201);
+
+      const commit = await Commit.query().findOne({
+        projectId: project.id,
+        sha: "b".repeat(40),
+      });
+      expect(commit).toMatchObject({
+        title: "Fix the header",
+        authorName: "Jane Doe",
+        source: "cli",
+      });
+    });
+
+    test("fills in a commit still waiting for its provider", async ({
+      project,
+    }) => {
+      await Commit.query().insert({
+        projectId: project.id,
+        sha: "a".repeat(40),
+        source: "github",
+        jobStatus: "pending",
+      });
+
+      await request(app)
+        .post("/builds")
+        .set("Authorization", "Bearer the-awesome-token")
+        .send({
+          commit: "a".repeat(40),
+          branch: "main",
+          screenshots: [],
+          commitDetails: { sha: "a".repeat(40), title: "Fix the header" },
+        })
+        .expect(201);
+
+      const commit = await Commit.query().findOne({
+        projectId: project.id,
+        sha: "a".repeat(40),
+      });
+      expect(commit).toMatchObject({
+        title: "Fix the header",
+        source: "cli",
+        jobStatus: "complete",
+      });
+    });
+
+    test("rejects the details of the test-merge commit", async () => {
+      await request(app)
+        .post("/builds")
+        .set("Authorization", "Bearer the-awesome-token")
+        .send({
+          commit: "a".repeat(40),
+          prHeadCommit: "b".repeat(40),
+          branch: "main",
+          screenshots: [],
+          commitDetails: { sha: "a".repeat(40), title: "Merge" },
+        })
+        .expect(400);
+    });
   });
 });

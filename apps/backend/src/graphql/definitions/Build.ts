@@ -7,6 +7,7 @@ import {
   getBuildBaselineEligibility,
   type BuildBaselineIneligibilityReason,
 } from "@/build/baselineEligibility";
+import { getBuildCommitSha } from "@/build/commit";
 import { getBuildImpactAnalysis } from "@/build/impact-analysis";
 import { getNewerBuild } from "@/build/lineage";
 import { getBuildPullRequestStack } from "@/build/pull-request-stack";
@@ -377,11 +378,8 @@ export const resolvers: IResolvers = {
       });
     },
     commit: async (build, _args, ctx) => {
-      if (build.prHeadCommit) {
-        return build.prHeadCommit;
-      }
       const compareBucket = await getCompareScreenshotBucket(ctx, build);
-      return compareBucket.commit;
+      return getBuildCommitSha(build, compareBucket);
     },
     branch: async (build, _args, ctx) => {
       const compareBucket = await getCompareScreenshotBucket(ctx, build);

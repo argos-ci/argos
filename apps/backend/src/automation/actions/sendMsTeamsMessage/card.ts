@@ -2,8 +2,13 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
 import { getApprovalEmoji, getBuildLabel } from "@/build/label";
-import { getPullRequestUrl, getRepositoryUrl } from "@/build/repository-url";
+import {
+  getCommitUrl,
+  getPullRequestUrl,
+  getRepositoryUrl,
+} from "@/build/repository-url";
 import { getStatsMessage } from "@/build/stats";
+import { getBuildCommit, type BuildCommit } from "@/commit/read";
 import {
   Build,
   type Account,
@@ -96,24 +101,24 @@ function buildReviewText(props: {
 function detailsBlock(props: {
   build: Build;
   project: Project;
-  compareScreenshotBucket: ScreenshotBucket | null;
+  compareScreenshotBucket: ScreenshotBucket;
+  commit: BuildCommit;
   pullRequest: GithubPullRequest | OriginPullRequest | null;
-}): AdaptiveCardElement | null {
-  const { build, compareScreenshotBucket, project, pullRequest } = props;
-  const commit = compareScreenshotBucket?.commit;
-  const commitShort = commit ? String(commit).substring(0, 7) : null;
+}): AdaptiveCardElement {
+  const { build, commit, compareScreenshotBucket, project, pullRequest } =
+    props;
+  const commitShort = commit.sha.substring(0, 7);
   const statsMessage = build.stats
     ? getStatsMessage(build.stats, { isSubsetBuild: build.subset })
     : null;
-  const branch = compareScreenshotBucket?.branch;
+  const branch = compareScreenshotBucket.branch;
   const repositoryURL = getRepositoryUrl(project);
   const pullRequestUrl = pullRequest
     ? getPullRequestUrl(project, pullRequest)
     : null;
   const branchUrl =
     branch && repositoryURL ? `${repositoryURL}/tree/${branch}` : null;
-  const commitUrl =
-    commit && repositoryURL ? `${repositoryURL}/commit/${commit}` : null;
+  const commitUrl = getCommitUrl(project, commit.sha);
 
   const facts = [
     statsMessage
@@ -132,14 +137,14 @@ function detailsBlock(props: {
           })(),
         }
       : null,
-    commitShort
-      ? {
-          title: "Commit",
-          value: commitUrl
-            ? link(commitShort, commitUrl)
-            : escapeMsTeamsText(commitShort),
-        }
-      : null,
+    {
+      title: "Commit",
+      value: `${
+        commitUrl
+          ? link(commitShort, commitUrl)
+          : escapeMsTeamsText(commitShort)
+      }${commit.title ? ` ${escapeMsTeamsText(commit.title)}` : ""}`,
+    },
     branch
       ? {
           title: "Branch",
@@ -148,11 +153,10 @@ function detailsBlock(props: {
             : escapeMsTeamsText(branch),
         }
       : null,
+    commit.authorName
+      ? { title: "Author", value: escapeMsTeamsText(commit.authorName) }
+      : null,
   ].filter((fact) => fact !== null);
-
-  if (facts.length === 0) {
-    return null;
-  }
 
   return { type: "FactSet", facts, separator: true };
 }
@@ -168,7 +172,7 @@ export async function buildMsTeamsCard(args: {
   isTestMessage: boolean;
 }): Promise<AdaptiveCard> {
   const { message, isTestMessage } = args;
-  const { build } = message.payload;
+  const { build, compareScreenshotBucket } = message.payload;
 
   const body: AdaptiveCardElement[] = [];
 
@@ -176,8 +180,9 @@ export async function buildMsTeamsCard(args: {
     body.push(testDisclaimerBlock());
   }
 
-  const [buildUrl, richBuild, [buildStatus]] = await Promise.all([
+  const [buildUrl, commit, richBuild, [buildStatus]] = await Promise.all([
     build.getUrl(),
+    getBuildCommit({ build, compareScreenshotBucket }),
     build.$clone().$fetchGraph(`
     [
       project.[
@@ -220,16 +225,15 @@ export async function buildMsTeamsCard(args: {
     );
   }
 
-  const details = detailsBlock({
-    build,
-    project: richBuild.project,
-    compareScreenshotBucket: message.payload.compareScreenshotBucket,
-    pullRequest: richBuild.pullRequest ?? richBuild.originPullRequest ?? null,
-  });
-
-  if (details) {
-    body.push(details);
-  }
+  body.push(
+    detailsBlock({
+      build,
+      project: richBuild.project,
+      compareScreenshotBucket,
+      commit,
+      pullRequest: richBuild.pullRequest ?? richBuild.originPullRequest ?? null,
+    }),
+  );
 
   return {
     type: "AdaptiveCard",

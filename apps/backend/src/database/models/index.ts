@@ -18,6 +18,7 @@ export * from "./Comment";
 export * from "./CommentMention";
 export * from "./CommentNotificationSubscription";
 export * from "./CommentReaction";
+export * from "./Commit";
 export * from "./File";
 export * from "./GithubAccount";
 export * from "./GithubAccountMember";

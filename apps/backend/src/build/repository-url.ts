@@ -70,6 +70,19 @@ export function getPullRequestUrl(
   return `${repositoryUrl}/pull/${pullRequest.number}`;
 }
 
+/**
+ * Get the web URL of a commit of the repository backing a project.
+ *
+ * Same expectations as {@link getRepositoryUrl}.
+ */
+export function getCommitUrl(project: Project, sha: string): string | null {
+  const repositoryUrl = getRepositoryUrl(project);
+  if (!repositoryUrl) {
+    return null;
+  }
+  return `${repositoryUrl}/commit/${sha}`;
+}
+
 /** The relations {@link getRepositoryUrl} reads. */
 const REPOSITORY_GRAPH =
   "[githubRepository.githubAccount, gitlabProject, originRepository]";

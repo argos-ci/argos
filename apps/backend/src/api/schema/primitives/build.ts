@@ -12,6 +12,7 @@ import {
   getNotificationPayload,
   NotificationPayloadSchema,
 } from "@/build-notification";
+import { getBuildCommitSha } from "@/build/commit";
 import { Build, ScreenshotBucket } from "@/database/models";
 import { queryBuilds, resolveBuildsFilters } from "@/database/services/build";
 
@@ -224,7 +225,7 @@ export async function serializeBuilds(
       id: build.id,
       number: build.number,
       head: {
-        sha: build.prHeadCommit ?? compareScreenshotBucket.commit,
+        sha: getBuildCommitSha(build, compareScreenshotBucket),
         branch: compareScreenshotBucket.branch,
       },
       base: baseScreenshotBucket

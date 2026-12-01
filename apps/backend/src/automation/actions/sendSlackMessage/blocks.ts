@@ -2,8 +2,13 @@ import type { BuildAggregatedStatus } from "@argos/schemas/build-status";
 import { assertNever } from "@argos/util/assertNever";
 
 import { getApprovalEmoji, getBuildLabel } from "@/build/label";
-import { getPullRequestUrl, getRepositoryUrl } from "@/build/repository-url";
+import {
+  getCommitUrl,
+  getPullRequestUrl,
+  getRepositoryUrl,
+} from "@/build/repository-url";
 import { getStatsMessage } from "@/build/stats";
+import type { BuildCommit } from "@/commit/read";
 import {
   Build,
   type Account,
@@ -100,16 +105,17 @@ export function buildReviewBlock(props: {
 export function detailsBlock(props: {
   build: Build;
   project: Project;
-  compareScreenshotBucket: ScreenshotBucket | null;
+  compareScreenshotBucket: ScreenshotBucket;
+  commit: BuildCommit;
   pullRequest: GithubPullRequest | OriginPullRequest | null;
 }): SlackMessageBlock {
-  const { build, compareScreenshotBucket, project, pullRequest } = props;
-  const commit = compareScreenshotBucket?.commit;
-  const commitShort = commit ? String(commit).substring(0, 7) : null;
+  const { build, commit, compareScreenshotBucket, project, pullRequest } =
+    props;
+  const commitShort = commit.sha.substring(0, 7);
   const statsMessage = build.stats
     ? getStatsMessage(build.stats, { isSubsetBuild: build.subset })
     : null;
-  const branch = compareScreenshotBucket?.branch;
+  const branch = compareScreenshotBucket.branch;
   const repositoryURL = getRepositoryUrl(project);
   const pullRequestUrl =
     (pullRequest && getPullRequestUrl(project, pullRequest)) ?? undefined;
@@ -120,8 +126,7 @@ export function detailsBlock(props: {
     branch && repositoryURL
       ? `${repositoryURL}/tree/${branch.split("/").map(encodeURIComponent).join("/")}`
       : undefined;
-  const commitUrl =
-    commit && repositoryURL ? `${repositoryURL}/commit/${commit}` : undefined;
+  const commitUrl = getCommitUrl(project, commit.sha);
 
   return {
     type: "section",
@@ -138,16 +143,20 @@ export function detailsBlock(props: {
             text: `*PR:* <${pullRequestUrl}|${escapeSlackText(`#${pullRequest.number}${pullRequest.title ? ` ${pullRequest.title}` : ""}`)}>`,
           }
         : null,
-      commitShort
-        ? {
-            type: "mrkdwn" as const,
-            text: `*Commit:* ${commitUrl ? `<${commitUrl}|${escapeSlackText(commitShort)}>` : escapeSlackText(commitShort)}`,
-          }
-        : null,
+      {
+        type: "mrkdwn" as const,
+        text: `*Commit:* ${commitUrl ? `<${commitUrl}|${escapeSlackText(commitShort)}>` : escapeSlackText(commitShort)}${commit.title ? ` ${escapeSlackText(commit.title)}` : ""}`,
+      },
       branch
         ? {
             type: "mrkdwn" as const,
             text: `*Branch:* ${branchUrl ? `<${branchUrl}|${escapeSlackText(branch)}>` : escapeSlackText(branch)}`,
+          }
+        : null,
+      commit.authorName
+        ? {
+            type: "mrkdwn" as const,
+            text: `*Author:* ${escapeSlackText(commit.authorName)}`,
           }
         : null,
     ].filter((e) => e !== null),

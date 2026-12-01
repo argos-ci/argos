@@ -53,6 +53,7 @@ describe("build", () => {
         skipped: null,
         mergeQueue: false,
         subset: false,
+        commitDetails: null,
       });
     }
 
@@ -252,6 +253,7 @@ describe("build", () => {
         skipped: null,
         mergeQueue: false,
         subset: false,
+        commitDetails: null,
       });
 
       expect(build.baseBranch).toBe("develop");
@@ -287,6 +289,7 @@ describe("build", () => {
         mergeQueue: true,
         mergeQueuePrNumbers: [5, 6, 5],
         subset: false,
+        commitDetails: null,
       });
 
       const linkedPullRequests = await build
@@ -321,6 +324,7 @@ describe("build", () => {
           mergeQueue: false,
           mergeQueuePrNumbers: [1, 2],
           subset: false,
+          commitDetails: null,
         }),
       ).rejects.toThrow(
         "`mergeQueue` must be `true` when `mergeQueuePrNumbers` is provided",

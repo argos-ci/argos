@@ -307,6 +307,20 @@ export function queryAutomationRules(args: {
 }
 
 /**
+ * Whether an event of the project may trigger an automation, so that what its
+ * actions show can be prepared before the event.
+ */
+export async function checkHasActiveAutomationRule(
+  projectId: string,
+): Promise<boolean> {
+  const rule = await queryAutomationRules({ projectId, active: true })
+    .select("id")
+    .limit(1)
+    .first();
+  return Boolean(rule);
+}
+
+/**
  * Load a rule and assert the user administers the project it belongs to.
  */
 export async function getAutomationRuleForAdmin(args: {

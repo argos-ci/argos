@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict J76JKZvkNpOtMbaggglLSBMePwpdoLHkUaSHnz9aaVGebHHRnNagp0pSdgbKOwR
+\restrict 4dJLcVLHEtRWh5Gio9iMKBOzbEC8PqgHPhvXk3w0hd38YbwgcWcvQzSXI7X28fh
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.6 (Homebrew)
+-- Dumped by pg_dump version 18.4 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -742,6 +742,47 @@ ALTER SEQUENCE public.comments_id_seq OWNER TO postgres;
 --
 
 ALTER SEQUENCE public.comments_id_seq OWNED BY public.comments.id;
+
+
+--
+-- Name: commits; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.commits (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "projectId" bigint NOT NULL,
+    sha character varying(40) NOT NULL,
+    title character varying(255),
+    "authorName" character varying(255),
+    source text NOT NULL,
+    "jobStatus" public.job_status NOT NULL,
+    CONSTRAINT commits_source_check CHECK ((source = ANY (ARRAY['cli'::text, 'github'::text, 'gitlab'::text])))
+);
+
+
+ALTER TABLE public.commits OWNER TO postgres;
+
+--
+-- Name: commits_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.commits_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.commits_id_seq OWNER TO postgres;
+
+--
+-- Name: commits_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.commits_id_seq OWNED BY public.commits.id;
 
 
 --
@@ -3691,6 +3732,13 @@ ALTER TABLE ONLY public.comments ALTER COLUMN id SET DEFAULT nextval('public.com
 
 
 --
+-- Name: commits id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.commits ALTER COLUMN id SET DEFAULT nextval('public.commits_id_seq'::regclass);
+
+
+--
 -- Name: deployment_aliases id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
@@ -4343,6 +4391,22 @@ ALTER TABLE ONLY public.comment_reactions
 
 ALTER TABLE ONLY public.comments
     ADD CONSTRAINT comments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: commits commits_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.commits
+    ADD CONSTRAINT commits_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: commits commits_projectid_sha_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.commits
+    ADD CONSTRAINT commits_projectid_sha_unique UNIQUE ("projectId", sha);
 
 
 --
@@ -5614,6 +5678,13 @@ CREATE INDEX comments_testid_createdat_index ON public.comments USING btree ("te
 
 
 --
+-- Name: commits_pending_createdat_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX commits_pending_createdat_idx ON public.commits USING btree ("createdAt") WHERE ("jobStatus" = 'pending'::public.job_status);
+
+
+--
 -- Name: deployment_aliases_deploymentid_type_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6801,6 +6872,14 @@ ALTER TABLE ONLY public.comments
 
 
 --
+-- Name: commits commits_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.commits
+    ADD CONSTRAINT commits_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: deployment_aliases deployment_aliases_deploymentid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7628,7 +7707,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict J76JKZvkNpOtMbaggglLSBMePwpdoLHkUaSHnz9aaVGebHHRnNagp0pSdgbKOwR
+\unrestrict 4dJLcVLHEtRWh5Gio9iMKBOzbEC8PqgHPhvXk3w0hd38YbwgcWcvQzSXI7X28fh
 
 -- Knex migrations
 
@@ -7925,3 +8004,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026112
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261126130816_add-account-avatar-key.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261127150000_team-outreach.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261127160000_team-outreach-enterprise.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261130120000_commits.js', 1, NOW());

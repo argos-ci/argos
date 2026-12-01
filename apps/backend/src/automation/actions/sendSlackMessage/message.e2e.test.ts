@@ -1,6 +1,10 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { commitJob } from "@/commit/job";
+import { Commit } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import logger from "@/logger";
 
 import { buildSlackMessage } from "./message";
 
@@ -96,6 +100,89 @@ describe("buildSlackMessage", () => {
 
       expect(slackMessage.text).toMatchInlineSnapshot(`"Build #1 completed"`);
       expect(slackMessage.blocks).toMatchObject(expectedBlocks);
+    });
+
+    it("shows the pull request head commit with its escaped title and author", async () => {
+      const project = await factory.Project.create();
+      const bucket = await factory.ScreenshotBucket.create({
+        projectId: project.id,
+        commit: "a5028c0b1f4d5e2f3a6b7c8d9e0f1d2a3a4a5a6a",
+      });
+      const build = await factory.Build.create({
+        projectId: project.id,
+        compareScreenshotBucketId: bucket.id,
+        prHeadCommit: "b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8",
+      });
+      await Commit.query().insert({
+        projectId: project.id,
+        sha: "b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8",
+        title: "Ping <!channel> or <https://example.com|here>",
+        authorName: "Jane <Doe>",
+        source: "cli",
+        jobStatus: "complete",
+      });
+
+      const slackMessage = await buildSlackMessage({
+        isTestMessage: false,
+        message: {
+          event: "build.completed",
+          payload: { build, compareScreenshotBucket: bucket },
+        },
+      });
+
+      expect(slackMessage.blocks.at(-1)).toMatchObject({
+        fields: expect.arrayContaining([
+          {
+            type: "mrkdwn",
+            text: expect.stringMatching(
+              /^\*Commit:\* <https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8\|b7e3d05> Ping &lt;!channel&gt; or &lt;https:\/\/example\.com&pipe;here&gt;$/,
+            ),
+          },
+          { type: "mrkdwn", text: "*Author:* Jane &lt;Doe&gt;" },
+        ]),
+      });
+    });
+
+    it("waits for the commit fetch still pending", async () => {
+      const project = await factory.Project.create({
+        githubRepositoryId: null,
+      });
+      const bucket = await factory.ScreenshotBucket.create({
+        projectId: project.id,
+        commit: "a5028c0b1f4d5e2f3a6b7c8d9e0f1d2a3a4a5a6a",
+      });
+      const build = await factory.Build.create({
+        projectId: project.id,
+        compareScreenshotBucketId: bucket.id,
+      });
+      const commit = await Commit.query().insert({
+        projectId: project.id,
+        sha: bucket.commit,
+        source: "github",
+        jobStatus: "pending",
+      });
+      // The provider answered, and the job is about to settle the row.
+      await commit.$query().patch({ title: "Fix the header" });
+      const settled = delay(300).then(() =>
+        commitJob.run(commit.id, { logger }),
+      );
+
+      const start = Date.now();
+      const slackMessage = await buildSlackMessage({
+        isTestMessage: false,
+        message: {
+          event: "build.completed",
+          payload: { build, compareScreenshotBucket: bucket },
+        },
+      });
+      await settled;
+
+      expect(Date.now() - start).toBeLessThan(4_000);
+      expect(slackMessage.blocks.at(-1)).toMatchObject({
+        fields: expect.arrayContaining([
+          { type: "mrkdwn", text: "*Commit:* a5028c0 Fix the header" },
+        ]),
+      });
     });
   });
 

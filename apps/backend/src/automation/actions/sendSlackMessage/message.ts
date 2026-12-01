@@ -1,6 +1,7 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
+import { getBuildCommit } from "@/commit/read";
 import { Build } from "@/database/models";
 import { type SlackMessageBlock } from "@/slack/channel";
 
@@ -23,7 +24,7 @@ export async function buildSlackMessage(args: {
   isTestMessage: boolean;
 }): Promise<{ blocks: SlackMessageBlock[]; text: string }> {
   const { message, isTestMessage } = args;
-  const { build } = message.payload;
+  const { build, compareScreenshotBucket } = message.payload;
 
   const blocks: SlackMessageBlock[] = [];
   let text: string;
@@ -32,8 +33,9 @@ export async function buildSlackMessage(args: {
     blocks.push(testDisclaimerBlock());
   }
 
-  const [buildUrl, richBuild, [buildStatus]] = await Promise.all([
+  const [buildUrl, commit, richBuild, [buildStatus]] = await Promise.all([
     build.getUrl(),
+    getBuildCommit({ build, compareScreenshotBucket }),
     build.$clone().$fetchGraph(`
     [
       project.[
@@ -79,7 +81,8 @@ export async function buildSlackMessage(args: {
     detailsBlock({
       build,
       project: richBuild.project,
-      compareScreenshotBucket: message.payload.compareScreenshotBucket,
+      compareScreenshotBucket,
+      commit,
       pullRequest: richBuild.pullRequest ?? richBuild.originPullRequest ?? null,
     }),
   );
