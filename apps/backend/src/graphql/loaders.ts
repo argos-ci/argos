@@ -27,6 +27,7 @@ import {
   CommentMention,
   CommentNotificationSubscription,
   CommentReaction,
+  Commit,
   Deployment,
   DeploymentAlias,
   DiscordWebhook,
@@ -429,6 +430,28 @@ function createLatestBuildByProjectAndCommitLoader() {
     {
       cacheKeyFn: (key) => `${key.projectId}:${key.commitSha}`,
     },
+  );
+}
+
+function createCommitByProjectAndShaLoader() {
+  return new DataLoader<
+    { projectId: string; sha: string },
+    Commit | null,
+    string
+  >(
+    async (keys) => {
+      const commits = await Commit.query().whereIn(
+        ["projectId", "sha"],
+        keys.map((key) => [key.projectId, key.sha]),
+      );
+      const commitsByKey = new Map(
+        commits.map((commit) => [`${commit.projectId}:${commit.sha}`, commit]),
+      );
+      return keys.map(
+        (key) => commitsByKey.get(`${key.projectId}:${key.sha}`) ?? null,
+      );
+    },
+    { cacheKeyFn: (key) => `${key.projectId}:${key.sha}` },
   );
 }
 
@@ -2333,6 +2356,7 @@ export const createLoaders = () => ({
   LatestChangeDiffLoader: createLatestChangeDiffLoader(),
   ChangeOccurrencesSinceLoader: createChangeOccurrencesSinceLoader(),
   LatestAutomationRun: createLatestAutomationRunLoader(),
+  CommitByProjectAndSha: createCommitByProjectAndShaLoader(),
   LatestDeploymentByProjectAndCommit:
     createLatestDeploymentByProjectAndCommitLoader(),
   LatestProductionDeploymentByProject:

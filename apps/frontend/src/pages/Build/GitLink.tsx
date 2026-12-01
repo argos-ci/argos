@@ -1,3 +1,7 @@
+import {
+  CommitInfoTooltip,
+  type CommitInfoCommit,
+} from "@/containers/CommitInfo";
 import { Link } from "@/ui/Link";
 
 /**
@@ -22,21 +26,30 @@ export function BranchLink(props: { repoUrl: string | null; branch: string }) {
 
 /**
  * A git commit SHA (shortened) linking to the commit on the repository host, or
- * plain text when the repository URL is unknown.
+ * plain text when the repository URL is unknown. With `details`, hovering it
+ * shows the commit's title and author.
  */
-export function CommitLink(props: { repoUrl: string | null; commit: string }) {
-  const { repoUrl, commit } = props;
+export function CommitLink(props: {
+  repoUrl: string | null;
+  commit: string;
+  details?: CommitInfoCommit;
+}) {
+  const { repoUrl, commit, details } = props;
   const shortCommit = commit.slice(0, 7);
-  if (!repoUrl) {
-    return <>{shortCommit}</>;
-  }
-  return (
-    <Link
-      className="font-mono"
-      href={`${repoUrl}/commit/${commit}`}
-      target="_blank"
-    >
+  const url = repoUrl ? `${repoUrl}/commit/${commit}` : null;
+  const link = url ? (
+    <Link className="font-mono" href={url} target="_blank">
       {shortCommit}
     </Link>
+  ) : (
+    <span tabIndex={details ? 0 : undefined}>{shortCommit}</span>
+  );
+  if (!details) {
+    return link;
+  }
+  return (
+    <CommitInfoTooltip commit={details} url={url}>
+      {link}
+    </CommitInfoTooltip>
   );
 }

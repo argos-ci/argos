@@ -125,6 +125,8 @@ export const typeDefs = gql`
     prHeadCommit: String
     "Commit"
     commit: String!
+    "The commit the build ran on, with its title and author when Argos recorded them"
+    headCommit: Commit!
     "Branch"
     branch: String
     "Parallel infos"
@@ -380,6 +382,19 @@ export const resolvers: IResolvers = {
     commit: async (build, _args, ctx) => {
       const compareBucket = await getCompareScreenshotBucket(ctx, build);
       return getBuildCommitSha(build, compareBucket);
+    },
+    headCommit: async (build, _args, ctx) => {
+      const compareBucket = await getCompareScreenshotBucket(ctx, build);
+      const sha = getBuildCommitSha(build, compareBucket);
+      const commit = await ctx.loaders.CommitByProjectAndSha.load({
+        projectId: build.projectId,
+        sha,
+      });
+      return {
+        sha,
+        title: commit?.title ?? null,
+        authorName: commit?.authorName ?? null,
+      };
     },
     branch: async (build, _args, ctx) => {
       const compareBucket = await getCompareScreenshotBucket(ctx, build);
