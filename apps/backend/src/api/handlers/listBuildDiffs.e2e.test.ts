@@ -158,7 +158,7 @@ describe("listBuildDiffs", () => {
         .set("Authorization", "Bearer invalid-token")
         .expect((res) => {
           expect(res.body.error).toBe(
-            `Project not found in Argos. If the issue persists, verify your token. (token: "invalid-token").`,
+            "Project not found in Argos. If the issue persists, verify your token.",
           );
         })
         .expect(401);
@@ -190,7 +190,7 @@ describe("listBuildDiffs", () => {
         .set("Authorization", "Bearer token-with-diffs")
         .expect((res) => {
           expect(res.body.error).toBe(
-            `Project not found in Argos. If the issue persists, verify your token. (token: "token-with-diffs").`,
+            "Project not found in Argos. If the issue persists, verify your token.",
           );
         })
         .expect(401);
