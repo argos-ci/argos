@@ -11,6 +11,7 @@ import { Alert, AlertActions, AlertText, AlertTitle } from "@/ui/Alert";
 import { Button, LinkButton } from "@/ui/Button";
 import { Container } from "@/ui/Container";
 import { APIError, fetchApi } from "@/util/api";
+import { checkIsNetworkError } from "@/util/network-error";
 import {
   AuthProvider,
   checkIsAuthProvider,
@@ -21,6 +22,9 @@ import { getPostAuthURL } from "@/util/welcome";
 import { NotFound } from "./NotFound";
 
 function extractErrorMessage(error: unknown) {
+  if (checkIsNetworkError(error)) {
+    return "Your browser could not reach Argos. Check your connection and sign in again.";
+  }
   if (
     error instanceof APIError &&
     error.data &&
@@ -130,6 +134,12 @@ function AuthCallback(props: { provider: AuthProvider }) {
         setAuthError(error);
       });
   }, [code, state, provider, redirectUri]);
+
+  // The user's connection, not a bug: shown without going through the
+  // ErrorBoundary, which would report it.
+  if (authError && checkIsNetworkError(authError)) {
+    return <ErrorFallback error={authError} />;
+  }
 
   // If a authError is thrown, it will be caught by the ErrorBoundary.
   if (authError) {

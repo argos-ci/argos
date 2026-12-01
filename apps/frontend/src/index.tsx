@@ -88,8 +88,10 @@ const root = createRoot(container, {
   onUncaughtError: Sentry.reactErrorHandler((error, errorInfo) => {
     console.warn("Uncaught error", error, errorInfo.componentStack);
   }),
-  // Callback called when React catches an error in an ErrorBoundary.
-  onCaughtError: Sentry.reactErrorHandler(),
+  // No `onCaughtError`: React calls it before the route's ErrorBoundary runs,
+  // so it would report the errors RootErrorBoundary recovers from (a reload, a
+  // logout). Each boundary reports what it does not handle.
+
   // Callback called when React automatically recovers from errors.
   onRecoverableError: Sentry.reactErrorHandler(),
 });

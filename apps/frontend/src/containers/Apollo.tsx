@@ -49,7 +49,9 @@ const ApolloProvider = (props: { children: React.ReactNode }) => {
             "statusCode" in error &&
             typeof error.statusCode === "number" &&
             error.statusCode >= 400 &&
-            error.statusCode < 500
+            error.statusCode < 500 &&
+            // A timeout, not a rejection: the next attempt can pass.
+            error.statusCode !== 408
           ) {
             return false;
           }
