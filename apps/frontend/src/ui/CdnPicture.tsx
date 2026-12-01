@@ -30,37 +30,15 @@ export function CdnPicture(props: CdnPictureProps) {
       />
     );
   }
+  const inFormat = (format: string) =>
+    withCdnTransformations(src, [...transformations, `f-${format}`, "q-90"]);
+  const png = inFormat("png");
   return (
     <picture className="contents">
-      <source
-        srcSet={withCdnTransformations(src, [
-          ...transformations,
-          "f-avif",
-          "q-90",
-        ])}
-        type="image/avif"
-      />
-      <source
-        srcSet={withCdnTransformations(src, [
-          ...transformations,
-          "f-webp",
-          "q-90",
-        ])}
-        type="image/webp"
-      />
-      <source
-        srcSet={withCdnTransformations(src, [
-          ...transformations,
-          "f-png",
-          "q-90",
-        ])}
-        type="image/png"
-      />
-      <img
-        ref={ref}
-        src={withCdnTransformations(src, [...transformations, "f-png", "q-90"])}
-        {...rest}
-      />
+      <source srcSet={inFormat("avif")} type="image/avif" />
+      <source srcSet={inFormat("webp")} type="image/webp" />
+      <source srcSet={png} type="image/png" />
+      <img ref={ref} src={png} {...rest} />
     </picture>
   );
 }

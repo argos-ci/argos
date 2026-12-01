@@ -18,10 +18,7 @@ export function fetchImage(url: string) {
     async () =>
       fetch(
         url,
-        checkIsS3Url(url)
-          ? // Skips the cached copy (see `checkIsS3Url`).
-            { headers: { "Cache-control": "no-cache" } }
-          : {},
+        checkIsS3Url(url) ? { headers: { "Cache-control": "no-cache" } } : {},
       ),
     { retries: 3 },
   );

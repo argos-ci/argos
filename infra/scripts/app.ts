@@ -9,6 +9,11 @@ import {
   ArgosDeploymentStack,
   ArgosDeploymentStackPropsSchema,
 } from "../lib/deployment-stack.ts";
+import { getFilesStackName } from "../lib/files-cdn.ts";
+import {
+  ArgosFilesStack,
+  ArgosFilesStackPropsSchema,
+} from "../lib/files-stack.ts";
 import {
   ArgosPublicFilesStack,
   ArgosPublicFilesStackPropsSchema,
@@ -136,6 +141,26 @@ if (publicFilesConfig) {
       // For the CloudFront certificate, like the assets stack. The app's S3
       // client for this bucket assumes it (`PUBLIC_FILES_REGION` in
       // `apps/backend/src/storage/public-files.ts`).
+      region: "us-east-1",
+    },
+  });
+}
+
+// One distribution serves every stage's files (`/development/`, `/test/`), as
+// ImageKit did, so only the stage whose config describes it creates it.
+const filesConfig = rawProps.files ?? null;
+
+if (filesConfig) {
+  const filesProps = ArgosFilesStackPropsSchema.parse({
+    stage: props.stage,
+    ...filesConfig,
+  });
+
+  new ArgosFilesStack(app, getFilesStackName(props.stage), {
+    ...filesProps,
+    env: {
+      account: process.env["CDK_DEFAULT_ACCOUNT"],
+      // For the CloudFront certificate, and next to the root bucket.
       region: "us-east-1",
     },
   });
