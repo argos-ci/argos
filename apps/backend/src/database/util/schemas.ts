@@ -1,3 +1,4 @@
+import { DiffConfigSchema } from "@argos/schemas/diff";
 import type { JSONSchema } from "objection";
 import { z } from "zod";
 
@@ -25,4 +26,13 @@ export const jobModelSchema = z.toJSONSchema(
     jobStatus: JobStatusSchema,
   }),
   { io: "input" },
+) as JSONSchema;
+
+/**
+ * A `DiffConfig` column. Built without the registry, whose ids would turn the
+ * shared parts into `$defs` references a model schema cannot resolve.
+ */
+export const diffConfigJsonSchema = z.toJSONSchema(
+  DiffConfigSchema.nullable(),
+  { io: "input", metadata: z.registry() },
 ) as JSONSchema;

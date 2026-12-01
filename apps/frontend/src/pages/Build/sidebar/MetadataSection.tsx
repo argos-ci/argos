@@ -8,6 +8,7 @@ import { AnnotationsRow } from "./metadata/AnnotationsRow";
 import { AutomationLibraryRow } from "./metadata/AutomationLibraryRow";
 import { BaselineRow } from "./metadata/BaselineRow";
 import { BrowserVersionRow } from "./metadata/BrowserVersionRow";
+import { DiffConfigRow } from "./metadata/DiffConfigRow";
 import { RepeatRow } from "./metadata/RepeatRow";
 import { RetryRow } from "./metadata/RetryRow";
 import { SdkRow } from "./metadata/SdkRow";
@@ -15,7 +16,6 @@ import { StoryPlayRow } from "./metadata/StoryPlayRow";
 import { StoryRow } from "./metadata/StoryRow";
 import { TagsRow } from "./metadata/TagsRow";
 import { TestRow } from "./metadata/TestRow";
-import { ThresholdRow } from "./metadata/ThresholdRow";
 import { TraceRow } from "./metadata/TraceRow";
 import { UrlRow } from "./metadata/UrlRow";
 import {
@@ -72,7 +72,10 @@ export function MetadataSection(props: MetadataSectionProps) {
           <ViewportRow metadata={metadata} />
           <ColorSchemeRow metadata={metadata} />
           <MediaTypeRow metadata={metadata} />
-          <ThresholdRow threshold={diff.threshold ?? null} />
+          <DiffConfigRow
+            diffConfig={diff.diffConfig ?? null}
+            source={diff.diffConfigSource ?? null}
+          />
           <BaselineRow diff={diff} />
           <RetryRow test={test} />
           <RepeatRow

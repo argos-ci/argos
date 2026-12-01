@@ -69,7 +69,10 @@ const ScreenshotDiffFragment = graphql(`
     width
     height
     group
-    threshold
+    diffConfig {
+      ...DiffConfigRow_DiffConfig
+    }
+    diffConfigSource
     contentType
     baseScreenshot {
       id

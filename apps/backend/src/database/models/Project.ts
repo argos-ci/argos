@@ -1,3 +1,4 @@
+import { DEFAULT_DIFF_PRESET, type DiffConfig } from "@argos/schemas/diff";
 import { ProjectNameSchema } from "@argos/schemas/project";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
@@ -14,7 +15,7 @@ import type { AuthViewer } from "@/auth/payload";
 import config from "@/config";
 
 import { Model } from "../util/model";
-import { timestampsSchema } from "../util/schemas";
+import { diffConfigJsonSchema, timestampsSchema } from "../util/schemas";
 import { UserLevel, UserLevelJsonSchema } from "../util/user-level";
 import { Account } from "./Account";
 import { Build } from "./Build";
@@ -118,6 +119,12 @@ const ALL_PROJECT_PERMISSIONS: ProjectPermission[] = [
 export class Project extends Model {
   static override tableName = "projects";
 
+  // Listed because the schema's `allOf` hides them from Objection: a preset is
+  // a JSON string, which Postgres rejects unless it is encoded.
+  static override get jsonAttributes() {
+    return ["ignoreConfig", "diffConfig"];
+  }
+
   static override jsonSchema = {
     allOf: [
       timestampsSchema,
@@ -154,6 +161,7 @@ export class Project extends Model {
           defaultUserLevel: {
             anyOf: [{ type: "null" }, UserLevelJsonSchema as JSONSchema],
           },
+          diffConfig: diffConfigJsonSchema,
           ignoreConfig: {
             anyOf: [
               { type: "null" },
@@ -207,6 +215,8 @@ export class Project extends Model {
   awaitingReviewStatus!: "failure" | "pending";
   defaultUserLevel!: UserLevel | null;
   ignoreConfig!: ProjectIgnoreConfig | null;
+  /** How the project's screenshots are compared, `null` for the default. */
+  diffConfig!: DiffConfig | null;
   deploymentProdBranchGlob!: string | null;
   /**
    * Last build number allocated for this project. Incremented atomically by
@@ -232,6 +242,10 @@ export class Project extends Model {
    */
   $getIgnoreConfig(): ResolvedIgnoreConfig {
     return resolveIgnoreConfig(this.ignoreConfig);
+  }
+
+  $getDiffConfig(): DiffConfig {
+    return this.diffConfig ?? DEFAULT_DIFF_PRESET;
   }
 
   override $formatDatabaseJson(json: Pojo) {

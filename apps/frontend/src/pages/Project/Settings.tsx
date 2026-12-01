@@ -17,6 +17,7 @@ import { ProjectChangeName } from "@/containers/Project/ChangeName";
 import { ProjectContributors } from "@/containers/Project/Contributors";
 import { ProjectDelete } from "@/containers/Project/Delete";
 import { ProjectDeployments } from "@/containers/Project/Deployments/Deployments";
+import { ProjectDiffSensitivity } from "@/containers/Project/DiffSensitivity";
 import { ProjectGitHubActionsOIDC } from "@/containers/Project/GitHubActionsOIDC";
 import { ProjectGitRepository } from "@/containers/Project/GitRepository";
 import { ProjectIgnore } from "@/containers/Project/Ignore";
@@ -66,6 +67,7 @@ const ProjectQuery = graphql(`
       ...ProjectStatusChecks_Project
       ...ProjectAwaitingReviewStatus_Project
       ...ProjectIgnore_Project
+      ...ProjectDiffSensitivity_Project
       ...ProjectVisibility_Project
       ...ProjectTransfer_Project
       ...ProjectDelete_Project
@@ -196,6 +198,13 @@ function PageContent() {
       name: "Baseline builds",
       slug: "baseline-builds",
       element: hasAdminPermission && <ProjectBranches project={project} />,
+    },
+    {
+      name: "Diff sensitivity",
+      slug: "diff-sensitivity",
+      element: hasAdminPermission && (
+        <ProjectDiffSensitivity project={project} />
+      ),
     },
     {
       name: "Flaky detection",

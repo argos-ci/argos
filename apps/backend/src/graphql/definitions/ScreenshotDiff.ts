@@ -1,15 +1,19 @@
 import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 
+import type { ScreenshotDiff } from "@/database/models";
 import { getStartDateFromPeriod } from "@/metrics/test";
+import { getDiffConfigOrigin } from "@/screenshot-diff/diff/config";
 import { getLayoutShiftRegions } from "@/screenshot-diff/layout-shift";
 import { getImageKitUrl, getPublicFileUrl } from "@/storage";
 
 import {
+  IDiffConfigSource,
   IResolvers,
   IScreenshotDiffResolvers,
   IScreenshotDiffStatus,
 } from "../__generated__/resolver-types";
+import type { Context } from "../context";
 import { getVariantKey } from "../services/variant-key";
 
 const { gql } = gqlTag;
@@ -44,7 +48,10 @@ export const typeDefs = gql`
     height: Int
     status: ScreenshotDiffStatus!
     group: String
-    threshold: Float
+    "The settings this diff was computed with, null for the default"
+    diffConfig: DiffConfig
+    "Where diffConfig came from, null with the default"
+    diffConfigSource: DiffConfigSource
     test: Test
     occurrences(period: MetricsPeriod!): Int!
     contentType: String!
@@ -125,6 +132,24 @@ const statusResolver: IScreenshotDiffResolvers["status"] = async (
 
   return diffStatus as IScreenshotDiffStatus;
 };
+
+const GRAPHQL_DIFF_CONFIG_SOURCES = {
+  screenshot: IDiffConfigSource.Screenshot,
+  project: IDiffConfigSource.Project,
+} as const;
+
+async function loadDiffConfigOrigin(
+  screenshotDiff: ScreenshotDiff,
+  ctx: Context,
+) {
+  const screenshot = screenshotDiff.compareScreenshotId
+    ? await ctx.loaders.Screenshot.load(screenshotDiff.compareScreenshotId)
+    : null;
+  return getDiffConfigOrigin({
+    stored: screenshotDiff.diffConfig,
+    screenshot: screenshot ?? { diffConfig: null, threshold: null },
+  });
+}
 
 export const resolvers: IResolvers = {
   ScreenshotDiff: {
@@ -219,14 +244,13 @@ export const resolvers: IResolvers = {
       // off the screen with nothing to say so: show the mask whole instead.
       return regions.moves.length > 0 ? regions : null;
     },
-    threshold: async (screenshotDiff, _args, ctx) => {
-      if (!screenshotDiff.compareScreenshotId) {
-        return null;
-      }
-      const compareScreenshot = await ctx.loaders.Screenshot.load(
-        screenshotDiff.compareScreenshotId,
-      );
-      return compareScreenshot?.threshold ?? null;
+    diffConfig: async (screenshotDiff, _args, ctx) => {
+      const origin = await loadDiffConfigOrigin(screenshotDiff, ctx);
+      return origin?.config ?? null;
+    },
+    diffConfigSource: async (screenshotDiff, _args, ctx) => {
+      const origin = await loadDiffConfigOrigin(screenshotDiff, ctx);
+      return origin ? GRAPHQL_DIFF_CONFIG_SOURCES[origin.source] : null;
     },
     test: async (screenshotDiff, _args, ctx) => {
       if (!screenshotDiff.testId) {

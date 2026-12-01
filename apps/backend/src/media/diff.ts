@@ -71,7 +71,7 @@ export async function computeMediaDiff(
   invariant(beforeImage && afterImage, "both halves are images");
 
   try {
-    const result = await diffImages(beforeImage, afterImage, {});
+    const result = await diffImages(beforeImage, afterImage);
 
     const mask = result.file
       ? await uploadMediaDiffMask({

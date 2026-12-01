@@ -105,6 +105,7 @@ describe("createProject", () => {
       deploymentAuth: "domain-private",
       defaultUserLevel: null,
       ignoreConfig: { enabled: true, autoIgnore: { changes: 3 } },
+      diffConfig: "standard",
     });
 
     const project = await Project.query().findById(res.body.id);

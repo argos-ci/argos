@@ -135,7 +135,6 @@ const _DiffFragment = graphql(`
     height
     contentType
     group
-    threshold
     layoutShift {
       ...LayoutShift_LayoutShift
     }

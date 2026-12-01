@@ -2418,6 +2418,7 @@ CREATE TABLE public.projects (
     "awaitingReviewStatus" text DEFAULT 'failure'::text NOT NULL,
     "autoApprovalEnabled" boolean DEFAULT true NOT NULL,
     "githubDeploymentEnabled" boolean DEFAULT true NOT NULL,
+    "diffConfig" jsonb,
     CONSTRAINT "projects_awaitingReviewStatus_check" CHECK (("awaitingReviewStatus" = ANY (ARRAY['failure'::text, 'pending'::text]))),
     CONSTRAINT "projects_defaultUserLevel_check" CHECK (("defaultUserLevel" = ANY (ARRAY['admin'::text, 'reviewer'::text, 'viewer'::text]))),
     CONSTRAINT "projects_deploymentAuth_check" CHECK (("deploymentAuth" = ANY (ARRAY['public'::text, 'domain-private'::text, 'private'::text]))),
@@ -2549,7 +2550,8 @@ CREATE TABLE public.screenshot_diffs (
     "group" character varying(255),
     ignored boolean DEFAULT false NOT NULL,
     fingerprint character varying(80),
-    "layoutShift" jsonb
+    "layoutShift" jsonb,
+    "diffConfig" jsonb
 );
 
 
@@ -2595,7 +2597,8 @@ CREATE TABLE public.screenshots (
     threshold real,
     "baseName" character varying(1024),
     "parentName" character varying(255),
-    "baseNames" jsonb
+    "baseNames" jsonb,
+    "diffConfig" jsonb
 );
 
 
@@ -8007,3 +8010,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026112
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261127160000_team-outreach-enterprise.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261130120000_commits.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201120000_commit-author-email.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201125910_diff-config.js', 1, NOW());

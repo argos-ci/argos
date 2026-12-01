@@ -25,7 +25,6 @@ async function compareLocalImages(params: {
         filepath: params.compareFilepath,
       }),
     }),
-    { threshold: 0.5 },
   );
 }
 

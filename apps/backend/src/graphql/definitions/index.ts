@@ -13,6 +13,7 @@ import * as Commit from "./Commit";
 import * as Connection from "./Connection";
 import * as DateDefs from "./Date";
 import * as Deployment from "./Deployment";
+import * as DiffConfig from "./DiffConfig";
 import * as DiscordWebhook from "./DiscordWebhook";
 import * as GhApiInstallation from "./GhApiInstallation";
 import * as GhApiRepository from "./GhApiRepository";
@@ -77,6 +78,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   Connection,
   DateDefs,
   Deployment,
+  DiffConfig,
   GhApiInstallation,
   GhApiRepository,
   GithubAccount,

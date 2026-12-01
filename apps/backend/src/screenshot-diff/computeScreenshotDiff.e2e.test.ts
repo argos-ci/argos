@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { invariant } from "@argos/util/invariant";
 import {
   afterAll,
   test as base,
@@ -16,6 +17,7 @@ import {
   Build,
   IgnoredChange,
   Project,
+  Screenshot,
   ScreenshotBucket,
   ScreenshotDiff,
   Test,
@@ -161,6 +163,46 @@ describe("#computeScreenshotDiff", () => {
       //   buildId: build.id,
       //   type: "diff-detected",
       // });
+    });
+
+    test("compares with the project's diff settings", async ({ fixture }) => {
+      // A detector that only fires when every pixel changed.
+      const lenient = {
+        detectors: [{ colorThreshold: 0.15, minDiffArea: "100%" }],
+      };
+      await fixture.project.$query().patch({ diffConfig: lenient });
+
+      await computeScreenshotDiff(screenshotDiff, {
+        s3: fixture.s3,
+        bucket: config.get("s3.screenshotsBucket"),
+      });
+
+      await screenshotDiff.reload();
+      expect(screenshotDiff.score).toBe(0);
+      expect(screenshotDiff.diffConfig).toEqual(lenient);
+    });
+
+    test("prefers the screenshot's diff settings to the project's", async ({
+      fixture,
+    }) => {
+      await fixture.project.$query().patch({
+        diffConfig: {
+          detectors: [{ colorThreshold: 0.15, minDiffArea: "100%" }],
+        },
+      });
+      invariant(screenshotDiff.compareScreenshotId);
+      await Screenshot.query()
+        .findById(screenshotDiff.compareScreenshotId)
+        .patch({ diffConfig: "strict" });
+
+      await computeScreenshotDiff(screenshotDiff, {
+        s3: fixture.s3,
+        bucket: config.get("s3.screenshotsBucket"),
+      });
+
+      await screenshotDiff.reload();
+      expect(screenshotDiff.score).toBeGreaterThan(0);
+      expect(screenshotDiff.diffConfig).toBe("strict");
     });
 
     test("should auto-ignore changes when configured threshold is reached", async ({

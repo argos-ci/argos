@@ -43,6 +43,7 @@ const config: CodegenConfig = {
           AccountSubscription: "../../database/models/index.js#Subscription",
           AutoInvite: "../../database/services/team-domain.js#AutoInvite",
           AuditTrail: "../../database/models/index.js#AuditTrail",
+          DiffConfig: "@argos/schemas/diff#DiffConfig",
           AuthorizedApp: "../../database/models/index.js#OAuthGrant",
           AutomationRule: "../../database/models/index.js#AutomationRule",
           AutomationRun: "../../database/models/index.js#AutomationRun",
