@@ -1,7 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 
 import type { MediaVersion } from "@/database/models";
-import { getImageKitUrl } from "@/storage";
+import { getCdnUrl } from "@/storage";
 
 import type { MediaEmbedArgs } from "./url";
 
@@ -28,7 +28,7 @@ const POSTER_SEEK_SECONDS = 1;
  * `team` means the branded page (project context, expiry, delete) needs a session.
  */
 export function getMediaFileUrl(version: MediaVersion): string {
-  return getImageKitUrl(version.key);
+  return getCdnUrl(version.key);
 }
 
 /**
@@ -64,7 +64,7 @@ export function getMediaPosterUrl(
  */
 export function getMediaPosterSourceUrl(version: MediaVersion): string {
   invariant(version.isVideo(), "only a video has a poster");
-  const url = new URL(getImageKitUrl(version.key));
+  const url = new URL(getCdnUrl(version.key));
   // ImageKit's video-thumbnail endpoint: `<video-path>/ik-thumbnail.jpg`, with
   // `so` (start offset, in seconds) choosing the frame.
   url.pathname = `${url.pathname}/ik-thumbnail.jpg`;
@@ -80,7 +80,7 @@ export function getMediaPosterSourceUrl(version: MediaVersion): string {
  * pair can already see the pixels it marks.
  */
 export function getMediaDiffUrl(key: string): string {
-  return getImageKitUrl(key);
+  return getCdnUrl(key);
 }
 
 /**

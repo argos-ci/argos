@@ -9,7 +9,7 @@ import {
   type File as FileModel,
 } from "@/database/models";
 import { getChangesTotalOccurrences, getTestAllMetrics } from "@/metrics/test";
-import { getImageKitUrl, getPublicFileUrl, getPublicUrl } from "@/storage";
+import { getCdnUrl, getPublicFileUrl, getPublicUrl } from "@/storage";
 import { formatTestChangeId, formatTestId } from "@/util/test-id";
 
 import { ChangeSchema } from "./change";
@@ -171,7 +171,7 @@ export async function getSnapshotDiffUrl(diff: ScreenshotDiff) {
     return getPublicFileUrl(file, { original: true });
   }
   if (diff.s3Id) {
-    return getImageKitUrl(diff.s3Id, { original: true });
+    return getCdnUrl(diff.s3Id, { original: true });
   }
   return null;
 }

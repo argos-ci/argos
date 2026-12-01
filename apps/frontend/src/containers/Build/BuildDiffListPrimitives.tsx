@@ -8,7 +8,7 @@ import { useLayoutShiftClipUrl } from "@/containers/Build/layoutShift";
 import { useOverlayStyle } from "@/containers/Build/OverlayStyle";
 import { graphql, type DocumentType } from "@/gql";
 import { ScreenshotDiffStatus } from "@/gql/graphql";
-import { ImageKitPicture, ImageKitPictureProps } from "@/ui/ImageKitPicture";
+import { CdnPicture, CdnPictureProps } from "@/ui/CdnPicture";
 import { Truncable, type TruncableProps } from "@/ui/Truncable";
 import { checkIsImageContentType } from "@/util/content-type";
 
@@ -117,7 +117,7 @@ function OverlayImage(props: {
           className="relative"
           style={{ width: dimensions.width, height: dimensions.height }}
         >
-          <ImageKitPicture
+          <CdnPicture
             key={compareKey}
             {...compareAttrs}
             className="opacity-disabled absolute top-0 w-full"
@@ -153,7 +153,7 @@ export function SingleImage(props: {
   const className = "max-h-full max-w-full object-contain";
   if (checkIsImageContentType(contentType)) {
     const { key, ...attrs } = getImgAttributes(url, dimensions);
-    return <ImageKitPicture key={key} {...attrs} className={className} />;
+    return <CdnPicture key={key} {...attrs} className={className} />;
   }
   return (
     <Suspense fallback={null}>
@@ -162,17 +162,12 @@ export function SingleImage(props: {
   );
 }
 
-function DiffPicture(
-  props: ImageKitPictureProps & { clipUrl: string | undefined },
-) {
+function DiffPicture(props: CdnPictureProps & { clipUrl: string | undefined }) {
   const { clipUrl, ...pictureProps } = props;
   const style = useOverlayStyle({ src: props.src, clipUrl });
   return (
     <span className="z-10" style={{ ...style, ...props.style }}>
-      <ImageKitPicture
-        {...pictureProps}
-        style={{ opacity: 0, display: "block" }}
-      />
+      <CdnPicture {...pictureProps} style={{ opacity: 0, display: "block" }} />
     </span>
   );
 }

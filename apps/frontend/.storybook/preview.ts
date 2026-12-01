@@ -25,6 +25,7 @@ window.clientData ??= {
     stripe: { pricingTableId: "", publishableKey: "" },
     server: { url: "" },
     api: { baseUrl: "" },
+    s3: { publicImageBaseUrl: "" },
     deployments: { baseDomain: "", customDomains: false },
   },
 };

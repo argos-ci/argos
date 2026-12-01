@@ -26,6 +26,10 @@ export interface ClientConfig {
   api: {
     baseUrl: string;
   };
+  s3: {
+    /** Base URL of the file CDN. Empty when files are served from the bucket. */
+    publicImageBaseUrl: string;
+  };
   deployments: {
     baseDomain: string;
     /** Whether this install can provision custom domains at all. */

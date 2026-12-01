@@ -97,7 +97,7 @@ function getPreviewImage(
       url: posterUrl ?? getMediaFileUrl(version),
       width: version.width,
       height: version.height,
-      // A poster is a JPEG whatever the video's own container: ImageKit's
+      // A poster is a JPEG whatever the video's own container: the CDN's
       // `ik-thumbnail.jpg`, or the placeholder Argos serves until it exists.
       contentType: posterUrl ? "image/jpeg" : version.mimeType,
     },
@@ -125,7 +125,7 @@ export function resizePreview(
 
   return {
     ...image,
-    url: withImageKitTransformation(image.url, `w-${maxWidth}`),
+    url: withCdnTransformation(image.url, `w-${maxWidth}`),
     width: maxWidth,
     // Rounded rather than floored so the reported shape stays as close to the
     // real one as the integers allow.
@@ -134,16 +134,13 @@ export function resizePreview(
 }
 
 /**
- * Add a transformation to an ImageKit URL, keeping any it already carries.
+ * Add a transformation to a CDN URL, keeping any it already carries.
  *
  * A video poster arrives with `tr=so-1` on it already; overwriting that would
  * ask for a resize of the whole video rather than of the frame, and get back
  * nothing.
  */
-function withImageKitTransformation(
-  url: string,
-  transformation: string,
-): string {
+function withCdnTransformation(url: string, transformation: string): string {
   const parsed = new URL(url);
   const existing = parsed.searchParams.get("tr");
   parsed.searchParams.set(

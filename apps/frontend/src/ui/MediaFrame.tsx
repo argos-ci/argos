@@ -80,7 +80,7 @@ export function MediaVideo(props: {
  * something went wrong with a thumbnail nobody asked about.
  *
  * A plain `img`: the poster comes out of the CDN already transformed — it is a
- * frame taken from the video — and `ImageKitPicture` would append a second set
+ * frame taken from the video — and `CdnPicture` would append a second set
  * of transformations to a URL that has one.
  */
 export function VideoPoster(

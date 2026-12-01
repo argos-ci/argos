@@ -32,7 +32,7 @@ export async function getPublicUrl(
   return url;
 }
 
-const IMAGEKIT_PIXELS_LIMIT = 100_000_000;
+const CDN_PIXELS_LIMIT = 100_000_000;
 
 function getPixelsInFile(file: FileModel) {
   if (file.isSizedImage()) {
@@ -43,7 +43,7 @@ function getPixelsInFile(file: FileModel) {
 
 type ImageUrlOptions = {
   /**
-   * Serve the image exactly as it was uploaded. ImageKit otherwise picks the
+   * Serve the image exactly as it was uploaded. The CDN otherwise picks the
    * format of each response itself, so a small PNG can come back as a JPEG:
    * fine for a browser, wrong for an API client that saves or compares the
    * file.
@@ -51,7 +51,7 @@ type ImageUrlOptions = {
   original?: boolean;
 };
 
-export function getImageKitUrl(key: string, options?: ImageUrlOptions) {
+export function getCdnUrl(key: string, options?: ImageUrlOptions) {
   const url = new URL(key, config.get("s3.publicImageBaseUrl"));
   if (options?.original) {
     url.searchParams.set("tr", "orig-true");
@@ -65,8 +65,8 @@ export async function getPublicImageFileUrl(
 ) {
   if (config.get("s3.publicImageBaseUrl")) {
     const pixels = getPixelsInFile(file);
-    if (pixels !== null && pixels < IMAGEKIT_PIXELS_LIMIT) {
-      return getImageKitUrl(file.key, options);
+    if (pixels !== null && pixels < CDN_PIXELS_LIMIT) {
+      return getCdnUrl(file.key, options);
     }
   }
 

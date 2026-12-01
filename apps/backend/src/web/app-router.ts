@@ -73,6 +73,9 @@ export const installAppRouter = async (app: express.Application) => {
     api: {
       baseUrl: config.get("api.baseUrl"),
     },
+    s3: {
+      publicImageBaseUrl: config.get("s3.publicImageBaseUrl"),
+    },
     deployments: {
       baseDomain: config.get("deployments.baseDomain"),
       customDomains: checkIsCustomDomainsConfigured(),
