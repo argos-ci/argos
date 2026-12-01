@@ -45,7 +45,7 @@ describe("getAuthProjectPayloadFromBearerToken", () => {
     ).rejects.toMatchObject({
       statusCode: 401,
       message:
-        "This endpoint is not accessible with a user access token, only with a an Argos project token.",
+        "This endpoint requires a project token, not a personal access token.",
     });
 
     expect(querySpy).not.toHaveBeenCalled();
@@ -130,7 +130,8 @@ describe("getAuthProjectPayloadFromBearerToken", () => {
       getAuthProjectPayloadFromBearerToken("tokenless-bearer"),
     ).rejects.toMatchObject({
       statusCode: 401,
-      message: `Project not found. Ensure a project exists in Argos (https://app.argos-ci.com) and restart your test after setup. Persisting issue? Consider adding 'ARGOS_TOKEN' to your CI environment variables. (token: "tokenless-bearer").`,
+      message:
+        "No Argos project is linked to this GitHub repository. Create one at https://app.argos-ci.com or set ARGOS_TOKEN.",
     });
   });
 
@@ -173,7 +174,8 @@ describe("getAuthProjectPayloadFromBearerToken", () => {
       getAuthProjectPayloadFromBearerToken("invalid-project-token"),
     ).rejects.toMatchObject({
       statusCode: 401,
-      message: `Project not found in Argos. If the issue persists, verify your token. (token: "invalid-project-token").`,
+      message:
+        "Project not found in Argos. If the issue persists, verify your token.",
     });
   });
 });
