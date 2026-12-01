@@ -14,7 +14,11 @@ import {
   ScreenshotBucket,
 } from "@/database/models";
 import { subscribeBuildPullRequestCreator } from "@/database/services/build-notification-subscription";
-import { checkIsBlockedBySpendLimit } from "@/database/services/spend-limit";
+import {
+  checkHasSpendLimit,
+  checkIsBlockedBySpendLimit,
+  getSpendLimitRejectionMessage,
+} from "@/database/services/spend-limit";
 import { getOrCreatePullRequest } from "@/github-pull-request/create";
 import { sendPlanLimitAlert } from "@/notification/plan-limit";
 import {
@@ -94,28 +98,13 @@ export async function createBuild(params: {
   }
 
   if (isBlockedBySpendLimit) {
-    const spendLimit = account.meteredSpendLimitByPeriod;
     invariant(
-      spendLimit !== null,
-      "If we are over the spend limit, it should be set",
+      checkHasSpendLimit(account),
+      "An account blocked by its spend limit without a spend limit",
     );
-    const subscription = await manager.getActiveSubscription();
-    invariant(
-      subscription,
-      "A subscription should be active if we are over the spend limit",
-    );
-    const currency = subscription.currency;
-    invariant(
-      currency,
-      "A currency should be set if we are over the spend limit",
-    );
-    const formatter = new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-    });
     throw boom(
       402,
-      `You have reached the spend limit of ${formatter.format(spendLimit)} for this billing period. Ask a owner to update the limit in your Team settings.`,
+      await getSpendLimitRejectionMessage({ action: "Build", account }),
     );
   }
 
