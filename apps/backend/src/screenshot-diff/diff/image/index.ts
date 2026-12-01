@@ -39,9 +39,12 @@ function comparisonBytes(base: Dimensions, head: Dimensions): number {
  * Both images are compared on the canvas that holds them, at two
  * sensitivities in one pass: a tolerant one that ignores rendering noise, and
  * a colour-sensitive one that only reports when a faint change covers a large
- * part of the image. Scores are rounded to a hundredth of a percent, as the
- * `odiff` command line printed them, so verdicts and the fingerprints ignore
- * rules are keyed on stay what they were.
+ * part of the image.
+ *
+ * Scores are exact. iris rounds them to a hundredth of a percent by default,
+ * as the `odiff` command line printed them, which reported any change under
+ * 0.005% of the image as none: about 100 pixels of a 1080p screenshot, past
+ * the 20 pixel floor.
  */
 export async function diffImages(
   base: ImageHandle,
@@ -74,7 +77,11 @@ export async function diffImages(
         head.getFilepath(),
         tmpName({ postfix: ".png" }),
       ]);
-      const result = await diff(basePath, headPath, { threshold, output });
+      const result = await diff(basePath, headPath, {
+        threshold,
+        output,
+        exactScore: true,
+      });
       span.setAttributes({
         "argos.diff.score": result.score,
         "argos.diff.shifted_pixels": result.shift?.shiftedPixels ?? 0,
