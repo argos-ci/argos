@@ -2,6 +2,7 @@ import { GitCommitIcon } from "@primer/octicons-react";
 
 import { DocumentType, graphql } from "@/gql";
 import { Tooltip } from "@/ui/Tooltip";
+import { TooltipCard } from "@/ui/TooltipCard";
 
 import { AccountAvatar } from "./AccountAvatar";
 
@@ -20,36 +21,16 @@ export type CommitInfoCommit = DocumentType<typeof _CommitInfoFragment>;
 
 function CommitInfo(props: { commit: CommitInfoCommit; url: string | null }) {
   const { commit, url } = props;
-  const label = (
-    <>
-      {commit.title}{" "}
-      <span className="text-low font-mono font-normal">
-        {commit.sha.slice(0, 7)}
-      </span>
-    </>
-  );
   return (
-    <div className="flex gap-2">
-      <div className="text-low mt-1 flex shrink-0">
-        <GitCommitIcon className="size-4" />
-      </div>
-      {/* `min-w-0` lets the title wrap within the tooltip instead of running
-          past its rounded corner. */}
-      <div className="min-w-0">
-        {url ? (
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:bg-hover block rounded-sm px-1 wrap-break-word"
-          >
-            {label}
-          </a>
-        ) : (
-          <div className="px-1 wrap-break-word">{label}</div>
-        )}
-        {commit.authorName ? (
-          <div className="text-low flex items-center gap-1 px-1">
+    <TooltipCard
+      icon={<GitCommitIcon className="text-low size-4" />}
+      title={commit.title}
+      suffix={<span className="font-mono">{commit.sha.slice(0, 7)}</span>}
+      href={url}
+      target="_blank"
+      details={
+        commit.authorName ? (
+          <>
             Authored by
             {commit.authorAvatar ? (
               <AccountAvatar
@@ -58,10 +39,10 @@ function CommitInfo(props: { commit: CommitInfoCommit; url: string | null }) {
               />
             ) : null}
             <span className="min-w-0 truncate">{commit.authorName}</span>
-          </div>
-        ) : null}
-      </div>
-    </div>
+          </>
+        ) : null
+      }
+    />
   );
 }
 
@@ -70,7 +51,8 @@ function CommitInfo(props: { commit: CommitInfoCommit; url: string | null }) {
  * like a pull request's. Nothing opens until Argos has recorded the title.
  */
 export function CommitInfoTooltip(props: {
-  commit: CommitInfoCommit;
+  /** Null when Argos has not recorded the commit: the trigger shows alone. */
+  commit: CommitInfoCommit | null | undefined;
   /** The commit on the repository host, when the project has a repository. */
   url: string | null;
   children: React.ReactElement;
@@ -82,7 +64,7 @@ export function CommitInfoTooltip(props: {
       variant="info"
       disableHoverableContent={false}
       open={open}
-      content={commit.title ? <CommitInfo commit={commit} url={url} /> : null}
+      content={commit?.title ? <CommitInfo commit={commit} url={url} /> : null}
     >
       {children}
     </Tooltip>

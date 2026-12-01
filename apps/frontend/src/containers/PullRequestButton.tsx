@@ -11,6 +11,7 @@ import { PullRequestState } from "@/gql/graphql";
 import { Button, ButtonIcon, ButtonSize, LinkButton } from "@/ui/Button";
 import { Time } from "@/ui/Time";
 import { Tooltip } from "@/ui/Tooltip";
+import { TooltipCard } from "@/ui/TooltipCard";
 import { lowTextColorClassNames, type UIColor } from "@/util/colors";
 
 import { AccountAvatar } from "./AccountAvatar";
@@ -134,34 +135,16 @@ function PullRequestInfo(props: {
     return null;
   }
   return (
-    <div className="flex gap-2">
-      <div className="mt-1 flex shrink-0">
-        <PullRequestStatusIcon pullRequest={pullRequest} />
-      </div>
-      {/* `min-w-0` lets this column shrink to the tooltip's width. Without it
-          the column keeps its max-content width, and the title runs past the
-          rounded corner and is sliced off by the popup's `overflow-hidden`. */}
-      <div className="min-w-0">
-        <div>
-          {/* The title wraps rather than truncating: this tooltip exists to
-              show the title the button had to cut short, so cutting it a
-              second time would leave it unreadable either way. */}
-          <a
-            href={pullRequest.url}
-            onClick={(event) => {
-              event.stopPropagation();
-            }}
-            className="hover:bg-hover rounded-sm px-1 wrap-break-word"
-          >
-            {pullRequest.title}{" "}
-            <span className="text-low font-normal">#{pullRequest.number}</span>
-          </a>
-        </div>
-        <div className="text-low flex items-center gap-1 px-1">
-          <PullRequestActivity pullRequest={pullRequest} />
-        </div>
-      </div>
-    </div>
+    <TooltipCard
+      icon={<PullRequestStatusIcon pullRequest={pullRequest} />}
+      title={pullRequest.title}
+      suffix={`#${pullRequest.number}`}
+      href={pullRequest.url}
+      onLinkClick={(event) => {
+        event.stopPropagation();
+      }}
+      details={<PullRequestActivity pullRequest={pullRequest} />}
+    />
   );
 }
 

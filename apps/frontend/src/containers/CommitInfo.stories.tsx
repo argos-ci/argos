@@ -1,4 +1,3 @@
-import type { ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import {
@@ -7,9 +6,7 @@ import {
   OverlayStage,
 } from "@/ui/storyOverlay";
 
-import { CommitInfoTooltip } from "./CommitInfo";
-
-type Commit = ComponentProps<typeof CommitInfoTooltip>["commit"];
+import { CommitInfoTooltip, type CommitInfoCommit } from "./CommitInfo";
 
 const commit = {
   __typename: "Commit",
@@ -22,7 +19,7 @@ const commit = {
     color: "#4527a0",
     initial: "J",
   },
-} satisfies Commit;
+} satisfies CommitInfoCommit;
 
 const url = `https://github.com/acme/sparkle/commit/${commit.sha}`;
 
@@ -72,7 +69,5 @@ export const WithoutRepository: Story = {
 
 // Argos has not recorded the commit: hovering the SHA opens nothing.
 export const NotRecorded: Story = {
-  args: {
-    commit: { ...commit, title: null, authorName: null, authorAvatar: null },
-  },
+  args: { commit: null },
 };

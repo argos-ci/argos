@@ -33,7 +33,7 @@ const _BuildFragment = graphql(`
     concludedAt
     name
     commit
-    headCommit {
+    commitDetails {
       ...CommitInfo_Commit
     }
     branch
@@ -278,7 +278,7 @@ export function BuildInfos(props: {
         <CommitLink
           repoUrl={props.repoUrl}
           commit={build.commit}
-          details={build.headCommit}
+          details={build.commitDetails}
         />
       </Dd>
 

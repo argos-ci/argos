@@ -15,24 +15,43 @@ it("shows a member's avatar for their commits, and only theirs", async () => {
   invariant(teamAccount.teamId, "Team account without team");
   const project = await factory.Project.create({ accountId: teamAccount.id });
 
-  const member = await factory.UserAccount.create({ name: "Zed" });
-  invariant(member.userId, "User account without user");
+  const memberUser = await factory.User.create();
+  const member = await factory.UserAccount.create({
+    userId: memberUser.id,
+    name: "Zed",
+  });
   await factory.TeamUser.create({
     teamId: teamAccount.teamId,
-    userId: member.userId,
+    userId: memberUser.id,
   });
   await factory.UserEmail.create({
-    userId: member.userId,
+    userId: memberUser.id,
     email: "zed@acme.com",
   });
-  const outsider = await factory.UserAccount.create({ name: "Olga" });
-  invariant(outsider.userId, "User account without user");
+  const outsiderUser = await factory.User.create();
+  const outsider = await factory.UserAccount.create({
+    userId: outsiderUser.id,
+    name: "Olga",
+  });
   await factory.UserEmail.create({
-    userId: outsider.userId,
+    userId: outsiderUser.id,
     email: "olga@acme.com",
   });
+  const { githubAccount: memberGithub } =
+    await member.$fetchGraph("githubAccount");
+  const { githubAccount: outsiderGithub } =
+    await outsider.$fetchGraph("githubAccount");
+  invariant(memberGithub && outsiderGithub, "GitHub accounts not created");
 
-  for (const authorEmail of ["zed@acme.com", "olga@acme.com", "Zed@Acme.com"]) {
+  const authorEmails = [
+    "zed@acme.com",
+    "olga@acme.com",
+    "Zed@Acme.com",
+    `${memberGithub.githubId}+${memberGithub.login}@users.noreply.github.com`,
+    `${memberGithub.login}@users.noreply.github.com`,
+    `${outsiderGithub.githubId}+${outsiderGithub.login}@users.noreply.github.com`,
+  ];
+  for (const authorEmail of authorEmails) {
     const bucket = await factory.ScreenshotBucket.create({
       projectId: project.id,
     });
@@ -51,12 +70,10 @@ it("shows a member's avatar for their commits, and only theirs", async () => {
     });
   }
 
-  const { user } = await member.$fetchGraph("user");
-  invariant(user, "User account without user");
   const app = await createApolloServerApp(
     apolloServer,
     createApolloMiddleware,
-    { user, account: member },
+    { user: memberUser, account: member },
   );
   const result = await request(app)
     .post("/graphql")
@@ -66,7 +83,7 @@ it("shows a member's avatar for their commits, and only theirs", async () => {
           builds(first: 10) {
             edges {
               number
-              headCommit { authorAvatar { url(size: 64) initial } }
+              commitDetails { authorAvatar { url(size: 64) initial } }
             }
           }
         }
@@ -76,20 +93,24 @@ it("shows a member's avatar for their commits, and only theirs", async () => {
 
   const avatars = Object.fromEntries(
     result.body.data.project.builds.edges.map(
-      (build: { number: number; headCommit: { authorAvatar: unknown } }) => [
+      (build: { number: number; commitDetails: { authorAvatar: unknown } }) => [
         build.number,
-        build.headCommit.authorAvatar,
+        build.commitDetails.authorAvatar,
       ],
     ),
   );
   const memberAvatar = {
-    url: expect.stringMatching(/^https:\/\/github\.com\/login-\d+\.png/),
+    url: `https://github.com/${memberGithub.login}.png?size=64`,
     initial: "Z",
   };
+  // Someone outside the team: the initial of the commit's author name.
+  const initialAvatar = { url: null, initial: "J" };
   expect(avatars).toEqual({
     1: memberAvatar,
-    // Someone outside the team: the initial of the commit's author name.
-    2: { url: null, initial: "J" },
+    2: initialAvatar,
     3: memberAvatar,
+    4: memberAvatar,
+    5: memberAvatar,
+    6: initialAvatar,
   });
 });

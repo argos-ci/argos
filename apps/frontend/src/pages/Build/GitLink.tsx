@@ -32,7 +32,7 @@ export function BranchLink(props: { repoUrl: string | null; branch: string }) {
 export function CommitLink(props: {
   repoUrl: string | null;
   commit: string;
-  details?: CommitInfoCommit;
+  details?: CommitInfoCommit | null;
 }) {
   const { repoUrl, commit, details } = props;
   const shortCommit = commit.slice(0, 7);
@@ -42,11 +42,8 @@ export function CommitLink(props: {
       {shortCommit}
     </Link>
   ) : (
-    <span tabIndex={details ? 0 : undefined}>{shortCommit}</span>
+    <span tabIndex={details?.title ? 0 : undefined}>{shortCommit}</span>
   );
-  if (!details) {
-    return link;
-  }
   return (
     <CommitInfoTooltip commit={details} url={url}>
       {link}

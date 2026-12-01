@@ -109,7 +109,7 @@ const ProjectBuildsQuery = graphql(`
           name
           branch
           commit
-          headCommit {
+          commitDetails {
             ...CommitInfo_Commit
           }
           mode
@@ -233,7 +233,7 @@ function BuildRow({
             className="inline-flex max-w-full items-center"
             repository={project.repository}
             commit={build.commit}
-            details={build.headCommit}
+            details={build.commitDetails}
           />
         </div>
       </div>

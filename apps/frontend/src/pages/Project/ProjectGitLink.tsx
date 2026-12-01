@@ -56,7 +56,7 @@ export function ProjectCommitLink(props: {
   repository: ProjectRepository;
   commit: string;
   /** Shown on hover: the commit's title and author. */
-  details?: CommitInfoCommit;
+  details?: CommitInfoCommit | null;
   className?: string;
 }) {
   const url = getGitRefUrl({
@@ -75,9 +75,6 @@ export function ProjectCommitLink(props: {
       <span className="truncate">{props.commit.slice(0, 7)}</span>
     </Link>
   );
-  if (!props.details) {
-    return link;
-  }
   return (
     <CommitInfoTooltip commit={props.details} url={url ?? null}>
       {link}
