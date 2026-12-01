@@ -2,6 +2,8 @@ import type { AuthViewer } from "@/auth/payload";
 import { Build, Project, ScreenshotBucket } from "@/database/models";
 import { queryBuilds } from "@/database/services/build";
 
+import { getBuildCommitSha } from "./commit";
+
 /**
  * The other suites a commit produced: one build per name, latest run each, the
  * build's own suite excluded.
@@ -32,7 +34,7 @@ export async function getSiblingBuilds(input: {
     return [];
   }
   const branch = compareBucket.branch;
-  const commit = build.prHeadCommit ?? compareBucket.commit;
+  const commit = getBuildCommitSha(build, compareBucket);
 
   const projectIds = await getReachableProjectIds({
     build,

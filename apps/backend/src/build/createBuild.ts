@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 
 import type { AuthProjectSource } from "@/auth/payload";
 import { pushBuildNotification } from "@/build-notification";
+import { getBuildCommitSha } from "@/build/commit";
 import { recordBuildCommit, type CommitDetails } from "@/commit";
 import { transaction } from "@/database";
 import {
@@ -133,7 +134,11 @@ export async function createBuild(params: {
 
   if (
     params.commitDetails &&
-    params.commitDetails.sha !== (params.prHeadCommit ?? params.commit)
+    params.commitDetails.sha !==
+      getBuildCommitSha(
+        { prHeadCommit: params.prHeadCommit },
+        { commit: params.commit },
+      )
   ) {
     throw boom(
       400,

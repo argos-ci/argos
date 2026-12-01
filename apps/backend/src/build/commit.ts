@@ -1,11 +1,6 @@
 import { Commit, type Build, type ScreenshotBucket } from "@/database/models";
 
-export type BuildCommit = {
-  sha: string;
-  /** First line of the commit message. */
-  title: string | null;
-  authorName: string | null;
-};
+export type BuildCommit = Pick<Commit, "sha" | "title" | "authorName">;
 
 /**
  * The SHA of the commit a build was run for.

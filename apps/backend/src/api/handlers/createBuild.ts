@@ -548,12 +548,6 @@ async function createBuildFromRequest(ctx: BuildContext) {
     mergeQueue: body.mergeQueue ?? false,
     mergeQueuePrNumbers: body.mergeQueuePrNumbers ?? null,
     subset: body.subset ?? false,
-    commitDetails: body.commitDetails
-      ? {
-          sha: body.commitDetails.sha,
-          title: body.commitDetails.title,
-          authorName: body.commitDetails.authorName ?? null,
-        }
-      : null,
+    commitDetails: body.commitDetails ?? null,
   });
 }

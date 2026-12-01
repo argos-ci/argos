@@ -99,7 +99,7 @@ describe("buildSlackMessage", () => {
       expect(slackMessage.blocks).toMatchObject(expectedBlocks);
     });
 
-    it("shows the pull request head commit with its title and author", async () => {
+    it("shows the pull request head commit with its escaped title and author", async () => {
       const project = await factory.Project.create();
       const bucket = await factory.ScreenshotBucket.create({
         projectId: project.id,
@@ -113,8 +113,8 @@ describe("buildSlackMessage", () => {
       await Commit.query().insert({
         projectId: project.id,
         sha: "b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8",
-        title: "Fix the header",
-        authorName: "Jane Doe",
+        title: "Ping <!channel> or <https://example.com|here>",
+        authorName: "Jane <Doe>",
         source: "cli",
       });
 
@@ -131,10 +131,10 @@ describe("buildSlackMessage", () => {
           {
             type: "mrkdwn",
             text: expect.stringMatching(
-              /^\*Commit:\* <https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8\|b7e3d05> Fix the header$/,
+              /^\*Commit:\* <https:\/\/github\.com\/login-\d+\/repo-\d+\/commit\/b7e3d05a9c14f862e0d7a3b1c6f9082d4e5a17c8\|b7e3d05> Ping &lt;!channel&gt; or &lt;https:\/\/example\.com&pipe;here&gt;$/,
             ),
           },
-          { type: "mrkdwn", text: "*Author:* Jane Doe" },
+          { type: "mrkdwn", text: "*Author:* Jane &lt;Doe&gt;" },
         ]),
       });
     });

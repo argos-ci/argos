@@ -1,8 +1,5 @@
-import type { RelationMappings } from "objection";
-
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
-import { Project } from "./Project";
 
 const COMMIT_SOURCES = [
   /** Sent by the CLI with the build, so written by whoever holds its token. */
@@ -47,16 +44,4 @@ export class Commit extends Model {
   title!: string | null;
   authorName!: string | null;
   source!: CommitSource;
-
-  static override get relationMappings(): RelationMappings {
-    return {
-      project: {
-        relation: Model.BelongsToOneRelation,
-        modelClass: Project,
-        join: { from: "commits.projectId", to: "projects.id" },
-      },
-    };
-  }
-
-  project?: Project;
 }
