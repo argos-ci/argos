@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { TimeSeriesGroupBy } from "@/gql/graphql";
+import { TimeSeriesGroupBy } from "@/gql/graphql";
 
 import { getCSVName } from "./analytics-csv";
 
@@ -19,7 +19,7 @@ describe("getCSVName", () => {
         unit: "builds",
         from: new Date(2026, 10, 10),
         to: new Date(2026, 10, 12, 23, 59, 59, 999),
-        groupBy: "day" as TimeSeriesGroupBy,
+        groupBy: TimeSeriesGroupBy.Day,
       });
 
       expect(name).toBe("acme-builds-2026-11-10-2026-11-12-day.csv");
