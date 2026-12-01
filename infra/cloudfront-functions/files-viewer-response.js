@@ -11,10 +11,10 @@ var ACTIVE_CONTENT_TYPE =
 // for origin errors.
 async function handler(event) {
   var response = event.response;
+  // Not inline: CloudFront's runtime only parses `await` standing alone.
+  var maxAge = await readBrowserMaxAge();
 
-  response.headers["cache-control"] = {
-    value: "public, max-age=" + (await readBrowserMaxAge()),
-  };
+  response.headers["cache-control"] = { value: "public, max-age=" + maxAge };
   // On every answer, not only to a request with an Origin: a browser reuses
   // the copy an <img> load cached for a later fetch() (copying an image,
   // detecting changes), which then needs the header. ImageKit sent it too.

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type FilesSettings,
   loadFilesViewerRequestSource,
+  loadFilesViewerResponseSource,
 } from "../lib/files-cdn.ts";
 
 type Settings = Pick<FilesSettings, "routes" | "fallback">;
@@ -336,4 +337,22 @@ it("fits CloudFront's 10 KB limit on function code", () => {
     loadFilesViewerRequestSource(["development", "test"]),
   );
   expect(size).toBeLessThan(10 * 1024);
+});
+
+it.each([
+  ["viewer-request", loadFilesViewerRequestSource(["development", "test"])],
+  ["viewer-response", loadFilesViewerResponseSource()],
+])("%s only awaits as a statement of its own", (_name, source) => {
+  // CloudFront's runtime rejects `await` inside arguments or expressions
+  // ("SyntaxError: await in arguments not supported"), which Node accepts.
+  const misplaced = source
+    .split("\n")
+    .filter((line) => /\bawait\b/.test(line) && !/^\s*(\/\/|\*)/.test(line))
+    .filter(
+      (line) =>
+        !/^\s*(?:(?:var|let|const)\s+\w+\s*=\s*|[\w.]+\s*=\s*)?await\b[^;]*;\s*$/.test(
+          line,
+        ),
+    );
+  expect(misplaced).toEqual([]);
 });

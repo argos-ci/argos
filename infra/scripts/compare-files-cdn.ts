@@ -89,8 +89,14 @@ async function compareImages(a: Buffer, b: Buffer) {
     };
   }
   let total = 0;
-  for (let i = 0; i < left.data.length; i++) {
-    total += Math.abs((left.data[i] ?? 0) - (right.data[i] ?? 0));
+  for (let i = 0; i < left.data.length; i += 4) {
+    // The colour of a pixel transparent on both sides shows nowhere.
+    const hidden = left.data[i + 3] === 0 && right.data[i + 3] === 0;
+    for (let channel = hidden ? 3 : 0; channel < 4; channel++) {
+      total += Math.abs(
+        (left.data[i + channel] ?? 0) - (right.data[i + channel] ?? 0),
+      );
+    }
   }
   return { sizes: null, meanDiff: total / left.data.length };
 }

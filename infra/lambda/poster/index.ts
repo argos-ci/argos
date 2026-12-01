@@ -94,6 +94,9 @@ async function respond(
     throw new Error("ffmpeg returned a frame sharp cannot read");
   }
   const plan = planImage({ ...transform, f: "jpg", webp: false }, frameImage);
+  if (plan.kind === "too-large") {
+    return text(400, "Requested size too large", SHORT);
+  }
   if (plan.kind !== "encode") {
     throw new Error("A poster is always encoded");
   }

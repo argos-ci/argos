@@ -1,5 +1,9 @@
 import cf from "cloudfront";
 
+// CloudFront's JavaScript runtime 2.0, not Node: the tests here run on Node, so
+// they don't prove it parses. `await` only stands alone (`x = await f()`);
+// inside arguments or expressions it is a SyntaxError at the edge.
+
 // Replaced at synth with the URL prefixes that read a bucket of their own, e.g.
 // ["development", "test"]. Any other path reads the root bucket.
 var PREFIXES = "__PREFIXES__";
@@ -31,6 +35,7 @@ var ORDER = ["orig", "w", "h", "c", "fo", "dpr", "so", "f", "q"];
 
 async function handler(event) {
   var request = event.request;
+  var settings = await readSettings();
   var plan = planRequest(
     {
       uri: request.uri,
@@ -38,7 +43,7 @@ async function handler(event) {
       accept: readValue(request.headers.accept),
       force: readValue(request.headers["x-argos-force-route"]),
     },
-    await readSettings(),
+    settings,
   );
 
   if (plan.status) {

@@ -27,7 +27,14 @@ describe("planImage", () => {
       name: "bare URL, WebP accepted: a PNG becomes WebP at the default quality",
       transform: { webp: true },
       source: "png",
-      expected: { kind: "encode", format: "webp", quality: 80, resize: null },
+      expected: {
+        kind: "encode",
+        format: "webp",
+        quality: 80,
+        resize: null,
+        pixels: 921600,
+        unlessLarger: true,
+      },
     },
     {
       name: "bare URL, WebP accepted: a WebP stays as uploaded",
@@ -64,6 +71,8 @@ describe("planImage", () => {
           position: "centre",
           withoutEnlargement: true,
         },
+        pixels: 2304,
+        unlessLarger: false,
       },
     },
     {
@@ -79,12 +88,14 @@ describe("planImage", () => {
           height: 96,
           fit: "cover",
           position: "top",
-          withoutEnlargement: true,
+          withoutEnlargement: false,
         },
+        pixels: 4992,
+        unlessLarger: false,
       },
     },
     {
-      name: "width only keeps the ratio",
+      name: "width only keeps the ratio, enlarging like ImageKit",
       transform: { webp: false, w: 1200 },
       source: "jpeg",
       expected: {
@@ -96,15 +107,24 @@ describe("planImage", () => {
           height: undefined,
           fit: "inside",
           position: "centre",
-          withoutEnlargement: true,
+          withoutEnlargement: false,
         },
+        pixels: 810000,
+        unlessLarger: false,
       },
     },
     {
       name: "f-jpg",
       transform: { webp: true, f: "jpg" },
       source: "png",
-      expected: { kind: "encode", format: "jpeg", quality: 80, resize: null },
+      expected: {
+        kind: "encode",
+        format: "jpeg",
+        quality: 80,
+        resize: null,
+        pixels: 921600,
+        unlessLarger: false,
+      },
     },
     {
       name: "AVIF read as HEIF is written as AVIF",
@@ -119,9 +139,17 @@ describe("planImage", () => {
           height: undefined,
           fit: "inside",
           position: "centre",
-          withoutEnlargement: true,
+          withoutEnlargement: false,
         },
+        pixels: 60,
+        unlessLarger: false,
       },
+    },
+    {
+      name: "enlarging past what any source may hold: refused",
+      transform: { webp: false, w: 10000, dpr: 5, f: "png" },
+      source: "png",
+      expected: { kind: "too-large" },
     },
   ])("$name", ({ transform, source, expected }) => {
     expect(
@@ -146,9 +174,9 @@ describe("planImage on a full-page screenshot", () => {
       expected: { kind: "original" },
     },
     {
-      name: "f-webp still too tall once resized: the source's format",
+      name: "f-webp still too tall once resized: the original, like ImageKit",
       transform: { webp: false, w: 300, f: "webp" },
-      expected: expect.objectContaining({ kind: "encode", format: "png" }),
+      expected: { kind: "original" },
     },
     {
       name: "a thumbnail box: AVIF",
@@ -255,9 +283,9 @@ describe("encodeImage", () => {
     expect(await pixel(output, 26, 95)).toEqual([255, 0, 0]);
   });
 
-  it("never enlarges", async () => {
+  it("never enlarges with at_max", async () => {
     const output = await encode(
-      { webp: false, w: 2000, f: "png" },
+      { webp: false, w: 2000, c: "at_max", f: "png" },
       await solid(375, 200, RED),
     );
     expect(await sharp(output).metadata()).toMatchObject({
@@ -266,25 +294,36 @@ describe("encodeImage", () => {
     });
   });
 
-  it("flattens transparency to white for JPEG", async () => {
+  it("enlarges to the requested width otherwise, like ImageKit", async () => {
     const output = await encode(
-      { webp: false, f: "jpg" },
-      await solid(10, 10, { r: 255, g: 0, b: 0, alpha: 0 }),
-    );
-    expect(await sharp(output).metadata()).toMatchObject({ format: "jpeg" });
-    expect(await pixel(output, 5, 5)).toEqual([255, 255, 255]);
-  });
-
-  it("encodes a screenshot too tall for WebP", async () => {
-    const output = await encode(
-      { webp: false, w: 50, f: "webp" },
-      await solid(100, 40000, RED),
+      { webp: false, w: 750, f: "png" },
+      await solid(375, 200, RED),
     );
     expect(await sharp(output).metadata()).toMatchObject({
-      format: "png",
-      width: 50,
-      height: 20000,
+      width: 750,
+      height: 400,
     });
+  });
+
+  it("turns a diff mask's transparency black for JPEG", async () => {
+    // The change detector reads any non-black pixel as a change.
+    const mask = await sharp({
+      create: {
+        width: 40,
+        height: 40,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      },
+    })
+      .composite([{ input: await solid(10, 10, RED), top: 0, left: 0 }])
+      .png()
+      .toBuffer();
+
+    const output = await encode({ webp: false, f: "jpg" }, mask);
+
+    expect(await sharp(output).metadata()).toMatchObject({ format: "jpeg" });
+    expect(await pixel(output, 35, 35)).toEqual([0, 0, 0]);
+    expect((await pixel(output, 2, 2))[0]).toBeGreaterThan(200);
   });
 
   it("keeps an animation's frames when converting to WebP", async () => {

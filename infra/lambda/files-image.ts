@@ -40,9 +40,13 @@ export const handler = awslambda.streamifyResponse(
       statusCode: answer.statusCode,
       headers: answer.headers,
     });
-    stream.end(
-      event.requestContext.http.method === "HEAD" ? undefined : answer.body,
+    // The runtime sends the status and headers from inside `write()`, which
+    // `end(chunk)` bypasses: without a `write()`, even an empty one, the
+    // function URL gets no status and answers 502.
+    stream.write(
+      event.requestContext.http.method === "HEAD" ? "" : answer.body,
     );
+    stream.end();
   },
 );
 
@@ -64,19 +68,33 @@ async function respond(event: LambdaFunctionURLEvent): Promise<Answer> {
   }
 
   const plan = planImage(transform, sourceImage);
+  if (plan.kind === "too-large") {
+    return text(400, "Requested size too large", SHORT);
+  }
+
+  const original: Answer = {
+    statusCode: 200,
+    headers: {
+      "content-type": input.contentType ?? "application/octet-stream",
+      "cache-control": IMMUTABLE,
+    },
+    body: input.body,
+  };
+  if (plan.kind === "original") {
+    return original;
+  }
+
+  const output = await encodeImage(input.body, plan);
+  if (plan.unlessLarger && output.length >= input.body.length) {
+    return original;
+  }
   return {
     statusCode: 200,
     headers: {
-      "content-type":
-        plan.kind === "original"
-          ? (input.contentType ?? "application/octet-stream")
-          : CONTENT_TYPE_BY_FORMAT[plan.format],
+      "content-type": CONTENT_TYPE_BY_FORMAT[plan.format],
       "cache-control": IMMUTABLE,
     },
-    body:
-      plan.kind === "original"
-        ? input.body
-        : await encodeImage(input.body, plan),
+    body: output,
   };
 }
 

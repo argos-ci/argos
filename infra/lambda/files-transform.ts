@@ -57,16 +57,28 @@ const WEBP_CONVERTIBLE = new Set(["jpeg", "png", "gif"]);
 /** libwebp and libavif refuse a longer side, which full-page screenshots have. */
 const MAX_WEBP_AVIF_SIDE = 16383;
 
+/** Up to this size (thumbnails), AVIF is encoded at full effort. */
+const AVIF_FULL_EFFORT_PIXELS = 1_000_000;
+
 /** The source image as sharp reads it, `format` in sharp's names. */
 export type SourceImage = { format: string; width: number; height: number };
 
 export type ImagePlan =
   | { kind: "original" }
+  /** Enlarging would exceed what any source may hold: refused, as ImageKit does. */
+  | { kind: "too-large" }
   | {
       kind: "encode";
       format: OutputFormat;
       quality: number;
       resize: ResizeOptions | null;
+      /** Pixels in the output, which sets how hard AVIF works. */
+      pixels: number;
+      /**
+       * A format conversion only. Like ImageKit's automatic conversion, it is
+       * served only when smaller than the original.
+       */
+      unlessLarger: boolean;
     };
 
 /** What to do with `source` to answer `transform` the way ImageKit does. */
@@ -79,36 +91,37 @@ export function planImage(
     transform.w === undefined ? undefined : Math.round(transform.w * dpr);
   const height =
     transform.h === undefined ? undefined : Math.round(transform.h * dpr);
+  const atMax = transform.c === "at_max";
   const resize: ResizeOptions | null =
     width === undefined && height === undefined
       ? null
       : {
           width,
           height,
-          // ImageKit's default crop (`maintain_ratio`) fills the box; `at_max`
-          // fits inside it.
+          // ImageKit's default crop (`maintain_ratio`) fills the box, enlarging
+          // when it must; `at_max` fits inside it and never enlarges.
           fit:
-            width !== undefined &&
-            height !== undefined &&
-            transform.c !== "at_max"
+            width !== undefined && height !== undefined && !atMax
               ? "cover"
               : "inside",
           position:
             transform.fo === undefined || transform.fo === "center"
               ? "centre"
               : transform.fo,
-          withoutEnlargement: true,
+          withoutEnlargement: atMax,
         };
 
   const toWebp = transform.webp && WEBP_CONVERTIBLE.has(source.format);
+  const conversionOnly =
+    !resize && transform.f === undefined && transform.q === undefined;
 
-  if (
-    !resize &&
-    transform.f === undefined &&
-    transform.q === undefined &&
-    !toWebp
-  ) {
+  if (conversionOnly && !toWebp) {
     return { kind: "original" };
+  }
+
+  const output = getOutputSize(resize, source);
+  if (output.width * output.height > MAX_INPUT_PIXELS) {
+    return { kind: "too-large" };
   }
 
   const sourceFormat = toOutputFormat(source.format);
@@ -120,21 +133,26 @@ export function planImage(
         : sourceFormat;
   const quality = transform.q ?? DEFAULT_QUALITY;
 
-  if (format === "webp" || format === "avif") {
-    const output = getOutputSize(resize, source);
-    if (Math.max(output.width, output.height) > MAX_WEBP_AVIF_SIDE) {
-      // Kept in the source's format: a <picture> source of another type
-      // still renders it.
-      return resize
-        ? { kind: "encode", format: sourceFormat, quality, resize }
-        : { kind: "original" };
-    }
+  if (
+    (format === "webp" || format === "avif") &&
+    Math.max(output.width, output.height) > MAX_WEBP_AVIF_SIDE
+  ) {
+    // ImageKit then serves the original, whatever the resize. A <picture>
+    // source of another type still renders it.
+    return { kind: "original" };
   }
 
-  return { kind: "encode", format, quality, resize };
+  return {
+    kind: "encode",
+    format,
+    quality,
+    resize,
+    pixels: output.width * output.height,
+    unlessLarger: conversionOnly,
+  };
 }
 
-/** The size `resize` gives `source`, which it never enlarges. */
+/** The size `resize` gives `source`. */
 function getOutputSize(
   resize: ResizeOptions | null,
   source: SourceImage,
@@ -142,17 +160,19 @@ function getOutputSize(
   if (!resize) {
     return source;
   }
-  const { width, height, fit } = resize;
+  const { width, height, fit, withoutEnlargement } = resize;
   if (fit === "cover" && width !== undefined && height !== undefined) {
-    return {
-      width: Math.min(width, source.width),
-      height: Math.min(height, source.height),
-    };
+    return withoutEnlargement
+      ? {
+          width: Math.min(width, source.width),
+          height: Math.min(height, source.height),
+        }
+      : { width, height };
   }
   const scale = Math.min(
-    1,
-    width === undefined ? 1 : width / source.width,
-    height === undefined ? 1 : height / source.height,
+    withoutEnlargement ? 1 : Infinity,
+    width === undefined ? Infinity : width / source.width,
+    height === undefined ? Infinity : height / source.height,
   );
   return {
     width: Math.round(source.width * scale),
@@ -208,11 +228,12 @@ export async function encodeImage(
   }
   switch (plan.format) {
     case "jpeg":
-      // A diff mask's information is its alpha channel. White keeps the
-      // coloured areas the change detector looks for. No mozjpeg: the masks
-      // are read by code, and it costs 7 to 26 times the encode time.
+      // Transparency turns black, as with ImageKit: the change detector
+      // (frontend `color-detection/worker.ts`) reads any non-black pixel of a
+      // diff mask as a change. No mozjpeg: masks are read by code, and it
+      // costs 7 to 26 times the encode time.
       return image
-        .flatten({ background: "#ffffff" })
+        .flatten({ background: "#000000" })
         .jpeg({ quality: plan.quality })
         .toBuffer();
     case "png":
@@ -220,9 +241,16 @@ export async function encodeImage(
     case "webp":
       return image.webp({ quality: plan.quality }).toBuffer();
     case "avif":
-      // Every thumbnail asks for AVIF first. Effort 2 encodes about five
-      // times faster than the default 4, for files 5 to 15% larger.
-      return image.avif({ quality: plan.quality, effort: 2 }).toBuffer();
+      // ImageKit's AVIF quality runs about 10 points above libavif's: its q-90
+      // matches q80 here in bytes and pixels. Full effort costs about 25 ms on
+      // a thumbnail, cached for a year and downloaded on every view, but
+      // seconds on a full-size screenshot.
+      return image
+        .avif({
+          quality: Math.max(1, plan.quality - 10),
+          effort: plan.pixels <= AVIF_FULL_EFFORT_PIXELS ? 4 : 2,
+        })
+        .toBuffer();
     case "gif":
       return image.gif().toBuffer();
   }
