@@ -20,7 +20,11 @@ import { MsTeamsWebhook } from "./MsTeamsWebhook";
 import { OriginInstallation } from "./OriginInstallation";
 import { Plan } from "./Plan";
 import { Project } from "./Project";
-import { clampedStorybookCount, ScreenshotBucket } from "./ScreenshotBucket";
+import {
+  bucketBilledAt,
+  clampedStorybookCount,
+  ScreenshotBucket,
+} from "./ScreenshotBucket";
 import { SlackInstallation } from "./SlackInstallation";
 import { Subscription } from "./Subscription";
 import { Team } from "./Team";
@@ -807,12 +811,16 @@ export class Account extends Model {
         ),
       )
       .leftJoinRelated("project")
-      .where("screenshot_buckets.createdAt", ">=", from.toISOString())
+      .whereRaw(`${bucketBilledAt("screenshot_buckets")} >= ?`, [
+        from.toISOString(),
+      ])
       .where("project.accountId", this.id)
       .first();
 
     if (to !== "now") {
-      query.where("screenshot_buckets.createdAt", "<", to.toISOString());
+      query.whereRaw(`${bucketBilledAt("screenshot_buckets")} < ?`, [
+        to.toISOString(),
+      ]);
     }
 
     if (options?.projectId) {

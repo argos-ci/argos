@@ -151,8 +151,9 @@ export async function finalizeBuild(input: {
       : BuildShard.query(trx).select("metadata").where("buildId", build.id),
   ]);
 
+  const finalizedAt = new Date().toISOString();
   const buildData: Partial<Pick<Build, "metadata" | "finalizedAt">> = {
-    finalizedAt: new Date().toISOString(),
+    finalizedAt,
   };
 
   if (hasExplicitMetadata) {
@@ -172,6 +173,7 @@ export async function finalizeBuild(input: {
       build.$clone().$query(trx).patch(buildData),
       build.$relatedQuery("compareScreenshotBucket", trx).patch({
         complete: true,
+        completedAt: finalizedAt,
         screenshotCount: counts.all,
         storybookScreenshotCount: counts.storybook,
         valid,

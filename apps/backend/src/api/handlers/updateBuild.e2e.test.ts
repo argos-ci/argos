@@ -1,13 +1,10 @@
+import { addDays } from "@argos/util/date";
 import request from "supertest";
 import { test as base, beforeAll, describe, expect, vi } from "vitest";
 import z from "zod";
 
 import type { Build, Project, ScreenshotBucket } from "@/database/models";
-import {
-  BuildShard,
-  FLAT_RATE_MAX_CONSUMPTION_RATIO,
-  Screenshot,
-} from "@/database/models";
+import { BuildShard, Screenshot } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { createTestHandlerApp } from "../test-util";
@@ -199,21 +196,32 @@ describe("updateBuild", () => {
     });
   });
 
-  describe("when the account went past its plan after the build was created", () => {
-    test("rejects the screenshots", async ({
+  describe("when a build opened in an earlier period used up the plan", () => {
+    test("rejects the screenshots of the next one", async ({
       project,
       build,
       compareScreenshotBucket,
     }) => {
-      // Usage counts a build once it is finalized: another build of the
-      // account, finished while this one was open, used up its plan.
-      await factory.ScreenshotBucket.create({
+      const { account } = await project.$fetchGraph("account");
+      const periodStart = await account
+        .$getSubscriptionManager()
+        .getCurrentPeriodStartDate();
+      const earlierBucket = await factory.ScreenshotBucket.create({
         projectId: project.id,
-        complete: true,
-        screenshotCount:
-          Math.round(INCLUDED_SCREENSHOTS * FLAT_RATE_MAX_CONSUMPTION_RATIO) +
-          1,
+        complete: false,
+        createdAt: addDays(periodStart, -1).toISOString(),
       });
+      const earlierBuild = await factory.Build.create({
+        name: "default",
+        projectId: project.id,
+        compareScreenshotBucketId: earlierBucket.id,
+      });
+
+      await put(earlierBuild.id, {
+        screenshots: Array.from({ length: INCLUDED_SCREENSHOTS * 2 }, (_, i) =>
+          screenshot(`s${i}`, "a"),
+        ),
+      }).expect(200);
 
       await put(build.id, { screenshots: [screenshot("a", "a")] })
         .expect(402)

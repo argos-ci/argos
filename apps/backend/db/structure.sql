@@ -2466,6 +2466,7 @@ CREATE TABLE public.screenshot_buckets (
     mode text DEFAULT 'ci'::text NOT NULL,
     valid boolean NOT NULL,
     "storybookScreenshotCount" integer,
+    "completedAt" timestamp with time zone,
     CONSTRAINT chk_complete_true_screenshotcount_not_null CHECK (((complete = false) OR ("screenshotCount" IS NOT NULL))),
     CONSTRAINT chk_complete_true_storybookscreenshotcount_not_null CHECK (((complete = false) OR ("storybookScreenshotCount" IS NOT NULL))),
     CONSTRAINT screenshot_buckets_mode_check CHECK ((mode = ANY (ARRAY['ci'::text, 'monitoring'::text])))
@@ -6116,6 +6117,13 @@ CREATE INDEX screenshot_buckets_name_index ON public.screenshot_buckets USING bt
 
 
 --
+-- Name: screenshot_buckets_projectid_billedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshot_buckets_projectid_billedat_index ON public.screenshot_buckets USING btree ("projectId", COALESCE("completedAt", "createdAt")) INCLUDE ("screenshotCount", "storybookScreenshotCount", "completedAt", "createdAt");
+
+
+--
 -- Name: screenshot_buckets_projectid_branch_name_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8015,3 +8023,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026113
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201120000_commit-author-email.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201125910_diff-config.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202120000_stripe-invoices-lines.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150500_screenshot-buckets-completed-at.js', 1, NOW());
