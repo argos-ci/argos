@@ -4,7 +4,7 @@ import { test as base, beforeAll, describe, expect, vi } from "vitest";
 import z from "zod";
 
 import type { Build, Project, ScreenshotBucket } from "@/database/models";
-import { BuildShard, Screenshot } from "@/database/models";
+import { BuildNotification, BuildShard, Screenshot } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { createTestHandlerApp } from "../test-util";
@@ -63,6 +63,7 @@ const test = base.extend<{
       name: "default",
       projectId: project.id,
       compareScreenshotBucketId: compareScreenshotBucket.id,
+      jobStatus: "pending",
     });
     await use(build);
   },
@@ -197,7 +198,7 @@ describe("updateBuild", () => {
   });
 
   describe("when a build opened in an earlier period used up the plan", () => {
-    test("rejects the screenshots of the next one", async ({
+    test("aborts the next one with the reason", async ({
       project,
       build,
       compareScreenshotBucket,
@@ -231,6 +232,17 @@ describe("updateBuild", () => {
           );
         });
       expect(await countScreenshots(compareScreenshotBucket.id)).toBe(0);
+      expect(await build.$query()).toMatchObject({
+        jobStatus: "aborted",
+        abortReason: "out-of-capacity",
+      });
+      const notifications = await BuildNotification.query().where(
+        "buildId",
+        build.id,
+      );
+      expect(notifications.map((notification) => notification.type)).toEqual([
+        "aborted",
+      ]);
     });
   });
 

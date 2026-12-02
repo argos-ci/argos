@@ -57,7 +57,8 @@ CREATE TYPE public.build_notifications_type AS ENUM (
     'diff-detected',
     'no-diff-detected',
     'progress',
-    'queued'
+    'queued',
+    'aborted'
 );
 
 
@@ -572,6 +573,8 @@ CREATE TABLE public.builds (
     subset boolean DEFAULT false NOT NULL,
     "originPullRequestId" bigint,
     "authSource" text,
+    "abortReason" text,
+    CONSTRAINT "builds_abortReason_check" CHECK (("abortReason" = ANY (ARRAY['no-plan'::text, 'out-of-capacity'::text, 'spend-limit'::text]))),
     CONSTRAINT "builds_authSource_check" CHECK (("authSource" = ANY (ARRAY['project-token'::text, 'github-actions-oidc'::text, 'github-actions-tokenless'::text]))),
     CONSTRAINT "builds_baseBranchResolvedFrom_check" CHECK (("baseBranchResolvedFrom" = ANY (ARRAY['user'::text, 'pull-request'::text, 'project'::text]))),
     CONSTRAINT builds_conclusion_check CHECK ((conclusion = ANY (ARRAY['no-changes'::text, 'changes-detected'::text]))),
@@ -8024,3 +8027,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201125910_diff-config.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202120000_stripe-invoices-lines.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150500_screenshot-buckets-completed-at.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150501_build-abort-reason.js', 1, NOW());

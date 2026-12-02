@@ -6,8 +6,9 @@ import { TransactionOrKnex } from "objection";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
-import { assertAccountHasCapacity } from "@/account/capacity";
+import { getCapacityRejection } from "@/account/capacity";
 import { job as buildJob } from "@/build";
+import { abortBuild } from "@/build/abortBuild";
 import { finalizeBuild } from "@/build/finalizeBuild";
 import { raw, transaction } from "@/database";
 import {
@@ -163,7 +164,11 @@ export const updateBuild: CreateAPIHandler = ({ put }) => {
     const { account } = await project.$fetchGraph("account", {
       skipFetched: true,
     });
-    await assertAccountHasCapacity(account, "Build");
+    const rejection = await getCapacityRejection(account, "Build");
+    if (rejection) {
+      await abortBuild(build, rejection.reason);
+      throw boom(402, rejection.message);
+    }
 
     const ctx = {
       project,
