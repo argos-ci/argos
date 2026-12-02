@@ -401,10 +401,12 @@ node infra/scripts/compare-files-cdn.ts --target https://<DistributionDomainName
 
 ### Moving off ImageKit
 
-ImageKit's own CloudFront distribution holds `files.argos-ci.com`, and only
-ImageKit support can release it. A wildcard alias makes the release safe
-whenever it happens: CloudFront always picks the most specific name, so ours
-only takes over once theirs is gone.
+ImageKit's own CloudFront distribution, in ImageKit's AWS account, held
+`files.argos-ci.com`. CloudFront routes a request by the distribution that
+holds its host name, whatever the DNS record points at, so pointing the CNAME
+here moves nothing on its own. The name moves with `update-domain-association`,
+which proves ownership through a TXT record and needs nothing from ImageKit
+(done 2026-12-02; the steps are kept for the development stage).
 
 1. Add the `files` block to `/<stage>/cdk/config.json` (`domainNames: []`,
    the `*.argos-ci.com` certificate, `imageKitBaseUrl`, `buckets`), then deploy
@@ -421,19 +423,29 @@ only takes over once theirs is gone.
    ```
 
 3. Compare on the `*.cloudfront.net` name (above).
-4. Set `domainNames` to `["*.argos-ci.com"]` and deploy, then point the
-   `files.argos-ci.com` CNAME at `DistributionDomainName` (DNS only on
-   Cloudflare). Nothing changes yet.
-5. Ask ImageKit support to remove `files.argos-ci.com`. Traffic moves to this
-   distribution when they do, still served by ImageKit until a route moves
-   it. `x-argos-cdn: aws` on a response confirms it.
-6. Set `domainNames` to `["files.argos-ci.com"]` and deploy.
+4. Set `domainNames` to `["*.argos-ci.com"]` and deploy: it attaches the
+   certificate the move requires.
+5. Add a TXT record `_files.argos-ci.com` whose value is
+   `DistributionDomainName`, then move the name:
+
+   ```sh
+   aws cloudfront update-domain-association --domain files.argos-ci.com --target-resource DistributionId=<DistributionId> --if-match "$(aws cloudfront get-distribution-config --id <DistributionId> --query ETag --output text)"
+   ```
+
+   Requests reach this distribution within minutes, still answered by
+   ImageKit until a route moves them. `x-argos-cdn: aws` on a response
+   confirms it. If the command is refused, ImageKit support (or AWS Support,
+   with the same TXT record) can remove the name from their distribution.
+
+6. Point the `files.argos-ci.com` CNAME at `DistributionDomainName` (DNS only
+   on Cloudflare), then set `domainNames` to `["files.argos-ci.com"]` and
+   deploy.
 7. Move each kind with `route`, then raise `browser-max-age`.
 8. Once nothing needs ImageKit, turn `fallback` off, remove the `imagekit`
-   origin and cancel the plan. Then the backend's poster workaround for
-   ImageKit's slow frames can go (`posterReadyAt`, the placeholder and the
-   probe in `apps/backend/src/media/`): the poster function answers right
-   away.
+   origin and cancel the plan, and delete the TXT record. Then the backend's
+   poster workaround for ImageKit's slow frames can go (`posterReadyAt`, the
+   placeholder and the probe in `apps/backend/src/media/`): the poster
+   function answers right away.
 
 ## Deployment files replicas
 
