@@ -18,9 +18,8 @@ import { useNavigate } from "react-router";
 
 import {
   ATTENTION_STATUSES,
-  checkIsDiffGroupName,
   DIFF_GROUPS,
-  getDiffStatusGroup,
+  getDiffListStatus,
   SKIPPED_DIFF_GROUP,
   type DiffGroupName,
 } from "@/containers/Build/BuildDiffGroup";
@@ -611,22 +610,6 @@ function useDataState(props: {
     state.diffs.length,
   ]);
   return state;
-}
-
-/**
- * The status group a diff is listed in: its review once it has one, the group
- * of its own status until then. Null for a diff the list does not show.
- */
-export function getDiffListStatus(
-  diff: Diff,
-  reviewStatus: EvaluationStatus | null,
-  context: { isSubsetBuild: boolean },
-): DiffGroupName | null {
-  const name =
-    reviewStatus && reviewStatus !== EvaluationStatus.Pending
-      ? reviewStatus
-      : getDiffStatusGroup(diff.status, context);
-  return checkIsDiffGroupName(name) ? name : null;
 }
 
 /**

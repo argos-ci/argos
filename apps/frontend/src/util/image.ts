@@ -5,7 +5,7 @@ import pRetry from "p-retry";
  * browser cached from an `<img>` load fails a `fetch`. The CDN sends them on
  * every response.
  */
-function checkIsS3Url(url: string) {
+export function checkIsS3Url(url: string) {
   return new URL(url).hostname.endsWith(".amazonaws.com");
 }
 

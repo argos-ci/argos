@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { matchRoutes, type RouteObject } from "react-router";
 
 import { router } from "@/router";
+import { checkIsConnectionFastEnough } from "@/util/connection";
 import { cancelIdle, requestIdle } from "@/util/idle";
 
 /**
@@ -29,23 +30,6 @@ const started = new WeakSet<RouteObject>();
  * before the click.
  */
 const HOVER_INTENT_DELAY = 65;
-
-/**
- * Preloading spends bandwidth on a guess, which is the wrong trade on a metered
- * or slow connection.
- */
-function isPreloadWorthwhile(): boolean {
-  const connection = navigator.connection;
-  if (!connection) {
-    return true;
-  }
-  if (connection.saveData) {
-    return false;
-  }
-  return (
-    connection.effectiveType !== "slow-2g" && connection.effectiveType !== "2g"
-  );
-}
 
 /** Starts the lazy imports for every route matching `pathname`. */
 function preloadPath(pathname: string): void {
@@ -95,7 +79,7 @@ function getRoutablePath(target: EventTarget | null): string | null {
  */
 export function RoutePreloader() {
   useEffect(() => {
-    if (!isPreloadWorthwhile()) {
+    if (!checkIsConnectionFastEnough("3g")) {
       return;
     }
 

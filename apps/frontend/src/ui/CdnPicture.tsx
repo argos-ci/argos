@@ -22,13 +22,7 @@ export function CdnPicture(props: CdnPictureProps) {
   }
 
   if (original) {
-    return (
-      <img
-        ref={ref}
-        src={withCdnTransformations(src, ["orig-true"])}
-        {...rest}
-      />
-    );
+    return <img ref={ref} src={getOriginalImageUrl(src)} {...rest} />;
   }
   const inFormat = (format: string) =>
     withCdnTransformations(src, [...transformations, `f-${format}`, "q-90"]);
@@ -41,6 +35,11 @@ export function CdnPicture(props: CdnPictureProps) {
       <img ref={ref} src={png} {...rest} />
     </picture>
   );
+}
+
+/** The URL `CdnPicture` loads with `original`. */
+export function getOriginalImageUrl(src: string): string {
+  return withCdnTransformations(src, ["orig-true"]);
 }
 
 /**

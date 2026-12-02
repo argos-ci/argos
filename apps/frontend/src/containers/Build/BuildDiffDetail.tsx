@@ -1474,6 +1474,8 @@ const OutOfScreenDiffIndicator = memo(function OutOfScreenDiffIndicator(props: {
   );
 });
 
+// `getDiffImages` (`pages/Build/image-prefetch.ts`) lists the images drawn
+// here, to fetch them ahead: an image added here without it loads uncached.
 const BuildScreenshots = memo(
   (props: { diff: BuildDiffDetailDocument; build: BuildFragmentDocument }) => {
     const { diff, build } = props;
