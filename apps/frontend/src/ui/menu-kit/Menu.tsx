@@ -989,7 +989,14 @@ function MenuList(
           id={listId}
           role="listbox"
           aria-label={props["aria-label"]}
-          className={clsx("min-h-0 flex-1", menuListClassName)}
+          className={clsx(
+            "min-h-0 flex-1",
+            menuListClassName,
+            // A checked row is filled here, and so is the row the pointer is
+            // on: side by side, the two fills would read as one block.
+            checkedIndicator === "highlight" &&
+              "space-y-(--menu-row-gap) [--menu-row-gap:1px]",
+          )}
           style={{
             maxHeight: `min(${MENU_MAX_HEIGHT}px, var(--available-height))`,
           }}
@@ -1085,6 +1092,13 @@ export type MenuItemProps = {
   /** The shortcut that runs this row, one key per box: `["⌘", "E"]`. */
   keyboardShortcut?: readonly string[];
   disabled?: boolean;
+  /**
+   * Shows the row without offering it: the pointer and the arrows pass over
+   * it, and pressing it does nothing. Unlike `disabled` it does not dim, since
+   * nothing is unavailable. The row is there to be read, like the branch a
+   * stack of pull requests ends at.
+   */
+  static?: boolean;
   variant?: "default" | "danger";
   checked?: boolean;
   /**
@@ -1159,14 +1173,14 @@ function MenuItemRow(
   const checkboxIsOwnTarget = Boolean(itemProps.checkbox && itemProps.onAction);
 
   const toggle = () => {
-    if (itemProps.disabled || pending) {
+    if (node.disabled || pending) {
       return;
     }
     itemProps.onCheckedChange?.(!itemProps.checked);
   };
 
   const activate = () => {
-    if (itemProps.disabled || pending) {
+    if (node.disabled || pending) {
       return;
     }
     // A trigger row has no action of its own: pressing it opens its submenu,
@@ -1203,7 +1217,7 @@ function MenuItemRow(
       menu.handleRowPointerMove(
         {
           id: node.id,
-          disabled: Boolean(itemProps.disabled),
+          disabled: node.disabled,
           hasChildren: isSubmenu,
         },
         event,

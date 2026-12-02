@@ -56,11 +56,11 @@ type Build = DocumentType<typeof _BuildFragment>;
 
 /**
  * A row's icon, on the line that runs down the stack. The line leaves a gap
- * around the icon and reaches through the row's vertical padding, so the
- * segments of two rows meet at their shared edge. The one above an icon
- * reaches 1px past that edge: rows sit on fractional pixels, and an exact
- * meeting leaves a hairline gap at some of them. A two-line row would break
- * the line: the icon would no longer be one line away from the edge.
+ * around the icon and reaches through the row's vertical padding, the segment
+ * below across the gap between rows too, so the segments of two rows meet. The
+ * one above an icon reaches 1px further: rows sit on fractional pixels, and an
+ * exact meeting leaves a hairline gap at some of them. A two-line row would
+ * break the line: the icon would no longer be one line away from the edge.
  */
 function StackNode(props: {
   children: React.ReactNode;
@@ -85,7 +85,7 @@ function StackNode(props: {
           aria-hidden
           className={clsx(
             segment,
-            "top-[calc(50%+0.5em+2px)] -bottom-(--menu-item-py)",
+            "top-[calc(50%+0.5em+2px)] -bottom-[calc(var(--menu-item-py)+var(--menu-row-gap))]",
           )}
         />
       ) : null}
@@ -189,6 +189,7 @@ export function PullRequestStackMenu(props: {
               </StackNode>
             }
             checked={item.pullRequest.id === currentId}
+            static={!item.build}
             textValue={`#${item.pullRequest.number} ${item.pullRequest.title ?? ""}`}
             // Typing filters a menu, and a row it drops would leave the line
             // joining the rest pointing at nothing: every row is kept.
@@ -208,6 +209,7 @@ export function PullRequestStackMenu(props: {
                 <CircleIcon />
               </StackNode>
             }
+            static
             textValue={stack.baseBranch}
             filterPriority={stack.items.length}
           >

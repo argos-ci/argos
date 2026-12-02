@@ -215,6 +215,9 @@ Data rules:
   - Action dialog (confirm, delete, revoke): `DialogActionButton` with
     `onAsyncAction`, `role="alertdialog"`, `variant="destructive"` when
     destructive, and `toast.success(...)` on completion.
+- A menu row that does nothing when pressed (the branch a stack ends at, a
+  pull request with no build to open) is a `static` `MenuItem`: no highlight,
+  and the menu stays open.
 - Look in `@/ui` before styling by hand (`Callout` for a warning in a form).
   Render `BrandShield` or `BrandLogo` for the Argos mark, never a copy of their
   paths. Markup about to be copied moves to `@/ui` with a `*.stories.tsx`.

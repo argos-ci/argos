@@ -34,6 +34,7 @@ export type ItemNode = {
   keywords: string[];
   /** A row that survives filtering, ordered by this number, whatever the query. */
   filterPriority: number | null;
+  /** Passed over by the pointer and the arrows: `disabled` or `static`. */
   disabled: boolean;
   /** The element to render for the row. */
   element: ReactElement;
@@ -116,6 +117,7 @@ type ItemProps = {
   keywords?: string[];
   filterPriority?: number;
   disabled?: boolean;
+  static?: boolean;
 };
 
 type SubmenuChildren = { children?: ReactNode };
@@ -264,7 +266,7 @@ function getItemNode(element: ReactElement, id: string): ItemNode {
       props.subtitleTextValue ?? (getTextFromReactNode(props.subtitle) || null),
     keywords: props.keywords ?? [],
     filterPriority: props.filterPriority ?? null,
-    disabled: props.disabled ?? false,
+    disabled: Boolean(props.disabled || props.static),
     element,
     children: [],
     parent: null,
