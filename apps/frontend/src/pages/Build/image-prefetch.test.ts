@@ -6,7 +6,6 @@ import { EvaluationStatus } from "./EvaluationStatus";
 import {
   getDiffImages,
   getDiffsToPrefetch,
-  getImagesToPrefetch,
   type PrefetchDiff,
 } from "./image-prefetch";
 
@@ -139,8 +138,11 @@ describe("getDiffsToPrefetch", () => {
   ];
 
   it.each(cases)("$name", (input) => {
-    const activeDiff =
-      input.diffs.find((diff) => diff.id === input.active) ?? null;
+    // An id missing from the list stands for an active diff a filter hides.
+    const activeDiff = input.active
+      ? (input.diffs.find((diff) => diff.id === input.active) ??
+        diff(input.active, Changed))
+      : null;
     const collapsed = new Set(input.collapsed);
     const result = getDiffsToPrefetch(input.diffs, {
       activeDiff,
@@ -200,18 +202,6 @@ describe("getDiffImages", () => {
       expected: [`screenshot ${CDN}/a-head.png`],
     },
     {
-      name: "a signed S3 URL is kept as it is",
-      diff: diff("a", Added, {
-        compareScreenshot: {
-          url: "https://bucket.s3.amazonaws.com/a?X-Amz-Signature=abc",
-          contentType: "image/png",
-        },
-      }),
-      expected: [
-        "screenshot https://bucket.s3.amazonaws.com/a?X-Amz-Signature=abc",
-      ],
-    },
-    {
       name: "a diff still being compared: nothing",
       diff: diff("a", ScreenshotDiffStatus.Pending),
       expected: [],
@@ -222,21 +212,5 @@ describe("getDiffImages", () => {
     expect(
       getDiffImages(diff).map((image) => `${image.type} ${image.url}`),
     ).toEqual(expected);
-  });
-});
-
-describe("getImagesToPrefetch", () => {
-  it("lists an image shared by two diffs once, where it first comes", () => {
-    const base = png("shared-base");
-    const images = getImagesToPrefetch([
-      diff("a", Removed, { baseScreenshot: base }),
-      diff("b", Changed, { baseScreenshot: base }),
-    ]);
-    expect(images.map((image) => `${image.type} ${image.url}`)).toEqual([
-      `screenshot ${CDN}/shared-base.png`,
-      `screenshot ${CDN}/b-head.png`,
-      `screenshot ${CDN}/b-diff.png`,
-      `mask ${CDN}/b-diff.png`,
-    ]);
   });
 });

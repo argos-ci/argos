@@ -27,6 +27,7 @@ import memoize from "memoize";
 
 import {
   getDiffGroupDefinition,
+  getDiffListStatus,
   type DiffGroupName,
 } from "@/containers/Build/BuildDiffGroup";
 import {
@@ -59,7 +60,6 @@ import { lowTextColorClassNames } from "@/util/colors";
 import {
   Diff,
   DiffResult,
-  getDiffListStatus,
   getFirstListedStatus,
   useBuildDiffState,
   useSearchModeState,

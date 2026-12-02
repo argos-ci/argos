@@ -45,7 +45,7 @@ export const DIFF_STATS_GROUPS = DIFF_GROUPS.filter(
 export type DiffGroupName = (typeof DIFF_GROUPS)[number];
 export type DiffStatusGroupName = (typeof DIFF_STATS_GROUPS)[number];
 
-export function checkIsDiffGroupName(value: unknown): value is DiffGroupName {
+function checkIsDiffGroupName(value: unknown): value is DiffGroupName {
   return DIFF_GROUPS.includes(value as DiffGroupName);
 }
 
@@ -61,6 +61,22 @@ export function getDiffStatusGroup(
     return SKIPPED_DIFF_GROUP;
   }
   return status;
+}
+
+/**
+ * The status group a diff is listed in: its review once it has one, the group
+ * of its own status until then. Null for a diff the list does not show.
+ */
+export function getDiffListStatus(
+  diff: { status: ScreenshotDiffStatus },
+  reviewStatus: EvaluationStatus | null,
+  context: { isSubsetBuild: boolean },
+): DiffGroupName | null {
+  const name =
+    reviewStatus && reviewStatus !== EvaluationStatus.Pending
+      ? reviewStatus
+      : getDiffStatusGroup(diff.status, context);
+  return checkIsDiffGroupName(name) ? name : null;
 }
 
 /** The statuses that put a diff in front of a reviewer. */

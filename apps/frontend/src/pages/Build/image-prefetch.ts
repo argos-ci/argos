@@ -1,8 +1,9 @@
 import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 
 import {
   ATTENTION_STATUSES,
-  getDiffStatusGroup,
+  getDiffListStatus,
 } from "@/containers/Build/BuildDiffGroup";
 import { ScreenshotDiffStatus } from "@/gql/graphql";
 import { checkIsImageContentType } from "@/util/content-type";
@@ -33,39 +34,40 @@ export type DiffImage = { type: "screenshot" | "mask"; url: string };
  * the list from the active diff, then back from the top for the ones it
  * passed. A stack collapsed in the list is walked past as its first diff.
  */
-export function getDiffsToPrefetch<T extends PrefetchDiff>(
-  diffs: readonly T[],
+export function getDiffsToPrefetch(
+  diffs: readonly PrefetchDiff[],
   options: {
     /** Null on the build overview, where the review starts at the top. */
-    activeDiff: T | null;
+    activeDiff: PrefetchDiff | null;
     reviewStatuses: Readonly<Record<string, EvaluationStatus>>;
     isSubsetBuild: boolean;
     checkIsStackCollapsed: (group: string) => boolean;
     limit: number;
   },
-): T[] {
+): PrefetchDiff[] {
   const { activeDiff, checkIsStackCollapsed, limit } = options;
-  const entries = diffs.map((diff, index) => ({
-    diff,
-    hidden: Boolean(
+  const activeIndex = activeDiff ? diffs.indexOf(activeDiff) : -1;
+  const count = activeIndex === -1 ? diffs.length : diffs.length - 1;
+  const result: PrefetchDiff[] = [];
+  for (let step = 1; step <= count && result.length < limit; step++) {
+    const index = (activeIndex + step) % diffs.length;
+    const diff = diffs[index];
+    invariant(diff, "The prefetch walk left the list of diffs");
+    const hidden =
       diff.group &&
       checkIsStackCollapsed(diff.group) &&
-      diffs[index - 1]?.group === diff.group,
-    ),
-  }));
-  const activeIndex = activeDiff ? diffs.indexOf(activeDiff) : -1;
-  return [
-    ...entries.slice(activeIndex + 1),
-    ...entries.slice(0, Math.max(activeIndex, 0)),
-  ]
-    .filter((entry) => !entry.hidden && checkIsToReview(entry.diff, options))
-    .slice(0, limit)
-    .map((entry) => entry.diff);
+      diffs[index - 1]?.group === diff.group;
+    if (!hidden && checkIsToReview(diff, options)) {
+      result.push(diff);
+    }
+  }
+  return result;
 }
 
 /**
  * Whether the diff is listed under a status that asks for the reviewer's
- * attention and has not been marked yet.
+ * attention. Failures count: the arrow keys stop on them, even though marking
+ * a diff moves on past them.
  */
 function checkIsToReview(
   diff: PrefetchDiff,
@@ -74,12 +76,12 @@ function checkIsToReview(
     isSubsetBuild: boolean;
   },
 ): boolean {
-  const reviewStatus = context.reviewStatuses[diff.id];
-  if (reviewStatus && reviewStatus !== EvaluationStatus.Pending) {
-    return false;
-  }
-  const group = getDiffStatusGroup(diff.status, context);
-  return ATTENTION_STATUSES.some((status) => status === group);
+  const status = getDiffListStatus(
+    diff,
+    context.reviewStatuses[diff.id] ?? null,
+    context,
+  );
+  return ATTENTION_STATUSES.some((attention) => attention === status);
 }
 
 /**
@@ -128,22 +130,4 @@ function getScreenshotImages(
   return screenshot && checkIsImageContentType(screenshot.contentType)
     ? [{ type: "screenshot", url: screenshot.url }]
     : [];
-}
-
-/**
- * The images of the diffs to prefetch, in order, each once: diffs of the same
- * page share a baseline.
- */
-export function getImagesToPrefetch(
-  diffs: readonly PrefetchDiff[],
-): DiffImage[] {
-  const seen = new Set<string>();
-  return diffs.flatMap(getDiffImages).filter((image) => {
-    const key = `${image.type} ${image.url}`;
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
 }

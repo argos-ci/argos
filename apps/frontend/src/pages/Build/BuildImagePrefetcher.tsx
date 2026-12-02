@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 
 import { getChangesDetectionUrl } from "@/containers/Build/ChangesOverlay";
 import { getOriginalImageUrl } from "@/ui/CdnPicture";
+import { checkIsConnectionFastEnough } from "@/util/connection";
 import { cancelIdle, requestIdle } from "@/util/idle";
+import { checkIsS3Url } from "@/util/image";
 
 import { useBuildDiffState, useSearchModeState } from "./BuildDiffState";
 import { useBuildParams } from "./BuildParams";
@@ -10,7 +12,6 @@ import { useBuildReviewState } from "./BuildReviewState";
 import {
   getDiffImages,
   getDiffsToPrefetch,
-  getImagesToPrefetch,
   type DiffImage,
 } from "./image-prefetch";
 
@@ -20,10 +21,11 @@ const DIFF_LIMIT = 20;
 const MAX_IN_FLIGHT = 3;
 
 /**
- * A request made the way the detail view makes it, so it lands in the cache
- * entry the view looks up: the file CDN answers with `Vary: Accept`, which an
- * `<img>` (`image`), a CSS mask (`cors-image`) and the detector's `fetch` each
- * set differently, and a CSS mask is a CORS request where an `<img>` is not.
+ * A request made the way the detail view makes it: an `<img>` (`image`), a CSS
+ * mask, which is a CORS image request (`cors-image`), or the detector's
+ * `fetch`. A cached copy is only reused by a request of the same kind: the
+ * memory cache keys images by CORS mode, and an answer that varies on
+ * `Accept` matches only the `Accept` each kind sends.
  */
 type ImageRequest = { url: string; as: "image" | "cors-image" | "fetch" };
 
@@ -35,11 +37,16 @@ function getImageRequests(image: DiffImage): ImageRequest[] {
   switch (image.type) {
     case "screenshot":
       return [{ url: getOriginalImageUrl(image.url), as: "image" }];
-    case "mask":
+    case "mask": {
+      const detectionUrl = getChangesDetectionUrl(image.url);
       return [
         { url: image.url, as: "cors-image" },
-        { url: getChangesDetectionUrl(image.url), as: "fetch" },
+        // The detector reads S3 past the cache.
+        ...(checkIsS3Url(detectionUrl)
+          ? []
+          : [{ url: detectionUrl, as: "fetch" as const }]),
       ];
+    }
   }
 }
 
@@ -87,18 +94,13 @@ async function fetchToCache(url: string, signal: AbortSignal): Promise<void> {
 }
 
 function prefetch(request: ImageRequest, signal: AbortSignal): Promise<void> {
-  switch (request.as) {
-    case "image":
-      return loadImage(request.url, { priority: "low", signal });
-    case "cors-image":
-      return loadImage(request.url, {
+  return request.as === "fetch"
+    ? fetchToCache(request.url, signal)
+    : loadImage(request.url, {
         priority: "low",
-        crossOrigin: true,
+        crossOrigin: request.as === "cors-image",
         signal,
       });
-    case "fetch":
-      return fetchToCache(request.url, signal);
-  }
 }
 
 /**
@@ -173,27 +175,12 @@ class PrefetchQueue {
 }
 
 /**
- * Screenshots weigh megabytes: fetch them ahead only on a fast connection the
- * user has not asked to spare.
- */
-function checkIsPrefetchWorthwhile(): boolean {
-  const connection = navigator.connection;
-  if (!connection) {
-    return true;
-  }
-  return (
-    !connection.saveData &&
-    (connection.effectiveType === undefined ||
-      connection.effectiveType === "4g")
-  );
-}
-
-/**
  * Fetches the images of the diffs the reviewer will open next, so moving to
  * one paints it from the browser cache.
  */
 export function BuildImagePrefetcher() {
-  const [worthwhile] = useState(checkIsPrefetchWorthwhile);
+  // Screenshots weigh megabytes.
+  const [worthwhile] = useState(() => checkIsConnectionFastEnough("4g"));
   return worthwhile ? <Prefetcher /> : null;
 }
 
@@ -202,7 +189,7 @@ function Prefetcher() {
     useBuildDiffState();
   const { searchMode } = useSearchModeState();
   const reviewStatuses = useBuildReviewState()?.diffStatuses;
-  const diffId = useBuildParams()?.diffId ?? null;
+  const hasDiffParam = Boolean(useBuildParams()?.diffId);
   const [queue] = useState(() => new PrefetchQueue());
 
   useEffect(() => {
@@ -214,21 +201,23 @@ function Prefetcher() {
   // waits for an idle moment. Runs before the plan is handed over, so a new
   // plan never starts while the diff it follows is loading. An `Image` of a URL
   // a rendered `<img>` is already loading shares its request.
-  const waitingForActiveDiff = Boolean(diffId) && !activeDiff;
+  const waitingForActiveDiff = hasDiffParam && !activeDiff;
   useEffect(() => {
     queue.pause();
     if (waitingForActiveDiff) {
       return undefined;
     }
-    const activeImages = activeDiff ? getDiffImages(activeDiff) : [];
-    queue.skip(activeImages.flatMap(getImageRequests));
+    const activeRequests = activeDiff
+      ? getDiffImages(activeDiff).flatMap(getImageRequests)
+      : [];
+    queue.skip(activeRequests);
     const controller = new AbortController();
     let idleHandle: number | undefined;
     void Promise.all(
-      activeImages
-        .filter((image) => image.type === "screenshot")
-        .map((image) =>
-          loadImage(getOriginalImageUrl(image.url), {
+      activeRequests
+        .filter((request) => request.as === "image")
+        .map((request) =>
+          loadImage(request.url, {
             priority: "auto",
             signal: controller.signal,
           }),
@@ -247,15 +236,16 @@ function Prefetcher() {
   }, [queue, activeDiff, waitingForActiveDiff]);
 
   const requests = useMemo(() => {
-    const diffsToPrefetch = getDiffsToPrefetch(diffs, {
+    return getDiffsToPrefetch(diffs, {
       activeDiff,
       reviewStatuses: reviewStatuses ?? {},
       isSubsetBuild,
       // Search lists every diff of a stack on its own.
       checkIsStackCollapsed: (group) => !searchMode && isStackCollapsed(group),
       limit: DIFF_LIMIT,
-    });
-    return getImagesToPrefetch(diffsToPrefetch).flatMap(getImageRequests);
+    })
+      .flatMap(getDiffImages)
+      .flatMap(getImageRequests);
   }, [
     diffs,
     activeDiff,
