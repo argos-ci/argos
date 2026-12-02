@@ -20,10 +20,10 @@ const DIFF_LIMIT = 20;
 const MAX_IN_FLIGHT = 3;
 
 /**
- * A request made the way the detail view makes it. The file CDN answers with
- * `Vary: Accept`, and the browser caches no-cors and CORS loads apart, so only
- * a request of the same kind finds the prefetched copy: an `image` is an
- * `<img>`, a `cors-image` a CSS mask, a `fetch` the detector's worker.
+ * A request made the way the detail view makes it, so it lands in the cache
+ * entry the view looks up: the file CDN answers with `Vary: Accept`, which an
+ * `<img>` (`image`), a CSS mask (`cors-image`) and the detector's `fetch` each
+ * set differently, and a CSS mask is a CORS request where an `<img>` is not.
  */
 type ImageRequest = { url: string; as: "image" | "cors-image" | "fetch" };
 
