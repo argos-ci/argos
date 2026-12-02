@@ -24,10 +24,13 @@ import { assertAuthCanWriteBuild } from "../auth/build";
 import { assertAuthPrHeadCommit } from "../auth/pr-head-commit";
 import { assertAuthAttributes, resolveAuthProject } from "../auth/project";
 import { BuildSchema, serializeBuild } from "../schema/primitives/build";
-import { GitBranchSchema, GitPRNumberSchema } from "../schema/primitives/git";
+import {
+  GitBranchSchema,
+  GitCommitShaSchema,
+  GitPRNumberSchema,
+} from "../schema/primitives/git";
 import { TokenProjectPath } from "../schema/primitives/project";
 import {
-  Sha1HashSchema,
   Sha256HashSchema,
   UniqueSha256HashArraySchema,
 } from "../schema/primitives/sha";
@@ -81,7 +84,7 @@ const withinScreenshotLimit = (items: unknown[]) =>
 
 const CommonRequestBodySchema = z.object({
   project: TokenProjectPath,
-  commit: Sha1HashSchema.meta({
+  commit: GitCommitShaSchema.meta({
     description: "The commit the build is running on",
   }),
   branch: GitBranchSchema.meta({
@@ -106,12 +109,12 @@ const CommonRequestBodySchema = z.object({
   prNumber: GitPRNumberSchema.nullish().meta({
     description: "The pull request number",
   }),
-  prHeadCommit: Sha1HashSchema.nullish().meta({
+  prHeadCommit: GitCommitShaSchema.nullish().meta({
     description: "The head commit of the pull request",
   }),
   commitDetails: z
     .object({
-      sha: Sha1HashSchema.meta({
+      sha: GitCommitShaSchema.meta({
         description:
           "The commit described: `prHeadCommit` when it is set, `commit` otherwise",
       }),
@@ -132,14 +135,14 @@ const CommonRequestBodySchema = z.object({
         "The title and author of the commit, shown in build notifications",
     }),
   // To avoid breaking change, we keep referenceCommit instead of baseCommit
-  referenceCommit: Sha1HashSchema.nullish().meta({
+  referenceCommit: GitCommitShaSchema.nullish().meta({
     description: "The commit to use as a reference for the build",
   }),
   // To avoid breaking change, we keep referenceBranch instead of baseBranch
   referenceBranch: z.string().nullish().meta({
     description: "The branch to use as a reference for the build",
   }),
-  parentCommits: z.array(Sha1HashSchema).nullish().meta({
+  parentCommits: z.array(GitCommitShaSchema).nullish().meta({
     description: "The parent commits of the build",
   }),
   mode: z.enum(["ci", "monitoring"]).nullish().meta({

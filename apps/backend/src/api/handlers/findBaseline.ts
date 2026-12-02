@@ -5,8 +5,8 @@ import { getEligibleBaselineBuildFromCommits } from "@/build/strategy/strategies
 
 import { resolveAuthProject } from "../auth/project";
 import { BuildSchema, serializeBuild } from "../schema/primitives/build";
+import { GitCommitShaSchema } from "../schema/primitives/git";
 import { TokenProjectPath } from "../schema/primitives/project";
-import { Sha1HashSchema } from "../schema/primitives/sha";
 import {
   forbidden,
   invalidParameters,
@@ -18,7 +18,7 @@ import { CreateAPIHandler } from "../util";
 
 const RequestBodySchema = z.object({
   project: TokenProjectPath,
-  commits: z.array(Sha1HashSchema).min(1).meta({
+  commits: z.array(GitCommitShaSchema).min(1).meta({
     description:
       "The commits to look for an eligible baseline, ordered from the closest to the furthest ancestor. The first commit with an eligible baseline wins.",
   }),

@@ -1,6 +1,6 @@
 import type { RelationMappings } from "objection";
 
-import { SHA1_REGEX } from "@/util/validation";
+import { GIT_COMMIT_SHA_REGEX } from "@/util/validation";
 
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
@@ -19,7 +19,7 @@ export class ScreenshotBucket extends Model {
         required: ["name", "commit", "branch", "complete", "valid"],
         properties: {
           name: { type: "string" },
-          commit: { type: "string", pattern: SHA1_REGEX.source },
+          commit: { type: "string", pattern: GIT_COMMIT_SHA_REGEX.source },
           branch: { type: "string" },
           projectId: { type: "string" },
           screenshotCount: {

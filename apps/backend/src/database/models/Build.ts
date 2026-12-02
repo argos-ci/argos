@@ -24,7 +24,7 @@ import z from "zod";
 
 import { AUTH_PROJECT_SOURCES, type AuthProjectSource } from "@/auth/payload";
 import config from "@/config";
-import { SHA1_REGEX } from "@/util/validation";
+import { GIT_COMMIT_SHA_REGEX } from "@/util/validation";
 
 import { Model } from "../util/model";
 import { jobModelSchema, JobStatus, timestampsSchema } from "../util/schemas";
@@ -97,7 +97,7 @@ export class Build extends Model {
           baseCommit: {
             anyOf: [
               { type: "null" },
-              { type: "string", pattern: SHA1_REGEX.source },
+              { type: "string", pattern: GIT_COMMIT_SHA_REGEX.source },
             ],
           },
           parentCommits: {
@@ -105,7 +105,7 @@ export class Build extends Model {
               { type: "null" },
               {
                 type: "array",
-                items: { type: "string", pattern: SHA1_REGEX.source },
+                items: { type: "string", pattern: GIT_COMMIT_SHA_REGEX.source },
               },
             ],
           },

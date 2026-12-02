@@ -3,7 +3,7 @@ import { ZodOpenApiOperationObject } from "zod-openapi";
 
 import { exchangeGitHubActionsTokenlessToken as exchangeGitHubActionsTokenlessTokenService } from "@/auth/github-actions-tokenless-exchange";
 
-import { Sha1HashSchema } from "../schema/primitives/sha";
+import { GitCommitShaSchema } from "../schema/primitives/git";
 import {
   forbidden,
   invalidParameters,
@@ -19,7 +19,7 @@ const GitHubActionsTokenlessExchangeRequestSchema = z.object({
   tokenlessToken: z.string().min(1).meta({
     description: "Argos tokenless GitHub Actions bearer token",
   }),
-  commit: Sha1HashSchema.meta({
+  commit: GitCommitShaSchema.meta({
     description: "Expected commit SHA",
   }),
   branch: z.string().min(1).meta({
