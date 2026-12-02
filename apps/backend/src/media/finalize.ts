@@ -9,11 +9,10 @@ import { deleteUnreferencedMediaObjects, headMediaObject } from "./object";
 import { probeMediaPoster } from "./poster";
 
 /**
- * How long finalizing a video waits for the CDN's poster frame. Enough for
- * ImageKit to extract one from a short recording, so the Markdown handed back
- * and the first pull request comment point straight at it. Past that, the
- * upload goes ahead without it: on 2026-10-29 ImageKit took more than a quarter
- * of an hour, and the poster endpoint covers that.
+ * How long finalizing a video waits for the CDN's poster frame, so the
+ * Markdown handed back and the first pull request comment point straight at
+ * it. Past that, the upload goes ahead without it, and the poster endpoint
+ * covers the gap.
  */
 const POSTER_WAIT_MS = 10_000;
 

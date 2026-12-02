@@ -77,7 +77,6 @@ export function text(statusCode: number, body: string, cacheControl: string) {
   };
 }
 
-/** A 5xx, so CloudFront fails over to ImageKit while it is an origin. */
 export function internalError(error: unknown) {
   console.error(error);
   return text(500, "Internal error", "no-store");

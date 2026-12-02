@@ -3912,8 +3912,7 @@ export async function createMediaScenario(input: {
       {
         mediaId: video.id,
         number: 1,
-        // Not in the test bucket, so the CDN answers its poster with a 404. Not
-        // a `dummy-*` PNG: the CDN draws a poster from any file ffmpeg reads.
+        // Not in the test bucket, so the CDN answers its poster with a 404.
         key: "missing-recording.mp4",
         mimeType: "video/mp4",
         sizeBytes: "8388608",
