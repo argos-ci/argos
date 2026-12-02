@@ -3801,15 +3801,14 @@ export async function createMediaScenario(input: {
       {
         mediaId: video.id,
         number: 1,
-        // No such object in the test bucket.
-        key: "missing-checkout-flow.mp4",
+        // Not in the test bucket, so the CDN answers its poster with a 404.
+        key: "missing-recording.mp4",
         mimeType: "video/mp4",
         sizeBytes: "8388608",
         expiresAt: "2027-04-20T09:30:00.000Z",
         uploadedAt: videoTs,
-        // Marked ready, though the CDN answers its poster with a 404: the share
-        // page has to cope with a poster that fails to load, as ImageKit's did
-        // on 2026-10-29.
+        // Marked ready all the same: the share page has to cope with a poster
+        // that fails to load, as ImageKit's did on 2026-10-29.
         posterReadyAt: videoTs,
         billedUnits: 25,
         createdAt: videoTs,
