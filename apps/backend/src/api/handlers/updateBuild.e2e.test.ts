@@ -3,7 +3,11 @@ import { test as base, beforeAll, describe, expect, vi } from "vitest";
 import z from "zod";
 
 import type { Build, Project, ScreenshotBucket } from "@/database/models";
-import { BuildShard, Screenshot } from "@/database/models";
+import {
+  BuildShard,
+  FLAT_RATE_MAX_CONSUMPTION_RATIO,
+  Screenshot,
+} from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { createTestHandlerApp } from "../test-util";
@@ -14,6 +18,8 @@ vi.mock("@/build", () => ({
 }));
 
 const app = createTestHandlerApp(updateBuild);
+
+const INCLUDED_SCREENSHOTS = 100;
 
 const test = base.extend<{
   project: Project;
@@ -30,7 +36,15 @@ const test = base.extend<{
         type: "screenshot" as const,
       })),
     );
-    const account = await factory.TeamAccount.create({ slug: "awesome-team" });
+    const plan = await factory.Plan.create({
+      name: "pro",
+      usageBased: false,
+      includedScreenshots: INCLUDED_SCREENSHOTS,
+    });
+    const account = await factory.TeamAccount.create({
+      slug: "awesome-team",
+      forcedPlanId: plan.id,
+    });
     const project = await factory.Project.create({
       accountId: account.id,
     });
@@ -182,6 +196,33 @@ describe("updateBuild", () => {
         .expect((res) => {
           expect(res.body.error).toBe("Build is already finalized");
         });
+    });
+  });
+
+  describe("when the account went past its plan after the build was created", () => {
+    test("rejects the screenshots", async ({
+      project,
+      build,
+      compareScreenshotBucket,
+    }) => {
+      // Usage counts a build once it is finalized: another build of the
+      // account, finished while this one was open, used up its plan.
+      await factory.ScreenshotBucket.create({
+        projectId: project.id,
+        complete: true,
+        screenshotCount:
+          Math.round(INCLUDED_SCREENSHOTS * FLAT_RATE_MAX_CONSUMPTION_RATIO) +
+          1,
+      });
+
+      await put(build.id, { screenshots: [screenshot("a", "a")] })
+        .expect(402)
+        .expect((res) => {
+          expect(res.body.error).toBe(
+            "Build rejected: you have reached the maximum screenshot capacity included in your Pro Plan. Upgrade your plan.",
+          );
+        });
+      expect(await countScreenshots(compareScreenshotBucket.id)).toBe(0);
     });
   });
 

@@ -6,6 +6,7 @@ import { TransactionOrKnex } from "objection";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
+import { assertAccountHasCapacity } from "@/account/capacity";
 import { job as buildJob } from "@/build";
 import { finalizeBuild } from "@/build/finalizeBuild";
 import { raw, transaction } from "@/database";
@@ -156,6 +157,13 @@ export const updateBuild: CreateAPIHandler = ({ put }) => {
       }
       throw boom(409, "Build is already finalized");
     }
+
+    // Checked again on every request: usage counts a build once it is
+    // finalized, so others may have used up the account since this one opened.
+    const { account } = await project.$fetchGraph("account", {
+      skipFetched: true,
+    });
+    await assertAccountHasCapacity(account, "Build");
 
     const ctx = {
       project,

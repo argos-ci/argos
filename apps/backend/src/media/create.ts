@@ -1,20 +1,13 @@
 import type { MediaState, MediaVisibility } from "@argos/schemas/media";
-import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
+import { assertAccountHasCapacity } from "@/account/capacity";
 import config from "@/config";
 import { isUniqueViolationError } from "@/database/error";
 import { Account, Media, MediaVersion, Project } from "@/database/models";
 import { generateRandomString } from "@/database/services/crypto";
-import {
-  checkHasSpendLimit,
-  checkIsBlockedBySpendLimit,
-  getSpendLimitRejectionMessage,
-} from "@/database/services/spend-limit";
-import { sendPlanLimitAlert } from "@/notification/plan-limit";
 import { signChecksumPost } from "@/storage/checksum-post";
 import { getS3Client } from "@/storage/s3";
-import { endTrialToUnlockUsage } from "@/stripe";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
 
@@ -102,7 +95,7 @@ export async function createMedia(
 ): Promise<CreateMediaResult> {
   const { account } = params;
 
-  await assertAccountCanUpload(account);
+  await assertAccountHasCapacity(account, "Upload");
 
   const limits = await getMediaLimits(account);
 
@@ -334,65 +327,6 @@ async function upsertMediaVersion(
       return { media, version };
     },
   );
-}
-
-/**
- * Reject the upload when the account has no capacity left, reusing the checks
- * that gate build creation so media and screenshots run out together — they draw
- * on the same pool.
- */
-async function assertAccountCanUpload(account: Account): Promise<void> {
-  const manager = account.$getSubscriptionManager();
-  const [plan, outOfCapacityReason, isBlockedBySpendLimit] = await Promise.all([
-    manager.getPlan(),
-    manager.checkIsOutOfCapacity(),
-    checkIsBlockedBySpendLimit(account),
-  ]);
-
-  // Same gate as build creation: a team that has never subscribed (or has
-  // churned) has no plan at all, and team features are not free. Someone who
-  // wants the free tier uses their personal account, which is what Hobby is.
-  if (account.type === "team" && !plan) {
-    throw boom(
-      402,
-      "Upload rejected: subscribe to a Pro plan to use Team features.",
-    );
-  }
-
-  void sendPlanLimitAlert(account);
-
-  switch (outOfCapacityReason) {
-    case null:
-      break;
-    case "trialing": {
-      const trialEnded = await endTrialToUnlockUsage(account);
-      if (trialEnded) {
-        break;
-      }
-      throw boom(
-        402,
-        `Upload rejected: you have reached the maximum screenshot capacity of your ${plan ? `${plan.displayName} Plan` : "Plan"} trial. Please upgrade your Plan.`,
-      );
-    }
-    case "flat-rate":
-      throw boom(
-        402,
-        `Upload rejected: you have reached the maximum screenshot capacity included in your ${plan ? `${plan.displayName} Plan` : "Plan"}. Please upgrade your Plan.`,
-      );
-    default:
-      assertNever(outOfCapacityReason);
-  }
-
-  if (isBlockedBySpendLimit) {
-    invariant(
-      checkHasSpendLimit(account),
-      "An account blocked by its spend limit without a spend limit",
-    );
-    throw boom(
-      402,
-      await getSpendLimitRejectionMessage({ action: "Upload", account }),
-    );
-  }
 }
 
 function assertWithinFileSizeLimit(args: {
