@@ -78,6 +78,10 @@ const screenshot = (name: string, keyChar: string) => ({
   contentType: "image/png",
 });
 
+/** `count` screenshots of the same file. */
+const manyScreenshots = (count: number) =>
+  Array.from({ length: count }, (_, i) => screenshot(`s${i}`, "a"));
+
 const put = (buildId: string, body: unknown) =>
   request(app)
     .put(`/builds/${buildId}`)
@@ -219,9 +223,7 @@ describe("updateBuild", () => {
       });
 
       await put(earlierBuild.id, {
-        screenshots: Array.from({ length: INCLUDED_SCREENSHOTS * 2 }, (_, i) =>
-          screenshot(`s${i}`, "a"),
-        ),
+        screenshots: manyScreenshots(INCLUDED_SCREENSHOTS * 2),
       }).expect(200);
 
       await put(build.id, { screenshots: [screenshot("a", "a")] })
@@ -243,6 +245,43 @@ describe("updateBuild", () => {
       expect(notifications.map((notification) => notification.type)).toEqual([
         "aborted",
       ]);
+    });
+  });
+
+  describe("when builds that never finish hold screenshots", () => {
+    const openOtherBuild = async (projectId: string) => {
+      const bucket = await factory.ScreenshotBucket.create({
+        projectId,
+        complete: false,
+      });
+      return factory.Build.create({
+        name: "default",
+        projectId,
+        compareScreenshotBucketId: bucket.id,
+        jobStatus: "pending",
+      });
+    };
+
+    test("counts them in the plan", async ({ project, build }) => {
+      const other = await openOtherBuild(project.id);
+      // The first of two shards: the build waits for the second forever.
+      await put(other.id, {
+        parallel: true,
+        parallelTotal: 2,
+        parallelIndex: 1,
+        screenshots: manyScreenshots(INCLUDED_SCREENSHOTS * 2),
+      }).expect(200);
+
+      await put(build.id, { screenshots: [screenshot("a", "a")] }).expect(402);
+    });
+
+    test("counts a finished build once", async ({ project, build }) => {
+      const other = await openOtherBuild(project.id);
+      await put(other.id, {
+        screenshots: manyScreenshots(INCLUDED_SCREENSHOTS * 0.6),
+      }).expect(200);
+
+      await put(build.id, { screenshots: [screenshot("a", "a")] }).expect(200);
     });
   });
 

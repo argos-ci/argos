@@ -31,6 +31,9 @@ export class ScreenshotBucket extends Model {
           mode: { type: "string", enum: ["ci", "monitoring"] },
           complete: { type: "boolean" },
           completedAt: { type: ["string", "null"] },
+          uploadedScreenshotCount: { type: "integer", minimum: 0 },
+          uploadedStorybookScreenshotCount: { type: "integer", minimum: 0 },
+          lastUploadAt: { type: ["string", "null"] },
           valid: { type: "boolean" },
         },
       },
@@ -82,6 +85,16 @@ export class ScreenshotBucket extends Model {
    * before it was recorded: see `bucketBilledAt`.
    */
   completedAt!: string | null;
+
+  /**
+   * Screenshots stored so far, Storybook ones included, and when the last ones
+   * arrived. Billing reads `screenshotCount`, set when the build is finalized;
+   * the plan and spend limits also read these while the bucket is open, see
+   * `Account.$getOpenUploadCountSince`.
+   */
+  uploadedScreenshotCount!: number;
+  uploadedStorybookScreenshotCount!: number;
+  lastUploadAt!: string | null;
 
   /**
    * True if the bucket is valid.

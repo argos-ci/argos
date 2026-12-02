@@ -85,7 +85,8 @@ export async function getSpendLimitThreshold(input: {
 }
 
 /**
- * Check if the account is blocked because the spend limit has been reached.
+ * Check if the account is blocked because the spend limit has been reached,
+ * counting what its open builds hold like the capacity check does.
  */
 export async function checkIsBlockedBySpendLimit(
   account: Account,
@@ -99,8 +100,8 @@ export async function checkIsBlockedBySpendLimit(
     return false;
   }
 
-  const currentCost = await manager.getAdditionalScreenshotCost();
-  return currentCost > account.meteredSpendLimitByPeriod;
+  const projectedCost = await manager.getProjectedAdditionalScreenshotCost();
+  return projectedCost > account.meteredSpendLimitByPeriod;
 }
 
 type AccountWithSpendLimit = Account & { meteredSpendLimitByPeriod: number };
