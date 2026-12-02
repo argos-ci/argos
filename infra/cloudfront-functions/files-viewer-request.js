@@ -124,6 +124,8 @@ function classify(transformations, path, isPoster) {
   if (isPoster) {
     var f = transformations.f;
     if (
+      // ffmpeg takes a frame from an image too, which ImageKit refused.
+      !isVideo(path.slice(0, path.length - POSTER_SUFFIX.length)) ||
       transformations.orig !== undefined ||
       (f !== undefined && f !== "jpg")
     ) {

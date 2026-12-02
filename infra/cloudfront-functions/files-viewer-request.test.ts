@@ -176,6 +176,8 @@ describe("planRequest", () => {
     "/media/1/abc.mp4?tr=w-100",
     // A poster in another format.
     "/abc.mp4/ik-thumbnail.jpg?tr=f-png",
+    // A poster of an image (the e2e seeds use one as a video).
+    "/test/dummy-375x1024.png/ik-thumbnail.jpg?tr=so-1",
   ])("refuses %s", (url) => {
     expect(plan(url)).toEqual({ status: 400 });
   });
