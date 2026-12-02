@@ -49,7 +49,6 @@ export async function handleGitHubEvents(
         case "purchased": {
           const [plan, account] = await Promise.all([
             getGithubPlan(payload),
-            // @ts-expect-error problem with Octokit types
             getOrCreateAccountFromEvent(payload),
           ]);
 
