@@ -657,47 +657,55 @@ export const typeDefs = gql`
     teamsCount: Int!
     """
     The part of \`revenue\` invoiced in a currency other than euros, converted
-    at the page's fixed rate.
-
-    Stripe states each invoice in the currency it was raised in; dollars are
-    brought into euros at a fixed rate rather than the day's, and this says how
-    much of the figure rests on that conversion.
+    at the rate Stripe settled it at: the invoice's own payments, or the
+    nearest ones in its currency for an invoice paid out of band or not yet.
     """
     foreignRevenue: Float!
+    """
+    The part of \`foreignRevenue\` converted at the fixed rate instead
+    (\`StaffRevenue.fixedEurPerUsd\`), no payment Stripe settled telling one.
+    """
+    fixedRateRevenue: Float!
   }
 
   """
   What Argos invoiced over one calendar month.
 
-  Read from the Stripe invoices themselves rather than recomputed from usage, so
-  the amounts carry what Stripe actually charged (negotiated prices, coupons,
-  credit notes) instead of a second pricing engine of ours that would have to
-  agree with the first. Amounts exclude tax, are net of credit notes, and are
-  stated in euros, dollars converted at a fixed rate.
+  Read from the Stripe invoices themselves, line by line, rather than
+  recomputed from usage, so the amounts carry what Stripe actually charged
+  (negotiated prices, coupons, credit notes) instead of a second pricing engine
+  of ours that would have to agree with the first. Amounts exclude tax, are net
+  of discounts and credit notes, and are stated in euros, converted at the rate
+  Stripe settled each invoice at.
   """
   type StaffRevenueMonth {
     "The first instant of the month, in UTC: what names it on screen."
     month: DateTime!
-    "The three splits below, added up."
+    "The four splits below, added up."
     revenue: Float!
     """
-    What teams billed by the month were invoiced that month. The teams behind
-    it are read one month at a time, by \`staffRevenueMonthTeams\`.
+    The monthly prices invoiced that month, plus the one-offs of teams not
+    billed by the year. The teams behind it are read one month at a time, by
+    \`staffRevenueMonthTeams\`.
     """
     monthlyPlans: StaffRevenueSplit!
     """
-    What the annual contracts contributed to the month: their invoices
+    What the annual contracts contributed to the month: their yearly plans
     amortized, day by day, over the stretch each one pays for: the monthly
     equivalent of the annual book. A renewal weighs on the twelve months it
-    covers, an upsell on the stretch it was sold for, and a month's figure
-    never moves once written.
+    covers, and an upsell on the whole contract year it was sold for.
     """
     yearlyPlans: StaffRevenueSplit!
+    """
+    What the annual contracts were invoiced that month for the usage their
+    year ran past its quota: the yearly metered prices, billed at the renewal.
+    """
+    annualOverage: StaffRevenueSplit!
     """
     What GitHub Marketplace brought in over the month: the subscriptions
     running then, at their plans' list prices, each earning the share of the
     month it was subscribed for. Billed by GitHub rather than invoiced by
-    Argos, and counted in \`revenue\` like the two above it. The figure states
+    Argos, and counted in \`revenue\` like the ones above it. The figure states
     what the month was worth, whoever raised the bill.
     """
     githubPlans: StaffRevenueSplit!
@@ -773,9 +781,12 @@ export const typeDefs = gql`
     currency: String!
     "True while it is raised but not yet cleared."
     awaitingPayment: Boolean!
-    "When it was raised."
+    "When it took effect."
     invoicedAt: DateTime!
-    "The stretch its money pays for, after the next bill clipped it."
+    """
+    The stretch its contract lines pay for: the contract year it was sold
+    for, for an upsell raised during it.
+    """
     coveredFrom: DateTime!
     coveredUntil: DateTime!
   }
@@ -804,15 +815,6 @@ export const typeDefs = gql`
     monthly rate is built from.
     """
     additionalPrice: StaffRevenuePrice!
-    """
-    That same overage averaged over the months of the term that have gone by,
-    in euros: what a month of the contract's usage has been worth.
-
-    A mean rather than the month's own: the quota is crossed once somewhere in
-    the year and every month after it bills, so a term two months in reads
-    high and one eleven months in reads low.
-    """
-    monthlyAdditionalCost: Float!
     "Where the count lands by the renewal, at the rate the term has run at."
     projectedScreenshotsCount: Int!
     "What that projected overage would come to, in euros."
@@ -821,7 +823,7 @@ export const typeDefs = gql`
 
   """
   One annual contract in force, and the invoices its rate is read from: the
-  latest annual bill plus whatever was sold on top of it since.
+  term's annual bill plus whatever was sold on top of it since.
 
   Listed so the yearly figure can be audited contract by contract, including
   the contracts that contributed nothing, which the total alone would hide.
@@ -839,7 +841,10 @@ export const typeDefs = gql`
     rather than hiding.
     """
     amount: Float
-    "What the contract contributes to the running month, in euros."
+    """
+    What the contract is worth per month, in euros: each invoice over the
+    calendar months it covers, so a year's term is its total over twelve.
+    """
     monthlyRevenue: Float!
     "The invoices the contract is worth, newest first."
     invoices: [StaffContractInvoice!]!
@@ -867,12 +872,14 @@ export const typeDefs = gql`
   figures, each carried to the end of the month rather than stopped at today.
   """
   type StaffRevenueProjection {
-    "The three below, added up."
+    "The four below, added up."
     revenue: Float!
     "Invoiced so far, plus the bills the cycles have not raised yet."
     monthlyPlans: Float!
     "A whole month of the contracts, not the share of it that has gone by."
     yearlyPlans: Float!
+    "The overage the renewals invoiced so far: nothing of it is projected."
+    annualOverage: Float!
     "A whole month of Marketplace, on the same basis."
     githubPlans: Float!
     """
@@ -891,6 +898,11 @@ export const typeDefs = gql`
     yearlyContracts: [StaffYearlyContract!]!
     "Where the running month is heading, beside what it has billed."
     projection: StaffRevenueProjection!
+    """
+    Euros per dollar where no rate Stripe settled can be read: the one fixed
+    rate the figures can rest on, named so the page can say so.
+    """
+    fixedEurPerUsd: Float!
   }
 
   type StaffTeamConnection implements Connection {

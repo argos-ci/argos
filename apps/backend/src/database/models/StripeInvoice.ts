@@ -5,6 +5,54 @@ import { timestampsSchema } from "../util/schemas";
 export const COUNTED_INVOICE_STATUSES = ["paid", "open"];
 
 /**
+ * One line of a mirrored invoice, as the revenue page reads it.
+ *
+ * Amounts are in the currency's minor unit, excluding tax and net of the
+ * discounts Stripe allocated to the line, before any credit note.
+ */
+export type StripeInvoiceLine = {
+  amount: number;
+  /** The stretch the line covers, as Stripe states it. */
+  periodStart: string;
+  periodEnd: string;
+  /**
+   * How often its price bills (`month`, `year`…), or null for a one-off.
+   */
+  interval: string | null;
+  /** Whether a recurring price bills a set quantity (`licensed`) or what was used (`metered`). */
+  usageType: string | null;
+  /**
+   * True on the line of a tier's flat amount: a fixed fee for the period,
+   * whatever was used, even on a `metered` price.
+   */
+  flatFee: boolean;
+  /** True on a line that prorates a subscription change. */
+  proration: boolean;
+};
+
+const stripeInvoiceLineSchema = {
+  type: "object",
+  required: [
+    "amount",
+    "periodStart",
+    "periodEnd",
+    "interval",
+    "usageType",
+    "flatFee",
+    "proration",
+  ],
+  properties: {
+    amount: { type: "number" },
+    periodStart: { type: "string" },
+    periodEnd: { type: "string" },
+    interval: { type: ["string", "null"] },
+    usageType: { type: ["string", "null"] },
+    flatFee: { type: "boolean" },
+    proration: { type: "boolean" },
+  },
+};
+
+/**
  * Mirror of a Stripe invoice — the fields the revenue page reads.
  *
  * Kept in sync by the Stripe webhooks plus a reconciliation sweep
@@ -13,6 +61,12 @@ export const COUNTED_INVOICE_STATUSES = ["paid", "open"];
  */
 export class StripeInvoice extends Model {
   static override tableName = "stripe_invoices";
+
+  // Listed because the schema's `allOf` hides it from Objection, which would
+  // otherwise hand Postgres an array where it expects JSON.
+  static override get jsonAttributes() {
+    return ["lines"];
+  }
 
   static override jsonSchema = {
     allOf: [
@@ -46,6 +100,14 @@ export class StripeInvoice extends Model {
           number: { type: ["string", "null"] },
           hostedInvoiceUrl: { type: ["string", "null"] },
           invoicePdfUrl: { type: ["string", "null"] },
+          lines: {
+            anyOf: [
+              { type: "array", items: stripeInvoiceLineSchema },
+              { type: "null" },
+            ],
+          },
+          finalizedAt: { type: ["string", "null"] },
+          eurRate: { type: ["number", "null"] },
         },
       },
     ],
@@ -88,4 +150,20 @@ export class StripeInvoice extends Model {
   /** Stripe's hosted copy, where the invoice can be read and paid. */
   hostedInvoiceUrl!: string | null;
   invoicePdfUrl!: string | null;
+  /**
+   * Every line of the invoice. Null on a row mirrored before lines were, until
+   * a deep sweep re-reads it.
+   */
+  lines!: StripeInvoiceLine[] | null;
+  /**
+   * When the invoice took effect: Stripe's `effective_at`, else when it was
+   * finalized. What files a bill into a month. Null like `lines`.
+   */
+  finalizedAt!: string | null;
+  /**
+   * Euros per unit of `currency`, as Stripe settled the invoice's payments.
+   * Null on a euro invoice, and on one not paid through Stripe (out of band,
+   * or not paid yet).
+   */
+  eurRate!: number | null;
 }

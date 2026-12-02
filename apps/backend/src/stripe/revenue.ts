@@ -3,7 +3,6 @@ import { invariant } from "@argos/util/invariant";
 import { knex } from "@/database";
 import {
   Account,
-  COUNTED_INVOICE_STATUSES,
   StripeInvoice,
   StripeInvoiceSync,
   Subscription,
@@ -14,19 +13,30 @@ import {
 } from "@/database/services/period-usage";
 import { startOfUTCMonth } from "@/util/utc-month";
 
+import {
+  getCoveredMonths,
+  readRevenueEntries,
+  type RevenueEntry,
+  type RevenueInvoice,
+} from "./revenue-lines";
+
 /** What the teams on one billing interval contributed to a month. */
 type StaffRevenueSplit = {
   revenue: number;
   teamsCount: number;
   /**
    * The part of `revenue` invoiced in a currency other than euros, converted
-   * at the page's fixed rate.
+   * at the rate Stripe settled it at.
    *
-   * Stripe states each invoice in the currency it was raised in; dollars are
-   * brought into euros at `EUR_PER_USD`, which is fixed rather than the day's
-   * rate — so this says how much of the figure rests on that conversion.
+   * Stripe states each invoice in the currency it was raised in, so this says
+   * how much of the figure rests on a conversion.
    */
   foreignRevenue: number;
+  /**
+   * The part of `foreignRevenue` converted at `EUR_PER_USD` instead, because
+   * no payment Stripe settled tells the rate.
+   */
+  fixedRateRevenue: number;
 };
 
 /** One invoice behind a team's month line. */
@@ -99,7 +109,7 @@ type StaffRevenueMonthTeam = {
 type StaffRevenueMonth = {
   /** The first instant of the month, in UTC — what names it on screen. */
   month: Date;
-  /** The two splits below, added up. */
+  /** The splits below, added up. */
   revenue: number;
   /** What teams billed by the month were invoiced that month. */
   monthlyPlans: StaffRevenueSplit;
@@ -108,6 +118,11 @@ type StaffRevenueMonth = {
    * amortized, day by day, over the stretch each one pays for.
    */
   yearlyPlans: StaffRevenueSplit;
+  /**
+   * What the annual contracts were invoiced that month for the usage their
+   * year ran past its quota, billed at the renewal.
+   */
+  annualOverage: StaffRevenueSplit;
   /**
    * What GitHub Marketplace brought in over the month — beside the two above
    * rather than inside them, since GitHub bills it and Argos never sees it.
@@ -122,14 +137,22 @@ export const MAX_MONTHS = 24;
 const REPORTING_CURRENCY = "eur";
 
 /**
- * Euros per dollar.
+ * Euros per dollar, where no rate Stripe settled can be read.
  *
- * Fixed rather than fetched: the business is run in euros and this page steers
- * it, so the figures should move with the book, not with the market — and an
- * approximate total in the right currency beats an exact one in the wrong one.
+ * The revenue page converts each invoice at the rate Stripe settled its
+ * payments at, or at the nearest one it settled when the invoice was paid
+ * out of band or not yet; this is the last resort, and the page names what
+ * it converted at it. The other staff pages convert at it throughout.
  * ECB said 0.855 on 2026-08-21; update it when the market drifts too far.
  */
 const EUR_PER_USD = 0.855;
+
+/**
+ * The statuses an invoice counts as revenue under: raised, whether it was
+ * paid, is still due, or was written off. Revenue is what was sold; a bill
+ * that never cleared is a collection question.
+ */
+const REVENUE_INVOICE_STATUSES = ["paid", "open", "uncollectible"];
 
 /** A Marketplace subscription, and the stretch it was billed over. */
 type MarketplaceSubscription = {
@@ -198,6 +221,7 @@ function getMarketplaceMonthRevenue(
   subscriptions: MarketplaceSubscription[],
   month: { start: number; end: number },
   elapsed: { start: number; end: number },
+  rates: EurRates,
 ): StaffRevenueSplit {
   const split = createSplit();
   const byAccount = new Map<string, number>();
@@ -239,7 +263,7 @@ function getMarketplaceMonthRevenue(
   }
 
   for (const amount of byAccount.values()) {
-    addToSplit(split, { amount, currency: "usd" });
+    addToSplit(split, rates.convert({ amount, currency: "usd" }, elapsed.end));
   }
   split.teamsCount = byAccount.size;
   return split;
@@ -595,10 +619,12 @@ export function getInvoiceTotalExcludingTax(
 }
 
 /**
- * An invoice's contribution in euros: dollars at the fixed rate, euros as they
- * are. Stripe raises them in one or the other and never anything else; a third
- * currency would land at parity and in the foreign share, where the caveat on
- * screen would at least point at it.
+ * An invoice's contribution in euros at the fixed rate: dollars at
+ * `EUR_PER_USD`, euros as they are. Stripe raises them in one or the other and
+ * never anything else; a third currency would land at parity.
+ *
+ * What the other staff pages convert at. The revenue page reads the rates
+ * Stripe settled at instead, through `getEurRates`.
  */
 export function toEuros(revenue: InvoiceRevenue): number {
   return revenue.currency === "usd"
@@ -606,16 +632,91 @@ export function toEuros(revenue: InvoiceRevenue): number {
     : revenue.amount;
 }
 
-function createSplit(): StaffRevenueSplit {
-  return { revenue: 0, teamsCount: 0, foreignRevenue: 0 };
+/** An amount brought into euros, with how it got there. */
+type Converted = {
+  euros: number;
+  /** True when it was raised in another currency. */
+  foreign: boolean;
+  /** True when no settled rate could be read, and `EUR_PER_USD` was used. */
+  fixed: boolean;
+};
+
+/** The rates Stripe settled payments at, and how to convert with them. */
+type EurRates = {
+  /**
+   * An amount in euros: at `ownRate` when its invoice was settled through
+   * Stripe, else at the settled rate nearest to `at` in its currency, else at
+   * the fixed rate.
+   */
+  convert: (
+    revenue: InvoiceRevenue,
+    at: number,
+    ownRate?: number | null,
+  ) => Converted;
+};
+
+/**
+ * Every rate Stripe settled an invoice's payments into euros at.
+ *
+ * Read over the whole mirror rather than the window a page reads: the nearest
+ * rate to an invoice paid out of band can sit on either side of it, and the
+ * month breakdown has to convert exactly as the month's figure did.
+ */
+async function getEurRates(): Promise<EurRates> {
+  const rows = (await StripeInvoice.query()
+    .select("currency", "eurRate", "finalizedAt")
+    .whereNotNull("eurRate")
+    .whereNotNull("finalizedAt")) as unknown as {
+    currency: string;
+    eurRate: number;
+    finalizedAt: string;
+  }[];
+  const byCurrency = Map.groupBy(
+    rows.map((row) => ({
+      currency: row.currency,
+      rate: row.eurRate,
+      at: new Date(row.finalizedAt).getTime(),
+    })),
+    (row) => row.currency,
+  );
+
+  const getNearestRate = (currency: string, at: number): number | null => {
+    let nearest: { rate: number; distance: number } | null = null;
+    for (const settled of byCurrency.get(currency) ?? []) {
+      const distance = Math.abs(settled.at - at);
+      if (!nearest || distance < nearest.distance) {
+        nearest = { rate: settled.rate, distance };
+      }
+    }
+    return nearest?.rate ?? null;
+  };
+
+  return {
+    convert: (revenue, at, ownRate) => {
+      if (revenue.currency === REPORTING_CURRENCY) {
+        return { euros: revenue.amount, foreign: false, fixed: false };
+      }
+      const rate = ownRate ?? getNearestRate(revenue.currency, at);
+      if (rate !== null) {
+        return { euros: revenue.amount * rate, foreign: true, fixed: false };
+      }
+      return { euros: toEuros(revenue), foreign: true, fixed: true };
+    },
+  };
 }
 
-/** Add one invoice to a split, in euros, tracking what was converted. */
-function addToSplit(split: StaffRevenueSplit, revenue: InvoiceRevenue): void {
-  const amount = toEuros(revenue);
-  split.revenue += amount;
-  if (revenue.currency !== REPORTING_CURRENCY) {
-    split.foreignRevenue += amount;
+function createSplit(): StaffRevenueSplit {
+  return { revenue: 0, teamsCount: 0, foreignRevenue: 0, fixedRateRevenue: 0 };
+}
+
+/** Add an amount to a split, in euros, tracking what was converted. */
+function addToSplit(split: StaffRevenueSplit, converted: Converted): void {
+  split.revenue += converted.euros;
+  if (converted.foreign) {
+    split.foreignRevenue += converted.euros;
+  }
+  if (converted.fixed) {
+    split.fixedRateRevenue += converted.euros;
   }
 }
 
@@ -624,9 +725,12 @@ type StaffContractInvoice = {
   /** Net of tax and credit notes, in the currency it was raised in. */
   amount: number;
   currency: string;
-  /** When it was raised. */
+  /** When it took effect. */
   invoicedAt: Date;
-  /** The stretch its money pays for, after the next bill clipped it. */
+  /**
+   * The stretch its money pays for: the contract year it was sold for, for
+   * an upsell raised during it.
+   */
   coveredFrom: Date;
   coveredUntil: Date;
   /** True while it is raised but not yet cleared. */
@@ -657,17 +761,6 @@ type StaffContractUsage = {
    * monthly rate is built from.
    */
   additionalPrice: StaffRevenuePrice;
-  /**
-   * That same overage averaged over the months of the term that have gone by,
-   * in euros — what a month of the contract's usage has been worth, beside the
-   * month of the contract itself that the table reports.
-   *
-   * A mean rather than the month's own: the quota is crossed once somewhere in
-   * the year and every month after it bills, so a term two months in reads
-   * high and one eleven months in reads low. It is the figure that says what
-   * the usage adds to a month, not what this month happened to add.
-   */
-  monthlyAdditionalCost: number;
   /** Where the count lands by the renewal, at the rate the term has run at. */
   projectedScreenshotsCount: number;
   /** What that projected overage would come to, in euros. */
@@ -688,7 +781,10 @@ type StaffYearlyContract = {
    * seeing rather than hiding.
    */
   amount: number | null;
-  /** What the contract contributes to the running month, in euros. */
+  /**
+   * What the contract is worth per month, in euros: each invoice over the
+   * calendar months it covers, so a year's term is its total over twelve.
+   */
   monthlyRevenue: number;
   /** The invoices it is worth, newest first. */
   invoices: StaffContractInvoice[];
@@ -806,25 +902,6 @@ export function classifyInvoice(
   return { kind: "monthly" };
 }
 
-/**
- * The customers holding a bill that covers a term.
- *
- * What makes a period-less sales invoice read as a renewal of theirs rather
- * than as a one-off raised by hand.
- */
-function getCustomersWithTerms(
-  invoices: (ClassifiableInvoice & { stripeCustomerId: string })[],
-): Set<string> {
-  const customers = new Set<string>();
-  for (const invoice of invoices) {
-    const period = getStatedPeriod(invoice);
-    if (period && period.end - period.start >= ANNUAL_PERIOD_MS) {
-      customers.add(invoice.stripeCustomerId);
-    }
-  }
-  return customers;
-}
-
 /** The same stretch, starting when the invoice was raised. */
 function shiftForward(
   period: { start: number; end: number },
@@ -840,56 +917,6 @@ function yearFrom(issued: number): { start: number; end: number } {
   return { start: issued, end: end.getTime() };
 }
 
-/** A contract invoice, with what reading it resolved. */
-type ContractRead = {
-  row: StripeInvoice;
-  revenue: InvoiceRevenue;
-  coverage: { start: number; end: number };
-  /**
-   * The stretch the invoice was raised for, before the next bill clipped it.
-   *
-   * What the money is spread at: an invoice pays for its own term at its own
-   * rate, so a term cut short delivers less rather than the same amount faster.
-   */
-  termMs: number;
-  /** A full term supersedes the one before it; a shorter one adds to it. */
-  isFullTerm: boolean;
-};
-
-/**
- * Clip each customer's full-term contracts at the next one's start.
- *
- * A renewal takes over from the term before it, and a contract re-billed
- * mid-term replaces what it re-bills — so their stretches must not overlap, or
- * the months they share would count both. Shorter contract invoices are
- * upsells sold on top of a term and are left alone: they are meant to add.
- */
-function clipContractTerms(reads: ContractRead[]): ContractRead[] {
-  const byCustomer = Map.groupBy(reads, (read) => read.row.stripeCustomerId);
-  const clipped: ContractRead[] = [];
-
-  for (const customerReads of byCustomer.values()) {
-    const terms = customerReads
-      .filter((read) => read.isFullTerm)
-      .sort((a, b) => a.coverage.start - b.coverage.start);
-    for (const [index, term] of terms.entries()) {
-      const next = terms[index + 1];
-      const end = next
-        ? Math.min(term.coverage.end, next.coverage.start)
-        : term.coverage.end;
-      if (end > term.coverage.start) {
-        clipped.push({
-          ...term,
-          coverage: { start: term.coverage.start, end },
-        });
-      }
-    }
-    clipped.push(...customerReads.filter((read) => !read.isFullTerm));
-  }
-
-  return clipped;
-}
-
 /**
  * What the running month is on course to come to, once everything it has not
  * billed yet is counted.
@@ -901,12 +928,14 @@ function clipContractTerms(reads: ContractRead[]): ContractRead[] {
  * today.
  */
 type StaffRevenueProjection = {
-  /** The three below, added up. */
+  /** The four below, added up. */
   revenue: number;
   /** Invoiced so far, plus the bills the cycles have not raised yet. */
   monthlyPlans: number;
   /** A whole month of the contracts, not the share of it that has gone by. */
   yearlyPlans: number;
+  /** The overage invoiced at the renewals so far: nothing is projected. */
+  annualOverage: number;
   /** A whole month of Marketplace, on the same basis. */
   githubPlans: number;
   /**
@@ -925,6 +954,8 @@ export type StaffRevenue = {
   yearlyContracts: StaffYearlyContract[];
   /** Where the running month is heading, beside what it has billed. */
   projection: StaffRevenueProjection;
+  /** The fixed rate a conversion falls back to, which the page names. */
+  fixedEurPerUsd: number;
 };
 
 /**
@@ -982,6 +1013,7 @@ async function getEstimatedBills(options: {
   billedTeams: BilledTeam[];
   /** The month the estimates are reported in, which bounds when they fall. */
   runningMonth: { start: number; end: number };
+  rates: EurRates;
 }): Promise<StaffRevenueMonthTeam[]> {
   const pending = options.billedTeams.filter(
     // Monthly cycles alone: a yearly contract is not owed a bill every month,
@@ -1074,7 +1106,7 @@ async function getEstimatedBills(options: {
       stripeCustomerId: team.stripeCustomerId,
       amount: revenue.amount,
       currency: revenue.currency,
-      revenue: toEuros(revenue),
+      revenue: options.rates.convert(revenue, now.getTime()).euros,
       screenshotsCount: period.screenshotsCount,
       ...getPlanColumns(team),
       invoices: [],
@@ -1085,25 +1117,6 @@ async function getEstimatedBills(options: {
 
   return bills;
 }
-
-/**
- * A contract's usage as the table reports it, with what the month splits need
- * to spread the overage behind it.
- *
- * The raw amounts travel beside the euro ones the table reads: the splits
- * convert every figure themselves and count what the conversion touched, which
- * is what the foreign-share caveat on the cards is read off.
- */
-type ContractUsageRead = {
-  usage: StaffContractUsage;
-  /** The overage run up so far, in the currency Stripe priced it in. */
-  accrued: InvoiceRevenue;
-  /** A whole month of it, on the same terms — what the projection carries. */
-  monthlyAccrued: InvoiceRevenue;
-  /** The stretch it accrued over, which is what it is spread across. */
-  from: number;
-  until: number;
-};
 
 /**
  * What each annual contract's running term has consumed, keyed by the customer
@@ -1117,8 +1130,10 @@ type ContractUsageRead = {
  */
 async function getContractUsages(
   billedTeams: BilledTeam[],
-): Promise<Map<string, ContractUsageRead>> {
-  const usages = new Map<string, ContractUsageRead>();
+  rates: EurRates,
+): Promise<Map<string, StaffContractUsage>> {
+  const usages = new Map<string, StaffContractUsage>();
+  const now = Date.now();
   const yearlyTeams = billedTeams.filter((team) => team.interval === "year");
 
   if (yearlyTeams.length === 0) {
@@ -1181,33 +1196,21 @@ async function getContractUsages(
       projectedScreenshotsCount - included,
     );
     const currency = team.currency ?? REPORTING_CURRENCY;
-    const priceInEuros = (amount: number) => toEuros({ amount, currency });
-
-    // The term cut into twelve, so a month of it is the same twelfth the
-    // contract beside it is amortized into — not a calendar month, which a
-    // term running from the 13th never lines up with anyway.
-    const elapsedMonths = (elapsed * 12) / term;
-    const monthlyAmount = period.additionalScreenshotCost / elapsedMonths;
+    const priceInEuros = (amount: number) =>
+      rates.convert({ amount, currency }, now).euros;
 
     usages.set(team.stripeCustomerId, {
-      usage: {
-        periodFrom: period.from,
-        periodEndsAt: period.endsAt,
-        screenshotsCount: period.screenshotsCount,
-        includedScreenshots: included,
-        additionalCost: priceInEuros(period.additionalScreenshotCost),
-        additionalPrice: {
-          amount: period.additionalScreenshotCost,
-          currency,
-        },
-        monthlyAdditionalCost: priceInEuros(monthlyAmount),
-        projectedScreenshotsCount,
-        projectedAdditionalCost: priceInEuros(projectedAdditional * unitPrice),
+      periodFrom: period.from,
+      periodEndsAt: period.endsAt,
+      screenshotsCount: period.screenshotsCount,
+      includedScreenshots: included,
+      additionalCost: priceInEuros(period.additionalScreenshotCost),
+      additionalPrice: {
+        amount: period.additionalScreenshotCost,
+        currency,
       },
-      accrued: { amount: period.additionalScreenshotCost, currency },
-      monthlyAccrued: { amount: monthlyAmount, currency },
-      from: period.from.getTime(),
-      until: period.to.getTime(),
+      projectedScreenshotsCount,
+      projectedAdditionalCost: priceInEuros(projectedAdditional * unitPrice),
     });
   }
 
@@ -1245,6 +1248,80 @@ async function assertMirrorCovers(scanStart: Date, now: Date): Promise<void> {
   }
 }
 
+/** A mirrored invoice as the revenue page reads it. */
+type RevenueRow = RevenueInvoice & {
+  /** Euros per unit of its currency, as Stripe settled it, when it did. */
+  eurRate: number | null;
+};
+
+/** Under a cent: what a line's share is once credit notes cancel it. */
+function isZero(amount: number): boolean {
+  return Math.abs(amount) < 0.005;
+}
+
+/**
+ * The teams' invoices that took effect over a window, with their lines.
+ *
+ * Filed by when they took effect rather than when Stripe drafted them: a
+ * cycle's draft waits an hour before it is finalized, and a hand-made one can
+ * sit for days. A row read before lines were mirrored makes the whole read
+ * fail rather than report it as nothing.
+ */
+async function getRevenueInvoices(window: {
+  from: Date;
+  to: Date;
+  /** The customers that are Argos teams: nobody else's invoice is read. */
+  teamCustomers: Map<string, TeamCustomer>;
+  /** Only these customers' invoices, when given. */
+  customerIds?: string[];
+}): Promise<RevenueRow[]> {
+  const takenEffect = `coalesce("finalizedAt", "stripeCreatedAt")`;
+  const query = StripeInvoice.query()
+    .whereIn("status", REVENUE_INVOICE_STATUSES)
+    .whereIn("billingReason", [
+      ...SUBSCRIPTION_BILLING_REASONS,
+      ...SALES_LED_BILLING_REASONS,
+    ])
+    .whereRaw(`${takenEffect} >= ?`, [window.from.toISOString()])
+    .whereRaw(`${takenEffect} < ?`, [window.to.toISOString()]);
+  if (window.customerIds) {
+    query.whereIn("stripeCustomerId", window.customerIds);
+  }
+  const rows = (await query).filter((row) =>
+    window.teamCustomers.has(row.stripeCustomerId),
+  );
+
+  return rows.map((row) => {
+    if (row.lines === null || row.finalizedAt === null) {
+      throw new MirrorCoverageError(
+        "The Stripe invoice mirror holds invoices read before their lines were. Run stripe/bin/sync-stripe-invoices with a deep window (1200 days) to re-read them.",
+      );
+    }
+    return {
+      stripeInvoiceId: row.stripeInvoiceId,
+      stripeCustomerId: row.stripeCustomerId,
+      status: row.status,
+      currency: row.currency,
+      finalizedAt: new Date(row.finalizedAt).toISOString(),
+      creditedAmountExcludingTax: row.creditedAmountExcludingTax,
+      lines: row.lines,
+      eurRate: row.eurRate,
+    };
+  });
+}
+
+/** An entry in euros, at the rate its invoice was settled at. */
+function convertEntry(
+  rates: EurRates,
+  entry: RevenueEntry<RevenueRow>,
+): Converted {
+  return rates.convert(
+    { amount: entry.amount, currency: entry.invoice.currency },
+    new Date(entry.invoice.finalizedAt).getTime(),
+    entry.invoice.eurRate,
+  );
+}
+
 /**
  * The teams behind one month of the monthly plans, largest first.
  *
@@ -1268,46 +1345,50 @@ export async function getStaffRevenueMonthTeams(
 
   await assertMirrorCovers(scanStart, now);
 
-  const [teamCustomers, billedTeams, rows] = await Promise.all([
+  const [teamCustomers, billedTeams, rates] = await Promise.all([
     getTeamCustomers(),
     getBilledTeams(),
-    StripeInvoice.query()
-      .whereIn("status", COUNTED_INVOICE_STATUSES)
-      .whereIn("billingReason", [
-        ...SUBSCRIPTION_BILLING_REASONS,
-        ...SALES_LED_BILLING_REASONS,
-      ])
-      .where("stripeCreatedAt", ">=", start.toISOString())
-      .where("stripeCreatedAt", "<", end.toISOString()),
+    getEurRates(),
   ]);
-
-  const customerIds = [...new Set(rows.map((row) => row.stripeCustomerId))];
-  // The terms are looked up for this month's customers alone, over the same
-  // stretch the whole-window read scans: what tells a period-less sales
-  // invoice from a one-off is a bill of theirs that covers a term, and that
-  // bill can have been raised a year before the month being read.
-  const termRows =
+  const monthRows = await getRevenueInvoices({
+    from: start,
+    to: end,
+    teamCustomers,
+  });
+  const customerIds = [
+    ...new Set(monthRows.map((row) => row.stripeCustomerId)),
+  ];
+  // The customers' invoices over the stretch the whole page reads, up to the
+  // running month: a one-off is a monthly bill or part of a contract by the
+  // customer's yearly lines around it, so it has to be read against the same
+  // ones the month's figure was.
+  const rows =
     customerIds.length === 0
       ? []
-      : ((await StripeInvoice.query()
-          .select(
-            "stripeCustomerId",
-            "stripeCreatedAt",
-            "periodStart",
-            "periodEnd",
-          )
-          .whereIn("stripeCustomerId", customerIds)
-          .where("stripeCreatedAt", ">=", scanStart.toISOString())
-          .where(
-            "stripeCreatedAt",
-            "<",
-            end.toISOString(),
-          )) as unknown as (ClassifiableInvoice & {
-          stripeCustomerId: string;
-        })[]);
-  const customersWithTerms = getCustomersWithTerms(
-    termRows.map((row) => ({ ...row, billingReason: null })),
-  );
+      : await getRevenueInvoices({
+          from: scanStart,
+          to: startOfUTCMonth(now, 1),
+          teamCustomers,
+          customerIds,
+        });
+
+  // The month's monthly lines, one sum per invoice.
+  const invoices = new Map<string, { invoice: RevenueRow; amount: number }>();
+  for (const entry of readRevenueEntries(rows)) {
+    if (
+      entry.kind !== "monthly" ||
+      entry.at < bound.start ||
+      entry.at >= bound.end
+    ) {
+      continue;
+    }
+    const read = invoices.get(entry.invoice.stripeInvoiceId) ?? {
+      invoice: entry.invoice,
+      amount: 0,
+    };
+    read.amount += entry.amount;
+    invoices.set(entry.invoice.stripeInvoiceId, read);
+  }
 
   const accountIds = customerIds
     .map((customerId) => teamCustomers.get(customerId)?.accountId)
@@ -1323,37 +1404,31 @@ export async function getStaffRevenueMonthTeams(
   );
 
   const teams = new Map<string, StaffRevenueMonthTeam>();
-  for (const row of rows) {
-    const team = teamCustomers.get(row.stripeCustomerId);
-    if (!team) {
+  for (const { invoice, amount } of invoices.values()) {
+    const team = teamCustomers.get(invoice.stripeCustomerId);
+    // A zero bill is not a team being invoiced.
+    if (!team || isZero(amount)) {
       continue;
     }
-    const revenue = getInvoiceRevenue(row);
-    const classified = classifyInvoice(row, {
-      customerHasTerm: customersWithTerms.has(row.stripeCustomerId),
-    });
-    // A contract belongs to the months it pays for, which the yearly figures
-    // and their own table report. A zero invoice is not a team being invoiced.
-    if (classified.kind === "contract" || revenue.amount === 0) {
-      continue;
-    }
+    const revenue = { amount, currency: invoice.currency };
+    const invoicedAt = new Date(invoice.finalizedAt);
 
     // A team invoiced twice in one month is one team, one line deeper.
-    let teamRow = teams.get(row.stripeCustomerId);
+    let teamRow = teams.get(invoice.stripeCustomerId);
     if (!teamRow) {
       teamRow = {
         slug: team.slug,
         name: team.name,
-        stripeCustomerId: row.stripeCustomerId,
+        stripeCustomerId: invoice.stripeCustomerId,
         amount: 0,
         currency: revenue.currency,
         revenue: 0,
         screenshotsCount: screenshots.get(team.accountId)?.get(monthKey) ?? 0,
-        ...getPlanColumns(billedTeamsByCustomer.get(row.stripeCustomerId)),
+        ...getPlanColumns(billedTeamsByCustomer.get(invoice.stripeCustomerId)),
         invoices: [],
         estimatedAt: null,
       };
-      teams.set(row.stripeCustomerId, teamRow);
+      teams.set(invoice.stripeCustomerId, teamRow);
     }
     teamRow.amount += revenue.amount;
     if (teamRow.currency !== revenue.currency) {
@@ -1361,11 +1436,15 @@ export async function getStaffRevenueMonthTeams(
       // still holds.
       teamRow.currency = null;
     }
-    teamRow.revenue += toEuros(revenue);
+    teamRow.revenue += rates.convert(
+      revenue,
+      invoicedAt.getTime(),
+      invoice.eurRate,
+    ).euros;
     teamRow.invoices.push({
       amount: revenue.amount,
       currency: revenue.currency,
-      invoicedAt: new Date(row.stripeCreatedAt),
+      invoicedAt,
     });
   }
 
@@ -1378,7 +1457,7 @@ export async function getStaffRevenueMonthTeams(
 
   const estimates =
     bound.start === startOfUTCMonth(now, 0).getTime()
-      ? await getEstimatedBills({ billedTeams, runningMonth: bound })
+      ? await getEstimatedBills({ billedTeams, runningMonth: bound, rates })
       : [];
 
   // Largest first: the breakdown is read to see who made the month.
@@ -1387,15 +1466,23 @@ export async function getStaffRevenueMonthTeams(
   );
 }
 
+/** A contract line, in euros, with the stretch it is spread over. */
+type YearlyRead = {
+  invoice: RevenueRow;
+  amount: number;
+  euros: Converted;
+  coverage: { start: number; end: number };
+};
+
 /**
  * What Argos invoiced over the last `monthCount` calendar months, along with
  * the annual contracts the yearly figures are made of.
  *
- * Read from the `stripe_invoices` mirror, and read invoice by invoice: what a
- * month reports is what was raised in it, and what a contract is worth is
- * spread over the months it pays for. Nothing consults what plan a team is on
- * today, so a conversion, a churn or a hand-billed deal cannot rewrite a month
- * that has already been reported.
+ * Read from the `stripe_invoices` mirror, line by line: a month's bill counts
+ * in the month its invoice took effect, a contract is spread over the months
+ * it pays for, and the overage a year ran up counts in the month the renewal
+ * billed it. Nothing consults what plan a team is on today, so a conversion, a
+ * churn or a hand-billed deal cannot rewrite a month already reported.
  */
 export async function getStaffRevenue(
   monthCount: number,
@@ -1414,34 +1501,21 @@ export async function getStaffRevenue(
   invariant(first, "at least one month is reported");
   const scanStart = new Date(first.getTime() - CONTRACT_SCAN_MS);
 
-  const [teamCustomers, billedTeams, marketplaceSubscriptions] =
+  const [teamCustomers, billedTeams, marketplaceSubscriptions, rates] =
     await Promise.all([
       getTeamCustomers(),
       getBilledTeams(),
       getMarketplaceSubscriptions(),
+      getEurRates(),
     ]);
 
   await assertMirrorCovers(scanStart, now);
 
-  const rows = await StripeInvoice.query()
-    .whereIn("status", COUNTED_INVOICE_STATUSES)
-    .whereIn("billingReason", [
-      ...SUBSCRIPTION_BILLING_REASONS,
-      ...SALES_LED_BILLING_REASONS,
-    ])
-    .where("stripeCreatedAt", ">=", scanStart.toISOString())
-    .where("stripeCreatedAt", "<", end.toISOString());
-
-  const customersWithTerms = getCustomersWithTerms(rows);
-
-  // The months, and the contracts, from the same read. The teams behind a
-  // month are counted here and read one month at a time by the query below:
-  // building them all would price thirteen months of usage to draw one.
-  const monthSplits = reported.map(() => createSplit());
-  const monthCustomers = reported.map(() => new Set<string>());
-  const yearlySplits = reported.map(() => createSplit());
-  const yearlyMonthCustomers = reported.map(() => new Set<string>());
-  const contractReads: ContractRead[] = [];
+  const rows = await getRevenueInvoices({
+    from: scanStart,
+    to: end,
+    teamCustomers,
+  });
 
   // A month is a calendar month for the bills raised in it, and only as long
   // as it has been for the contracts spread over it: a contract's share of a
@@ -1455,193 +1529,157 @@ export async function getStaffRevenue(
     start: bound.start,
     end: Math.min(bound.end, now.getTime()),
   }));
-
-  for (const row of rows) {
-    const team = teamCustomers.get(row.stripeCustomerId);
-    if (!team) {
-      continue;
-    }
-    const revenue = getInvoiceRevenue(row);
-    const classified = classifyInvoice(row, {
-      customerHasTerm: customersWithTerms.has(row.stripeCustomerId),
-    });
-    if (classified.kind === "contract") {
-      const termMs = classified.coverage.end - classified.coverage.start;
-      contractReads.push({
-        row,
-        revenue,
-        coverage: classified.coverage,
-        termMs,
-        isFullTerm: termMs >= ANNUAL_PERIOD_MS,
-      });
-      continue;
-    }
-
-    // A zero invoice — a usage month under the quota, the opening of a
-    // sales-created subscription — is not a team being invoiced. Only the
-    // monthly side drops it: a contract fully discounted or fully credited is
-    // worth nothing, which is a figure, where dropping it would report the
-    // team as having no contract anyone could find.
-    if (revenue.amount === 0) {
-      continue;
-    }
-
-    // A monthly bill belongs to the month it was raised in, and only the
-    // reported window holds months to raise it in.
-    const created = new Date(row.stripeCreatedAt).getTime();
-    if (created < first.getTime()) {
-      continue;
-    }
-    const index = monthBounds.findIndex(
-      (bound) => created >= bound.start && created < bound.end,
-    );
-    const split = monthSplits[index];
-    const customers = monthCustomers[index];
-    invariant(
-      split && customers,
-      "the query bounds every row to a reported month",
-    );
-    addToSplit(split, revenue);
-    // A team invoiced twice in one month is one team.
-    customers.add(row.stripeCustomerId);
-  }
-
-  // Contracts, once their terms no longer overlap: spread each one over the
-  // months its money pays for, and remember what each contributes to the
-  // running month for the table to report.
-  const contracts = clipContractTerms(contractReads);
   const runningIndex = reported.length - 1;
   const runningMonth = monthBounds[runningIndex];
   invariant(runningMonth, "the running month is one of the reported ones");
-  const monthlyByCustomer = new Map<string, number>();
+
+  const monthlySplits = reported.map(() => createSplit());
+  const monthlyByCustomer = reported.map(() => new Map<string, number>());
+  const overageSplits = reported.map(() => createSplit());
+  const overageByCustomer = reported.map(() => new Map<string, number>());
+  const yearlySplits = reported.map(() => createSplit());
+  const yearlyCustomers = reported.map(() => new Set<string>());
   /** The contracts over the whole running month, for the projection. */
   const projectedYearly = createSplit();
+  const yearlyReads: YearlyRead[] = [];
 
-  for (const contract of contracts) {
-    const coveredMs = contract.termMs;
-    if (coveredMs <= 0 || contract.coverage.end <= contract.coverage.start) {
-      continue;
-    }
-    for (const [index, bound] of amortizeBounds.entries()) {
-      const overlap =
-        Math.min(contract.coverage.end, bound.end) -
-        Math.max(contract.coverage.start, bound.start);
-      if (overlap <= 0) {
+  for (const entry of readRevenueEntries(rows)) {
+    const euros = convertEntry(rates, entry);
+
+    if (entry.kind === "yearly") {
+      const { coverage } = entry;
+      const termMs = coverage.end - coverage.start;
+      if (termMs <= 0) {
         continue;
       }
-      const split = yearlySplits[index];
-      const customers = yearlyMonthCustomers[index];
-      invariant(split && customers, "bounds and splits are built together");
-      const share = {
-        amount: (contract.revenue.amount * overlap) / coveredMs,
-        currency: contract.revenue.currency,
-      };
-      addToSplit(split, share);
-      customers.add(contract.row.stripeCustomerId);
+      yearlyReads.push({
+        invoice: entry.invoice,
+        amount: entry.amount,
+        euros,
+        coverage,
+      });
+      for (const [index, bound] of amortizeBounds.entries()) {
+        const overlap =
+          Math.min(coverage.end, bound.end) -
+          Math.max(coverage.start, bound.start);
+        if (overlap <= 0) {
+          continue;
+        }
+        const split = yearlySplits[index];
+        const customers = yearlyCustomers[index];
+        invariant(split && customers, "bounds and splits are built together");
+        addToSplit(split, {
+          ...euros,
+          euros: (euros.euros * overlap) / termMs,
+        });
+        customers.add(entry.invoice.stripeCustomerId);
+      }
+      // A whole month of it, where the running month's own share is partial
+      // by design.
+      const monthOverlap =
+        Math.min(coverage.end, runningMonth.end) -
+        Math.max(coverage.start, runningMonth.start);
+      if (monthOverlap > 0) {
+        addToSplit(projectedYearly, {
+          ...euros,
+          euros: (euros.euros * monthOverlap) / termMs,
+        });
+      }
+      continue;
     }
 
-    // What the contract is worth over a whole month, which is what the table
-    // reports — the running month's own share is partial by design, and a
-    // contract's monthly worth is not.
-    const monthOverlap =
-      Math.min(contract.coverage.end, runningMonth.end) -
-      Math.max(contract.coverage.start, runningMonth.start);
-    if (monthOverlap > 0) {
-      const monthShare = {
-        amount: (contract.revenue.amount * monthOverlap) / coveredMs,
-        currency: contract.revenue.currency,
-      };
-      addToSplit(projectedYearly, monthShare);
-      monthlyByCustomer.set(
-        contract.row.stripeCustomerId,
-        (monthlyByCustomer.get(contract.row.stripeCustomerId) ?? 0) +
-          toEuros(monthShare),
-      );
+    // A bill belongs to the month it took effect in, and only the reported
+    // window holds months to file it in.
+    const index = monthBounds.findIndex(
+      (bound) => entry.at >= bound.start && entry.at < bound.end,
+    );
+    if (index === -1) {
+      continue;
     }
+    const isOverage = entry.kind === "annualOverage";
+    const split = (isOverage ? overageSplits : monthlySplits)[index];
+    const byCustomer = (isOverage ? overageByCustomer : monthlyByCustomer)[
+      index
+    ];
+    invariant(split && byCustomer, "bounds and splits are built together");
+    addToSplit(split, euros);
+    byCustomer.set(
+      entry.invoice.stripeCustomerId,
+      (byCustomer.get(entry.invoice.stripeCustomerId) ?? 0) + euros.euros,
+    );
   }
 
   // Two usage reads over two disjoint sets — the monthly cycles about to bill,
   // and the annual terms running — so neither waits on the other.
   const [estimatedBills, contractUsages] = await Promise.all([
-    getEstimatedBills({ billedTeams, runningMonth }),
-    getContractUsages(billedTeams),
+    getEstimatedBills({ billedTeams, runningMonth, rates }),
+    getContractUsages(billedTeams, rates),
   ]);
 
-  // The overage the running terms have run up, spread day by day over the part
-  // of each term that has gone by — the rule the contracts themselves are
-  // amortized by, applied to the one thing on this page no invoice accounts
-  // for. Nothing reaches the months before the running term: a closed term's
-  // overage was billed on the renewal that opened the next one, so it is
-  // already inside the contract invoices and would be counted twice.
-  for (const [customerId, read] of contractUsages) {
-    const accruedMs = read.until - read.from;
-    if (accruedMs <= 0) {
-      continue;
-    }
-    for (const [index, bound] of amortizeBounds.entries()) {
-      const overlap =
-        Math.min(read.until, bound.end) - Math.max(read.from, bound.start);
-      if (overlap <= 0) {
-        continue;
-      }
-      const split = yearlySplits[index];
-      const customers = yearlyMonthCustomers[index];
-      invariant(split && customers, "bounds and splits are built together");
-      addToSplit(split, {
-        amount: (read.accrued.amount * overlap) / accruedMs,
-        currency: read.accrued.currency,
-      });
-      customers.add(customerId);
-    }
-    // A running term holds today, so it is one of the running month's — and
-    // the projection carries a whole month of it, like the contract above.
-    addToSplit(projectedYearly, read.monthlyAccrued);
-  }
-
-  for (const [index, split] of yearlySplits.entries()) {
-    const customers = yearlyMonthCustomers[index];
-    invariant(customers, "splits and customers are built together");
-    split.teamsCount = customers.size;
-  }
-
   // What the running month is heading for, rather than what it has billed: the
-  // bills its cycles have not raised yet, and the two rates carried to the end
+  // bills its cycles have not raised yet, and the contracts carried to the end
   // of the month instead of stopped at today.
-  const runningSplit = monthSplits[runningIndex];
-  invariant(runningSplit, "the running month has a split of its own");
+  const runningSplit = monthlySplits[runningIndex];
+  const runningOverage = overageSplits[runningIndex];
+  invariant(
+    runningSplit && runningOverage,
+    "the running month has splits of its own",
+  );
   const estimated = estimatedBills.reduce((sum, bill) => sum + bill.revenue, 0);
   const projectedMonthly = runningSplit.revenue + estimated;
   const projectedGithub = getMarketplaceMonthRevenue(
     marketplaceSubscriptions,
     runningMonth,
     runningMonth,
+    rates,
   );
 
+  // A team counts once a month, and only when what it was billed is not
+  // nothing: a usage month under the quota, or a bill credited in full.
+  const countTeams = (byCustomer: Map<string, number>) =>
+    [...byCustomer.values()].filter((amount) => !isZero(amount)).length;
+
   const months = reported.map((start, index) => {
-    const monthly = monthSplits[index];
+    const monthly = monthlySplits[index];
     const yearly = yearlySplits[index];
-    const customers = monthCustomers[index];
+    const annualOverage = overageSplits[index];
+    const monthlyCustomers = monthlyByCustomer[index];
+    const overageCustomers = overageByCustomer[index];
+    const customers = yearlyCustomers[index];
+    const bound = monthBounds[index];
     invariant(
-      monthly && yearly && customers,
+      monthly &&
+        yearly &&
+        annualOverage &&
+        monthlyCustomers &&
+        overageCustomers &&
+        customers &&
+        bound,
       "every month reported has totals",
     );
-    monthly.teamsCount = customers.size;
-    const bound = monthBounds[index];
-    invariant(bound, "every month reported has bounds");
+    monthly.teamsCount = countTeams(monthlyCustomers);
+    annualOverage.teamsCount = countTeams(overageCustomers);
+    yearly.teamsCount = customers.size;
     const githubPlans = getMarketplaceMonthRevenue(
       marketplaceSubscriptions,
       bound,
       // As much of the month as has gone by, so the running month's marketplace
-      // band is as partial as the two beside it.
+      // band is as partial as the ones beside it.
       amortizeBounds[index] ?? bound,
+      rates,
     );
     return {
       month: start,
-      // All three bands: the card states one figure, and a reader adding the
-      // three under it has to arrive at it.
-      revenue: monthly.revenue + yearly.revenue + githubPlans.revenue,
+      // Every band: the card states one figure, and a reader adding the bands
+      // under it has to arrive at it.
+      revenue:
+        monthly.revenue +
+        yearly.revenue +
+        annualOverage.revenue +
+        githubPlans.revenue,
       monthlyPlans: monthly,
       yearlyPlans: yearly,
+      annualOverage,
       githubPlans,
     };
   });
@@ -1649,21 +1687,25 @@ export async function getStaffRevenue(
   return {
     months,
     yearlyContracts: buildYearlyContracts({
-      contracts,
+      yearlyReads,
       teamCustomers,
       billedTeams,
-      monthlyByCustomer,
       contractUsages,
       runningMonth,
     }),
     projection: {
       revenue:
-        projectedMonthly + projectedYearly.revenue + projectedGithub.revenue,
+        projectedMonthly +
+        projectedYearly.revenue +
+        runningOverage.revenue +
+        projectedGithub.revenue,
       monthlyPlans: projectedMonthly,
       yearlyPlans: projectedYearly.revenue,
+      annualOverage: runningOverage.revenue,
       githubPlans: projectedGithub.revenue,
       estimated,
     },
+    fixedEurPerUsd: EUR_PER_USD,
   };
 }
 
@@ -1673,67 +1715,76 @@ export async function getStaffRevenue(
  * found at all — an anomaly the figures would otherwise hide, since a contract
  * nobody can find simply contributes nothing.
  *
- * The month rather than today, so the table adds up to the figure it explains:
- * a contract that ran out on the tenth paid for those ten days, and a row that
- * only listed contracts still running would come up short against the card.
+ * Each one is the invoices of its term: the year's plan, and whatever was sold
+ * on top of it since, which counts over the same year.
  */
 function buildYearlyContracts(options: {
-  contracts: ContractRead[];
+  yearlyReads: YearlyRead[];
   teamCustomers: Map<string, TeamCustomer>;
   billedTeams: BilledTeam[];
-  monthlyByCustomer: Map<string, number>;
-  contractUsages: Map<string, ContractUsageRead>;
+  contractUsages: Map<string, StaffContractUsage>;
   runningMonth: { start: number; end: number };
 }): StaffYearlyContract[] {
   const {
-    contracts,
+    yearlyReads,
     teamCustomers,
     billedTeams,
-    monthlyByCustomer,
     contractUsages,
     runningMonth,
   } = options;
-  const reported = contracts.filter(
-    (contract) =>
-      contract.coverage.start < runningMonth.end &&
-      contract.coverage.end > runningMonth.start,
+  const reported = yearlyReads.filter(
+    (read) =>
+      read.coverage.start < runningMonth.end &&
+      read.coverage.end > runningMonth.start,
   );
 
   const rows: StaffYearlyContract[] = [];
   for (const [customerId, reads] of Map.groupBy(
     reported,
-    (read) => read.row.stripeCustomerId,
+    (read) => read.invoice.stripeCustomerId,
   )) {
     const team = teamCustomers.get(customerId);
     if (!team) {
       continue;
     }
-    const invoices = reads
-      .sort(
-        (a, b) =>
-          new Date(b.row.stripeCreatedAt).getTime() -
-          new Date(a.row.stripeCreatedAt).getTime(),
-      )
-      .map((read) => ({
-        amount: read.revenue.amount,
-        currency: read.revenue.currency,
-        invoicedAt: new Date(read.row.stripeCreatedAt),
-        coveredFrom: new Date(read.coverage.start),
-        coveredUntil: new Date(read.coverage.end),
-        awaitingPayment: read.row.status === "open",
-      }));
+
+    // One invoice can carry several contract lines: the plan and an upsell
+    // raised with it.
+    const invoices = [
+      ...Map.groupBy(reads, (read) => read.invoice.stripeInvoiceId).values(),
+    ]
+      .map((invoiceReads) => {
+        const [read] = invoiceReads;
+        invariant(read, "a group holds at least one read");
+        return {
+          amount: invoiceReads.reduce((sum, each) => sum + each.amount, 0),
+          currency: read.invoice.currency,
+          invoicedAt: new Date(read.invoice.finalizedAt),
+          coveredFrom: new Date(
+            Math.min(...invoiceReads.map((each) => each.coverage.start)),
+          ),
+          coveredUntil: new Date(
+            Math.max(...invoiceReads.map((each) => each.coverage.end)),
+          ),
+          awaitingPayment: read.invoice.status === "open",
+        };
+      })
+      .sort((a, b) => b.invoicedAt.getTime() - a.invoicedAt.getTime());
 
     rows.push({
       slug: team.slug,
       name: team.name,
       stripeCustomerId: customerId,
-      amount: reads.reduce((sum, read) => sum + toEuros(read.revenue), 0),
-      monthlyRevenue: monthlyByCustomer.get(customerId) ?? 0,
+      amount: reads.reduce((sum, read) => sum + read.euros.euros, 0),
+      monthlyRevenue: reads.reduce((sum, read) => {
+        const months = getCoveredMonths(read.coverage);
+        return months > 0 ? sum + read.euros.euros / months : sum;
+      }, 0),
       invoices,
       // Any of them, not all: the unpaid renewal beside a settled upsell is
       // exactly the one whose collection is worth watching.
       awaitingPayment: invoices.some((invoice) => invoice.awaitingPayment),
-      usage: contractUsages.get(customerId)?.usage ?? null,
+      usage: contractUsages.get(customerId) ?? null,
     });
   }
 
@@ -1755,7 +1806,7 @@ function buildYearlyContracts(options: {
       awaitingPayment: false,
       // Reported all the same: the contract nobody can find is exactly the row
       // whose usage says what it should have been worth.
-      usage: contractUsages.get(team.stripeCustomerId)?.usage ?? null,
+      usage: contractUsages.get(team.stripeCustomerId) ?? null,
     });
   }
 
