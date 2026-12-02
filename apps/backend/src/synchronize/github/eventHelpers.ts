@@ -1,5 +1,5 @@
 import { invariant } from "@argos/util/invariant";
-import type { MarketplacePurchasePurchasedEvent } from "@octokit/webhooks-types";
+import type { EmitterWebhookEvent } from "@octokit/webhooks";
 
 import {
   Account,
@@ -15,6 +15,9 @@ import {
 } from "@/database/services/github";
 import { notifySubscriptionStatusUpdate } from "@/database/services/subscription";
 import { createTeamAccount } from "@/database/services/team";
+
+export type MarketplacePurchasePurchasedEvent =
+  EmitterWebhookEvent<"marketplace_purchase.purchased">["payload"];
 
 type PartialMarketplacePurchasePurchasedEventPayload = {
   marketplace_purchase: {

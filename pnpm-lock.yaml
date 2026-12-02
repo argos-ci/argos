@@ -181,9 +181,6 @@ importers:
       '@octokit/webhooks':
         specifier: ^14.3.0
         version: 14.3.0
-      '@octokit/webhooks-types':
-        specifier: ^7.6.1
-        version: 7.6.1
       '@sentry/node':
         specifier: ^11.21.0
         version: 11.21.0
@@ -2403,10 +2400,6 @@ packages:
   '@octokit/webhooks-methods@6.0.0':
     resolution: {integrity: sha512-MFlzzoDJVw/GcbfzVC1RLR36QqkTLUf79vLVO3D+xn7r0QgxnFoLZgtrzxiQErAjFUOdH6fas2KeQJ1yr/qaXQ==}
     engines: {node: '>= 20'}
-
-  '@octokit/webhooks-types@7.6.1':
-    resolution: {integrity: sha512-S8u2cJzklBC0FgTwWVLaM8tMrDuDMVE4xiTK4EYXM9GntyvrdbSoxqDQa+Fh57CCNApyIpyeqPhhFEmHPfrXgw==}
-    deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
 
   '@octokit/webhooks@14.3.0':
     resolution: {integrity: sha512-fDVM5r8BlsgPCOm/GcA62SwVyee/xD//K77srXGejfrfvVJXAaUFKfwizM4wN4/SK4SbFEYXgA+BWu71oJPRbQ==}
@@ -10116,8 +10109,6 @@ snapshots:
       '@octokit/openapi-types': 29.0.1
 
   '@octokit/webhooks-methods@6.0.0': {}
-
-  '@octokit/webhooks-types@7.6.1': {}
 
   '@octokit/webhooks@14.3.0':
     dependencies:
