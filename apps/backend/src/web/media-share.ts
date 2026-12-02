@@ -21,8 +21,8 @@ const OEMBED_PATH = "/oembed";
 /**
  * How long a request for a poster gives the CDN before answering with the
  * placeholder. Well under what an image proxy waits for us: GitHub's gave up on
- * ImageKit's 15-second "being prepared" answer with a 504, which is what broke
- * the pull request comment on 2026-10-29.
+ * a 15-second answer with a 504, which broke a pull request comment on
+ * 2026-10-29.
  */
 const POSTER_REQUEST_TIMEOUT_MS = 4_000;
 

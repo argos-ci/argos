@@ -346,23 +346,21 @@ curl -sS -o /dev/null -D - -X OPTIONS -H 'Origin: https://app.argos-ci.com' -H '
 ## Files CDN stack
 
 `files.argos-ci.com` serves screenshots, diffs and media from the screenshots
-buckets, resized and converted on request. It replaces ImageKit, and speaks
-ImageKit's URL syntax (`?tr=w-32,h-32,c-at_max,f-webp`,
-`<video>/ik-thumbnail.jpg?tr=so-1`) because published URLs carry it: media
+buckets, resized and converted on request. It speaks the URL syntax of
+ImageKit, which served it until December 2026 (`?tr=w-32,h-32,c-at_max,f-webp`,
+`<video>/ik-thumbnail.jpg?tr=so-1`), because published URLs carry it: media
 Markdown in customers' pull requests, copied links, Slack messages. Never drop
 a parameter the app has emitted.
 
 The first path segment picks the bucket (`/development/`, `/test/`, else the
-root bucket), as ImageKit's URL endpoints did, so one distribution serves
-every stage.
+root bucket), so one distribution serves every stage.
 
-### How a request is routed
+### How a request is answered
 
 The viewer-request function (`cloudfront-functions/files-viewer-request.js`)
-parses `tr` and sorts it into one of five kinds, each routed to ImageKit or to
-AWS by the `settings` key of the distribution's KeyValueStore:
+parses `tr`, sorts the request into a kind and picks its origin:
 
-| Kind        | Request                              | On AWS                                 |
+| Kind        | Request                              | Origin                                 |
 | ----------- | ------------------------------------ | -------------------------------------- |
 | `orig`      | `tr=orig-true`                       | the bucket                             |
 | `video`     | a `.mp4`, `.webm` or `.mov`, no `tr` | the bucket                             |
@@ -370,82 +368,42 @@ AWS by the `settings` key of the distribution's KeyValueStore:
 | `transform` | resize, format, quality              | the image Lambda (sharp)               |
 | `poster`    | `<video>/ik-thumbnail.jpg`           | the poster Lambda (ffmpeg, container)  |
 
-A route is a percentage, picked by a hash of the path so a file never flips
-between the two. Anything outside the syntax above goes to ImageKit while
-`fallback` is on, and is refused once it is off. With `fallback` on, a 5xx
-from a Lambda is retried on ImageKit. The route is part of the cache key, so
-moving a kind back never serves what the other side cached.
-
-`browserMaxAge` is what browsers get. It starts at 600 seconds because a bad
-image cached in a browser cannot be invalidated. Raise it to a year once a
-change has held for a day.
+Anything outside that syntax gets a 400, logged in the function's CloudWatch
+log group (`/aws/cloudfront/function/<name>`, us-east-1). Browsers keep every
+file a year: keys are content-addressed, so the bytes behind a URL never
+change.
 
 ### Operations
 
-```sh
-node infra/scripts/files-cdn.ts status
-node infra/scripts/files-cdn.ts route transform 25   # percent of paths on AWS
-node infra/scripts/files-cdn.ts browser-max-age 31536000
-node infra/scripts/files-cdn.ts fallback off
-node infra/scripts/files-cdn.ts invalidate           # drop what the edge cached
-```
-
-Changes reach every edge within seconds, without a deploy. A response says
-which side served it in `x-argos-cdn` (`aws` once it went through this
-distribution), and `x-argos-force-route: aws|imagekit` on a request overrides
-the route, which is how the comparison script reaches both sides:
+Drop what the edge cached, after a bad image went out (browsers keep their
+copies):
 
 ```sh
-node infra/scripts/compare-files-cdn.ts --target https://<DistributionDomainName> keys.txt
+aws cloudfront create-invalidation --distribution-id <DistributionId> --paths '/*'
 ```
 
-### Moving off ImageKit
+Grant a new bucket to the distribution (the buckets predate the stack, so CDK
+cannot edit their policies):
 
-ImageKit's own CloudFront distribution, in ImageKit's AWS account, held
+```sh
+node infra/scripts/grant-files-cdn.ts <bucket>
+```
+
+A new stage needs a `files` block in `/<stage>/cdk/config.json`
+(`domainNames`, a us-east-1 `certificateArn` covering them, `buckets`), and
+Docker running for the deploy (the poster function is a container image).
+
+### How the domain moved
+
+ImageKit's CloudFront distribution, in ImageKit's AWS account, held
 `files.argos-ci.com`. CloudFront routes a request by the distribution that
 holds its host name, whatever the DNS record points at, so pointing the CNAME
-here moves nothing on its own. The name moves with `update-domain-association`,
-which proves ownership through a TXT record and needs nothing from ImageKit
-(done 2026-12-02; the steps are kept for the development stage).
-
-1. Add the `files` block to `/<stage>/cdk/config.json` (`domainNames: []`,
-   the `*.argos-ci.com` certificate, `imageKitBaseUrl`, `buckets`), then deploy
-   with Docker running (the poster function is a container image):
-
-   ```sh
-   pnpm --filter @argos/infra exec cdk deploy argos-files-production -c stage=production
-   ```
-
-2. Grant each bucket to the distribution:
-
-   ```sh
-   node infra/scripts/grant-files-cdn.ts argos-ci-production-us-east-1
-   ```
-
-3. Compare on the `*.cloudfront.net` name (above).
-4. Set `domainNames` to `["*.argos-ci.com"]` and deploy: it attaches the
-   certificate the move requires.
-5. Add a TXT record `_files.argos-ci.com` whose value is
-   `DistributionDomainName`, then move the name:
-
-   ```sh
-   aws cloudfront update-domain-association --domain files.argos-ci.com --target-resource DistributionId=<DistributionId> --if-match "$(aws cloudfront get-distribution-config --id <DistributionId> --query ETag --output text)"
-   ```
-
-   Requests reach this distribution within minutes, still answered by
-   ImageKit until a route moves them. `x-argos-cdn: aws` on a response
-   confirms it. If the command is refused, ImageKit support (or AWS Support,
-   with the same TXT record) can remove the name from their distribution.
-
-6. Point the `files.argos-ci.com` CNAME at `DistributionDomainName` (DNS only
-   on Cloudflare), then set `domainNames` to `["files.argos-ci.com"]` and
-   deploy.
-7. Move each kind with `route`, then raise `browser-max-age`.
-8. Once nothing needs ImageKit, turn `fallback` off, remove the `imagekit`
-   origin and cancel the plan, and delete the TXT record. Then the backend's
-   poster workaround for ImageKit's slow frames can go (`posterReadyAt`, the
-   placeholder and the probe in `apps/backend/src/media/`): the poster
-   function answers right away.
+here moved nothing on its own. The name moved with
+`aws cloudfront update-domain-association --domain files.argos-ci.com
+--target-resource DistributionId=<DistributionId>`, after a TXT record
+`_files.argos-ci.com` pointing at `DistributionDomainName` proved ownership.
+It needed nothing from ImageKit. The same applies to any other name a vendor's
+distribution holds.
 
 ## Deployment files replicas
 

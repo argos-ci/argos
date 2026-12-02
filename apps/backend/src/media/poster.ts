@@ -79,9 +79,8 @@ export function getMediaPosterPlaceholder(): Promise<Buffer> {
 /**
  * The frame's size, when the CDN answered with one; `null` otherwise.
  *
- * Only a `200` carrying an image counts. ImageKit's "being prepared" answer is
- * a `202` with an HTML body, and its answer for a file it cannot take a frame
- * from is a `400` with one.
+ * Only a `200` carrying an image counts: the CDN answers a video it cannot take
+ * a frame from with a `415`, and a missing one with a `404`.
  */
 export async function readPosterFrame(
   response: Response,

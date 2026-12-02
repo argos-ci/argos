@@ -16,8 +16,6 @@ import { z } from "zod";
 
 import { BucketsSchema } from "../lambda/files-origin.ts";
 import {
-  FilesSettingsSchema,
-  INITIAL_FILES_SETTINGS,
   loadFilesViewerRequestSource,
   loadFilesViewerResponseSource,
 } from "./files-cdn.ts";
@@ -29,14 +27,11 @@ export const ArgosFilesStackPropsSchema = z
     stage: z.enum(["development", "production"]),
     /**
      * Hosts the distribution answers for. Empty serves it on its own
-     * `*.cloudfront.net` name only. The move off ImageKit goes through
-     * `*.argos-ci.com`, then `files.argos-ci.com` (README, Files CDN stack).
+     * `*.cloudfront.net` name only.
      */
     domainNames: z.array(z.string()),
     /** In us-east-1, covering every name in `domainNames`. */
     certificateArn: z.string().optional(),
-    /** ImageKit's own endpoint for the account, still an origin until it is retired. */
-    imageKitBaseUrl: z.url(),
     buckets: BucketsSchema,
   })
   .refine(
@@ -64,15 +59,14 @@ function readInstalledVersion(name: string): string {
 
 /**
  * `files.argos-ci.com`: screenshots, diffs and media, resized and converted
- * on request. It speaks ImageKit's URL syntax because published URLs carry
- * it, and routes each kind of request to ImageKit or to AWS, so the move off
- * ImageKit happens one kind at a time (README, Files CDN stack).
+ * on request. It speaks ImageKit's URL syntax, which Argos used before, because
+ * published URLs carry it (README, Files CDN stack).
  */
 export class ArgosFilesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ArgosFilesStackProps) {
     super(scope, id, props);
 
-    const { domainNames, certificateArn, imageKitBaseUrl, buckets } = props;
+    const { domainNames, certificateArn, buckets } = props;
 
     const bucketsByPrefix = Object.entries(buckets).map(
       ([prefix, { name, region }]) => ({
@@ -89,23 +83,6 @@ export class ArgosFilesStack extends cdk.Stack {
       }),
     );
 
-    // Only read on creation: later changes go through scripts/files-cdn.ts.
-    const settings = new cloudfront.KeyValueStore(this, "Settings", {
-      comment: "Routing of the files CDN, changed by scripts/files-cdn.ts",
-      source: cloudfront.ImportSource.fromInline(
-        JSON.stringify({
-          data: [
-            {
-              key: "settings",
-              value: JSON.stringify(
-                FilesSettingsSchema.parse(INITIAL_FILES_SETTINGS),
-              ),
-            },
-          ],
-        }),
-      ),
-    });
-
     const viewerRequestFn = new cloudfront.Function(this, "ViewerRequestFn", {
       code: cloudfront.FunctionCode.fromInline(
         loadFilesViewerRequestSource(
@@ -113,14 +90,12 @@ export class ArgosFilesStack extends cdk.Stack {
         ),
       ),
       runtime: cloudfront.FunctionRuntime.JS_2_0,
-      keyValueStore: settings,
       comment: "Parse ImageKit transformations and pick the origin",
     });
 
     const viewerResponseFn = new cloudfront.Function(this, "ViewerResponseFn", {
       code: cloudfront.FunctionCode.fromInline(loadFilesViewerResponseSource()),
       runtime: cloudfront.FunctionRuntime.JS_2_0,
-      keyValueStore: settings,
       comment: "Browser cache lifetime, CORS, no active content",
     });
 
@@ -218,13 +193,6 @@ export class ArgosFilesStack extends cdk.Stack {
       bucket.grantRead(posterFn);
     }
 
-    const imageKitUrl = new URL(imageKitBaseUrl);
-    const imageKitOrigin = new origins.HttpOrigin(imageKitUrl.host, {
-      originId: "imagekit",
-      originPath: imageKitUrl.pathname.replace(/\/$/, ""),
-      protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
-    });
-
     const awsOrigins: Array<{ id: string; origin: cloudfront.IOrigin }> = [
       {
         id: "image",
@@ -305,8 +273,6 @@ export class ArgosFilesStack extends cdk.Stack {
               value: "cross-origin",
               override: true,
             },
-            // How to tell this distribution answered, not ImageKit's.
-            { header: "x-argos-cdn", value: "aws", override: true },
           ],
         },
       },
@@ -334,9 +300,17 @@ export class ArgosFilesStack extends cdk.Stack {
       ? acm.Certificate.fromCertificateArn(this, "Certificate", certificateArn)
       : undefined;
 
+    // The viewer-request function picks the origin of every request. CloudFront
+    // still wants one for the default behavior.
+    const defaultOrigin = awsOrigins.find((entry) => entry.id === "s3-root");
+    if (!defaultOrigin) {
+      throw new Error("`buckets` has no root bucket");
+    }
+    const otherOrigins = awsOrigins.filter((entry) => entry !== defaultOrigin);
+
     const distribution = new cloudfront.Distribution(this, "Distribution", {
       comment: "files.argos-ci.com",
-      defaultBehavior: { origin: imageKitOrigin, ...behavior },
+      defaultBehavior: { origin: defaultOrigin.origin, ...behavior },
       ...(certificate && domainNames.length > 0
         ? { domainNames, certificate }
         : {}),
@@ -351,7 +325,7 @@ export class ArgosFilesStack extends cdk.Stack {
     // The viewer-request function picks an origin by id, and an origin only
     // exists in a distribution through a behavior. The function routes these
     // paths like any other, and no key lives under them.
-    for (const { id: originId, origin } of awsOrigins) {
+    for (const { id: originId, origin } of otherOrigins) {
       distribution.addBehavior(`/_origins/${originId}/*`, origin, behavior);
     }
     cdk.Annotations.of(distribution).acknowledgeWarning(
@@ -370,11 +344,7 @@ export class ArgosFilesStack extends cdk.Stack {
     });
     new cdk.CfnOutput(this, "DistributionId", {
       value: distribution.distributionId,
-      description: "Invalidated by scripts/files-cdn.ts.",
-    });
-    new cdk.CfnOutput(this, "SettingsKeyValueStoreArn", {
-      value: settings.keyValueStoreArn,
-      description: "Read and written by scripts/files-cdn.ts.",
+      description: "For invalidations (README, Files CDN stack).",
     });
   }
 }
