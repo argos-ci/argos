@@ -34,8 +34,9 @@ export function HeadlessLink({
   if (inLink || !props.href) {
     return (
       <FakeLink
+        {...props}
+        ref={ref}
         className={clsx("focus-ring", className)}
-        href={props.href}
         target={target}
         isExternal={isExternal}
       >
@@ -151,9 +152,10 @@ function FakeLink({
   target = "_self",
   isExternal = false,
   children,
+  onClick,
   ...props
 }: React.ComponentPropsWithRef<"span"> & {
-  href: string | undefined;
+  href?: string;
   target?: HTMLAttributeAnchorTarget;
   isExternal?: boolean;
 }) {
@@ -166,7 +168,7 @@ function FakeLink({
 
   if (!href) {
     return (
-      <span ref={ref} data-disabled="" {...props}>
+      <span ref={ref} data-disabled="" onClick={onClick} {...props}>
         {content}
       </span>
     );
@@ -176,11 +178,12 @@ function FakeLink({
       ref={ref}
       role="link"
       tabIndex={0}
+      {...props}
       onClick={(event) => {
+        onClick?.(event);
         event.preventDefault();
         window.open(href, target)?.focus();
       }}
-      {...props}
     >
       {content}
     </span>

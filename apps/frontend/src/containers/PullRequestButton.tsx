@@ -140,9 +140,6 @@ function PullRequestInfo(props: {
       title={pullRequest.title}
       suffix={`#${pullRequest.number}`}
       href={pullRequest.url}
-      onLinkClick={(event) => {
-        event.stopPropagation();
-      }}
       details={<PullRequestActivity pullRequest={pullRequest} />}
     />
   );

@@ -10,10 +10,9 @@ export function TooltipCard(props: {
   suffix?: React.ReactNode;
   href?: string | null;
   target?: string;
-  onLinkClick?: React.MouseEventHandler<HTMLAnchorElement>;
   details?: React.ReactNode;
 }) {
-  const { icon, title, suffix, href, target, onLinkClick, details } = props;
+  const { icon, title, suffix, href, target, details } = props;
   const label = (
     <>
       {title}
@@ -43,7 +42,12 @@ export function TooltipCard(props: {
               href={href}
               target={target}
               rel={target === "_blank" ? "noopener noreferrer" : undefined}
-              onClick={onLinkClick}
+              // The card is portaled out of the DOM but not out of the React
+              // tree: a click would bubble on to a link around the trigger,
+              // like a build list row, which opens its own page instead.
+              onClick={(event) => {
+                event.stopPropagation();
+              }}
               className="hover:bg-hover rounded-sm box-decoration-clone px-1 wrap-break-word"
             >
               {label}
