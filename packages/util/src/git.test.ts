@@ -19,6 +19,12 @@ describe("findCommitShas", () => {
     expect(shas(`Reverted ${sha} on main`)).toEqual([sha]);
   });
 
+  it("finds a full 64-character sha of a SHA-256 repository", () => {
+    const sha =
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    expect(shas(`Reverted ${sha} on main`)).toEqual([sha]);
+  });
+
   it("finds several shas in one text", () => {
     expect(shas("Squashed abc1234 and 7fed210 together")).toEqual([
       "abc1234",
@@ -40,12 +46,11 @@ describe("findCommitShas", () => {
     expect(shas("v2.d15cba5")).toEqual(["d15cba5"]);
   });
 
-  it("ignores runs shorter than 7 or longer than 40 characters", () => {
+  it("ignores runs of no sha length", () => {
     expect(shas("abc123 is too short")).toEqual([]);
-    // A sha256 is 64 characters — not a commit sha, and not the first 40 of one.
-    expect(
-      shas("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
-    ).toEqual([]);
+    // Neither a full sha nor an abbreviation, and not the first 40 of one.
+    expect(shas(`${"ab12".repeat(12)}c`)).toEqual([]);
+    expect(shas(`${"ab12".repeat(16)}c`)).toEqual([]);
   });
 
   it("ignores plain numbers", () => {

@@ -27,9 +27,13 @@ import { boom } from "@/util/error";
 import { assertAuthCanDeploy } from "../auth/deployment";
 import { assertAuthPrHeadCommit } from "../auth/pr-head-commit";
 import { assertAuthAttributes, resolveAuthProject } from "../auth/project";
-import { GitBranchSchema, GitPRNumberSchema } from "../schema/primitives/git";
+import {
+  GitBranchSchema,
+  GitCommitShaSchema,
+  GitPRNumberSchema,
+} from "../schema/primitives/git";
 import { TokenProjectPath } from "../schema/primitives/project";
-import { Sha1HashSchema, Sha256HashSchema } from "../schema/primitives/sha";
+import { Sha256HashSchema } from "../schema/primitives/sha";
 import {
   forbidden,
   invalidParameters,
@@ -54,12 +58,12 @@ const FileEntrySchema = z.object({
 
 const RequestBodySchema = z.object({
   project: TokenProjectPath,
-  commit: Sha1HashSchema.meta({ description: "The commit SHA" }),
+  commit: GitCommitShaSchema.meta({ description: "The commit SHA" }),
   branch: GitBranchSchema.meta({ description: "The branch name" }),
   prNumber: GitPRNumberSchema.nullish().meta({
     description: "The pull request number",
   }),
-  prHeadCommit: Sha1HashSchema.nullish().meta({
+  prHeadCommit: GitCommitShaSchema.nullish().meta({
     description:
       "The head commit of the pull request. When `commit` is a merge commit built for the pull request, such as the test-merge commit GitHub Actions checks out, the deployment status is reported on this commit, where the pull request shows it.",
   }),

@@ -1,11 +1,6 @@
 import { z } from "zod";
 
-import { SHA1_REGEX, SHA256_REGEX } from "@/util/validation";
-
-export const Sha1HashSchema = z.string().regex(SHA1_REGEX).meta({
-  description: "SHA1 hash",
-  id: "Sha1Hash",
-});
+import { SHA256_REGEX } from "@/util/validation";
 
 export const Sha256HashSchema = z.string().regex(SHA256_REGEX).meta({
   description: "SHA256 hash",

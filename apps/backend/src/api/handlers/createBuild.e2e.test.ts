@@ -1,8 +1,9 @@
+import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { test as base, beforeAll, describe, expect } from "vitest";
 import z from "zod";
 
-import { Commit, type Project } from "@/database/models";
+import { Build, Commit, type Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { createTestHandlerApp } from "../test-util";
@@ -93,6 +94,42 @@ describe("createBuild", () => {
 
     expect(res.body.screenshots[0].putUrl).toBeTypeOf("string");
     expect(res.headers["deprecation"]).toBe("@1779926400");
+  });
+
+  test("accepts the 64-character commits of a SHA-256 repository", async ({
+    project,
+  }) => {
+    const sha = (char: string) => char.repeat(64);
+
+    await request(app)
+      .post("/builds")
+      .set("Authorization", "Bearer the-awesome-token")
+      .send({
+        commit: sha("a"),
+        prHeadCommit: sha("b"),
+        referenceCommit: sha("c"),
+        parentCommits: [sha("d")],
+        branch: "main",
+        screenshots: [],
+        commitDetails: { sha: sha("b"), title: "Fix the header" },
+      })
+      .expect(201);
+
+    const build = await Build.query()
+      .findOne({ projectId: project.id })
+      .withGraphFetched("compareScreenshotBucket");
+    invariant(build, "The build was not created");
+    expect(build).toMatchObject({
+      prHeadCommit: sha("b"),
+      baseCommit: sha("c"),
+      parentCommits: [sha("d")],
+      compareScreenshotBucket: { commit: sha("a") },
+    });
+    const commit = await Commit.query().findOne({
+      projectId: project.id,
+      sha: sha("b"),
+    });
+    expect(commit).toMatchObject({ title: "Fix the header" });
   });
 
   describe("with commit details", () => {

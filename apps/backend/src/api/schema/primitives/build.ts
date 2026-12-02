@@ -16,12 +16,12 @@ import { getBuildCommitSha } from "@/build/commit";
 import { Build, ScreenshotBucket } from "@/database/models";
 import { queryBuilds, resolveBuildsFilters } from "@/database/services/build";
 
+import { GitCommitShaSchema } from "./git";
 import { PageParamsSchema } from "./pagination";
-import { Sha1HashSchema } from "./sha";
 
 export const BuildListParamsSchema = PageParamsSchema.extend({
   head: z.string().min(1).optional(),
-  headSha: Sha1HashSchema.optional(),
+  headSha: GitCommitShaSchema.optional(),
   search: z.string().min(1).optional().meta({
     description:
       "Search builds by name, branch (substring) or commit (prefix).",
@@ -87,7 +87,7 @@ export const BuildIdSchema = z.string().meta({
 
 const BuildGitReferenceSchema = z
   .object({
-    sha: Sha1HashSchema.meta({
+    sha: GitCommitShaSchema.meta({
       description: "The commit SHA",
     }),
     branch: z.string().meta({

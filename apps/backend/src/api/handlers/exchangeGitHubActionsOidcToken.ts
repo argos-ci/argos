@@ -3,7 +3,7 @@ import { ZodOpenApiOperationObject } from "zod-openapi";
 
 import { exchangeGitHubActionsOidcToken as exchangeGitHubActionsOidcTokenService } from "@/auth/github-actions-oidc-exchange";
 
-import { Sha1HashSchema } from "../schema/primitives/sha";
+import { GitCommitShaSchema } from "../schema/primitives/git";
 import {
   forbidden,
   invalidParameters,
@@ -24,7 +24,7 @@ const GitHubActionsOidcExchangeRequestSchema = z.object({
     .meta({
       description: "GitHub repository in owner/name format",
     }),
-  commit: Sha1HashSchema.optional().meta({
+  commit: GitCommitShaSchema.optional().meta({
     description: "Expected commit SHA",
   }),
 });

@@ -1,9 +1,19 @@
 /**
- * Length bounds of a commit sha as people write one: `git log --abbrev-commit`
- * prints seven characters, a full sha is forty.
+ * Lengths of a commit sha as people write one: `git log --abbrev-commit` prints
+ * seven characters, a full sha is forty, or sixty-four in a SHA-256 repository
+ * (the default object format from Git 3). Abbreviations are short whatever the
+ * format, so a run between the two full lengths is something else.
  */
 const MIN_SHA_LENGTH = 7;
-const MAX_SHA_LENGTH = 40;
+const MAX_ABBREVIATED_SHA_LENGTH = 40;
+const SHA256_LENGTH = 64;
+
+function isShaLength(length: number): boolean {
+  return (
+    (length >= MIN_SHA_LENGTH && length <= MAX_ABBREVIATED_SHA_LENGTH) ||
+    length === SHA256_LENGTH
+  );
+}
 
 /**
  * Characters that, sitting next to a hex run, mean it is not a standalone sha:
@@ -45,7 +55,8 @@ function isBoundary(char: string): boolean {
  * repository the text is about.
  *
  * Nothing here can confirm a sha names a real commit, so this is a heuristic on
- * shape: a standalone run of 7–40 hex characters mixing digits and letters.
+ * shape: a standalone run of 7–40 or 64 hex characters mixing digits and
+ * letters.
  * Requiring both keeps out the two believable ways of being wrong — plain
  * numbers ("2000000 users") and hex-only English words ("acceded", "defaced") —
  * at the cost of the ~4% of shas that happen to be all digits. A sha left
@@ -65,8 +76,8 @@ export function findCommitShas(text: string): CommitShaMatch[] {
       index += 1;
       continue;
     }
-    // Take the whole hex run: a longer one (a sha256, an id) is not a commit
-    // sha, so it has to be rejected as a whole rather than trimmed to 40.
+    // Take the whole hex run: one of another length (an id, a longer hash) is
+    // not a commit sha, so it has to be rejected as a whole, not trimmed.
     let end = index;
     let digits = 0;
     let letters = 0;
@@ -80,8 +91,7 @@ export function findCommitShas(text: string): CommitShaMatch[] {
     }
     const length = end - index;
     if (
-      length >= MIN_SHA_LENGTH &&
-      length <= MAX_SHA_LENGTH &&
+      isShaLength(length) &&
       digits > 0 &&
       letters > 0 &&
       isBoundary(index === 0 ? "" : text.charAt(index - 1)) &&

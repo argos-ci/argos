@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict CwPbiL646yuTs0cL9BrUjIM7Z8LUHqpN4oLcwKs4Eorx97E2RMCdVna7ZepO2JW
+\restrict ldBErc048nXr06BFvnJOH3Wa900gTc8DTy2Dunj9pfLTd2iUAwZrepEmwOIdsTz
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.6 (Homebrew)
+-- Dumped by pg_dump version 18.4 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -756,7 +756,7 @@ CREATE TABLE public.commits (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     "projectId" bigint NOT NULL,
-    sha character varying(40) NOT NULL,
+    sha character varying(64) NOT NULL,
     title character varying(255),
     "authorName" character varying(255),
     source text NOT NULL,
@@ -7735,7 +7735,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CwPbiL646yuTs0cL9BrUjIM7Z8LUHqpN4oLcwKs4Eorx97E2RMCdVna7ZepO2JW
+\unrestrict ldBErc048nXr06BFvnJOH3Wa900gTc8DTy2Dunj9pfLTd2iUAwZrepEmwOIdsTz
 
 -- Knex migrations
 
@@ -8039,3 +8039,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150500_screenshot-buckets-completed-at.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150501_build-abort-reason.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150502_screenshot-buckets-open-uploads.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202202922_commits-sha256.js', 1, NOW());
