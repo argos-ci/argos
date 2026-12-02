@@ -26,14 +26,7 @@ export function setup() {
       // `sendDefaultPii` said, and never the variables.
       graphQL: { document: true, variables: false },
     },
-    integrations: [
-      Sentry.pinoIntegration(),
-      // A middleware span only ends once the rest of the chain has returned,
-      // holding a `finish` listener on the response until then: every REST
-      // API request logged a MaxListenersExceededWarning.
-      // https://github.com/getsentry/sentry-javascript/issues/24853
-      Sentry.expressIntegration({ ignoreLayersType: ["middleware"] }),
-    ],
+    integrations: [Sentry.pinoIntegration()],
     tracesSampler(samplingContext) {
       const { attributes } = samplingContext;
 
