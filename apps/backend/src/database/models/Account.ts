@@ -20,7 +20,11 @@ import { MsTeamsWebhook } from "./MsTeamsWebhook";
 import { OriginInstallation } from "./OriginInstallation";
 import { Plan } from "./Plan";
 import { Project } from "./Project";
-import { clampedStorybookCount, ScreenshotBucket } from "./ScreenshotBucket";
+import {
+  bucketBilledAt,
+  clampedStorybookCount,
+  ScreenshotBucket,
+} from "./ScreenshotBucket";
 import { SlackInstallation } from "./SlackInstallation";
 import { Subscription } from "./Subscription";
 import { Team } from "./Team";
@@ -105,6 +109,7 @@ type AccountSubscriptionManager = {
   getAdditionalScreenshotCost(options?: {
     to?: "previousUsage";
   }): Promise<number>;
+  getProjectedAdditionalScreenshotCost(): Promise<number>;
   getCurrentPeriodConsumptionRatio(): Promise<number>;
   checkIsOutOfCapacity(): Promise<"flat-rate" | "trialing" | null>;
   getIncludedScreenshots(): Promise<number>;
@@ -657,6 +662,30 @@ export class Account extends Model {
       return screenshots.all / includedScreenshots;
     });
 
+    // Billing counts a build once it is finalized, so the limits also count
+    // what the builds still open hold: a build that never finishes would
+    // otherwise store screenshots no limit ever sees.
+    const getCurrentPeriodOpenUploads = memoize(async () => {
+      const startDate = await getCurrentPeriodStartDate();
+      return this.$getOpenUploadCountSince(startDate);
+    });
+
+    const getCapacityConsumptionRatio = memoize(async () => {
+      const [screenshots, openUploads, includedScreenshots] = await Promise.all(
+        [
+          getCurrentPeriodScreenshots(),
+          getCurrentPeriodOpenUploads(),
+          getIncludedScreenshots(),
+        ],
+      );
+
+      if (includedScreenshots === 0) {
+        return 1;
+      }
+
+      return (screenshots.all + openUploads.all) / includedScreenshots;
+    });
+
     const getSubscriptionStatus = memoize(async () => {
       // Both fast paths skip the subscription queries entirely, so they answer
       // from the account alone.
@@ -698,7 +727,7 @@ export class Account extends Model {
       const [usageBased, consumptionRatio, activeSubscription] =
         await Promise.all([
           checkIsUsageBasedPlan(),
-          getCurrentPeriodConsumptionRatio(),
+          getCapacityConsumptionRatio(),
           getActiveSubscription(),
         ]);
 
@@ -719,48 +748,65 @@ export class Account extends Model {
         : null;
     });
 
-    const getAdditionalScreenshotCost: AccountSubscriptionManager["getAdditionalScreenshotCost"] =
-      memoize(async (options) => {
-        const [usageBased, subscription, periodScreenshots] = await Promise.all(
-          [
-            checkIsUsageBasedPlan(),
-            getActiveSubscription(),
-            getCurrentPeriodScreenshots(options),
-          ],
-        );
+    const computeAdditionalScreenshotCost = async (screenshots: {
+      neutral: number;
+      storybook: number;
+    }) => {
+      const [usageBased, subscription] = await Promise.all([
+        checkIsUsageBasedPlan(),
+        getActiveSubscription(),
+      ]);
 
-        // For non-usage based plans, there is no additional cost.
-        if (!usageBased) {
-          return 0;
-        }
+      // For non-usage based plans, there is no additional cost.
+      if (!usageBased) {
+        return 0;
+      }
 
-        invariant(
-          subscription,
-          "There should be an active subscription for usage based plans",
-        );
+      invariant(
+        subscription,
+        "There should be an active subscription for usage based plans",
+      );
 
-        if (subscription.includedScreenshots === null) {
-          return 0;
-        }
+      if (subscription.includedScreenshots === null) {
+        return 0;
+      }
 
-        const price = {
-          neutral: subscription.additionalScreenshotPrice ?? 0,
-          storybook:
-            subscription.additionalStorybookScreenshotPrice ??
-            subscription.additionalScreenshotPrice ??
-            0,
-        };
+      const price = {
+        neutral: subscription.additionalScreenshotPrice ?? 0,
+        storybook:
+          subscription.additionalStorybookScreenshotPrice ??
+          subscription.additionalScreenshotPrice ??
+          0,
+      };
 
-        const additional = computeAdditionalScreenshots({
-          ...periodScreenshots,
-          included: subscription.includedScreenshots,
-        });
-
-        return (
-          additional.neutral * price.neutral +
-          additional.storybook * price.storybook
-        );
+      const additional = computeAdditionalScreenshots({
+        ...screenshots,
+        included: subscription.includedScreenshots,
       });
+
+      return (
+        additional.neutral * price.neutral +
+        additional.storybook * price.storybook
+      );
+    };
+
+    const getAdditionalScreenshotCost: AccountSubscriptionManager["getAdditionalScreenshotCost"] =
+      memoize(async (options) =>
+        computeAdditionalScreenshotCost(
+          await getCurrentPeriodScreenshots(options),
+        ),
+      );
+
+    const getProjectedAdditionalScreenshotCost = memoize(async () => {
+      const [screenshots, openUploads] = await Promise.all([
+        getCurrentPeriodScreenshots(),
+        getCurrentPeriodOpenUploads(),
+      ]);
+      return computeAdditionalScreenshotCost({
+        neutral: screenshots.neutral + openUploads.all - openUploads.storybook,
+        storybook: screenshots.storybook + openUploads.storybook,
+      });
+    });
 
     const checkCanExtendTrial = memoize(async () => {
       // Check if there is exactly one trial expired subscription
@@ -786,6 +832,7 @@ export class Account extends Model {
       getIncludedScreenshots,
       getSubscriptionStatus,
       getAdditionalScreenshotCost,
+      getProjectedAdditionalScreenshotCost,
       checkCanExtendTrial,
     };
 
@@ -807,12 +854,16 @@ export class Account extends Model {
         ),
       )
       .leftJoinRelated("project")
-      .where("screenshot_buckets.createdAt", ">=", from.toISOString())
+      .whereRaw(`${bucketBilledAt("screenshot_buckets")} >= ?`, [
+        from.toISOString(),
+      ])
       .where("project.accountId", this.id)
       .first();
 
     if (to !== "now") {
-      query.where("screenshot_buckets.createdAt", "<", to.toISOString());
+      query.whereRaw(`${bucketBilledAt("screenshot_buckets")} < ?`, [
+        to.toISOString(),
+      ]);
     }
 
     if (options?.projectId) {
@@ -834,6 +885,28 @@ export class Account extends Model {
     const all = buckets + media.units;
     const neutral = all - storybook;
     return { all, neutral, storybook, media };
+  }
+
+  /**
+   * Screenshots stored since `from` by builds not finalized yet, dated by
+   * their last upload so a build opened earlier and filled now counts now.
+   */
+  async $getOpenUploadCountSince(
+    from: Date,
+  ): Promise<{ all: number; storybook: number }> {
+    const result = await ScreenshotBucket.query()
+      .sum("screenshot_buckets.uploadedScreenshotCount as all")
+      .sum("screenshot_buckets.uploadedStorybookScreenshotCount as storybook")
+      .joinRelated("project")
+      .where("project.accountId", this.id)
+      .where("screenshot_buckets.complete", false)
+      .where("screenshot_buckets.lastUploadAt", ">=", from.toISOString())
+      .first()
+      .castTo<{ all: string | null; storybook: string | null } | undefined>();
+    return {
+      all: result?.all ? Number(result.all) : 0,
+      storybook: result?.storybook ? Number(result.storybook) : 0,
+    };
   }
 
   /**

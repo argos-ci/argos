@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { knex } from "@/database";
 import {
   Account,
+  bucketBilledAt,
   StripeInvoice,
   StripeInvoiceSync,
   Subscription,
@@ -518,7 +519,8 @@ async function getMonthlyScreenshots(window: {
   // Two passes, like the billing aggregate this has to agree with: screenshots
   // hang off buckets, the units a recording is billed as hang off media
   // versions, and the two reach an account by different joins.
-  const bucketMonth = `to_char(sb."createdAt" at time zone 'UTC', 'YYYY-MM')`;
+  const billedAt = bucketBilledAt("sb");
+  const bucketMonth = `to_char(${billedAt} at time zone 'UTC', 'YYYY-MM')`;
   const bucketRows = (await knex
     .select("p.accountId")
     .select(knex.raw(`${bucketMonth} as "month"`))
@@ -528,8 +530,8 @@ async function getMonthlyScreenshots(window: {
     .from("screenshot_buckets as sb")
     .join("projects as p", "p.id", "sb.projectId")
     .whereIn("p.accountId", window.accountIds)
-    .where("sb.createdAt", ">=", from)
-    .where("sb.createdAt", "<", to)
+    .whereRaw(`${billedAt} >= ?`, [from])
+    .whereRaw(`${billedAt} < ?`, [to])
     .groupBy("p.accountId", knex.raw(bucketMonth))) as unknown as {
     accountId: string | number;
     month: string;

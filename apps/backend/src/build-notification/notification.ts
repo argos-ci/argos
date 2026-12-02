@@ -29,6 +29,8 @@ export function getBuildNotificationTypeFromBuildStatus(
       return "progress";
     case "no-changes":
       return "no-diff-detected";
+    case "aborted":
+      return "aborted";
     default:
       return null;
   }
@@ -198,6 +200,13 @@ export function getNotificationStates(args: {
         origin: { status: "completed", conclusion: "failure" },
       };
     }
+    case "aborted": {
+      return {
+        github: "error",
+        gitlab: "canceled",
+        origin: { status: "completed", conclusion: "failure" },
+      };
+    }
     default: {
       assertNever(
         buildNotificationType,
@@ -259,9 +268,26 @@ function getNotificationDescription(input: {
       const statsMessage = getBuildStatsMessage(build);
       return `${statsMessage}, rejected`;
     }
+    case "aborted":
+      return getAbortedDescription(build.abortReason);
     default: {
       assertNever(buildNotificationType);
     }
+  }
+}
+
+function getAbortedDescription(reason: Build["abortReason"]): string {
+  switch (reason) {
+    case "no-plan":
+      return "Build aborted: subscribe to a Pro plan to use Team features";
+    case "out-of-capacity":
+      return "Build aborted: no screenshots left on your plan";
+    case "spend-limit":
+      return "Build aborted: spend limit reached";
+    case null:
+      return "Build aborted";
+    default:
+      return assertNever(reason);
   }
 }
 

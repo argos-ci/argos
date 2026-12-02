@@ -148,7 +148,7 @@ describe("build", () => {
         await trialSubscription.$query().patch({ paymentMethodFilled: false });
 
         await expect(createMainBuild(trialProject)).rejects.toThrow(
-          "You have reached the maximum screenshot capacity",
+          "Build rejected: you have reached the maximum screenshot capacity",
         );
         expect(update).not.toHaveBeenCalled();
       });
@@ -182,7 +182,7 @@ describe("build", () => {
       });
 
       await expect(createMainBuild(fullProject)).rejects.toThrow(
-        "You have reached the maximum screenshot capacity",
+        "Build rejected: you have reached the maximum screenshot capacity",
       );
 
       // The alert runs in the background of the rejected build.

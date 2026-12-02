@@ -4,8 +4,15 @@ import { invariant } from "@argos/util/invariant";
 import type { PartialModelRow, TransactionOrKnex } from "objection";
 
 import config from "@/config";
-import { transaction } from "@/database";
-import { Build, BuildShard, File, Screenshot, Test } from "@/database/models";
+import { raw, transaction } from "@/database";
+import {
+  Build,
+  BuildShard,
+  File,
+  Screenshot,
+  ScreenshotBucket,
+  Test,
+} from "@/database/models";
 import { findMissingKey } from "@/storage/checkIfExists";
 import { getS3Client } from "@/storage/s3";
 import { checkIsStorybookScreenshot } from "@/util/argos-sdk";
@@ -286,11 +293,27 @@ export async function insertScreenshots(
       }),
     );
 
-    return {
+    const inserted = {
       all: screenshotsToInsert.length,
       storybook: screenshotsToInsert.filter((screenshot) =>
         checkIsStorybookScreenshot(screenshot.metadata),
       ).length,
     };
+
+    await ScreenshotBucket.query(trx)
+      .findById(params.build.compareScreenshotBucketId)
+      .patch({
+        uploadedScreenshotCount: raw("?? + ?", [
+          "uploadedScreenshotCount",
+          inserted.all,
+        ]),
+        uploadedStorybookScreenshotCount: raw("?? + ?", [
+          "uploadedStorybookScreenshotCount",
+          inserted.storybook,
+        ]),
+        lastUploadAt: new Date().toISOString(),
+      });
+
+    return inserted;
   });
 }

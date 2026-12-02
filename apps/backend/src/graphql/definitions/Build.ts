@@ -18,6 +18,7 @@ import { getProjectMemberIds } from "@/project/members";
 
 import {
   IBaseBranchResolution,
+  IBuildAbortReason,
   IBuildBaselineIneligibilityReason,
   IBuildStatus,
   type IResolvers,
@@ -76,6 +77,15 @@ export const typeDefs = gql`
     ci
     "Build is compared with the latest approved build"
     monitoring
+  }
+
+  enum BuildAbortReason {
+    "The team has no plan"
+    noPlan
+    "The plan has no screenshots left"
+    outOfCapacity
+    "The team reached its spend limit"
+    spendLimit
   }
 
   enum BaseBranchResolution {
@@ -139,6 +149,8 @@ export const typeDefs = gql`
     baseBranch: String
     "Base branch resolved from"
     baseBranchResolvedFrom: BaseBranchResolution
+    "Why the build was aborted, when it was"
+    abortReason: BuildAbortReason
     "Submitted build reviews"
     reviews: [BuildReview!]!
     "Whether the current user has already submitted a review on this build"
@@ -442,6 +454,20 @@ export const resolvers: IResolvers = {
           return null;
         default:
           assertNever(build.baseBranchResolvedFrom);
+      }
+    },
+    abortReason: (build) => {
+      switch (build.abortReason) {
+        case "no-plan":
+          return IBuildAbortReason.NoPlan;
+        case "out-of-capacity":
+          return IBuildAbortReason.OutOfCapacity;
+        case "spend-limit":
+          return IBuildAbortReason.SpendLimit;
+        case null:
+          return null;
+        default:
+          assertNever(build.abortReason);
       }
     },
     reviews: async (build, _args, ctx) => {

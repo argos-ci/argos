@@ -6,7 +6,9 @@ import { TransactionOrKnex } from "objection";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
+import { getCapacityRejection } from "@/account/capacity";
 import { job as buildJob } from "@/build";
+import { abortBuild } from "@/build/abortBuild";
 import { finalizeBuild } from "@/build/finalizeBuild";
 import { raw, transaction } from "@/database";
 import {
@@ -155,6 +157,17 @@ export const updateBuild: CreateAPIHandler = ({ put }) => {
         return;
       }
       throw boom(409, "Build is already finalized");
+    }
+
+    // Checked again on every request: usage counts a build once it is
+    // finalized, so others may have used up the account since this one opened.
+    const { account } = await project.$fetchGraph("account", {
+      skipFetched: true,
+    });
+    const rejection = await getCapacityRejection(account, "Build");
+    if (rejection) {
+      await abortBuild(build, rejection.reason);
+      throw boom(402, rejection.message);
     }
 
     const ctx = {
