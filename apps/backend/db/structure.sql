@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
+\restrict CwPbiL646yuTs0cL9BrUjIM7Z8LUHqpN4oLcwKs4Eorx97E2RMCdVna7ZepO2JW
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.4 (Homebrew)
+-- Dumped by pg_dump version 18.6 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2798,7 +2798,10 @@ CREATE TABLE public.stripe_invoices (
     number character varying(255),
     "hostedInvoiceUrl" text,
     "invoicePdfUrl" text,
-    "refundedAmount" integer DEFAULT 0 NOT NULL
+    "refundedAmount" integer DEFAULT 0 NOT NULL,
+    lines jsonb,
+    "finalizedAt" timestamp with time zone,
+    "eurRate" double precision
 );
 
 
@@ -7711,7 +7714,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
+\unrestrict CwPbiL646yuTs0cL9BrUjIM7Z8LUHqpN4oLcwKs4Eorx97E2RMCdVna7ZepO2JW
 
 -- Knex migrations
 
@@ -8011,3 +8014,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026112
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261130120000_commits.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201120000_commit-author-email.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201125910_diff-config.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202120000_stripe-invoices-lines.js', 1, NOW());

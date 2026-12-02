@@ -1,6 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { StripeInvoiceLine } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { startOfUTCMonth } from "@/util/utc-month";
 
@@ -13,6 +14,56 @@ import {
 } from "./revenue";
 
 let sequence = 0;
+
+/** One line of an invoice, in cents, as the mirror reads it from Stripe. */
+type LineInput = {
+  amount: number;
+  /** How often its price bills; null for a one-off. */
+  interval: "month" | "year" | null;
+  usageType?: "licensed" | "metered";
+  /** The stretch it covers; the day the invoice took effect when omitted. */
+  from?: Date;
+  to?: Date;
+};
+
+/** An invoice mirrored with its lines, the way a sweep writes it. */
+async function createInvoice(input: {
+  customer: string;
+  /** When it took effect. */
+  at: Date;
+  lines: LineInput[];
+  currency?: string;
+  status?: string;
+  billingReason?: string;
+  /** Cents credited back by credit notes, ex-tax. */
+  credited?: number;
+  /** Euros per unit of `currency`, when Stripe settled it. */
+  eurRate?: number;
+}) {
+  const lines: StripeInvoiceLine[] = input.lines.map((line) => ({
+    amount: line.amount,
+    periodStart: (line.from ?? input.at).toISOString(),
+    periodEnd: (line.to ?? input.at).toISOString(),
+    interval: line.interval,
+    usageType: line.interval === null ? null : (line.usageType ?? "licensed"),
+    flatFee: false,
+    proration: false,
+  }));
+  const total = lines.reduce((sum, line) => sum + line.amount, 0);
+  return factory.StripeInvoice.create({
+    stripeCustomerId: input.customer,
+    stripeCreatedAt: input.at.toISOString(),
+    finalizedAt: input.at.toISOString(),
+    status: input.status ?? "paid",
+    billingReason: input.billingReason ?? "subscription_cycle",
+    currency: input.currency ?? "eur",
+    total,
+    totalExcludingTax: total,
+    creditedAmountExcludingTax: input.credited ?? 0,
+    eurRate: input.eurRate ?? null,
+    lines,
+  });
+}
 
 /** A team on a Stripe subscription, as the revenue reader looks for it. */
 async function createTeam(options: {
@@ -197,14 +248,24 @@ describe("getStaffRevenue", () => {
     await expect(getStaffRevenue(2)).rejects.toThrow(/has not been swept/);
   });
 
-  it("reports the window from the mirror, split by interval", async () => {
+  it("refuses a mirror holding invoices read before their lines", async () => {
+    // A row the deep sweep has not re-read yet would count as nothing.
+    await factory.StripeInvoiceSync.create();
+    await createTeam({ interval: "month", stripeCustomerId: "cus_staff_old" });
+    await factory.StripeInvoice.create({
+      stripeCustomerId: "cus_staff_old",
+      stripeCreatedAt: new Date().toISOString(),
+    });
+
+    await expect(getStaffRevenue(1)).rejects.toThrow(/read before their lines/);
+  });
+
+  it("reports the window from the mirror, line by line", async () => {
     // The mirror below recomputes the running month's share by hand, so it
-    // has to divide by the same instant the reader did. Seeding these
-    // fixtures takes seconds, and a contract accruing across them moves the
-    // figure by more than the tolerance — the clock is pinned so both sides
-    // read one instant. Mid-month, so the month has a share to be partial
-    // of, and only `Date` is faked — the pool's timers have to keep running,
-    // and Postgres keeps its own clock either way.
+    // has to divide by the same instant the reader did. Mid-month, so the
+    // month has a share to be partial of, and only `Date` is faked: the
+    // pool's timers have to keep running, and Postgres keeps its own clock
+    // either way.
     vi.useFakeTimers({ toFake: ["Date"] });
     const realNow = new Date();
     vi.setSystemTime(
@@ -232,98 +293,78 @@ describe("getStaffRevenue", () => {
       const churned = await factory.TeamAccount.create({
         stripeCustomerId: "cus_staff_churned",
       });
-      // A team that has left keeps paying for the months its contract bought.
-      const churnedYearly = await factory.TeamAccount.create({
-        stripeCustomerId: "cus_staff_churned_yearly",
-      });
 
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_monthly",
-        stripeCreatedAt: lastMonth.toISOString(),
-        billingReason: "subscription_cycle",
-        currency: "eur",
-        total: 50_000,
-        totalExcludingTax: 50_000,
+      await createInvoice({
+        customer: "cus_staff_monthly",
+        at: lastMonth,
+        lines: [{ amount: 50_000, interval: "month" }],
       });
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_monthly",
-        stripeCreatedAt: now.toISOString(),
+      // A one-off of a team billed by the month is a monthly bill.
+      await createInvoice({
+        customer: "cus_staff_monthly",
+        at: now,
         billingReason: "manual",
-        currency: "eur",
-        total: 10_000,
-        totalExcludingTax: 10_000,
+        lines: [{ amount: 10_000, interval: null }],
       });
       // A zero invoice is not a team being invoiced.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_monthly",
-        stripeCreatedAt: lastMonth.toISOString(),
-        currency: "eur",
-        total: 0,
-        totalExcludingTax: 0,
+      await createInvoice({
+        customer: "cus_staff_monthly",
+        at: lastMonth,
+        lines: [{ amount: 0, interval: "month", usageType: "metered" }],
       });
-      // Billed by hand, a month at a time — a legacy deal, not a contract.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_churned",
-        stripeCreatedAt: lastMonth.toISOString(),
-        billingReason: "manual",
-        currency: "eur",
-        total: 20_000,
-        totalExcludingTax: 20_000,
-        periodStart: startOfUTCMonth(now, -1).toISOString(),
-        periodEnd: startOfUTCMonth(now, 0).toISOString(),
+      // Credited in full: what it was raised for came back.
+      await createInvoice({
+        customer: "cus_staff_churned",
+        at: lastMonth,
+        credited: 20_000,
+        lines: [{ amount: 20_000, interval: "month" }],
+      });
+      await createInvoice({
+        customer: "cus_staff_churned",
+        at: new Date(lastMonth.getTime() + 24 * 3600 * 1000),
+        lines: [{ amount: 25_000, interval: "month" }],
       });
       // Not an Argos team: not this page's.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_random",
-        stripeCreatedAt: lastMonth.toISOString(),
-        currency: "eur",
-        total: 99_900,
-        totalExcludingTax: 99_900,
+      await createInvoice({
+        customer: "cus_staff_random",
+        at: lastMonth,
+        lines: [{ amount: 99_900, interval: "month" }],
       });
-      // The term before this one: last month is paid for by it, so the months
-      // before a renewal must not fall to zero.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_yearly",
-        stripeCreatedAt: startOfUTCMonth(now, -12).toISOString(),
-        billingReason: "subscription_cycle",
-        currency: "eur",
-        total: 120_000,
-        totalExcludingTax: 120_000,
-        periodStart: startOfUTCMonth(now, -12).toISOString(),
-        periodEnd: startOfUTCMonth(now, 0).toISOString(),
+      // The annual renewal: twelve months of plan from this month's start,
+      // and the overage the year before ran up, billed with it.
+      await createInvoice({
+        customer: "cus_staff_yearly",
+        at: startOfUTCMonth(now, 0),
+        lines: [
+          {
+            amount: 120_000,
+            interval: "year",
+            from: startOfUTCMonth(now, 0),
+            to: startOfUTCMonth(now, 12),
+          },
+          {
+            amount: 7_000,
+            interval: "year",
+            usageType: "metered",
+            from: startOfUTCMonth(now, -12),
+            to: startOfUTCMonth(now, 0),
+          },
+        ],
       });
-      // The annual contract, covering twelve months from this month's start.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_yearly",
-        stripeCreatedAt: startOfUTCMonth(now, 0).toISOString(),
-        billingReason: "subscription_update",
-        currency: "eur",
-        total: 120_000,
-        totalExcludingTax: 120_000,
-        periodStart: startOfUTCMonth(now, 0).toISOString(),
-        periodEnd: startOfUTCMonth(now, 12).toISOString(),
+      // An upsell raised by hand later in the term: it counts over the whole
+      // contract year, not over the year that follows its own day.
+      await createInvoice({
+        customer: "cus_staff_yearly",
+        at: now,
+        billingReason: "manual",
+        lines: [{ amount: 60_000, interval: null }],
       });
       // The same team's monthly bill from before its conversion: history the
       // present interval must not erase.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_yearly",
-        stripeCreatedAt: lastMonth.toISOString(),
-        billingReason: "subscription_cycle",
-        currency: "eur",
-        total: 30_000,
-        totalExcludingTax: 30_000,
-      });
-      // A churned yearly team's old renewal: an annual bill is never a month's
-      // revenue, whoever it belongs to now.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_churned_yearly",
-        stripeCreatedAt: lastMonth.toISOString(),
-        billingReason: "subscription_cycle",
-        currency: "eur",
-        total: 480_000,
-        totalExcludingTax: 480_000,
-        periodStart: startOfUTCMonth(now, -1).toISOString(),
-        periodEnd: startOfUTCMonth(now, 11).toISOString(),
+      await createInvoice({
+        customer: "cus_staff_yearly",
+        at: lastMonth,
+        lines: [{ amount: 30_000, interval: "month" }],
       });
 
       const result = await getStaffRevenue(2);
@@ -333,9 +374,10 @@ describe("getStaffRevenue", () => {
       invariant(last && current);
 
       expect(last.monthlyPlans).toEqual({
-        revenue: 1000,
+        revenue: 1050,
         teamsCount: 3,
         foreignRevenue: 0,
+        fixedRateRevenue: 0,
       });
       // The teams behind the month are read on their own, a month at a time.
       const lastMonthTeams = await getStaffRevenueMonthTeams(
@@ -344,70 +386,150 @@ describe("getStaffRevenue", () => {
       expect(lastMonthTeams.map((team) => [team.slug, team.revenue])).toEqual([
         [monthly.slug, 500],
         [yearly.slug, 300],
-        [churned.slug, 200],
+        [churned.slug, 250],
       ]);
-      // Two contracts pay for last month: the term before this team's newest
-      // renewal — a contract does not begin at whichever bill is latest — and
-      // the churned team's, which keeps paying for the months it bought
-      // whatever its subscription says today.
-      expect(last.yearlyPlans.teamsCount).toBe(2);
-      expect(last.yearlyPlans.revenue).toBeGreaterThan(0);
-      expect(last.revenue).toBe(1000 + last.yearlyPlans.revenue);
+      expect(last.yearlyPlans.revenue).toBe(0);
+      expect(last.annualOverage.revenue).toBe(0);
 
-      // The running month is only as long as it has been, so a contract's share
-      // of it is as partial as the invoices beside it.
+      // The overage billed at the renewal is the running month's, in a band
+      // of its own.
+      expect(current.annualOverage).toEqual({
+        revenue: 70,
+        teamsCount: 1,
+        foreignRevenue: 0,
+        fixedRateRevenue: 0,
+      });
       expect(current.monthlyPlans.revenue).toBe(100);
       expect(current.monthlyPlans.teamsCount).toBe(1);
       await expect(
         getStaffRevenueMonthTeams(startOfUTCMonth(now, 0)),
       ).resolves.toHaveLength(1);
+
+      // The running month is only as long as it has been, so the contract's
+      // share of it is as partial as the invoices beside it.
       const elapsed = now.getTime() - startOfUTCMonth(now, 0).getTime();
-      const currentTerm =
+      const term =
         startOfUTCMonth(now, 12).getTime() - startOfUTCMonth(now, 0).getTime();
-      const churnedTerm =
-        startOfUTCMonth(now, 11).getTime() - startOfUTCMonth(now, -1).getTime();
       expect(current.yearlyPlans.revenue).toBeCloseTo(
-        (1200 * elapsed) / currentTerm + (4800 * elapsed) / churnedTerm,
+        (1800 * elapsed) / term,
         3,
       );
-      expect(current.yearlyPlans.teamsCount).toBe(2);
+      expect(current.yearlyPlans.teamsCount).toBe(1);
+      expect(current.revenue).toBeCloseTo(
+        current.monthlyPlans.revenue +
+          current.yearlyPlans.revenue +
+          current.annualOverage.revenue,
+        6,
+      );
 
-      // Both contracts are in force, largest first, each with the invoice its
-      // figure is read from.
+      // The contract is its year's plan and the upsell, a twelfth a month.
       expect(
         result.yearlyContracts.map((contract) => [
           contract.slug,
           contract.amount,
+          contract.monthlyRevenue,
         ]),
-      ).toEqual([
-        [churnedYearly.slug, 4800],
-        [yearly.slug, 1200],
-      ]);
-      const contract = result.yearlyContracts[1];
+      ).toEqual([[yearly.slug, 1800, 150]]);
+      const contract = result.yearlyContracts[0];
       invariant(contract);
       expect(contract.awaitingPayment).toBe(false);
-      expect(contract.invoices).toHaveLength(1);
-      // A whole month of it, not the part of the running month that has gone by.
+      expect(
+        contract.invoices.map((invoice) => [
+          invoice.amount,
+          invoice.coveredFrom.getTime(),
+          invoice.coveredUntil.getTime(),
+        ]),
+      ).toEqual([
+        [
+          600,
+          startOfUTCMonth(now, 0).getTime(),
+          startOfUTCMonth(now, 12).getTime(),
+        ],
+        [
+          1200,
+          startOfUTCMonth(now, 0).getTime(),
+          startOfUTCMonth(now, 12).getTime(),
+        ],
+      ]);
+
+      // The projection carries the contract to the end of the month, where
+      // the month itself stops at today. That difference is what it is for.
       const runningMonth =
         startOfUTCMonth(now, 1).getTime() - startOfUTCMonth(now, 0).getTime();
-      expect(contract.monthlyRevenue).toBeCloseTo(
-        (1200 * runningMonth) / currentTerm,
-        3,
-      );
-
-      // The projection carries the same contracts to the end of the month, where
-      // the month itself stops at today — that difference is what it exists for.
       expect(result.projection.yearlyPlans).toBeCloseTo(
-        (1200 * runningMonth) / currentTerm +
-          (4800 * runningMonth) / churnedTerm,
+        (1800 * runningMonth) / term,
         3,
       );
-      expect(result.projection.yearlyPlans).toBeGreaterThan(
-        current.yearlyPlans.revenue,
-      );
+      expect(result.projection.annualOverage).toBe(70);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("converts at the rate Stripe settled each invoice at", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const realNow = new Date();
+    vi.setSystemTime(
+      new Date(
+        Date.UTC(realNow.getUTCFullYear(), realNow.getUTCMonth(), 15, 12),
+      ),
+    );
+
+    try {
+      const now = new Date();
+      await factory.StripeInvoiceSync.create();
+      await createTeam({ interval: "month", stripeCustomerId: "cus_card" });
+      await createTeam({ interval: "month", stripeCustomerId: "cus_wire" });
+
+      // Paid by card: Stripe settled it, at its own rate.
+      await createInvoice({
+        customer: "cus_card",
+        at: new Date(now.getTime() - 24 * 3600 * 1000),
+        currency: "usd",
+        eurRate: 0.9,
+        lines: [{ amount: 100_000, interval: "month" }],
+      });
+      // Paid by wire, out of band: no rate of its own, so the one Stripe
+      // settled nearest to it.
+      await createInvoice({
+        customer: "cus_wire",
+        at: now,
+        currency: "usd",
+        lines: [{ amount: 50_000, interval: "month" }],
+      });
+
+      const result = await getStaffRevenue(1);
+      const month = result.months[0];
+      invariant(month);
+      expect(month.monthlyPlans).toEqual({
+        revenue: 1350,
+        teamsCount: 2,
+        foreignRevenue: 1350,
+        fixedRateRevenue: 0,
+      });
+      expect(result.fixedEurPerUsd).toBe(0.855);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("falls back to the fixed rate where Stripe settled nothing", async () => {
+    const now = new Date();
+    await factory.StripeInvoiceSync.create();
+    await createTeam({ interval: "month", stripeCustomerId: "cus_unsettled" });
+    await createInvoice({
+      customer: "cus_unsettled",
+      at: now,
+      currency: "usd",
+      status: "open",
+      lines: [{ amount: 100_000, interval: "month" }],
+    });
+
+    const result = await getStaffRevenue(1);
+    const month = result.months[0];
+    invariant(month);
+    expect(month.monthlyPlans.revenue).toBeCloseTo(855, 6);
+    expect(month.monthlyPlans.fixedRateRevenue).toBeCloseTo(855, 6);
   });
 
   it("estimates the running month's bills that have not been raised", async () => {
@@ -502,13 +624,11 @@ describe("getStaffRevenue", () => {
       // prorated on the spot. Its own bill is still due on the 20th, so the
       // month has both to report — the proration as invoiced, the cycle as
       // estimated.
-      await factory.StripeInvoice.create({
-        stripeCustomerId: pending.stripeCustomerId,
-        stripeCreatedAt: now.toISOString(),
+      await createInvoice({
+        customer: pending.stripeCustomerId,
+        at: now,
         billingReason: "subscription_update",
-        currency: "eur",
-        total: 1_200,
-        totalExcludingTax: 1_200,
+        lines: [{ amount: 1_200, interval: "month" }],
       });
 
       const result = await getStaffRevenue(1);
@@ -537,6 +657,7 @@ describe("getStaffRevenue", () => {
         revenue: 12,
         teamsCount: 1,
         foreignRevenue: 0,
+        fixedRateRevenue: 0,
       });
       // Where the month is heading is the other question: the proration it has
       // been sent, and the cycle bill it has not.
@@ -548,10 +669,9 @@ describe("getStaffRevenue", () => {
     }
   });
 
-  it("lists a contract that ran out mid-month, so the table adds up", async () => {
-    // It paid for the days before it ended, so it is in the month's figure —
-    // and a table that left it out would come up short against the card it
-    // exists to explain.
+  it("lists a contract that ran out mid-month", async () => {
+    // It paid for the days before it ended, so it is in the month's figure,
+    // and the table lists every contract the figure is made of.
     const now = new Date();
     await factory.StripeInvoiceSync.create({
       sinceDate: new Date("2020-01-01").toISOString(),
@@ -563,86 +683,30 @@ describe("getStaffRevenue", () => {
     const endedOn = new Date(
       startOfUTCMonth(now, 0).getTime() + 10 * 24 * 3600 * 1000,
     );
-    await factory.StripeInvoice.create({
-      stripeCustomerId: "cus_staff_expired",
-      stripeCreatedAt: startOfUTCMonth(now, -12).toISOString(),
-      billingReason: "subscription_cycle",
-      currency: "eur",
-      total: 120_000,
-      totalExcludingTax: 120_000,
-      periodStart: startOfUTCMonth(now, -12).toISOString(),
-      periodEnd: endedOn.toISOString(),
+    await createInvoice({
+      customer: "cus_staff_expired",
+      at: startOfUTCMonth(now, -12),
+      lines: [
+        {
+          amount: 120_000,
+          interval: "year",
+          from: startOfUTCMonth(now, -12),
+          to: endedOn,
+        },
+      ],
     });
 
     const result = await getStaffRevenue(1);
 
     const month = result.months[0];
     invariant(month);
-    const listed = result.yearlyContracts.reduce(
-      (sum, contract) => sum + contract.monthlyRevenue,
-      0,
-    );
-    // The table reports whole months and the month is still running, so the
-    // figure it explains is the smaller of the two — never the other way
-    // round, which would mean a contributor missing from the list.
-    expect(listed).toBeGreaterThanOrEqual(month.yearlyPlans.revenue);
-    expect(
-      result.yearlyContracts.map((contract) => contract.slug),
-    ).toContainEqual(expect.any(String));
+    expect(month.yearlyPlans.teamsCount).toBe(1);
     expect(result.yearlyContracts).toHaveLength(1);
-  });
-
-  it("never spreads a contract for more than it was raised for", async () => {
-    // The invariant the arithmetic rests on: an invoice pays for its own term
-    // at its own rate, so what it puts into the months of a window can only
-    // ever be a part of what it was raised for — a term cut short by an early
-    // renewal delivers less, never the same amount faster.
-    const now = new Date();
-    await factory.StripeInvoiceSync.create({
-      sinceDate: new Date("2020-01-01").toISOString(),
-    });
-    await createTeam({
-      interval: "year",
-      stripeCustomerId: "cus_staff_early",
-    });
-    // A year's contract, then a renewal five months in: the first term is cut
-    // short, and five months of it is all it can ever have delivered.
-    await factory.StripeInvoice.create({
-      stripeCustomerId: "cus_staff_early",
-      stripeCreatedAt: startOfUTCMonth(now, -11).toISOString(),
-      billingReason: "subscription_cycle",
-      currency: "eur",
-      total: 1_200_000,
-      totalExcludingTax: 1_200_000,
-      periodStart: startOfUTCMonth(now, -11).toISOString(),
-      periodEnd: startOfUTCMonth(now, 1).toISOString(),
-    });
-    await factory.StripeInvoice.create({
-      stripeCustomerId: "cus_staff_early",
-      stripeCreatedAt: startOfUTCMonth(now, -6).toISOString(),
-      billingReason: "subscription_cycle",
-      currency: "eur",
-      total: 2_400_000,
-      totalExcludingTax: 2_400_000,
-      periodStart: startOfUTCMonth(now, -6).toISOString(),
-      periodEnd: startOfUTCMonth(now, 6).toISOString(),
-    });
-
-    const result = await getStaffRevenue(12);
-
-    const spread = result.months.reduce(
-      (sum, month) => sum + month.yearlyPlans.revenue,
-      0,
-    );
-    // Both invoices come to €36,000; a window of twelve months can hold only
-    // part of that, and the first term must contribute at its own rate — a
-    // fifth of €12,000 over five months, not the whole of it.
-    expect(spread).toBeLessThan(36_000);
-    const firstTermRate = 12_000 / 12;
-    const monthsOfFirstTerm = result.months.slice(0, 5);
-    for (const month of monthsOfFirstTerm) {
-      expect(month.yearlyPlans.revenue).toBeLessThan(firstTermRate * 1.2);
-    }
+    const contract = result.yearlyContracts[0];
+    invariant(contract);
+    // Twelve months and ten days of it, so a little under a twelfth a month.
+    expect(contract.monthlyRevenue).toBeLessThan(100);
+    expect(contract.monthlyRevenue).toBeGreaterThan(97);
   });
 
   it("prices each month's marketplace book from the subscriptions it ran", async () => {
@@ -681,13 +745,14 @@ describe("getStaffRevenue", () => {
     const [last, current] = result.months;
     invariant(last && current);
 
+    // No dollar was ever settled through Stripe here, so the fixed rate.
     expect(last.githubPlans.teamsCount).toBe(2);
     expect(last.githubPlans.revenue).toBe(
       toEuros({ amount: 200, currency: "usd" }),
     );
     // The one that left is gone from this month, and only from this one —
     // and what the month has earned so far is the share of it gone by, like
-    // the two figures beside it.
+    // the figures beside it.
     expect(current.githubPlans.teamsCount).toBe(1);
     const monthMs =
       startOfUTCMonth(now, 1).getTime() - startOfUTCMonth(now, 0).getTime();
@@ -696,11 +761,12 @@ describe("getStaffRevenue", () => {
       toEuros({ amount: 100 * (elapsed / monthMs), currency: "usd" }),
       3,
     );
-    // Inside the figure the cards report, like the two beside it: the card
-    // states one amount and prints the three under it.
+    // Inside the figure the cards report, like the bands beside it: the card
+    // states one amount and prints the bands under it.
     expect(current.revenue).toBe(
       current.monthlyPlans.revenue +
         current.yearlyPlans.revenue +
+        current.annualOverage.revenue +
         current.githubPlans.revenue,
     );
   });
@@ -712,16 +778,20 @@ describe("getStaffRevenue", () => {
       interval: "year",
       stripeCustomerId: "cus_staff_open",
     });
-    await factory.StripeInvoice.create({
-      stripeCustomerId: "cus_staff_open",
-      stripeCreatedAt: now.toISOString(),
+    // Raised by hand for a year of its own.
+    await createInvoice({
+      customer: "cus_staff_open",
+      at: now,
       status: "open",
       billingReason: "manual",
-      currency: "eur",
-      total: 120_000,
-      totalExcludingTax: 120_000,
-      periodStart: startOfUTCMonth(now, 0).toISOString(),
-      periodEnd: startOfUTCMonth(now, 12).toISOString(),
+      lines: [
+        {
+          amount: 120_000,
+          interval: null,
+          from: startOfUTCMonth(now, 0),
+          to: startOfUTCMonth(now, 12),
+        },
+      ],
     });
 
     const result = await getStaffRevenue(1);
@@ -729,6 +799,7 @@ describe("getStaffRevenue", () => {
     const contract = result.yearlyContracts[0];
     invariant(contract);
     expect(contract.amount).toBe(1200);
+    expect(contract.monthlyRevenue).toBe(100);
     expect(contract.awaitingPayment).toBe(true);
     const month = result.months[0];
     invariant(month);
@@ -794,15 +865,12 @@ describe("getStaffRevenue", () => {
           termStart.getTime() + 24 * 3600 * 1000,
         ).toISOString(),
       });
-      await factory.StripeInvoice.create({
-        stripeCustomerId: "cus_staff_term",
-        stripeCreatedAt: termStart.toISOString(),
-        billingReason: "subscription_cycle",
-        currency: "eur",
-        total: 120_000,
-        totalExcludingTax: 120_000,
-        periodStart: termStart.toISOString(),
-        periodEnd: termEnd.toISOString(),
+      await createInvoice({
+        customer: "cus_staff_term",
+        at: termStart,
+        lines: [
+          { amount: 120_000, interval: "year", from: termStart, to: termEnd },
+        ],
       });
 
       const result = await getStaffRevenue(1);
@@ -817,29 +885,23 @@ describe("getStaffRevenue", () => {
       expect(usage.includedScreenshots).toBe(400);
       // Six hundred past the quota, at a cent each.
       expect(usage.additionalCost).toBeCloseTo(6, 6);
-      // Half a year gone, so that overage has averaged a euro a month.
-      expect(usage.monthlyAdditionalCost).toBeCloseTo(1, 6);
       // Half the term gone, so the year doubles what it has run up — and the
       // overage is what is left of that once the quota is taken off, priced at
       // the rate the term has already been billed at.
       expect(usage.projectedScreenshotsCount).toBe(2000);
       expect(usage.projectedAdditionalCost).toBeCloseTo(16, 6);
 
-      // The overage reaches the month's yearly band beside the contract, and on
-      // its own denominator: the contract is spread over the term it pays for,
-      // the overage over the stretch of that term it has accrued in.
+      // The overage is not invoiced until the renewal, so the month's yearly
+      // band is the contract alone.
       const month = result.months[0];
       invariant(month);
       const monthStart = startOfUTCMonth(new Date(), 0).getTime();
       const elapsedInMonth = Date.now() - monthStart;
-      const contractShare =
-        (1200 * elapsedInMonth) / (termEnd.getTime() - termStart.getTime());
-      const overageShare =
-        (6 * elapsedInMonth) / (Date.now() - termStart.getTime());
       expect(month.yearlyPlans.revenue).toBeCloseTo(
-        contractShare + overageShare,
+        (1200 * elapsedInMonth) / (termEnd.getTime() - termStart.getTime()),
         6,
       );
+      expect(month.annualOverage.revenue).toBe(0);
     } finally {
       vi.useRealTimers();
     }
