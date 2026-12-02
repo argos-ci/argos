@@ -87,9 +87,9 @@ test("reports images too large to hold in memory as changed, without decoding th
   const wide = await write("wide.png", 12_000, 12_000);
   const wider = await write("wider.png", 12_000, 12_000);
 
-  expect(await diffImages(tall, small)).toEqual({ score: 1 });
-  expect(await diffImages(small, tall)).toEqual({ score: 1 });
-  expect(await diffImages(wide, wider)).toEqual({ score: 1 });
+  expect(await diffImages(tall, small)).toEqual({ score: 1, tooLarge: true });
+  expect(await diffImages(small, tall)).toEqual({ score: 1, tooLarge: true });
+  expect(await diffImages(wide, wider)).toEqual({ score: 1, tooLarge: true });
   await rm(directory, { recursive: true, force: true });
 });
 

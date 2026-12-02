@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
+\restrict B6xylplLa1m07vtMbC329ohfBLqTZFcf2tCZB4VjOo9nDEcAuuNFrq9WNHjdPIQ
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -908,6 +908,44 @@ ALTER SEQUENCE public.deployments_id_seq OWNER TO postgres;
 --
 
 ALTER SEQUENCE public.deployments_id_seq OWNED BY public.deployments.id;
+
+
+--
+-- Name: diff_reruns; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.diff_reruns (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "buildId" bigint NOT NULL,
+    "diffConfig" jsonb NOT NULL,
+    "jobStatus" public.job_status DEFAULT 'pending'::public.job_status,
+    result jsonb
+);
+
+
+ALTER TABLE public.diff_reruns OWNER TO postgres;
+
+--
+-- Name: diff_reruns_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.diff_reruns_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.diff_reruns_id_seq OWNER TO postgres;
+
+--
+-- Name: diff_reruns_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.diff_reruns_id_seq OWNED BY public.diff_reruns.id;
 
 
 --
@@ -3764,6 +3802,13 @@ ALTER TABLE ONLY public.deployments ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Name: diff_reruns id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.diff_reruns ALTER COLUMN id SET DEFAULT nextval('public.diff_reruns_id_seq'::regclass);
+
+
+--
 -- Name: discord_webhooks id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
@@ -4451,6 +4496,22 @@ ALTER TABLE ONLY public.deployments
 
 ALTER TABLE ONLY public.deployments
     ADD CONSTRAINT deployments_slug_unique UNIQUE (slug);
+
+
+--
+-- Name: diff_reruns diff_reruns_buildid_diffconfig_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.diff_reruns
+    ADD CONSTRAINT diff_reruns_buildid_diffconfig_unique UNIQUE ("buildId", "diffConfig");
+
+
+--
+-- Name: diff_reruns diff_reruns_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.diff_reruns
+    ADD CONSTRAINT diff_reruns_pkey PRIMARY KEY (id);
 
 
 --
@@ -6916,6 +6977,14 @@ ALTER TABLE ONLY public.deployments
 
 
 --
+-- Name: diff_reruns diff_reruns_buildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.diff_reruns
+    ADD CONSTRAINT diff_reruns_buildid_foreign FOREIGN KEY ("buildId") REFERENCES public.builds(id) ON DELETE CASCADE;
+
+
+--
 -- Name: discord_webhooks discord_webhooks_accountid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7711,7 +7780,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
+\unrestrict B6xylplLa1m07vtMbC329ohfBLqTZFcf2tCZB4VjOo9nDEcAuuNFrq9WNHjdPIQ
 
 -- Knex migrations
 
@@ -8011,3 +8080,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026112
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261130120000_commits.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201120000_commit-author-email.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201125910_diff-config.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201170000_diff-reruns.js', 1, NOW());

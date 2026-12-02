@@ -26,5 +26,6 @@ export const unauthorized = createErrorResponse("Unauthorized");
 export const serverError = createErrorResponse("Server error");
 export const serviceUnavailable = createErrorResponse("Service unavailable");
 export const conflict = createErrorResponse("Conflict");
+export const tooManyRequests = createErrorResponse("Too many requests");
 export const notFound = createErrorResponse("Not found");
 export const forbidden = createErrorResponse("Forbidden");
