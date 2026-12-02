@@ -692,31 +692,6 @@ function useInViewportIndices(
   return { observer, getIndicesInViewport };
 }
 
-const preloaded: string[] = [];
-const preloadImage = (src: string) => {
-  if (preloaded.includes(src)) {
-    return;
-  }
-  const img = new Image();
-  img.src = src;
-  preloaded.push(src);
-  if (preloaded.length > 1000) {
-    preloaded.shift();
-  }
-};
-
-const preloadListItemRow = (row: ListItemRow | ListGroupItemRow) => {
-  if (row.diff.baseScreenshot?.url) {
-    preloadImage(row.diff.baseScreenshot.url);
-  }
-  if (row.diff.compareScreenshot?.url) {
-    preloadImage(row.diff.compareScreenshot.url);
-  }
-  if (row.diff.url) {
-    preloadImage(row.diff.url);
-  }
-};
-
 /**
  * Get the height and padding of the row based on the row type.
  */
@@ -1044,9 +1019,6 @@ const InternalBuildDiffList = memo(() => {
                   );
                 case "item":
                 case "group-item": {
-                  if (display === "screenshots") {
-                    preloadListItemRow(item);
-                  }
                   // Only a stack of cards draws the status of its group.
                   const groupStatus =
                     display === "screenshots" && item.type === "group-item"

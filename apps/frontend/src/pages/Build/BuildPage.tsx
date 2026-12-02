@@ -10,6 +10,7 @@ import { BuildStatus } from "@/gql/graphql";
 import { Loader } from "@/ui/Loader";
 
 import { BuildDiffProvider } from "./BuildDiffState";
+import { BuildImagePrefetcher } from "./BuildImagePrefetcher";
 import { BuildNextReviewDialogProvider } from "./BuildNextReviewDialog";
 import { BuildNotFound } from "./BuildNotFound";
 import type { BuildParams } from "./BuildParams";
@@ -110,6 +111,7 @@ export const BuildPage = ({ params }: { params: BuildParams }) => {
               <BuildReviewDialogProvider project={data?.project ?? null}>
                 <RejectCommentDialogProvider build={build}>
                   <BuildReviewUndoHotkeys />
+                  <BuildImagePrefetcher />
                   <div className="flex h-screen min-h-0 flex-col">
                     {data?.project?.account && (
                       <>
