@@ -118,6 +118,26 @@ describe("spent limit", () => {
           expect(isOverLimit).toBe(true);
         });
       });
+
+      describe("with screenshots held by a build not finalized", () => {
+        beforeEach(async () => {
+          await factory.ScreenshotBucket.create({
+            projectId: project.id,
+            complete: false,
+            uploadedScreenshotCount: 600,
+            lastUploadAt: now.toISOString(),
+          });
+        });
+
+        it("counts them without billing them", async () => {
+          expect(await checkIsBlockedBySpendLimit(account)).toBe(true);
+          expect(
+            await account
+              .$getSubscriptionManager()
+              .getAdditionalScreenshotCost(),
+          ).toBe(251);
+        });
+      });
     });
 
     describe("without spend limit", () => {

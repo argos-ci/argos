@@ -230,7 +230,7 @@ export function timestampToISOString(date: number): string {
 }
 
 export const stripe = new Stripe(config.get("stripe.apiKey"), {
-  apiVersion: "2026-10-28.endive",
+  apiVersion: "2026-11-18.endive",
   typescript: true,
 });
 
@@ -291,6 +291,34 @@ async function checkSubscriptionPaymentMethodFilled(
 const CurrencySchema = z.enum(["usd", "eur"]);
 
 /**
+ * Read the `includedScreenshots` metadata of a plan price, set by hand in the
+ * Stripe dashboard. A value that is not an integer (such as "1 000 000") leaves
+ * the subscription on the default quota of its plan, which then meters overage
+ * past the wrong limit: report it so the price gets fixed.
+ */
+function getIncludedScreenshotsFromPrice(
+  price: Stripe.Price,
+  stripeSubscriptionId: string,
+): number | null {
+  const value = price.metadata["includedScreenshots"];
+  if (!value) {
+    return null;
+  }
+  const includedScreenshots = Number(value);
+  if (!Number.isInteger(includedScreenshots)) {
+    captureException(
+      new Error("Invalid includedScreenshots metadata on a Stripe price"),
+      {
+        fingerprint: ["stripe-invalid-included-screenshots", price.id],
+        extra: { priceId: price.id, stripeSubscriptionId, value },
+      },
+    );
+    return null;
+  }
+  return includedScreenshots;
+}
+
+/**
  * Retried the price informations collected from a Stripe subscription
  * and stored in Argos database.
  */
@@ -322,39 +350,32 @@ async function getPriceInfosFromStripeSubscription(
     }
     case "per_unit": {
       if (!price.tiers_mode) {
-        if (
-          "includedScreenshots" in price.metadata &&
-          price.metadata["includedScreenshots"]
-        ) {
-          const includedScreenshots = Number(
-            price.metadata["includedScreenshots"],
+        const includedScreenshots = getIncludedScreenshotsFromPrice(
+          price,
+          stripeSubscription.id,
+        );
+        if (includedScreenshots !== null) {
+          const screenshotItem = getSingleItemFromStripeSubscription(
+            stripeSubscription,
+            "screenshot",
+          );
+          const storybookScreenshotItem = getSingleItemFromStripeSubscription(
+            stripeSubscription,
+            "storybook_screenshot",
           );
 
-          // If includedScreenshots is not present on the metadata,
-          // then it is considered invalid
-          if (Number.isInteger(includedScreenshots)) {
-            const screenshotItem = getSingleItemFromStripeSubscription(
-              stripeSubscription,
-              "screenshot",
-            );
-            const storybookScreenshotItem = getSingleItemFromStripeSubscription(
-              stripeSubscription,
-              "storybook_screenshot",
-            );
-
-            return {
-              startDate,
-              currency,
-              flatPrice,
-              includedScreenshots: includedScreenshots,
-              additionalScreenshotPrice: screenshotItem
-                ? getUnitAmountFromPrice(screenshotItem.price)
-                : null,
-              additionalStorybookScreenshotPrice: storybookScreenshotItem
-                ? getUnitAmountFromPrice(storybookScreenshotItem.price)
-                : null,
-            };
-          }
+          return {
+            startDate,
+            currency,
+            flatPrice,
+            includedScreenshots,
+            additionalScreenshotPrice: screenshotItem
+              ? getUnitAmountFromPrice(screenshotItem.price)
+              : null,
+            additionalStorybookScreenshotPrice: storybookScreenshotItem
+              ? getUnitAmountFromPrice(storybookScreenshotItem.price)
+              : null,
+          };
         }
       }
       return {

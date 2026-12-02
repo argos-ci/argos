@@ -43,6 +43,15 @@ export const BUILD_EXPIRATION_DELAY_MS = 2 * 3600 * 1000; // 2 hours
 
 export type BuildMode = "ci" | "monitoring";
 
+const BUILD_ABORT_REASONS = [
+  "no-plan",
+  "out-of-capacity",
+  "spend-limit",
+] as const;
+
+/** Why a build was aborted: its account could not take more screenshots. */
+export type BuildAbortReason = (typeof BUILD_ABORT_REASONS)[number];
+
 export class Build extends Model {
   static override tableName = "builds";
 
@@ -131,6 +140,12 @@ export class Build extends Model {
           finalizedAt: { type: ["string", "null"] },
           concludedAt: { type: ["string", "null"] },
           mergeQueue: { type: "boolean" },
+          abortReason: {
+            anyOf: [
+              { type: "null" },
+              { type: "string", enum: [...BUILD_ABORT_REASONS] },
+            ],
+          },
         },
       },
     ],
@@ -171,6 +186,7 @@ export class Build extends Model {
   stats!: BuildStats | null;
   finalizedAt!: string | null;
   concludedAt!: string | null;
+  abortReason!: BuildAbortReason | null;
   /**
    * Build has been created in a merge queue.
    * @see https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue

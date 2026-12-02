@@ -32,7 +32,7 @@ import { ProjectToken } from "./models/ProjectToken";
 import { Screenshot } from "./models/Screenshot";
 import { ScreenshotBucket } from "./models/ScreenshotBucket";
 import { ScreenshotDiff } from "./models/ScreenshotDiff";
-import { StripeInvoice } from "./models/StripeInvoice";
+import { StripeInvoice, type StripeInvoiceLine } from "./models/StripeInvoice";
 import { StripeInvoiceSync } from "./models/StripeInvoiceSync";
 import { Subscription } from "./models/Subscription";
 import { Team } from "./models/Team";
@@ -2952,6 +2952,30 @@ function billedOn(offset: number, day: number): Date {
   );
 }
 
+/** One line of a seeded invoice, in cents, as a sweep mirrors it. */
+function seedLine(
+  amount: number,
+  options: {
+    /** How often its price bills; null for a one-off. */
+    interval: "month" | "year" | null;
+    usageType?: "licensed" | "metered";
+    from: Date;
+    to: Date;
+    proration?: boolean;
+  },
+): StripeInvoiceLine {
+  return {
+    amount,
+    periodStart: options.from.toISOString(),
+    periodEnd: options.to.toISOString(),
+    interval: options.interval,
+    usageType:
+      options.interval === null ? null : (options.usageType ?? "licensed"),
+    flatFee: false,
+    proration: options.proration ?? false,
+  };
+}
+
 /**
  * The book the staff pages read: the teams Argos bills, the invoices behind
  * them, the usage those invoices were raised on, and the Marketplace
@@ -3292,6 +3316,7 @@ async function createRevenueScenario(input: {
         stripeCustomerId: customerOf(team.slug),
         stripeSubscriptionId: subscriptionOf(team.slug),
         stripeCreatedAt: invoicedAt.toISOString(),
+        finalizedAt: invoicedAt.toISOString(),
         status: "paid",
         billingReason: "subscription_cycle",
         currency: team.currency,
@@ -3299,6 +3324,17 @@ async function createRevenueScenario(input: {
         totalExcludingTax: taxes === 0 ? amount : null,
         totalTaxesAmount: taxes === 0 ? null : taxes,
         creditedAmountExcludingTax: 0,
+        lines: [
+          seedLine(amount, {
+            interval: "month",
+            from: billedOn(month - 1, team.dayOfMonth),
+            to: invoicedAt,
+          }),
+        ],
+        // Paid by card, so Stripe settled the dollars into euros, at a rate
+        // that moves a little from one month to the next.
+        eurRate:
+          team.currency === "usd" ? 0.84 + 0.005 * Math.abs(month % 5) : null,
       });
       billedMonth = month;
       // The stretch the bill closes, not the one it opens: usage is invoiced
@@ -3398,7 +3434,7 @@ async function createRevenueScenario(input: {
         screenshotPrice: 0.004,
       },
     }),
-    // In dollars, so the euro figures rest on the page's fixed rate and say so.
+    // In dollars, so the euro figures rest on the rates Stripe settled and say so.
     createMonthlyTeam({
       slug: "globex",
       name: "Globex",
@@ -3494,6 +3530,7 @@ async function createRevenueScenario(input: {
     stripeCustomerId: customerOf("soylent"),
     stripeSubscriptionId: subscriptionOf("soylent"),
     stripeCreatedAt: billedOn(-1, 26).toISOString(),
+    finalizedAt: billedOn(-1, 26).toISOString(),
     status: "paid",
     billingReason: "subscription_update",
     currency: "eur",
@@ -3501,6 +3538,14 @@ async function createRevenueScenario(input: {
     totalExcludingTax: 8_000,
     totalTaxesAmount: 1_600,
     creditedAmountExcludingTax: 0,
+    lines: [
+      seedLine(8_000, {
+        interval: "month",
+        from: billedOn(-1, 26),
+        to: billedOn(0, 21),
+        proration: true,
+      }),
+    ],
   });
 
   await Promise.all([
@@ -3554,6 +3599,7 @@ async function createRevenueScenario(input: {
       stripeCustomerId: customerOf("umbrella"),
       stripeSubscriptionId: subscriptionOf("umbrella"),
       stripeCreatedAt: billedOn(-4, 9).toISOString(),
+      finalizedAt: billedOn(-4, 9).toISOString(),
       status: "paid",
       billingReason: "subscription_create",
       currency: "eur",
@@ -3562,6 +3608,37 @@ async function createRevenueScenario(input: {
       creditedAmountExcludingTax: 0,
       periodStart: billedOn(-4, 9).toISOString(),
       periodEnd: billedOn(8, 9).toISOString(),
+      lines: [
+        seedLine(2_400_000, {
+          interval: "year",
+          from: billedOn(-4, 9),
+          to: billedOn(8, 9),
+        }),
+      ],
+    },
+    // An upsell raised by hand two months into the term, stamped with its
+    // day as sales invoices are: it counts over the whole contract year.
+    {
+      stripeInvoiceId: "in_seed_umbrella_upsell",
+      stripeCustomerId: customerOf("umbrella"),
+      stripeSubscriptionId: null,
+      stripeCreatedAt: billedOn(-2, 20).toISOString(),
+      finalizedAt: billedOn(-2, 20).toISOString(),
+      status: "paid",
+      billingReason: "manual",
+      currency: "eur",
+      total: 600_000,
+      totalExcludingTax: 600_000,
+      creditedAmountExcludingTax: 0,
+      periodStart: billedOn(-2, 20).toISOString(),
+      periodEnd: billedOn(-2, 20).toISOString(),
+      lines: [
+        seedLine(600_000, {
+          interval: null,
+          from: billedOn(-2, 20),
+          to: billedOn(-2, 20),
+        }),
+      ],
     },
     // The term before the renewal below, so the months it paid for carry a
     // yearly figure too: a contract is worth something in every month it
@@ -3571,6 +3648,7 @@ async function createRevenueScenario(input: {
       stripeCustomerId: customerOf("vandelay"),
       stripeSubscriptionId: subscriptionOf("vandelay"),
       stripeCreatedAt: billedOn(-13, 15).toISOString(),
+      finalizedAt: billedOn(-13, 15).toISOString(),
       status: "paid",
       billingReason: "subscription_cycle",
       currency: "eur",
@@ -3579,28 +3657,54 @@ async function createRevenueScenario(input: {
       creditedAmountExcludingTax: 0,
       periodStart: billedOn(-13, 15).toISOString(),
       periodEnd: billedOn(-1, 15).toISOString(),
+      lines: [
+        seedLine(1_440_000, {
+          interval: "year",
+          from: billedOn(-13, 15),
+          to: billedOn(-1, 15),
+        }),
+      ],
     },
+    // The renewal bills the new year's plan, and the overage the year that
+    // just closed ran past its quota, on a yearly metered price.
     {
       stripeInvoiceId: "in_seed_vandelay_renewal",
       stripeCustomerId: customerOf("vandelay"),
       stripeSubscriptionId: subscriptionOf("vandelay"),
       stripeCreatedAt: billedOn(-1, 15).toISOString(),
+      finalizedAt: billedOn(-1, 15).toISOString(),
       status: "open",
       billingReason: "subscription_cycle",
       currency: "eur",
-      total: 1_680_000,
-      totalExcludingTax: 1_680_000,
+      total: 1_915_000,
+      totalExcludingTax: 1_915_000,
       creditedAmountExcludingTax: 0,
       periodStart: billedOn(-1, 15).toISOString(),
       periodEnd: billedOn(11, 15).toISOString(),
+      lines: [
+        seedLine(1_680_000, {
+          interval: "year",
+          from: billedOn(-1, 15),
+          to: billedOn(11, 15),
+        }),
+        seedLine(235_000, {
+          interval: "year",
+          usageType: "metered",
+          from: billedOn(-13, 15),
+          to: billedOn(-1, 15),
+        }),
+      ],
     },
     // A contract in dollars, so the yearly figures carry a converted share of
     // their own.
+    // Paid by wire, out of band: Stripe settled nothing, so it converts at
+    // the rate settled nearest to it.
     {
       stripeInvoiceId: "in_seed_wayne_term",
       stripeCustomerId: customerOf("wayne-enterprises"),
       stripeSubscriptionId: subscriptionOf("wayne-enterprises"),
       stripeCreatedAt: billedOn(-8, 5).toISOString(),
+      finalizedAt: billedOn(-8, 5).toISOString(),
       status: "paid",
       billingReason: "quote_accept",
       currency: "usd",
@@ -3609,6 +3713,13 @@ async function createRevenueScenario(input: {
       creditedAmountExcludingTax: 0,
       periodStart: billedOn(-8, 5).toISOString(),
       periodEnd: billedOn(4, 5).toISOString(),
+      lines: [
+        seedLine(3_000_000, {
+          interval: "year",
+          from: billedOn(-8, 5),
+          to: billedOn(4, 5),
+        }),
+      ],
     },
   ]);
 

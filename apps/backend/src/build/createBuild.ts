@@ -1,6 +1,6 @@
-import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
+import { assertAccountHasCapacity } from "@/account/capacity";
 import type { AuthProjectSource } from "@/auth/payload";
 import { pushBuildNotification } from "@/build-notification";
 import { getBuildCommitSha } from "@/build/commit";
@@ -14,18 +14,11 @@ import {
   ScreenshotBucket,
 } from "@/database/models";
 import { subscribeBuildPullRequestCreator } from "@/database/services/build-notification-subscription";
-import {
-  checkHasSpendLimit,
-  checkIsBlockedBySpendLimit,
-  getSpendLimitRejectionMessage,
-} from "@/database/services/spend-limit";
 import { getOrCreatePullRequest } from "@/github-pull-request/create";
-import { sendPlanLimitAlert } from "@/notification/plan-limit";
 import {
   getOrCreateOriginPullRequest,
   resolveOriginPullRequestNumber,
 } from "@/origin-pull-request";
-import { endTrialToUnlockUsage } from "@/stripe";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
 
@@ -52,61 +45,10 @@ export async function createBuild(params: {
   subset: boolean;
   commitDetails: CommitDetails | null;
 }) {
-  const account = await params.project.$relatedQuery("account");
-  invariant(account, "Account should be fetched");
-
-  const manager = account.$getSubscriptionManager();
-  const [plan, outOfCapacityReason, isBlockedBySpendLimit] = await Promise.all([
-    manager.getPlan(),
-    manager.checkIsOutOfCapacity(),
-    checkIsBlockedBySpendLimit(account),
-  ]);
-
-  if (account.type === "team" && !plan) {
-    throw boom(
-      402,
-      `Build rejected: subscribe to a Pro plan to use Team features.`,
-    );
-  }
-
-  void sendPlanLimitAlert(account);
-
-  switch (outOfCapacityReason) {
-    case null: {
-      break;
-    }
-    case "trialing": {
-      // The screenshots consumed during a trial period are never billed by
-      // Stripe. Once the included ones are exhausted, the trial is ended to
-      // make the usage billable, which also starts a fresh billing period.
-      const trialEnded = await endTrialToUnlockUsage(account);
-      if (trialEnded) {
-        break;
-      }
-      throw boom(
-        402,
-        `You have reached the maximum screenshot capacity of your ${plan ? `${plan.displayName} Plan` : "Plan"} trial. Please upgrade your Plan.`,
-      );
-    }
-    case "flat-rate":
-      throw boom(
-        402,
-        `You have reached the maximum screenshot capacity included in your ${plan ? `${plan.displayName} Plan` : "Plan"}. Please upgrade your Plan.`,
-      );
-    default:
-      assertNever(outOfCapacityReason);
-  }
-
-  if (isBlockedBySpendLimit) {
-    invariant(
-      checkHasSpendLimit(account),
-      "An account blocked by its spend limit without a spend limit",
-    );
-    throw boom(
-      402,
-      await getSpendLimitRejectionMessage({ action: "Build", account }),
-    );
-  }
+  const { account } = await params.project.$fetchGraph("account", {
+    skipFetched: true,
+  });
+  await assertAccountHasCapacity(account, "Build");
 
   const buildName = params.buildName || "default";
   const mode = params.mode ?? "ci";

@@ -124,6 +124,7 @@ describe("getOrCreateUserAccountFromSaml", () => {
     "when the team's SCIM provisioned the user holding the email verified (userCreated: $userCreated)",
     ({ userCreated, links }) => {
       withAccounts(
+        // oxlint-disable-next-line vitest/valid-title
         links ? "links it" : "refuses to sign in to it",
         async ({ teamAccount, userAccount }) => {
           invariant(teamAccount.teamId, "team account has no team");

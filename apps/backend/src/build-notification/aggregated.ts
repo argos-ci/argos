@@ -84,6 +84,7 @@ export async function getAggregatedNotificationPayload(args: {
       "diff-detected": 0,
       "diff-accepted": 0,
       "diff-rejected": 0,
+      aborted: 0,
     } satisfies Stats,
   );
 
@@ -92,13 +93,15 @@ export async function getAggregatedNotificationPayload(args: {
       ? "queued"
       : stats.progress > 0
         ? "progress"
-        : stats["diff-detected"] > 0
-          ? "diff-detected"
-          : stats["diff-rejected"] > 0
-            ? "diff-rejected"
-            : stats["diff-accepted"] > 0
-              ? "diff-accepted"
-              : "no-diff-detected";
+        : stats.aborted > 0
+          ? "aborted"
+          : stats["diff-detected"] > 0
+            ? "diff-detected"
+            : stats["diff-rejected"] > 0
+              ? "diff-rejected"
+              : stats["diff-accepted"] > 0
+                ? "diff-accepted"
+                : "no-diff-detected";
 
   const states = getNotificationStates({
     buildNotificationType: type,
@@ -142,6 +145,8 @@ export async function getAggregatedNotificationPayload(args: {
       return { ...base, description: "Diff accepted" };
     case "diff-rejected":
       return { ...base, description: "Diff rejected" };
+    case "aborted":
+      return { ...base, description: "Build aborted" };
     case "no-diff-detected":
       return {
         ...base,

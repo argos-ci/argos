@@ -5,6 +5,7 @@ import { knex } from "@/database";
 
 import {
   Account,
+  bucketBilledAt,
   clampedStorybookCount,
   COUNTED_INVOICE_STATUSES,
   Plan,
@@ -240,6 +241,7 @@ export function getEstimatedPeriodAmount(input: {
 }
 
 const CLAMPED_STORYBOOK_COUNT = clampedStorybookCount("sb");
+const BUCKET_BILLED_AT = bucketBilledAt("sb");
 
 /** Rows of `(accountId, index, from, to)` to join the usage tables against. */
 function buildPeriodValues(periods: AccountWindow[]) {
@@ -261,9 +263,9 @@ function buildPeriodValues(periods: AccountWindow[]) {
  *
  * Every account has its own period boundaries — they follow the subscription's
  * anniversary, not the calendar — so the windows travel with the rows as a
- * `VALUES` list and each period's totals come out of a filtered aggregate. The
- * alternative is one query per account and per period, which is what this
- * exists to avoid.
+ * `VALUES` list that bounds the join, and each period's totals come out of one
+ * group. The alternative is one query per account and per period, which is what
+ * this exists to avoid.
  *
  * The joins are left joins throughout: an account whose projects never produced
  * a bucket still has to come back with zeros rather than vanish from the batch.
@@ -282,16 +284,14 @@ export async function getScreenshotTotals(
       // `screenshotCount` is null until a bucket completes, and the billing
       // aggregate it mirrors sums it as-is rather than filtering incomplete
       // buckets out. Coalescing here keeps both sides on the same number.
-      knex.raw(
-        `coalesce(sum(sb."screenshotCount") filter (where sb."createdAt" >= v."from" and sb."createdAt" < v."to"), 0) as "periodAll"`,
-      ),
+      knex.raw(`coalesce(sum(sb."screenshotCount"), 0) as "periodAll"`),
       // A bucket's Storybook count is clamped to its total before being summed.
       // The two used to be counted by two separate queries, so buckets written
       // back then can hold more Storybook screenshots than screenshots, which
       // would make the neutral count negative. Mirrors
       // `Account.$getScreenshotCountBetween`.
       knex.raw(
-        `coalesce(sum(${CLAMPED_STORYBOOK_COUNT}) filter (where sb."createdAt" >= v."from" and sb."createdAt" < v."to"), 0) as "periodStorybook"`,
+        `coalesce(sum(${CLAMPED_STORYBOOK_COUNT}), 0) as "periodStorybook"`,
       ),
     )
     .from(
@@ -301,23 +301,16 @@ export async function getScreenshotTotals(
       ),
     )
     .leftJoin("projects as p", "p.accountId", "v.accountId")
-    // Bounded in the join rather than only in the aggregate above: the filters
-    // there are applied after the rows are read, so on their own the scan still
-    // walks every bucket the project ever produced. Each row carries its own
-    // boundaries, so this reads `v."from"` and `v."to"` rather than one minimum
-    // for the whole batch — a single yearly subscription would otherwise push
-    // that minimum two years back and unbound everyone else.
-    //
-    // Both ends, not just the lower one: with the upper bound left to the
-    // aggregate's filter, a closed period still read every bucket from its
-    // start through to today and threw the running period's away — roughly
-    // twice the rows, on the table that dominates this query. The pair is also
-    // exactly what `(projectId, createdAt)` indexes, so it reads as one range.
+    // Each row carries its own boundaries, so this reads `v."from"` and
+    // `v."to"` rather than one minimum for the whole batch: a single yearly
+    // subscription would otherwise push that minimum two years back and unbound
+    // everyone else. The pair is what `screenshot_buckets_projectid_billedat_index`
+    // indexes, so it reads as one range.
     .leftJoin("screenshot_buckets as sb", (join) => {
       join
         .on("sb.projectId", "p.id")
-        .andOn(knex.raw(`sb."createdAt" >= v."from"`))
-        .andOn(knex.raw(`sb."createdAt" < v."to"`));
+        .andOn(knex.raw(`${BUCKET_BILLED_AT} >= v."from"`))
+        .andOn(knex.raw(`${BUCKET_BILLED_AT} < v."to"`));
     })
     .groupBy("v.accountId", "v.index") as unknown as Promise<
     {

@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
+\restrict CwPbiL646yuTs0cL9BrUjIM7Z8LUHqpN4oLcwKs4Eorx97E2RMCdVna7ZepO2JW
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.4 (Homebrew)
+-- Dumped by pg_dump version 18.6 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -57,7 +57,8 @@ CREATE TYPE public.build_notifications_type AS ENUM (
     'diff-detected',
     'no-diff-detected',
     'progress',
-    'queued'
+    'queued',
+    'aborted'
 );
 
 
@@ -572,6 +573,8 @@ CREATE TABLE public.builds (
     subset boolean DEFAULT false NOT NULL,
     "originPullRequestId" bigint,
     "authSource" text,
+    "abortReason" text,
+    CONSTRAINT "builds_abortReason_check" CHECK (("abortReason" = ANY (ARRAY['no-plan'::text, 'out-of-capacity'::text, 'spend-limit'::text]))),
     CONSTRAINT "builds_authSource_check" CHECK (("authSource" = ANY (ARRAY['project-token'::text, 'github-actions-oidc'::text, 'github-actions-tokenless'::text]))),
     CONSTRAINT "builds_baseBranchResolvedFrom_check" CHECK (("baseBranchResolvedFrom" = ANY (ARRAY['user'::text, 'pull-request'::text, 'project'::text]))),
     CONSTRAINT builds_conclusion_check CHECK ((conclusion = ANY (ARRAY['no-changes'::text, 'changes-detected'::text]))),
@@ -2466,6 +2469,10 @@ CREATE TABLE public.screenshot_buckets (
     mode text DEFAULT 'ci'::text NOT NULL,
     valid boolean NOT NULL,
     "storybookScreenshotCount" integer,
+    "completedAt" timestamp with time zone,
+    "uploadedScreenshotCount" integer DEFAULT 0 NOT NULL,
+    "uploadedStorybookScreenshotCount" integer DEFAULT 0 NOT NULL,
+    "lastUploadAt" timestamp with time zone,
     CONSTRAINT chk_complete_true_screenshotcount_not_null CHECK (((complete = false) OR ("screenshotCount" IS NOT NULL))),
     CONSTRAINT chk_complete_true_storybookscreenshotcount_not_null CHECK (((complete = false) OR ("storybookScreenshotCount" IS NOT NULL))),
     CONSTRAINT screenshot_buckets_mode_check CHECK ((mode = ANY (ARRAY['ci'::text, 'monitoring'::text])))
@@ -2798,7 +2805,10 @@ CREATE TABLE public.stripe_invoices (
     number character varying(255),
     "hostedInvoiceUrl" text,
     "invoicePdfUrl" text,
-    "refundedAmount" integer DEFAULT 0 NOT NULL
+    "refundedAmount" integer DEFAULT 0 NOT NULL,
+    lines jsonb,
+    "finalizedAt" timestamp with time zone,
+    "eurRate" double precision
 );
 
 
@@ -6113,6 +6123,13 @@ CREATE INDEX screenshot_buckets_name_index ON public.screenshot_buckets USING bt
 
 
 --
+-- Name: screenshot_buckets_projectid_billedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshot_buckets_projectid_billedat_index ON public.screenshot_buckets USING btree ("projectId", COALESCE("completedAt", "createdAt")) INCLUDE ("screenshotCount", "storybookScreenshotCount", "completedAt", "createdAt");
+
+
+--
 -- Name: screenshot_buckets_projectid_branch_name_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6145,6 +6162,13 @@ CREATE INDEX screenshot_buckets_projectid_createdat_index ON public.screenshot_b
 --
 
 CREATE INDEX screenshot_buckets_projectid_index ON public.screenshot_buckets USING btree ("projectId");
+
+
+--
+-- Name: screenshot_buckets_projectid_open_uploads_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshot_buckets_projectid_open_uploads_index ON public.screenshot_buckets USING btree ("projectId", "lastUploadAt") INCLUDE ("uploadedScreenshotCount", "uploadedStorybookScreenshotCount") WHERE ((complete = false) AND ("lastUploadAt" IS NOT NULL));
 
 
 --
@@ -7711,7 +7735,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9ceUYskgobzuXaIlPjVvYugGbhJfENa3LLEekFrygNs4A3HM8XtKoPDpyLg1Tdo
+\unrestrict CwPbiL646yuTs0cL9BrUjIM7Z8LUHqpN4oLcwKs4Eorx97E2RMCdVna7ZepO2JW
 
 -- Knex migrations
 
@@ -8011,3 +8035,7 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026112
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261130120000_commits.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201120000_commit-author-email.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261201125910_diff-config.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202120000_stripe-invoices-lines.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150500_screenshot-buckets-completed-at.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150501_build-abort-reason.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150502_screenshot-buckets-open-uploads.js', 1, NOW());

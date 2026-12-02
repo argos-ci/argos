@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@argos/tsconfig": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsdown": "^0.23.7"
   },
   "dependencies": {

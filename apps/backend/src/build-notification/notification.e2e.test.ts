@@ -138,4 +138,22 @@ describe("#getNotificationPayload", () => {
       });
     });
   });
+
+  it("ends the check of an aborted build with its reason", async () => {
+    const build = await factory.Build.create({
+      jobStatus: "aborted",
+      abortReason: "spend-limit",
+    });
+    const payload = await getNotificationPayload({
+      build,
+      buildNotification: { type: "aborted" },
+    });
+    expect(payload.description).toBe("Build aborted: spend limit reached");
+    expect(payload.github.state).toBe("error");
+    expect(payload.gitlab.state).toBe("canceled");
+    expect(payload.origin).toEqual({
+      status: "completed",
+      conclusion: "failure",
+    });
+  });
 });

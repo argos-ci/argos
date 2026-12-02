@@ -1,4 +1,4 @@
-import type { MarketplacePurchasePurchasedEvent } from "@octokit/webhooks-types";
+import type { MarketplacePurchasePurchasedEvent } from "../github/eventHelpers";
 
 const USER_PURCHASE_EVENT_PAYLOAD: MarketplacePurchasePurchasedEvent = {
   action: "purchased",
@@ -6,6 +6,7 @@ const USER_PURCHASE_EVENT_PAYLOAD: MarketplacePurchasePurchasedEvent = {
   sender: {
     login: "jsfez",
     id: 15954562,
+    node_id: "MDQ6VXNlcjE1OTU0NTYy",
     avatar_url: "https://avatars.githubusercontent.com/u/15954562?v=4",
     gravatar_id: "",
     url: "https://api.github.com/users/jsfez",
@@ -42,7 +43,7 @@ const USER_PURCHASE_EVENT_PAYLOAD: MarketplacePurchasePurchasedEvent = {
       description: "Unlimited screenshots diff for free.",
       monthly_price_in_cents: 0,
       yearly_price_in_cents: 0,
-      price_model: "free",
+      price_model: "FREE",
       has_free_trial: false,
       unit_name: null,
       bullets: [],

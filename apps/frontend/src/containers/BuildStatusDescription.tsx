@@ -2,7 +2,13 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
 import { DocumentType, graphql } from "@/gql";
-import { BuildMode, BuildStatus, BuildType, ReviewState } from "@/gql/graphql";
+import {
+  BuildAbortReason,
+  BuildMode,
+  BuildStatus,
+  BuildType,
+  ReviewState,
+} from "@/gql/graphql";
 import { Code } from "@/ui/Code";
 import { Link } from "@/ui/Link";
 import { buildStatusDescriptors } from "@/util/build";
@@ -15,6 +21,7 @@ const _BuildFragment = graphql(`
     type
     status
     mode
+    abortReason
     stats {
       total
     }
@@ -31,8 +38,9 @@ type Build = DocumentType<typeof _BuildFragment>;
 
 /**
  * One-line (or short) description of a build's current status, dispatched by
- * build type. Terminal error/expired states are handled first since they cut
- * across every type; the per-type descriptions live in their own components.
+ * build type. Terminal error, expired and aborted states are handled first
+ * since they cut across every type; the per-type descriptions live in their
+ * own components.
  */
 export function BuildStatusDescription(props: { build: Build }) {
   const { build } = props;
@@ -43,6 +51,10 @@ export function BuildStatusDescription(props: { build: Build }) {
 
   if (build.status === BuildStatus.Expired) {
     return <ExpiredBuildDescription build={build} />;
+  }
+
+  if (build.status === BuildStatus.Aborted) {
+    return <AbortedBuildDescription build={build} />;
   }
 
   switch (build.type) {
@@ -71,6 +83,37 @@ export function BuildStatusDescription(props: { build: Build }) {
 
     default:
       assertNever(build.type);
+  }
+}
+
+function AbortedBuildDescription(props: { build: Build }) {
+  const { build } = props;
+  switch (build.abortReason) {
+    case BuildAbortReason.NoPlan:
+      return (
+        <>
+          This build was aborted: subscribe to a Pro plan to use Team features.
+        </>
+      );
+    case BuildAbortReason.OutOfCapacity:
+      return (
+        <>
+          This build was aborted: your plan has no screenshots left. Upgrade it
+          to keep building.
+        </>
+      );
+    case BuildAbortReason.SpendLimit:
+      return (
+        <>
+          This build was aborted: your team reached its spend limit. An owner or
+          billing member can raise it in the team&apos;s billing settings.
+        </>
+      );
+    case null:
+    case undefined:
+      return <>This build has been voluntarily aborted.</>;
+    default:
+      assertNever(build.abortReason);
   }
 }
 
@@ -180,9 +223,6 @@ function CheckBuildDescription(props: { build: Build }) {
       return <>This build is stable: no changes found.</>;
     }
 
-    case BuildStatus.Aborted:
-      return <>This build has been voluntarily aborted.</>;
-
     case BuildStatus.ChangesDetected:
       return (
         <ReviewDescription build={build}>
@@ -203,6 +243,7 @@ function CheckBuildDescription(props: { build: Build }) {
 
     // Handled before dispatching on type; listed to keep the switch exhaustive.
 
+    case BuildStatus.Aborted:
     case BuildStatus.Error:
     case BuildStatus.Expired:
       return null;

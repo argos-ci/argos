@@ -234,7 +234,7 @@ export const createDeployment: CreateAPIHandler = ({ post }) => {
 
     const [pullRequest, projectWithAccount] = await Promise.all([
       body.prNumber && project.githubRepositoryId
-        ? await getOrCreatePullRequest({
+        ? getOrCreatePullRequest({
             githubRepositoryId: project.githubRepositoryId,
             number: body.prNumber,
           })

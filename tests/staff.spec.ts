@@ -925,6 +925,26 @@ function startOfUTCMonth(offset: number) {
   );
 }
 
+/** One line of a mirrored invoice, in cents, as a sweep writes it. */
+function revenueLine(
+  amount: number,
+  options: {
+    interval: "month" | "year" | null;
+    from: Date;
+    to: Date;
+  },
+) {
+  return {
+    amount,
+    periodStart: options.from.toISOString(),
+    periodEnd: options.to.toISOString(),
+    interval: options.interval,
+    usageType: options.interval === null ? null : "licensed",
+    flatFee: false,
+    proration: false,
+  };
+}
+
 type RevenueBook = {
   /** The teams the mirror was seeded for, by the name the page shows. */
   monthlyTeam: string;
@@ -1037,6 +1057,10 @@ const revenueTest = staffTest.extend<{ revenueBook: RevenueBook }>({
     const lastMonthLater = new Date(
       startOfUTCMonth(-1).getTime() + 12 * 24 * 3600 * 1000,
     );
+    const monthBefore = new Date(
+      startOfUTCMonth(-2).getTime() + 5 * 24 * 3600 * 1000,
+    );
+    const runningAt = new Date();
     await StripeInvoice.query().insert([
       // Two teams billed last month, one of them in dollars: the page states
       // euros, so the row has to show both what Stripe charged and what it
@@ -1045,23 +1069,39 @@ const revenueTest = staffTest.extend<{ revenueBook: RevenueBook }>({
         stripeInvoiceId: `in_${prefix}-kruger-last`,
         stripeCustomerId: `cus_${prefix}-kruger`,
         stripeCreatedAt: lastMonthLater.toISOString(),
+        finalizedAt: lastMonthLater.toISOString(),
         status: "paid",
         billingReason: "subscription_cycle",
         currency: "eur",
         total: 50_000,
         totalExcludingTax: 50_000,
         creditedAmountExcludingTax: 0,
+        lines: [
+          revenueLine(50_000, {
+            interval: "month",
+            from: startOfUTCMonth(-2),
+            to: lastMonthLater,
+          }),
+        ],
       },
       {
         stripeInvoiceId: `in_${prefix}-wernham-last`,
         stripeCustomerId: `cus_${prefix}-wernham`,
         stripeCreatedAt: lastMonth.toISOString(),
+        finalizedAt: lastMonth.toISOString(),
         status: "paid",
         billingReason: "subscription_cycle",
         currency: "usd",
         total: 100_000,
         totalExcludingTax: 100_000,
         creditedAmountExcludingTax: 0,
+        lines: [
+          revenueLine(100_000, {
+            interval: "month",
+            from: startOfUTCMonth(-2),
+            to: lastMonth,
+          }),
+        ],
       },
       // The month before, so the month after it has something to compare
       // against — without it every row's change is an em dash and the column
@@ -1069,36 +1109,51 @@ const revenueTest = staffTest.extend<{ revenueBook: RevenueBook }>({
       {
         stripeInvoiceId: `in_${prefix}-kruger-before`,
         stripeCustomerId: `cus_${prefix}-kruger`,
-        stripeCreatedAt: new Date(
-          startOfUTCMonth(-2).getTime() + 5 * 24 * 3600 * 1000,
-        ).toISOString(),
+        stripeCreatedAt: monthBefore.toISOString(),
+        finalizedAt: monthBefore.toISOString(),
         status: "paid",
         billingReason: "subscription_cycle",
         currency: "eur",
         total: 100_000,
         totalExcludingTax: 100_000,
         creditedAmountExcludingTax: 0,
+        lines: [
+          revenueLine(100_000, {
+            interval: "month",
+            from: startOfUTCMonth(-3),
+            to: monthBefore,
+          }),
+        ],
       },
       // The running month, so the second card has something partial to report.
       {
         stripeInvoiceId: `in_${prefix}-kruger-running`,
         stripeCustomerId: `cus_${prefix}-kruger`,
-        stripeCreatedAt: new Date().toISOString(),
+        stripeCreatedAt: runningAt.toISOString(),
+        finalizedAt: runningAt.toISOString(),
         status: "paid",
         billingReason: "subscription_cycle",
         currency: "eur",
         total: 10_000,
         totalExcludingTax: 10_000,
         creditedAmountExcludingTax: 0,
+        lines: [
+          revenueLine(10_000, {
+            interval: "month",
+            from: startOfUTCMonth(-1),
+            to: runningAt,
+          }),
+        ],
       },
       // A team that has since churned off a yearly contract keeps the renewal
-      // it was sent. Nothing about its subscription says "annual" any more —
-      // only the invoice's own period does — so this is what stands between a
+      // it was sent. Nothing about its subscription says "annual" any more,
+      // only the invoice's own line does, so this is what stands between a
       // year's contract and a twelvefold spike in the month it was raised.
       {
         stripeInvoiceId: `in_${prefix}-sterling-renewal`,
         stripeCustomerId: `cus_${prefix}-sterling`,
         stripeCreatedAt: lastMonth.toISOString(),
+        finalizedAt: lastMonth.toISOString(),
         status: "paid",
         billingReason: "subscription_cycle",
         currency: "eur",
@@ -1107,6 +1162,13 @@ const revenueTest = staffTest.extend<{ revenueBook: RevenueBook }>({
         creditedAmountExcludingTax: 0,
         periodStart: startOfUTCMonth(-13).toISOString(),
         periodEnd: startOfUTCMonth(-1).toISOString(),
+        lines: [
+          revenueLine(4_800_000, {
+            interval: "year",
+            from: startOfUTCMonth(-13),
+            to: startOfUTCMonth(-1),
+          }),
+        ],
       },
       // An annual contract raised last month: it must stay out of that month's
       // monthly figures and be amortized over the year it covers instead.
@@ -1114,6 +1176,7 @@ const revenueTest = staffTest.extend<{ revenueBook: RevenueBook }>({
         stripeInvoiceId: `in_${prefix}-bluth-contract`,
         stripeCustomerId: `cus_${prefix}-bluth`,
         stripeCreatedAt: lastMonth.toISOString(),
+        finalizedAt: lastMonth.toISOString(),
         status: "paid",
         billingReason: "subscription_cycle",
         currency: "eur",
@@ -1122,6 +1185,13 @@ const revenueTest = staffTest.extend<{ revenueBook: RevenueBook }>({
         creditedAmountExcludingTax: 0,
         periodStart: startOfUTCMonth(-1).toISOString(),
         periodEnd: startOfUTCMonth(11).toISOString(),
+        lines: [
+          revenueLine(1_200_000, {
+            interval: "year",
+            from: startOfUTCMonth(-1),
+            to: startOfUTCMonth(11),
+          }),
+        ],
       },
     ]);
 
@@ -1134,11 +1204,9 @@ const revenueTest = staffTest.extend<{ revenueBook: RevenueBook }>({
       completedAt: new Date().toISOString(),
     });
 
-    // The contract covers twelve months from this month's start, so a month
-    // of it is its amount over that stretch, weighted by this month's length.
-    const termMs = startOfUTCMonth(12).getTime() - startOfUTCMonth(0).getTime();
-    const monthMs = startOfUTCMonth(1).getTime() - startOfUTCMonth(0).getTime();
-    const contractPerMonth = revenueAmount((12_000 * monthMs) / termMs, "EUR");
+    // The contract covers twelve calendar months, so a month of it is a
+    // twelfth.
+    const contractPerMonth = revenueAmount(12_000 / 12, "EUR");
 
     const dateFormat = new Intl.DateTimeFormat("en-US", {
       dateStyle: "medium",
@@ -1301,8 +1369,8 @@ revenueTest.describe("staff revenue", () => {
     await page.goto("/staff/revenue");
     await expect(page.getByRole("heading", { name: "Revenue" })).toBeVisible();
 
-    // €500 from one team and $1,000 from the other, the dollars converted at the
-    // page's fixed rate: €500 + €855.
+    // €500 from one team and $1,000 from the other. Stripe settled no dollar
+    // here, so they convert at the page's fixed rate: €500 + €855.
     await expect(
       page.getByText(`${revenueAmount(1355, "EUR")} Monthly`).first(),
     ).toBeVisible();
@@ -1357,8 +1425,7 @@ revenueTest.describe("staff revenue", () => {
     await expect(breakdownRows.nth(1).locator("td").first()).toHaveText("2");
 
     // The contract is listed on its own, with the invoice its figure is read
-    // from and what a month of it comes to — its twelve months are not all the
-    // same length, so the share of this one is what the row reports.
+    // from and what a month of it comes to: a twelfth of the year.
     const contractRow = page
       .getByRole("row")
       .filter({ hasText: revenueBook.contractTeam });

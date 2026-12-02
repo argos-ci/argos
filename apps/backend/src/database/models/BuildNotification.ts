@@ -25,6 +25,7 @@ export class BuildNotification extends Model {
               "diff-detected",
               "diff-accepted",
               "diff-rejected",
+              "aborted",
             ],
           },
           buildId: { type: "string" },
@@ -40,7 +41,8 @@ export class BuildNotification extends Model {
     | "no-diff-detected"
     | "diff-detected"
     | "diff-accepted"
-    | "diff-rejected";
+    | "diff-rejected"
+    | "aborted";
   jobStatus!: JobStatus;
 
   static override get relationMappings(): RelationMappings {
