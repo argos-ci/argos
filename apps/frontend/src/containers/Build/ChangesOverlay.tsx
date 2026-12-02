@@ -3,7 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { useAtomValue } from "jotai/react";
 
 import { ButtonGroup } from "@/ui/ButtonGroup";
-import { imgkit } from "@/ui/ImageKitPicture";
+import { withCdnTransformations } from "@/ui/CdnPicture";
 import { useEventCallback } from "@/ui/useEventCallback";
 import { useColoredRects } from "@/util/color-detection/hook";
 import type { Rect } from "@/util/color-detection/types";
@@ -282,7 +282,7 @@ export function ChangesHighlights(props: {
  * can see.
  */
 export function getChangesDetectionUrl(url: string): string {
-  return imgkit(url, ["f-jpg"]);
+  return withCdnTransformations(url, ["f-jpg"]);
 }
 
 function rectToSquare(rect: Rect, minSize: number): Rect {

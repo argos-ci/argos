@@ -19,5 +19,11 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["bin/**/*.ts", "lib/**/*.ts", "lambda/**/*.ts", "scripts/**/*.ts"]
+  "include": [
+    "bin/**/*.ts",
+    "cloudfront-functions/**/*.ts",
+    "lib/**/*.ts",
+    "lambda/**/*.ts",
+    "scripts/**/*.ts"
+  ]
 }

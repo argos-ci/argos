@@ -5,7 +5,7 @@ import type { ScreenshotDiff } from "@/database/models";
 import { getStartDateFromPeriod } from "@/metrics/test";
 import { getDiffConfigOrigin } from "@/screenshot-diff/diff/config";
 import { getLayoutShiftRegions } from "@/screenshot-diff/layout-shift";
-import { getImageKitUrl, getPublicFileUrl } from "@/storage";
+import { getCdnUrl, getPublicFileUrl } from "@/storage";
 
 import {
   IDiffConfigSource,
@@ -199,7 +199,7 @@ export const resolvers: IResolvers = {
         if (!screenshotDiff.s3Id) {
           return null;
         }
-        return getImageKitUrl(screenshotDiff.s3Id);
+        return getCdnUrl(screenshotDiff.s3Id);
       }
       const file = await ctx.loaders.File.load(screenshotDiff.fileId);
       invariant(file, "File not found");

@@ -1,9 +1,12 @@
 import pRetry from "p-retry";
 
-const IMAGEKIT_DOMAIN = "files.argos-ci.com";
-
-export function checkIsImageKitUrl(url: string) {
-  return new URL(url).hostname === IMAGEKIT_DOMAIN;
+/**
+ * S3 sends CORS headers only to a request carrying an `Origin`, so the copy the
+ * browser cached from an `<img>` load fails a `fetch`. The CDN sends them on
+ * every response.
+ */
+function checkIsS3Url(url: string) {
+  return new URL(url).hostname.endsWith(".amazonaws.com");
 }
 
 /**
@@ -15,12 +18,7 @@ export function fetchImage(url: string) {
     async () =>
       fetch(
         url,
-        checkIsImageKitUrl(url)
-          ? {}
-          : {
-              // To work with CORS on S3.
-              headers: { "Cache-control": "no-cache" },
-            },
+        checkIsS3Url(url) ? { headers: { "Cache-control": "no-cache" } } : {},
       ),
     { retries: 3 },
   );

@@ -2,7 +2,7 @@ import { clsx } from "clsx";
 import { FileIcon, ImageIcon } from "lucide-react";
 
 import { DocumentType, graphql } from "@/gql";
-import { ImageKitPicture } from "@/ui/ImageKitPicture";
+import { CdnPicture } from "@/ui/CdnPicture";
 import { checkIsImageContentType } from "@/util/content-type";
 
 const _ScreenshotDiffFragment = graphql(`
@@ -33,7 +33,7 @@ export function ScreenshotDiffThumbnail(props: {
   iconClassName?: string;
   /** How the image fills the box. */
   fit?: "contain" | "cover";
-  /** ImageKit transformations for the source, to match the box being drawn. */
+  /** CDN transformations for the source, to match the box being drawn. */
   transformations?: string[];
 }) {
   const {
@@ -58,7 +58,7 @@ export function ScreenshotDiffThumbnail(props: {
           className,
         )}
       >
-        <ImageKitPicture
+        <CdnPicture
           src={thumbnailUrl}
           transformations={transformations}
           className={clsx(

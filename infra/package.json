@@ -18,9 +18,11 @@
     "constructs": "^10.8.1"
   },
   "devDependencies": {
+    "@aws-sdk/s3-request-presigner": "^3.1169.0",
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^26.6.6",
     "aws-cdk": "^2.1148.1",
+    "sharp": "^0.35.5",
     "zod": "catalog:"
   }
 }

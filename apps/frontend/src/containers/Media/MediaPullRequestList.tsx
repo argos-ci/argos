@@ -9,7 +9,7 @@ import {
   ListItemButton,
 } from "@/containers/Build/BuildDiffListPrimitives";
 import { type DocumentType, graphql } from "@/gql";
-import { ImageKitPicture } from "@/ui/ImageKitPicture";
+import { CdnPicture } from "@/ui/CdnPicture";
 import { VideoPoster } from "@/ui/MediaFrame";
 
 const _MediaFragment = graphql(`
@@ -206,7 +206,7 @@ function MediaThumbnail(props: {
   }
 
   return (
-    <ImageKitPicture
+    <CdnPicture
       key={version.fileUrl}
       src={version.fileUrl}
       {...dimensions}

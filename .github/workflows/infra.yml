@@ -69,7 +69,9 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    # The files stack's poster function is an arm64 container image, built
+    # here whenever its sources change.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:
       id-token: write

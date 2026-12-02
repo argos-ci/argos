@@ -16,7 +16,7 @@
       "ignoreDependencies": ["@argos/knex-scripts", "pino-pretty"]
     },
     "infra": {
-      "entry": ["lambda/*.ts"],
+      "entry": ["lambda/*.ts", "lambda/poster/runtime.ts", "scripts/*.ts"],
       "ignore": ["cloudfront-functions/**/*"]
     },
     "apps/frontend": {
@@ -31,6 +31,6 @@
     "vitest/vitest.e2e.workers.mts",
     "vitest/vitest.unit.config.mts"
   ],
-  "ignoreBinaries": ["stripe", "ngrok", "op"],
+  "ignoreBinaries": ["stripe", "ngrok", "op", "ffmpeg"],
   "ignoreDependencies": ["esbuild"]
 }

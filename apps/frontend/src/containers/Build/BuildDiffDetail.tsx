@@ -40,7 +40,7 @@ import { DiffCommentLayer } from "@/pages/Build/diffComments/DiffCommentLayer";
 import { BranchLink, CommitLink } from "@/pages/Build/GitLink";
 import { ScreenshotCommentLayer } from "@/pages/Build/screenshotComments/ScreenshotCommentLayer";
 import { useProjectParams } from "@/pages/Project/ProjectParams";
-import { ImageKitPicture } from "@/ui/ImageKitPicture";
+import { CdnPicture } from "@/ui/CdnPicture";
 import { Link } from "@/ui/Link";
 import { MenuItem, MenuSeparator } from "@/ui/menu-kit";
 import { Tooltip } from "@/ui/Tooltip";
@@ -572,7 +572,7 @@ function getScreenshotPictureProps(screenshot: {
 }
 
 type ScreenshotPictureProps = Omit<
-  React.ComponentProps<typeof ImageKitPicture>,
+  React.ComponentProps<typeof CdnPicture>,
   "width" | "height"
 > & {
   src: string;
@@ -624,7 +624,7 @@ function ScreenshotPicture(props: ScreenshotPictureProps) {
   }, [canAffectScale, setImgScale]);
 
   return (
-    <ImageKitPicture
+    <CdnPicture
       key={src}
       ref={ref}
       src={src}

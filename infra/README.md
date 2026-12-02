@@ -8,6 +8,7 @@
 | `argos-deployment-production-replica` | `eu-west-1` | Cross-region replica bucket for the above.                                  |
 | `argos-assets-<stage>`                | `us-east-1` | Argos's **own** frontend assets — `assets.argos-ci.com`. S3 + CloudFront.   |
 | `argos-public-files-<stage>`          | `us-east-1` | Uploads and public files — `public.argos-ci.com`. S3 + CloudFront.          |
+| `argos-files-<stage>`                 | `us-east-1` | Screenshots, diffs and media — `files.argos-ci.com`. CloudFront + Lambda.   |
 
 The two domains are unrelated and easy to confuse. `argos-ci.live` is a Route 53
 zone in this account, so the deployment stack creates its own certificate and
@@ -341,6 +342,98 @@ when a rule allows it, and with a 403 otherwise:
 ```sh
 curl -sS -o /dev/null -D - -X OPTIONS -H 'Origin: https://app.argos-ci.com' -H 'Access-Control-Request-Method: POST' https://argos-public-files-production.s3.us-east-1.amazonaws.com/ | grep -i -e '^HTTP' -e access-control-allow-origin
 ```
+
+## Files CDN stack
+
+`files.argos-ci.com` serves screenshots, diffs and media from the screenshots
+buckets, resized and converted on request. It replaces ImageKit, and speaks
+ImageKit's URL syntax (`?tr=w-32,h-32,c-at_max,f-webp`,
+`<video>/ik-thumbnail.jpg?tr=so-1`) because published URLs carry it: media
+Markdown in customers' pull requests, copied links, Slack messages. Never drop
+a parameter the app has emitted.
+
+The first path segment picks the bucket (`/development/`, `/test/`, else the
+root bucket), as ImageKit's URL endpoints did, so one distribution serves
+every stage.
+
+### How a request is routed
+
+The viewer-request function (`cloudfront-functions/files-viewer-request.js`)
+parses `tr` and sorts it into one of five kinds, each routed to ImageKit or to
+AWS by the `settings` key of the distribution's KeyValueStore:
+
+| Kind        | Request                              | On AWS                                 |
+| ----------- | ------------------------------------ | -------------------------------------- |
+| `orig`      | `tr=orig-true`                       | the bucket                             |
+| `video`     | a `.mp4`, `.webm` or `.mov`, no `tr` | the bucket                             |
+| `auto`      | an image, no `tr`                    | the image Lambda (WebP), or the bucket |
+| `transform` | resize, format, quality              | the image Lambda (sharp)               |
+| `poster`    | `<video>/ik-thumbnail.jpg`           | the poster Lambda (ffmpeg, container)  |
+
+A route is a percentage, picked by a hash of the path so a file never flips
+between the two. Anything outside the syntax above goes to ImageKit while
+`fallback` is on, and is refused once it is off. With `fallback` on, a 5xx
+from a Lambda is retried on ImageKit. The route is part of the cache key, so
+moving a kind back never serves what the other side cached.
+
+`browserMaxAge` is what browsers get. It starts at 600 seconds because a bad
+image cached in a browser cannot be invalidated. Raise it to a year once a
+change has held for a day.
+
+### Operations
+
+```sh
+node infra/scripts/files-cdn.ts status
+node infra/scripts/files-cdn.ts route transform 25   # percent of paths on AWS
+node infra/scripts/files-cdn.ts browser-max-age 31536000
+node infra/scripts/files-cdn.ts fallback off
+node infra/scripts/files-cdn.ts invalidate           # drop what the edge cached
+```
+
+Changes reach every edge within seconds, without a deploy. A response says
+which side served it in `x-argos-cdn` (`aws` once it went through this
+distribution), and `x-argos-force-route: aws|imagekit` on a request overrides
+the route, which is how the comparison script reaches both sides:
+
+```sh
+node infra/scripts/compare-files-cdn.ts --target https://<DistributionDomainName> keys.txt
+```
+
+### Moving off ImageKit
+
+ImageKit's own CloudFront distribution holds `files.argos-ci.com`, and only
+ImageKit support can release it. A wildcard alias makes the release safe
+whenever it happens: CloudFront always picks the most specific name, so ours
+only takes over once theirs is gone.
+
+1. Add the `files` block to `/<stage>/cdk/config.json` (`domainNames: []`,
+   the `*.argos-ci.com` certificate, `imageKitBaseUrl`, `buckets`), then deploy
+   with Docker running (the poster function is a container image):
+
+   ```sh
+   pnpm --filter @argos/infra exec cdk deploy argos-files-production -c stage=production
+   ```
+
+2. Grant each bucket to the distribution:
+
+   ```sh
+   node infra/scripts/grant-files-cdn.ts argos-ci-production-us-east-1
+   ```
+
+3. Compare on the `*.cloudfront.net` name (above).
+4. Set `domainNames` to `["*.argos-ci.com"]` and deploy, then point the
+   `files.argos-ci.com` CNAME at `DistributionDomainName` (DNS only on
+   Cloudflare). Nothing changes yet.
+5. Ask ImageKit support to remove `files.argos-ci.com`. Traffic moves to this
+   distribution when they do, still served by ImageKit until a route moves
+   it. `x-argos-cdn: aws` on a response confirms it.
+6. Set `domainNames` to `["files.argos-ci.com"]` and deploy.
+7. Move each kind with `route`, then raise `browser-max-age`.
+8. Once nothing needs ImageKit, turn `fallback` off, remove the `imagekit`
+   origin and cancel the plan. Then the backend's poster workaround for
+   ImageKit's slow frames can go (`posterReadyAt`, the placeholder and the
+   probe in `apps/backend/src/media/`): the poster function answers right
+   away.
 
 ## Deployment files replicas
 
