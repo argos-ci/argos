@@ -60,6 +60,8 @@ const test = base.extend<{
   ) => {
     const build = await factory.Build.create({
       projectId: serializeProject.id,
+      name: "storybook",
+      type: "check",
       baseScreenshotBucketId: serializeBuckets.base.id,
       compareScreenshotBucketId: serializeBuckets.compare.id,
       prHeadCommit: "c".repeat(40),
@@ -217,6 +219,8 @@ describe("api/schema/primitives/build", () => {
       expect(serialized).toMatchObject({
         id: serializeBuildFixture.id,
         number: serializeBuildFixture.number,
+        name: "storybook",
+        type: "check",
         head: {
           sha: "c".repeat(40),
           branch: "feature/login",
@@ -243,7 +247,7 @@ describe("api/schema/primitives/build", () => {
         `/builds/${serializeBuildFixture.number}`,
       );
       expect(serialized.notification).toMatchObject({
-        context: "argos",
+        context: "argos/storybook",
         github: { state: "success" },
         gitlab: { state: "success" },
       });
