@@ -193,6 +193,41 @@ describe("OAuth authorization flow", () => {
     expect(auth.grantId).toBe(a.grantId);
   });
 
+  it("grants scopes added after the client registered", async () => {
+    const userAccount = await factory.UserAccount.create();
+    await userAccount.$fetchGraph("user");
+    // Registered (RFC 7591) before `media:read` existed.
+    const client = await createTestClient();
+    await client.$query().patch({ scope: "profile projects:read" });
+
+    const app = await createApolloServerApp(
+      apolloServer,
+      createApolloMiddleware,
+      { user: userAccount.user!, account: userAccount },
+    );
+
+    const res = await request(app)
+      .post("/graphql")
+      .send({
+        query: AuthorizeMutation,
+        variables: {
+          input: {
+            clientId: client.clientId,
+            redirectUri: ACTUAL_REDIRECT,
+            scopes: ["profile", "projects:read", "media:read"],
+            accountIds: [userAccount.id],
+            codeChallenge: "challenge",
+            codeChallengeMethod: "S256",
+            resource: `${getMcpResourceUrl()}/`,
+          },
+        },
+      });
+
+    expectNoGraphQLError(res);
+    const [grant] = await OAuthGrant.query();
+    expect(grant?.scopes).toEqual(["profile", "projects:read", "media:read"]);
+  });
+
   it("rejects a consent for a resource we do not serve (RFC 8707)", async () => {
     const userAccount = await factory.UserAccount.create();
     await userAccount.$fetchGraph("user");
