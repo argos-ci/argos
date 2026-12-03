@@ -315,11 +315,17 @@ export const PhoneBuildHeader = memo(
               mode={build ? build.mode : BuildMode.Ci}
               scale="sm"
             />
-            <div className="truncate text-sm leading-tight font-medium">
+            <div className="truncate text-[15px] leading-tight font-semibold">
               Build {props.buildNumber}
               {build && build.name !== "default" ? ` • ${build.name}` : ""}
             </div>
-            {build ? <BuildSwitcher build={build} /> : null}
+            {/* Its bordered box outweighed the title beside it: here it keeps
+                the touch target and loses the box and the row height. */}
+            {build ? (
+              <div className="-my-2 flex shrink-0 [&_button]:border-transparent">
+                <BuildSwitcher build={build} />
+              </div>
+            ) : null}
           </div>
           <div className="flex min-w-0">
             <ProjectLink

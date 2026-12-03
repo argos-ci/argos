@@ -161,7 +161,7 @@ export function StandaloneEditor(props: StandaloneEditorProps) {
       disabled={disabled || isPending}
       autoFocus={autoFocus}
       aria-label={ariaLabel}
-      className={className}
+      className={clsx(className, stackedFooter && "group/editor")}
       variant={variant}
       contentClassName={clsx(
         variant === "boxed" ? "min-h-9" : undefined,
@@ -202,7 +202,13 @@ export function StandaloneEditor(props: StandaloneEditorProps) {
           <div
             className={
               stackedFooter
-                ? "flex flex-col gap-2 p-2"
+                ? clsx(
+                    "flex-col gap-2 p-2",
+                    // Until there is something to send, the footer waits
+                    // for the field to be entered: a row of buttons under
+                    // an empty field is all a narrow screen would show.
+                    isEmpty ? "hidden group-focus-within/editor:flex" : "flex",
+                  )
                 : "flex items-center gap-1.5 p-1.5"
             }
           >

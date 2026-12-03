@@ -71,7 +71,9 @@ export function PhoneBrowseFooter(props: { build: Build }) {
   const showProgress =
     canStartReview && progression && progression.toReview.length > 0;
   return (
-    <div className="bg-app border-t-thin flex shrink-0 flex-col gap-2.5 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    // White and lifted off the tinted page: on the page's own color the bar
+    // read as one more card, and its button was scrolled past.
+    <div className="dark:bg-subtle border-t-thin relative z-10 flex shrink-0 flex-col gap-2.5 bg-white px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-6px_16px_-6px_rgb(0_0_0/0.12)]">
       {showProgress ? (
         <>
           <div className="text-low flex items-center justify-between gap-2 text-xs tabular-nums">
@@ -91,10 +93,8 @@ export function PhoneBrowseFooter(props: { build: Build }) {
           />
         </>
       ) : null}
-      <PhoneButton
-        variant={canStartReview ? "primary" : "plain"}
-        onClick={browse}
-      >
+      {/* Filled whatever it opens: it is the one action of the screen. */}
+      <PhoneButton variant="primary" onClick={browse}>
         {label}
       </PhoneButton>
     </div>

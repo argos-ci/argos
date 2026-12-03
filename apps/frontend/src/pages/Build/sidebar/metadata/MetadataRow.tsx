@@ -14,7 +14,9 @@ export function MetadataRow(props: {
     return (
       <div className="flex min-w-0 flex-col gap-1 px-4 py-2.5">
         <div className="text-low text-xs">{props.label}</div>
-        <div className="-mx-1 flex min-w-0 items-center gap-2 text-sm">
+        {/* Scrolls sideways instead of cutting: a URL or a test path is read
+            to its end, and there is no tooltip to hold the rest. */}
+        <div className="no-scrollbar -mx-4 flex min-w-0 items-center gap-2 overflow-x-auto px-3 text-sm *:max-w-none *:shrink-0 [&_.truncate]:overflow-visible">
           {props.children}
         </div>
       </div>

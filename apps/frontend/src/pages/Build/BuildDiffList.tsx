@@ -1024,6 +1024,34 @@ const InternalBuildDiffList = memo(() => {
     });
   }, [scrollRequest, getDiffIndex, getIndicesInViewport, rowVirtualizerRef]);
 
+  // On a phone a count is a way around the list, not into a snapshot: the
+  // list covers the screen, and leaving it for a snapshot nobody picked loses
+  // the place. It scrolls to where that status starts instead.
+  const scrollToGroup = useCallback(
+    (name: DiffGroupName) => {
+      const headerIndex = rows.findIndex(
+        (row) =>
+          row.type === "header" &&
+          row.group.type === "status" &&
+          row.group.name === name,
+      );
+      const firstDiff = diffs.find((diff) => getListStatus(diff) === name);
+      const index =
+        headerIndex !== -1
+          ? headerIndex
+          : firstDiff
+            ? getDiffIndex(firstDiff)
+            : -1;
+      if (index !== -1) {
+        rowVirtualizerRef.current.scrollToIndex(index, {
+          align: "start",
+          behavior: "smooth",
+        });
+      }
+    },
+    [rows, diffs, getListStatus, getDiffIndex, rowVirtualizerRef],
+  );
+
   const handleToggleGroupItem = useCallback(
     (groupId: string | null) => {
       if (groupId) {
@@ -1042,12 +1070,19 @@ const InternalBuildDiffList = memo(() => {
         // The hairline sits on the wrapper, not on the scroller: the fade would
         // take the separator's ends with it and leave the rule looking broken.
         <div className="border-b-thin shrink-0">
-          <div className="no-scrollbar scroll-mask-x-from-90% flex items-center gap-2 overflow-x-auto px-2">
-            {hasOverview && <OverviewButton />}
+          <div
+            className={clsx(
+              "no-scrollbar scroll-mask-x-from-90% flex items-center gap-2 overflow-x-auto",
+              isPhone ? "px-4 pb-3" : "px-2",
+            )}
+          >
+            {/* The phone's bar already has the way back to the overview. */}
+            {hasOverview && !isPhone && <OverviewButton />}
             <BuildStatsIndicator
               stats={stats}
-              onClickGroup={openGroup}
+              onClickGroup={isPhone ? scrollToGroup : openGroup}
               isSubsetBuild={isSubsetBuild}
+              touch={isPhone}
             />
           </div>
         </div>

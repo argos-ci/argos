@@ -1,11 +1,13 @@
-import { startTransition, useState } from "react";
+import { startTransition, use, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { useAtom } from "jotai";
 import {
   ArrowDownIcon,
+  ArrowLeftRightIcon,
   ArrowUpIcon,
   ChevronLeftIcon,
-  ChevronRightIcon,
+  ChevronsDownIcon,
+  ChevronsUpIcon,
   EyeIcon,
   EyeOffIcon,
   FlagIcon,
@@ -13,7 +15,7 @@ import {
   FlaskConicalIcon,
   InfoIcon,
   ListIcon,
-  MessageSquareIcon,
+  MessageSquarePlusIcon,
   SearchIcon,
   SlidersHorizontalIcon,
   ThumbsDownIcon,
@@ -22,6 +24,7 @@ import {
 import { Link } from "react-router";
 
 import { BuildDiffDetail } from "@/containers/Build/BuildDiffDetail";
+import { checkCanCommentOnDiff } from "@/containers/Build/BuildDiffDetailToolbar";
 import { checkDiffHasChangesOverlay } from "@/containers/Build/BuildDiffDetailToolbar";
 import { buildDiffFitContainedAtom } from "@/containers/Build/BuildDiffFit";
 import { getDiffGroupDefinition } from "@/containers/Build/BuildDiffGroup";
@@ -33,6 +36,8 @@ import {
   getPhoneViewMode,
   type ViewMode,
 } from "@/containers/Build/BuildViewMode";
+import { CommentsEnabledContext } from "@/containers/Build/CommentsContext";
+import { useCommentTool } from "@/containers/Build/CommentTool";
 import { overlayVisibleAtom } from "@/containers/Build/OverlayStyle";
 import { useZoomerSyncContext } from "@/containers/Build/Zoomer";
 import { BuildStatusChip } from "@/containers/BuildStatusChip";
@@ -176,11 +181,13 @@ export function PhoneBuildReview(props: {
       <SnapshotBar
         diff={activeDiff}
         progression={progression}
-        onOpenComments={() => openDetails("activity")}
         onOpenDetails={() => openDetails("snapshot")}
       />
       <div className="bg-ui relative flex min-h-0 min-w-0 flex-1 flex-col">
         <BuildDiffDetail build={build} diff={activeDiff} />
+        {activeDiff && checkDiffHasChangesOverlay(activeDiff) ? (
+          <ChangeJumpButtons />
+        ) : null}
       </div>
       {activeDiff ? (
         <Dock
@@ -237,6 +244,40 @@ export function PhoneBuildReview(props: {
   );
 }
 
+/**
+ * Moves the screenshot to the previous or next changed area. On the picture,
+ * beside the strip that locates the changes, so the move is seen as it
+ * happens; in red like the areas they walk.
+ */
+function ChangeJumpButtons() {
+  const { highlighter } = useBuildDiffHighlighterContext();
+  const className = "h-10! w-10! shadow-xs";
+  return (
+    <div className="absolute bottom-4 left-6 flex flex-col gap-2">
+      <PhoneIconButton
+        round
+        tone="danger"
+        className={className}
+        aria-label="Previous change"
+        disabled={!highlighter}
+        onClick={() => highlighter?.go(-1)}
+      >
+        <ChevronsUpIcon />
+      </PhoneIconButton>
+      <PhoneIconButton
+        round
+        tone="danger"
+        className={className}
+        aria-label="Next change"
+        disabled={!highlighter}
+        onClick={() => highlighter?.go(1)}
+      >
+        <ChevronsDownIcon />
+      </PhoneIconButton>
+    </div>
+  );
+}
+
 function checkCanSubmitReview(project: Project): boolean {
   return Boolean(
     project.build &&
@@ -263,7 +304,6 @@ const barButtonClassName =
 function SnapshotBar(props: {
   diff: Diff | null;
   progression: BuildReviewProgression | null;
-  onOpenComments: () => void;
   onOpenDetails: () => void;
 }) {
   const { diff, progression } = props;
@@ -294,14 +334,7 @@ function SnapshotBar(props: {
       </div>
       {diff ? (
         <>
-          <button
-            type="button"
-            className={barButtonClassName}
-            aria-label="Comments and activity"
-            onClick={props.onOpenComments}
-          >
-            <MessageSquareIcon />
-          </button>
+          <CommentToolButton diff={diff} />
           <button
             type="button"
             className={barButtonClassName}
@@ -313,6 +346,34 @@ function SnapshotBar(props: {
         </>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Arms the comment tool: the next tap on the screenshot pins a comment there.
+ * Reading the comments is the Details sheet's Activity tab.
+ */
+function CommentToolButton(props: { diff: Diff }) {
+  const { mode, activateHand, activateComment } = useCommentTool();
+  const commentsEnabled = use(CommentsEnabledContext);
+  const canReview = useProjectPermission(ProjectPermission.Review);
+  if (!commentsEnabled || !canReview || !checkCanCommentOnDiff(props.diff)) {
+    return null;
+  }
+  const armed = mode === "comment";
+  return (
+    <button
+      type="button"
+      className={clsx(
+        barButtonClassName,
+        "aria-pressed:bg-primary-app aria-pressed:text-primary-low",
+      )}
+      aria-label="Comment on the screenshot"
+      aria-pressed={armed}
+      onClick={armed ? activateHand : activateComment}
+    >
+      <MessageSquarePlusIcon />
+    </button>
   );
 }
 
@@ -368,7 +429,8 @@ function Dock(props: {
         <SideToggle diff={diff} />
         {checkDiffHasChangesOverlay(diff) ? (
           <PhoneIconButton
-            tone="primary"
+            // Red like the overlay it shows, and like the desktop's toggle.
+            tone="danger"
             aria-label="Changes overlay"
             aria-pressed={overlayVisible}
             onClick={() => setOverlayVisible((visible) => !visible)}
@@ -383,7 +445,7 @@ function Dock(props: {
           <SlidersHorizontalIcon />
         </PhoneIconButton>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <PhoneIconButton
           round
           aria-label="Snapshots list"
@@ -408,7 +470,9 @@ function Dock(props: {
         >
           <ArrowDownIcon />
         </PhoneIconButton>
-        <div className="flex-1" />
+        <div className="flex flex-1 justify-center">
+          <HoldToCompareButton diff={diff} />
+        </div>
         <VerdictButtons diff={diff} disabled={!canBeReviewed} />
       </div>
     </div>
@@ -437,6 +501,7 @@ function VerdictButtons(props: { diff: Diff; disabled: boolean }) {
       <PhoneIconButton
         round
         wide
+        className="min-w-12 shrink!"
         tone="danger"
         aria-label="Reject"
         aria-pressed={isRejected}
@@ -448,6 +513,7 @@ function VerdictButtons(props: { diff: Diff; disabled: boolean }) {
       <PhoneIconButton
         round
         wide
+        className="min-w-12 shrink!"
         tone="success"
         aria-label="Accept"
         aria-pressed={isAccepted}
@@ -457,6 +523,50 @@ function VerdictButtons(props: { diff: Diff; disabled: boolean }) {
         <ThumbsUpIcon />
       </PhoneIconButton>
     </>
+  );
+}
+
+/**
+ * Shows the other side for as long as it is held, and gives the pane back on
+ * release: the quickest way to see what moved, with the thumb staying put.
+ */
+function HoldToCompareButton(props: { diff: Diff }) {
+  const [storedViewMode, setViewMode] = useAtom(buildViewModeAtom);
+  const canBlend = checkDiffCanBeBlended(props.diff);
+  const viewMode = getPhoneViewMode(
+    getEffectiveViewMode(storedViewMode, canBlend),
+  );
+  // The mode to give back, set only while the button is held.
+  const heldFromRef = useRef<ViewMode | null>(null);
+  const release = () => {
+    const from = heldFromRef.current;
+    if (from) {
+      heldFromRef.current = null;
+      setViewMode(from);
+    }
+  };
+  return (
+    <PhoneIconButton
+      round
+      aria-label="Hold to compare"
+      disabled={!canBlend}
+      // A long press must not select text or open the system menu.
+      className="touch-none select-none [-webkit-touch-callout:none]"
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        if (heldFromRef.current) {
+          return;
+        }
+        event.currentTarget.setPointerCapture(event.pointerId);
+        heldFromRef.current = storedViewMode;
+        setViewMode(viewMode === "baseline" ? "changes" : "baseline");
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+    >
+      <ArrowLeftRightIcon />
+    </PhoneIconButton>
   );
 }
 
@@ -505,7 +615,6 @@ function OptionsSheet(props: { diff: Diff }) {
   const [overlayVisible, setOverlayVisible] = useAtom(overlayVisibleAtom);
   const [contained, setContained] = useAtom(buildDiffFitContainedAtom);
   const { reset } = useZoomerSyncContext();
-  const { highlighter } = useBuildDiffHighlighterContext();
   const testId = diff.test?.id;
   return (
     <>
@@ -537,32 +646,14 @@ function OptionsSheet(props: { diff: Diff }) {
         ) : null}
         <PhoneCard>
           {hasOverlay ? (
-            <>
-              <PhoneRow label="Changes overlay">
-                <Switch
-                  size="lg"
-                  aria-label="Changes overlay"
-                  checked={overlayVisible}
-                  onCheckedChange={setOverlayVisible}
-                />
-              </PhoneRow>
-              <PhoneRow label="Changed areas">
-                <PhoneIconButton
-                  aria-label="Previous changed area"
-                  disabled={!highlighter}
-                  onClick={() => highlighter?.go(-1)}
-                >
-                  <ChevronLeftIcon />
-                </PhoneIconButton>
-                <PhoneIconButton
-                  aria-label="Next changed area"
-                  disabled={!highlighter}
-                  onClick={() => highlighter?.go(1)}
-                >
-                  <ChevronRightIcon />
-                </PhoneIconButton>
-              </PhoneRow>
-            </>
+            <PhoneRow label="Changes overlay">
+              <Switch
+                size="lg"
+                aria-label="Changes overlay"
+                checked={overlayVisible}
+                onCheckedChange={setOverlayVisible}
+              />
+            </PhoneRow>
           ) : null}
           <PhoneRow label="Fit the screenshot">
             <Switch
@@ -626,8 +717,7 @@ function OptionsSheet(props: { diff: Diff }) {
               className={clsx(phoneRowClassName, "active:bg-hover font-medium")}
             >
               <FlaskConicalIcon className="text-low size-5 shrink-0" />
-              <span className="flex-1">View test details</span>
-              <ChevronRightIcon className="text-low size-4 shrink-0" />
+              View test details
             </Link>
           ) : null}
         </PhoneCard>
