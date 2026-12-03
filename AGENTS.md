@@ -201,6 +201,23 @@ Data rules:
   around it keeps its Redis listener after the client leaves. Pass `initial`
   when the client read the state before subscribing.
 
+## MCP tools
+
+A REST operation a personal access token or an OAuth token can call is also an
+MCP tool (`apps/backend/src/mcp/README.md`), and the docs list every tool in
+argos-ci/docs (`docs/agents/mcp-tools.md`, generated). When a change adds,
+removes or renames a tool (the snapshot in `apps/backend/src/mcp/tools.test.ts`
+changes), or changes a tool's summary or OAuth scope, ask the user whether to
+update that list. The `.claude/hooks/mcp-tools-docs.sh` hook reminds Claude
+Code when the snapshot changes. If they agree:
+
+1. Here, `pnpm --filter @argos/backend generate-openapi` writes the branch's
+   specification to `apps/backend/openapi.yaml`.
+2. In a checkout of argos-ci/docs, `pnpm install`, then
+   `pnpm mcp-tools <path to that openapi.yaml>` rewrites the page.
+3. Open a docs pull request that links this one, to merge once the API change
+   is released.
+
 ## Frontend
 
 - Use `useMutation` only to render its `loading`, `data` or `error`: it

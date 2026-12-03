@@ -464,6 +464,8 @@ describe("api v2", () => {
             conclusion: null,
             url: "http://localhost:3000/argos-ci/argos/builds/1",
             number: 1,
+            name: "current",
+            type: null,
             status: "pending",
             notification: {
               context: "argos/current",
@@ -569,6 +571,8 @@ describe("api v2", () => {
             conclusion: null,
             url: "http://localhost:3000/argos-ci/argos/builds/1",
             number: 1,
+            name: "current",
+            type: null,
             status: "pending",
             notification: {
               context: "argos/current",
@@ -718,6 +722,8 @@ describe("api v2", () => {
               conclusion: null,
               url: "http://localhost:3000/argos-ci/argos/builds/1",
               number: 1,
+              name: "current",
+              type: null,
               status: "pending",
               notification: {
                 context: "argos/current",

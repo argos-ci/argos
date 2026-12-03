@@ -41,7 +41,9 @@ OpenAPI document and dispatched through the existing API stack:
 
 Adding a REST endpoint automatically adds the MCP tool. The unit test
 snapshot in `tools.test.ts` locks the tool surface; adding an endpoint updates
-that snapshot, which is the only MCP touchpoint in review.
+that snapshot, which is the only MCP touchpoint in review. The docs list every
+tool in argos-ci/docs (`docs/agents/mcp-tools.md`), generated from the OpenAPI
+document: see "MCP tools" in the root `AGENTS.md` to update it.
 
 ### Annotations
 
