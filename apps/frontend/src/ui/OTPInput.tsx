@@ -39,7 +39,8 @@ function Slot(props: SlotProps) {
   return (
     <div
       className={clsx(
-        "relative size-16 text-2xl",
+        // Six 64px slots are 384px, wider than a phone: 48px there.
+        "relative size-12 text-xl sm:size-16 sm:text-2xl",
         "flex items-center justify-center",
         "transition-all",
         "border-y border-r first:rounded-l-lg first:border-l last:rounded-r-lg",
@@ -59,7 +60,7 @@ function Slot(props: SlotProps) {
 function FakeCaret() {
   return (
     <div className="animate-caret-blink pointer-events-none absolute inset-0 flex items-center justify-center">
-      <div className="h-8 w-px bg-(--text-color-default)" />
+      <div className="h-6 w-px bg-(--text-color-default) sm:h-8" />
     </div>
   );
 }

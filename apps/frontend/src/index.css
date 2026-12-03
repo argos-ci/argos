@@ -447,6 +447,18 @@
   @apply [scrollbar-width:none] [&::-webkit-scrollbar]:hidden;
 }
 
+/* On a ×3 screen (most iPhones) WebKit floors a 0.5px border to a third of a
+   CSS pixel, and when the box starts on a half pixel its outer and inner edges
+   land on the same device pixel: that side draws nothing. Two device pixels
+   never collapse. */
+@layer base {
+  @media (min-resolution: 3dppx) {
+    :root {
+      --border-width-thin: 0.67px;
+    }
+  }
+}
+
 /* The ground a screenshot is inspected on — the surface `MediaWell` and the
    build's `ZoomPane` draw under the pixels.
 
