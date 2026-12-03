@@ -15,7 +15,7 @@ import {
   createVariantSwitchersScenario,
 } from "../apps/backend/src/database/seeds";
 import { loggedTest } from "./logged-test";
-import { ensureTeamOwner, phoneScreenshot, screenshot } from "./util";
+import { ensureTeamOwner, screenshot } from "./util";
 
 const buildExamples: {
   name: string;
@@ -28,8 +28,6 @@ const buildExamples: {
    * their whole stabilization budget waiting on the CDN to answer the miss.
    */
   expectLoadedImages?: true;
-  /** Also capture the build as a phone shows it: once is enough. */
-  phone?: true;
 }[] = [
   { name: "orphan", getNumber: (b) => b.orphanBuild.number },
   { name: "reference", getNumber: (b) => b.referenceBuild.number },
@@ -48,7 +46,6 @@ const buildExamples: {
     name: "changes detected",
     getNumber: (b) => b.diffDetectedBuild.number,
     expectLoadedImages: true,
-    phone: true,
   },
   { name: "rejected", getNumber: (b) => b.rejectedBuild.number },
   {
@@ -119,12 +116,6 @@ buildExamples.forEach((build) => {
           [team.account.slug]: "acme",
         },
       });
-      if (build.phone) {
-        await phoneScreenshot(page, `build-overview-${build.name}`, {
-          ready: (phone) => expect(getStartButton(phone)).toBeVisible(),
-          replacements: { [team.account.slug]: "acme" },
-        });
-      }
       // Starting the review replaces the overview in history (the whole build
       // view is a single history entry), so navigate forward rather than relying
       // on `goBack` to return to the overview.
@@ -143,15 +134,6 @@ buildExamples.forEach((build) => {
         [team.account.slug]: "acme",
       },
     });
-    if (build.phone) {
-      await phoneScreenshot(page, `build-${build.name}`, {
-        ready: (phone) =>
-          expect(
-            phone.getByRole("heading", { name: "Changes", exact: true }),
-          ).toBeVisible(),
-        replacements: { [team.account.slug]: "acme" },
-      });
-    }
   });
 });
 

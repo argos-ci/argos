@@ -13,10 +13,12 @@ import { useClipboard } from "use-clipboard-copy";
 
 import { AccountAvatar } from "@/containers/AccountAvatar";
 import { AgentBadge } from "@/containers/AgentBadge";
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { useCommentRoleScope } from "@/containers/Comment/useCommentRoleScope";
 import { useProjectRepositoryUrl } from "@/containers/Project/RepositoryContext";
 import { DocumentType, graphql } from "@/gql";
 import { CommentPermission } from "@/gql/graphql";
+import { PhoneButton } from "@/pages/Build/phone/PhoneUI";
 import { Button } from "@/ui/Button";
 import { Editor, type EditorValue } from "@/ui/Editor/Editor";
 import { ReadOnlyEditor } from "@/ui/Editor/ReadOnlyEditor";
@@ -264,6 +266,7 @@ export function CommentCard(props: {
       },
     });
 
+  const isPhone = useIsPhoneLayout();
   const goToDiff = screenshotReference?.onNavigate ?? null;
   // The whole card navigates to the referenced snapshot, not just the
   // reference header — but only where that header is shown; on the screenshot
@@ -442,6 +445,16 @@ export function CommentCard(props: {
                 </motion.div>
               ))}
             </AnimatePresence>
+            {isPhone && onToggleResolved ? (
+              <div className="border-t-thin p-2" data-no-card-nav="">
+                <PhoneButton
+                  className="h-10! w-full text-sm!"
+                  onClick={onToggleResolved}
+                >
+                  {resolved ? "Reopen thread" : "Resolve thread"}
+                </PhoneButton>
+              </div>
+            ) : null}
             {canReply ? (
               <ReplyComposer
                 draftKey={`${draftKeyPrefix}.thread.${comment.id}.reply`}
@@ -519,6 +532,7 @@ function CommentMessage(props: {
     threadPrompt,
   } = props;
   const ref = useRef<HTMLDivElement>(null);
+  const isPhone = useIsPhoneLayout();
   const clipboard = useClipboard();
   const roleScope = useCommentRoleScope();
   // Resolve the comment's own mentions (which persist only an id) to render
@@ -651,7 +665,15 @@ function CommentMessage(props: {
               {comment.pending ? <PendingCommentBadge /> : null}
             </div>
           </div>
-          <div className="bg-app before:from-app pointer-events-none absolute top-1 right-1 flex items-center gap-0.5 rounded-md pl-1 opacity-0 transition group-focus-within/comment:pointer-events-auto group-focus-within/comment:opacity-100 group-hover/comment:pointer-events-auto group-hover/comment:opacity-100 before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:to-transparent before:content-[''] has-[button[aria-expanded=true]]:pointer-events-auto has-[button[aria-expanded=true]]:opacity-100">
+          <div
+            className={
+              isPhone
+                ? // No hover on a touch screen: the actions are part of the
+                  // row, at a size a thumb hits.
+                  "flex shrink-0 items-center [&_button]:size-9 [&_button]:justify-center"
+                : "bg-app before:from-app pointer-events-none absolute top-1 right-1 flex items-center gap-0.5 rounded-md pl-1 opacity-0 transition group-focus-within/comment:pointer-events-auto group-focus-within/comment:opacity-100 group-hover/comment:pointer-events-auto group-hover/comment:opacity-100 before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-linear-to-l before:to-transparent before:content-[''] has-[button[aria-expanded=true]]:pointer-events-auto has-[button[aria-expanded=true]]:opacity-100"
+            }
+          >
             <CommentAddReactionButton comment={comment} />
             <CommentActionsMenu
               onCopyLink={copyLink}
@@ -731,6 +753,7 @@ function ReplyComposer(props: {
   const [isPending, setIsPending] = useState(false);
   const emptyToastId = useId();
   const isEmpty = !hasEditorContent(value);
+  const isPhone = useIsPhoneLayout();
 
   const performSubmit = async () => {
     setIsPending(true);
@@ -772,8 +795,9 @@ function ReplyComposer(props: {
           autoFocus={autoFocus}
           aria-label="Add a reply"
           variant="plain"
-          className="min-w-0 flex-1 text-sm"
-          contentClassName="min-h-6 py-0.5"
+          // 16px on a phone: under it, iOS zooms the page in on focus.
+          className={clsx("min-w-0 flex-1", isPhone ? "text-base" : "text-sm")}
+          contentClassName={isPhone ? "min-h-9 py-1.5" : "min-h-6 py-0.5"}
         />
         <HotkeyTooltip
           description="Submit the reply"
@@ -788,7 +812,10 @@ function ReplyComposer(props: {
             aria-disabled={isEmpty}
             disabled={isPending}
             onClick={submit}
-            className="mt-0.5 shrink-0"
+            className={clsx(
+              "shrink-0",
+              isPhone ? "size-9! justify-center" : "mt-0.5",
+            )}
           >
             <ArrowUpIcon />
           </Button>

@@ -10,7 +10,7 @@ export function StoryPlayRow(props: { hasPlay: boolean }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Play function">
       <Tooltip content="Story has a play function">
         <Chip color="storybook" icon={PlayIcon}>
           Play

@@ -287,6 +287,53 @@ export const BuildHeader = memo(
   },
 );
 
+/**
+ * The build's identity at phone width: which build, of which project. Its
+ * state is the overview's own headline right under, and the pull request, the
+ * review controls and the rest of the desktop header live in the page too.
+ */
+export const PhoneBuildHeader = memo(
+  (props: {
+    buildNumber: number;
+    accountSlug: string;
+    projectName: string;
+    build: DocumentType<typeof _BuildFragment> | null;
+  }) => {
+    const { build } = props;
+    return (
+      <div className="border-b-thin flex flex-none items-center gap-3 px-4 py-3">
+        <div className="relative flex shrink-0">
+          <BrandLink
+            accountSlug={props.accountSlug}
+            projectName={props.projectName}
+          />
+          <SyncingIcon />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col justify-center">
+          <div className="mb-1 flex min-w-0 items-center gap-1">
+            <BuildModeIndicator
+              mode={build ? build.mode : BuildMode.Ci}
+              scale="sm"
+            />
+            <div className="truncate text-sm leading-tight font-medium">
+              Build {props.buildNumber}
+              {build && build.name !== "default" ? ` • ${build.name}` : ""}
+            </div>
+            {build ? <BuildSwitcher build={build} /> : null}
+          </div>
+          <div className="flex min-w-0">
+            <ProjectLink
+              accountSlug={props.accountSlug}
+              projectName={props.projectName}
+            />
+          </div>
+        </div>
+        <NavUserControl />
+      </div>
+    );
+  },
+);
+
 function SyncingIcon() {
   const { isLoading } = useBuildDiffState();
   return <SyncingIconMemo isLoading={isLoading} />;

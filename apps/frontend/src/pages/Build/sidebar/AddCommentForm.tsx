@@ -1,9 +1,10 @@
-import { ComponentProps, useState } from "react";
+import { ComponentProps, useRef, useState } from "react";
 import { useApolloClient } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { clsx } from "clsx";
 import { EyeOffIcon } from "lucide-react";
 
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { DocumentType, graphql } from "@/gql";
 import { useProjectParams } from "@/pages/Project/ProjectParams";
 import { type EditorValue } from "@/ui/Editor/Editor";
@@ -14,6 +15,7 @@ import { useAltKeyHeld } from "@/ui/useAltKeyHeld";
 import { getErrorMessage } from "@/util/error";
 
 import { useBuildDiffState } from "../BuildDiffState";
+import { PhoneButton } from "../phone/PhoneUI";
 import {
   ReviewCommentSubmitButton,
   useCanAddToReview,
@@ -108,8 +110,14 @@ export function AddCommentForm(props: {
   const attachedDiff = detached ? null : activeDiff;
   const canAddToReview = useCanAddToReview(build);
   const altHeld = useAltKeyHeld();
+  const isPhone = useIsPhoneLayout();
+  // A phone has no Alt to hold: its two buttons say which way the comment
+  // goes, and the pressed one is read back when the editor submits.
+  const postNowRef = useRef(false);
   const client = useApolloClient();
   const handleSubmit = async (body: EditorValue) => {
+    const postNow = postNowRef.current;
+    postNowRef.current = false;
     try {
       await client.mutate({
         mutation: AddBuildCommentMutation,
@@ -117,7 +125,7 @@ export function AddCommentForm(props: {
           input: {
             buildId: build.id,
             body,
-            addToReview: canAddToReview && !altHeld,
+            addToReview: canAddToReview && !altHeld && !postNow,
             ...(attachedDiff ? { screenshotDiffId: attachedDiff.id } : null),
           },
           accountSlug: projectParams.accountSlug,
@@ -142,17 +150,48 @@ export function AddCommentForm(props: {
         description: "Please add a comment before submitting.",
       }}
       aria-label="Add a comment"
-      renderSubmit={({ submit, isEmpty, pending, disabled }) => (
-        <ReviewCommentSubmitButton
-          canAddToReview={canAddToReview}
-          altHeld={altHeld}
-          fallbackLabel="Submit the comment"
-          isEmpty={isEmpty}
-          pending={pending}
-          disabled={disabled}
-          onClick={submit}
-        />
-      )}
+      stackedFooter={isPhone}
+      renderSubmit={({ submit, isEmpty, pending, disabled }) =>
+        isPhone ? (
+          <>
+            <PhoneButton
+              className="h-11!"
+              disabled={disabled || pending}
+              aria-disabled={isEmpty}
+              onClick={() => {
+                postNowRef.current = true;
+                submit();
+              }}
+            >
+              Post comment
+            </PhoneButton>
+            {canAddToReview ? (
+              <PhoneButton
+                variant="primary"
+                className="h-11!"
+                disabled={disabled || pending}
+                aria-disabled={isEmpty}
+                onClick={() => {
+                  postNowRef.current = false;
+                  submit();
+                }}
+              >
+                Add to review
+              </PhoneButton>
+            ) : null}
+          </>
+        ) : (
+          <ReviewCommentSubmitButton
+            canAddToReview={canAddToReview}
+            altHeld={altHeld}
+            fallbackLabel="Submit the comment"
+            isEmpty={isEmpty}
+            pending={pending}
+            disabled={disabled}
+            onClick={submit}
+          />
+        )
+      }
       footerStart={
         activeDiff ? (
           <AttachedSnapshotToggle

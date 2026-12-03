@@ -30,7 +30,7 @@ export function BrowserRow(props: { metadata: Metadata | null }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Browser">
       <Chip icon={<BrowserIcon browser={browser} />}>
         {getBrowserLabel(browser.name)}
         <span className="text-low ml-1">v{browser.version}</span>
@@ -45,7 +45,7 @@ export function ViewportRow(props: { metadata: Metadata | null }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Viewport">
       <Chip icon={viewportIcons[getViewportIconKind(viewport.width)]}>
         {viewport.width}×{viewport.height}px
       </Chip>
@@ -64,7 +64,7 @@ export function ColorSchemeRow(props: { metadata: Metadata | null }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Color scheme">
       {/* Named, not just an icon: a lone moon is a symbol the reader has to
           decode. */}
       <Tooltip content="Dark color scheme">
@@ -85,7 +85,7 @@ export function MediaTypeRow(props: { metadata: Metadata | null }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Media">
       <Tooltip content="Print mode (media: print)">
         <Chip icon={mediaTypeIcons[mediaType]}>Print</Chip>
       </Tooltip>
@@ -99,7 +99,7 @@ export function StoryModeRow(props: { metadata: Metadata | null }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Story mode">
       <Tooltip content={`Story mode: ${mode}`}>
         <Chip icon={SlidersHorizontalIcon} color="storybook">
           {mode}

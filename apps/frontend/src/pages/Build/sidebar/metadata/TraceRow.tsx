@@ -27,7 +27,7 @@ export function TraceRow(props: { diff: Diff; siblingDiffs: Diff[] }) {
 
 function TraceChip(props: { pwTraceUrl: string; retry?: number }) {
   return (
-    <MetadataRow>
+    <MetadataRow label="Trace">
       <Tooltip content="View trace in Playwright Trace Viewer">
         <Chip icon={BugPlayIcon}>
           <Link href={props.pwTraceUrl} target="_blank">

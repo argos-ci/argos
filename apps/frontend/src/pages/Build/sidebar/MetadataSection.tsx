@@ -1,3 +1,6 @@
+import { clsx } from "clsx";
+
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { ChipContext } from "@/ui/Chip";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
 
@@ -49,6 +52,7 @@ export function MetadataSection(props: MetadataSectionProps) {
     prMerged,
   } = props;
 
+  const isPhone = useIsPhoneLayout();
   const metadata = resolveDiffMetadata(diff);
   const test = metadata?.test ?? null;
   const branch =
@@ -57,12 +61,21 @@ export function MetadataSection(props: MetadataSectionProps) {
       : compareBranch;
 
   return (
-    <Panel className="has-[[data-rows]:empty]:hidden">
-      <PanelHeader>
-        <PanelTitle>Metadata</PanelTitle>
-      </PanelHeader>
+    <Panel className="has-[[data-rows]:empty]:hidden" spacing={!isPhone}>
+      {/* On a phone the sheet's tab already says what the card holds. */}
+      {isPhone ? null : (
+        <PanelHeader>
+          <PanelTitle>Metadata</PanelTitle>
+        </PanelHeader>
+      )}
       <ChipContext value={CHIP_DEFAULTS}>
-        <div data-rows className="flex flex-col gap-1 empty:hidden">
+        <div
+          data-rows
+          className={clsx(
+            "flex flex-col empty:hidden",
+            isPhone ? "divide-y-thin py-1" : "gap-1",
+          )}
+        >
           <SdkRow sdk={metadata?.sdk ?? null} />
           <AutomationLibraryRow
             automationLibrary={metadata?.automationLibrary ?? null}

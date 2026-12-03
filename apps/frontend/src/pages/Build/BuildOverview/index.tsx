@@ -1,11 +1,13 @@
 import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
+import { PullRequestCard } from "@/containers/PullRequestCard";
 import { DocumentType, graphql } from "@/gql";
 
 import { BuildDialogs } from "../BuildDialogs";
 import { useGoToNextDiff } from "../BuildDiffState";
 import { ReviewActivitySection } from "../sidebar/ReviewActivitySection";
 import { ReviewersSection } from "../sidebar/ReviewersSection";
-import { BuildSummary } from "./BuildSummary";
+import { BuildSummary, PhoneBrowseFooter } from "./BuildSummary";
 import { ContextSection } from "./ContextSection";
 import { DeploymentSection } from "./DeploymentSection";
 import { ImpactAnalysisSection } from "./ImpactAnalysisSection";
@@ -16,6 +18,9 @@ const _BuildFragment = graphql(`
     storybook
     deployment {
       id
+    }
+    pullRequest {
+      ...PullRequestCard_PullRequest
     }
     ...BuildSummary_Build
     ...ImpactAnalysisSection_Build
@@ -40,6 +45,34 @@ export function BuildOverview(props: { build: Build; repoUrl: string | null }) {
   });
 
   const showDeployment = Boolean(build.deployment) || build.storybook;
+  const isPhone = useIsPhoneLayout();
+  if (isPhone) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <BuildDialogs build={build} />
+        {/* The page is tinted, so its panels turn white to stand out of it. */}
+        <div className="dark:**:data-panel:bg-subtle flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-y-contain p-4 **:data-panel:bg-white **:data-panel:shadow-none">
+          <BuildSummary build={build} />
+          <ImpactAnalysisSection build={build} repoUrl={repoUrl} />
+          <div className="flex flex-col gap-3">
+            {/* The desktop keeps the pull request in the header, which a
+                phone has no room for. */}
+            {build.pullRequest ? (
+              <PullRequestCard
+                pullRequest={build.pullRequest}
+                className="dark:bg-subtle bg-white shadow-none"
+              />
+            ) : null}
+            <ContextSection build={build} repoUrl={repoUrl} />
+            {showDeployment ? <DeploymentSection build={build} /> : null}
+            <ReviewersSection build={build} />
+            <ReviewActivitySection build={build} />
+          </div>
+        </div>
+        <PhoneBrowseFooter build={build} />
+      </div>
+    );
+  }
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <BuildDialogs build={build} />

@@ -31,7 +31,7 @@ export function DiffConfigRow(props: {
     : null;
   const label = option?.label ?? "Custom";
   return (
-    <MetadataRow>
+    <MetadataRow label="Diff settings">
       <Tooltip
         open={tooltipOpen}
         content={

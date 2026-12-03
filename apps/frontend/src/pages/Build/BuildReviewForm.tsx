@@ -28,6 +28,7 @@ import { PendingCommentChip } from "./PendingCommentsSection";
 import {
   ReviewProgressBadge,
   useBuildReviewProgression,
+  type BuildReviewProgression,
 } from "./ReviewProgressBadge";
 
 const _BuildFragment = graphql(`
@@ -56,8 +57,11 @@ const SUBMIT_EVENTS: BuildReviewEvent[] = [
 export function BuildReviewForm(props: {
   build: DocumentType<typeof _BuildFragment>;
   onSubmitted?: () => void;
-  /** Widen the form when hosted in a modal rather than the header popover. */
-  size?: "default" | "large";
+  /**
+   * Widen the form when hosted in a modal rather than the header popover, or
+   * let it take the width of its host: a phone's sheet, with buttons to match.
+   */
+  size?: "default" | "large" | "fluid";
 }) {
   const { build, onSubmitted, size = "default" } = props;
 
@@ -153,57 +157,88 @@ export function BuildReviewForm(props: {
     <Form
       form={form}
       onSubmit={() => submitReview(defaultEvent)}
-      className={clsx("flex flex-col", size === "large" ? "w-lg" : "w-md")}
+      className={clsx(
+        "flex max-w-full flex-col",
+        size === "fluid" ? "w-full" : size === "large" ? "w-lg" : "w-md",
+      )}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !isSubmitting) {
           state.close();
         }
       }}
     >
-      <div className="flex items-center justify-between gap-3 p-3">
+      {size === "fluid" ? (
+        <div className="flex flex-col items-start gap-3 px-4 pt-1 pb-3">
+          {progression ? <ReviewStanding progression={progression} /> : null}
+          <PendingCommentChip build={build} />
+        </div>
+      ) : null}
+      <div
+        className={clsx(
+          "flex items-center justify-between gap-3 p-3",
+          size === "fluid" && "hidden",
+        )}
+      >
         <div className="flex items-center gap-2">
           <ReviewProgressBadge scale="sm" progression={progression} />
           <PendingCommentChip build={build} />
         </div>
-        <HotkeyTooltip keys={["Esc"]} description="Hide">
-          <Button
-            variant="ghost"
-            size="small"
-            iconOnly
-            aria-label="Close"
-            onClick={() => state.close()}
-            disabled={isSubmitting}
-          >
-            <XIcon />
-          </Button>
-        </HotkeyTooltip>
+        {/* A sheet closes from its own header. */}
+        {size === "fluid" ? null : (
+          <HotkeyTooltip keys={["Esc"]} description="Hide">
+            <Button
+              variant="ghost"
+              size="small"
+              iconOnly
+              aria-label="Close"
+              onClick={() => state.close()}
+              disabled={isSubmitting}
+            >
+              <XIcon />
+            </Button>
+          </HotkeyTooltip>
+        )}
       </div>
       <div className="px-4 pb-3">
-        <EditorField
-          control={form.control}
-          name="body"
-          variant="plain"
-          mentions={mentions}
-          onChange={() => {
-            if (bodyError) {
-              form.clearErrors("body");
-            }
-          }}
-          onSubmit={() => submitReview(defaultEvent)}
-          aria-label="Review comment"
-          placeholder="Add review summary…"
-          className="text-sm"
-          contentClassName="max-h-64 min-h-16 overflow-y-auto"
-          autoFocus={hasRejected}
-          disabled={isSubmitting}
-        />
+        <div
+          className={clsx(
+            size === "fluid" &&
+              "border-thin dark:bg-subtle focus-within:border-primary rounded-xl bg-white px-3 py-2.5",
+          )}
+        >
+          <EditorField
+            control={form.control}
+            name="body"
+            variant="plain"
+            mentions={mentions}
+            onChange={() => {
+              if (bodyError) {
+                form.clearErrors("body");
+              }
+            }}
+            onSubmit={() => submitReview(defaultEvent)}
+            aria-label="Review comment"
+            placeholder="Add review summary…"
+            // 16px on a phone: under it, iOS zooms the page in on focus.
+            className={size === "fluid" ? "text-base" : "text-sm"}
+            contentClassName="max-h-64 min-h-16 overflow-y-auto"
+            // On a phone, focus would raise the keyboard over the verdicts.
+            autoFocus={hasRejected && size !== "fluid"}
+            disabled={isSubmitting}
+          />
+        </div>
         {bodyError?.message ? (
           <ErrorMessage className="mt-2">
             {String(bodyError.message)}
           </ErrorMessage>
         ) : null}
       </div>
-      <div className="flex flex-col gap-2 p-3">
+      <div
+        className={clsx(
+          "flex flex-col gap-2",
+          size === "fluid" ? "px-4 pt-1 pb-4" : "p-3",
+        )}
+      >
         <FormRootError control={form.control} />
         <Tooltip
           content={
@@ -212,7 +247,13 @@ export function BuildReviewForm(props: {
               : null
           }
         >
-          <div className="flex justify-end gap-2">
+          <div
+            className={clsx(
+              "flex justify-end gap-2",
+              size === "fluid" &&
+                "*:h-12 *:min-w-0 *:flex-1 *:justify-center *:rounded-xl *:px-2",
+            )}
+          >
             {SUBMIT_EVENTS.map((event) => {
               const definition = BUILD_REVIEW_EVENT_DEFINITIONS[event];
               const Icon = definition.icon;
@@ -220,22 +261,35 @@ export function BuildReviewForm(props: {
               return (
                 <Button
                   key={event}
-                  variant={definition.variant}
-                  size="small"
+                  variant={
+                    size === "fluid" &&
+                    isDefault &&
+                    event === BuildReviewEvent.Reject
+                      ? "destructive"
+                      : definition.variant
+                  }
+                  size={size === "fluid" ? "medium" : "small"}
                   className="shrink-0"
                   pending={pendingEvent === event}
                   disabled={
                     waitingForDiffs || (isSubmitting && pendingEvent !== event)
                   }
-                  autoFocus={isDefault}
+                  // A phone has no Enter to show a default for: the suggested
+                  // verdict is the filled one, said in words under the row.
+                  autoFocus={isDefault && size !== "fluid"}
                   // Keep the ring on the focused button (not only keyboard focus)
                   // so the default action Enter triggers stays visible.
-                  showFocusRing
+                  showFocusRing={size !== "fluid"}
                   onAsyncAction={() => submitReview(event)}
                 >
                   <ButtonIcon
                     colorClassName={
-                      definition.iconColor
+                      definition.iconColor &&
+                      !(
+                        size === "fluid" &&
+                        isDefault &&
+                        event === BuildReviewEvent.Reject
+                      )
                         ? lowTextColorClassNames[definition.iconColor]
                         : undefined
                     }
@@ -248,7 +302,46 @@ export function BuildReviewForm(props: {
             })}
           </div>
         </Tooltip>
+        {size === "fluid" && summary && hasRejected ? (
+          <p className="text-low pt-1 text-center text-xs">
+            Reject is suggested:{" "}
+            {summary[EvaluationStatus.Rejected].length === 1
+              ? "1 change is rejected."
+              : `${summary[EvaluationStatus.Rejected].length} changes are rejected.`}
+          </p>
+        ) : null}
       </div>
     </Form>
+  );
+}
+
+/** Where the review stands, in words and as a bar split by verdict. */
+function ReviewStanding(props: { progression: BuildReviewProgression }) {
+  const { toReview, reviewed, accepted, rejected } = props.progression;
+  const total = toReview.length;
+  if (total === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-2 self-stretch">
+      <div className="flex items-baseline justify-between gap-2 text-sm tabular-nums">
+        <div className="text-default font-medium">
+          {reviewed.length} / {total} reviewed
+        </div>
+        <div className="text-low text-xs">
+          {accepted.length} accepted, {rejected.length} rejected
+        </div>
+      </div>
+      <div className="bg-ui flex h-1 gap-0.5 overflow-hidden rounded-full">
+        <div
+          className="bg-success-solid"
+          style={{ width: `${(accepted.length / total) * 100}%` }}
+        />
+        <div
+          className="bg-danger-solid"
+          style={{ width: `${(rejected.length / total) * 100}%` }}
+        />
+      </div>
+    </div>
   );
 }

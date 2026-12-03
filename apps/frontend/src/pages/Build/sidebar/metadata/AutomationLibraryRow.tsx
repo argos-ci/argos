@@ -12,7 +12,7 @@ export function AutomationLibraryRow(props: {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Framework">
       <Chip icon={<AutomationLibraryIcon name={automationLibrary.name} />}>
         {automationLibrary.name}
         <span className="text-low ml-1">v{automationLibrary.version}</span>

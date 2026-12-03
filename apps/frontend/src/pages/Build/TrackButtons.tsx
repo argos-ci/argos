@@ -16,7 +16,12 @@ import {
 import { EvaluationStatus } from "./EvaluationStatus";
 import { useRejectCommentInvite } from "./RejectCommentDialog";
 
-function useEvaluationToggle(props: {
+/**
+ * Marks a diff (or its whole collapsed group) with a verdict, or clears the
+ * mark when it already has that one. Shared with the phone dock, which draws
+ * its own buttons.
+ */
+export function useEvaluationToggle(props: {
   diffId: string;
   diffGroup: string | null;
   target: EvaluationStatus;

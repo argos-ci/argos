@@ -46,6 +46,14 @@ export function getEffectiveViewMode(
 }
 
 /**
+ * The mode a phone shows a comparison in: side by side halves a screen that is
+ * already narrow, so it reads as the changes alone.
+ */
+export function getPhoneViewMode(viewMode: ViewMode): ViewMode {
+  return viewMode === "split" ? "changes" : viewMode;
+}
+
+/**
  * Whether baseline and changes can be blended into a single pane (onion skin
  * or swipe view): requires both screenshots to be images.
  */

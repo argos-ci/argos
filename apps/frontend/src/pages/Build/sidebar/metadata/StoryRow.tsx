@@ -25,7 +25,7 @@ export function StoryRow(props: { storyId: string | null }) {
     value: storyKind,
   });
   return (
-    <MetadataRow>
+    <MetadataRow label="Story">
       <FilterableIndicator filterKey={filterKey}>
         <Tooltip content="Story kind">
           <Chip icon={<BookMarkedIcon className="text-storybook-low" />}>

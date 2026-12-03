@@ -102,7 +102,10 @@ export const ScreenshotActionsToolbar = memo(
   },
 );
 
-function ScreenshotIgnoreButton(props: { diff: Diff }) {
+export function ScreenshotIgnoreButton(props: {
+  diff: Diff;
+  renderTrigger?: React.ComponentProps<typeof IgnoreButton>["renderTrigger"];
+}) {
   const { diff } = props;
 
   const [status, setStatus] = useBuildDiffStatusState({
@@ -122,5 +125,11 @@ function ScreenshotIgnoreButton(props: { diff: Diff }) {
     }
   });
 
-  return <IgnoreButton diff={diff} onIgnoreChange={handleIgnoreChange} />;
+  return (
+    <IgnoreButton
+      diff={diff}
+      onIgnoreChange={handleIgnoreChange}
+      renderTrigger={props.renderTrigger}
+    />
+  );
 }
