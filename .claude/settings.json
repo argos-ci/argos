@@ -38,6 +38,16 @@
             "statusMessage": "Formatting changed files"
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/mcp-tools-docs.sh\"",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }
