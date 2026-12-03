@@ -4,6 +4,7 @@ import {
   BuildAggregatedStatusSchema,
   BuildConclusionSchema,
 } from "@argos/schemas/build-status";
+import { BuildTypeSchema } from "@argos/schemas/build-type";
 import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 
@@ -117,6 +118,15 @@ export const BuildSchema = z
       description: "The build number",
       example: 42,
     }),
+    name: z.string().meta({
+      description:
+        'The build name, which tells apart several builds on one commit. "default" when the build was created without one.',
+      example: "default",
+    }),
+    type: BuildTypeSchema.nullable().meta({
+      description:
+        'How Argos compared the build: "check" against a baseline, "reference" auto-approved (built on an auto-approved branch), "orphan" with no baseline found, "skipped" with nothing compared and always green. Null until Argos compares the build.',
+    }),
     head: BuildGitReferenceSchema.meta({
       description: "The head reference of the build",
     }),
@@ -224,6 +234,8 @@ export async function serializeBuilds(
     return {
       id: build.id,
       number: build.number,
+      name: build.name,
+      type: build.type,
       head: {
         sha: getBuildCommitSha(build, compareScreenshotBucket),
         branch: compareScreenshotBucket.branch,

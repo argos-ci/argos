@@ -116,6 +116,8 @@ describe("getBuild", () => {
         expect(res.body).toEqual({
           id: build.id,
           number: build.number,
+          name: "default",
+          type: null,
           status: "no-changes",
           url: "http://localhost:3000/acme/web/builds/1",
           notification: {
