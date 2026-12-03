@@ -201,7 +201,7 @@ export async function createBuildReview(input: {
         ? await pendingReview
             .$query(trx)
             .patchAndFetch({ state, automatic, agent })
-        : await BuildReview.query(trx).insert({
+        : await BuildReview.query(trx).insertAndFetch({
             buildId: build.id,
             userId,
             state,
