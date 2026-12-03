@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { clsx } from "clsx";
 
@@ -39,7 +46,15 @@ export function BottomSheet(props: {
 }) {
   const { open, onOpenChange } = props;
   const popupRef = useRef<HTMLDivElement>(null);
-  const drag = useSheetDrag({ popupRef, open, onOpenChange });
+  // The popup mounts after the commit that opens the sheet: an effect keyed on
+  // `open` alone ran while the ref was still empty, and the touch listener the
+  // drag depends on was never attached. The node is state so it is seen.
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
+  const setPopupNode = useCallback((node: HTMLDivElement | null) => {
+    popupRef.current = node;
+    setPopup(node);
+  }, []);
+  const drag = useSheetDrag({ popupRef, popup, open, onOpenChange });
   // The same overlay contract as `Modal` / `Popover`, so content written for
   // a dialog (`useOverlayTriggerState().close()`) works unchanged in a sheet.
   const overlayState = useMemo(
@@ -56,7 +71,7 @@ export function BottomSheet(props: {
         <BaseDialog.Backdrop className={backdropClassName} />
         <BaseDialog.Viewport className="z-dialog fixed inset-x-0 top-0 flex h-dvh flex-col justify-end">
           <BaseDialog.Popup
-            ref={popupRef}
+            ref={setPopupNode}
             aria-label={props["aria-label"]}
             // Same load-bearing marker as `Modal`: the build hotkeys treat
             // events from inside it as belonging to the dialog.
@@ -106,10 +121,12 @@ export function BottomSheet(props: {
  */
 function useSheetDrag(options: {
   popupRef: React.RefObject<HTMLDivElement | null>;
+  /** The mounted popup, or null while the sheet is closed. */
+  popup: HTMLDivElement | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { popupRef, open, onOpenChange } = options;
+  const { popupRef, popup, open, onOpenChange } = options;
   const state = useRef({
     /** Offset of the current resting snap, from full height. */
     base: 0,
@@ -128,7 +145,6 @@ function useSheetDrag(options: {
   // an inline transform, a resting snap or a muted exit animation behind.
   useEffect(() => {
     if (open) {
-      const popup = popupRef.current;
       if (popup) {
         popup.style.transform = "";
         popup.style.transition = "";
@@ -138,7 +154,7 @@ function useSheetDrag(options: {
       state.current.closing = false;
       state.current.moved = false;
     }
-  }, [open, popupRef]);
+  }, [open, popup]);
 
   const apply = useEventCallback((dy: number) => {
     const popup = popupRef.current;
@@ -219,13 +235,12 @@ function useSheetDrag(options: {
   });
 
   useEffect(() => {
-    const popup = popupRef.current;
     if (!open || !popup) {
       return undefined;
     }
     popup.addEventListener("touchmove", handleTouchMove, { passive: false });
     return () => popup.removeEventListener("touchmove", handleTouchMove);
-  }, [open, popupRef, handleTouchMove]);
+  }, [open, popup, handleTouchMove]);
 
   return {
     onHandlePointerDown: (event: React.PointerEvent<HTMLElement>) => {

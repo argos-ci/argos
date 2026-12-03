@@ -14,6 +14,7 @@ import {
   InfoIcon,
   ListIcon,
   LocateFixedIcon,
+  MaximizeIcon,
   MessageSquarePlusIcon,
   SearchIcon,
   ThumbsDownIcon,
@@ -36,6 +37,7 @@ import {
 import { CommentsEnabledContext } from "@/containers/Build/CommentsContext";
 import { useCommentTool } from "@/containers/Build/CommentTool";
 import { overlayVisibleAtom } from "@/containers/Build/OverlayStyle";
+import { useZoomerSyncContext } from "@/containers/Build/Zoomer";
 import { BuildStatusChip } from "@/containers/BuildStatusChip";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { DocumentType, graphql } from "@/gql";
@@ -231,20 +233,34 @@ export function PhoneBuildReview(props: {
 }
 
 /**
- * Moves the screenshot to the next changed area, and round to the first one
- * after the last: one button walks them all. The target is the icon the
- * desktop toolbar uses for the changed areas.
+ * What frames the picture, as one pair: the target zooms to the next changed
+ * area (and round to the first one after the last), fit gives the whole
+ * screenshot back. The target is the icon the desktop toolbar uses for the
+ * changed areas.
  */
-function NextChangeButton() {
+function FramingButtons(props: { hasChanges: boolean }) {
   const { highlighter } = useBuildDiffHighlighterContext();
+  const { reset } = useZoomerSyncContext();
   return (
-    <PhoneIconButton
-      aria-label="Next change"
-      disabled={!highlighter}
-      onClick={() => highlighter?.go(1)}
-    >
-      <LocateFixedIcon />
-    </PhoneIconButton>
+    <div className="flex shrink-0">
+      {props.hasChanges ? (
+        <PhoneIconButton
+          className="rounded-r-none"
+          aria-label="Next change"
+          disabled={!highlighter}
+          onClick={() => highlighter?.go(1)}
+        >
+          <LocateFixedIcon />
+        </PhoneIconButton>
+      ) : null}
+      <PhoneIconButton
+        className={props.hasChanges ? "-ml-px rounded-l-none" : undefined}
+        aria-label="Fit view"
+        onClick={reset}
+      >
+        <MaximizeIcon />
+      </PhoneIconButton>
+    </div>
   );
 }
 
@@ -424,20 +440,7 @@ function Dock(props: {
             {overlayVisible ? <EyeIcon /> : <EyeOffIcon />}
           </PhoneIconButton>
         ) : null}
-        {checkDiffHasChangesOverlay(diff) ? <NextChangeButton /> : null}
-        <ScreenshotIgnoreButton
-          diff={diff}
-          renderTrigger={({ isIgnored, disabled, onClick }) => (
-            <PhoneIconButton
-              aria-label={isIgnored ? "Unignore change" : "Ignore change"}
-              aria-pressed={isIgnored}
-              disabled={disabled}
-              onClick={onClick}
-            >
-              {isIgnored ? <FlagIcon /> : <FlagOffIcon />}
-            </PhoneIconButton>
-          )}
-        />
+        <FramingButtons hasChanges={checkDiffHasChangesOverlay(diff)} />
       </div>
       <div className="flex items-center gap-1.5">
         <PhoneIconButton
@@ -465,6 +468,21 @@ function Dock(props: {
           <ArrowDownIcon />
         </PhoneIconButton>
         <div className="flex-1" />
+        {/* A ruling on the snapshot, like the two after it. */}
+        <ScreenshotIgnoreButton
+          diff={diff}
+          renderTrigger={({ isIgnored, disabled, onClick }) => (
+            <PhoneIconButton
+              round
+              aria-label={isIgnored ? "Unignore change" : "Ignore change"}
+              aria-pressed={isIgnored}
+              disabled={disabled}
+              onClick={onClick}
+            >
+              {isIgnored ? <FlagIcon /> : <FlagOffIcon />}
+            </PhoneIconButton>
+          )}
+        />
         <VerdictButtons diff={diff} disabled={!canBeReviewed} />
       </div>
     </div>

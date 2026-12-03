@@ -235,6 +235,9 @@ export default function Editor(props: EditorProps) {
 
   const contentAttributeClass = clsx(
     EDITOR_CONTENT_CLASS,
+    // iOS zooms the page into a focused field whose text is under 16px, and
+    // does not zoom back out. On a touch screen the editable area is 16px.
+    "pointer-coarse:text-base",
     isBoxed && EDITOR_BOXED_CONTENT_PADDING_CLASS,
     isBoxed
       ? (contentClassName ?? EDITOR_DEFAULT_CONTENT_HEIGHT_CLASS)

@@ -528,33 +528,20 @@ export function ZoomPane(props: {
           {overlay(paneSize)}
         </div>
       )}
-      {controls && (
-        <div
-          className={
-            // A touch screen has no hover to reveal them with: there they
-            // stay in view, at a size a thumb hits.
-            isPhone
-              ? "[&_button]:size-10 [&_button]:justify-center"
-              : "opacity-0 transition group-focus-within/pane:opacity-100 group-hover/pane:opacity-100 group-has-[button[aria-expanded=true]]/pane:opacity-100"
-          }
-        >
+      {/* None on a phone: fitting the view is in the dock, pinching zooms,
+          and copying or downloading an image is desk work. */}
+      {controls && !isPhone && (
+        <div className="opacity-0 transition group-focus-within/pane:opacity-100 group-hover/pane:opacity-100 group-has-[button[aria-expanded=true]]/pane:opacity-100">
           <div
             className={clsx(
               ZOOMER_CONTROLS_CLASS,
-              "absolute right-2 bottom-2 flex flex-col items-center",
-              isPhone ? "gap-2" : "gap-1",
+              "absolute right-2 bottom-2 flex flex-col items-center gap-1",
             )}
           >
             {controls}
             <FitViewButton />
-            {/* Pinching zooms on a phone: the two buttons would only cover
-                more of the screenshot. */}
-            {isPhone ? null : (
-              <>
-                <ZoomInButton disabled={transform.scale >= scales.maxScale} />
-                <ZoomOutButton disabled={transform.scale <= scales.minScale} />
-              </>
-            )}
+            <ZoomInButton disabled={transform.scale >= scales.maxScale} />
+            <ZoomOutButton disabled={transform.scale <= scales.minScale} />
           </div>
         </div>
       )}
