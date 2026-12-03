@@ -357,12 +357,13 @@ export async function getTestSeriesMetrics(input: {
   const fromISOString = from.toISOString();
   const toISOString = to.toISOString();
 
+  // `COUNT(*)` is a bigint, which `pg` returns as a string.
   const seriesResult = await knex.raw<{
     rows: {
       date: number;
-      total: number;
-      changes: number;
-      uniqueChanges: number;
+      total: string;
+      changes: string;
+      uniqueChanges: string;
     }[];
   }>(seriesQuery, {
     testId,
@@ -373,9 +374,9 @@ export async function getTestSeriesMetrics(input: {
 
   const series = seriesResult.rows.map((row) => ({
     ts: row.date,
-    total: row.total,
-    changes: row.changes,
-    uniqueChanges: row.uniqueChanges,
+    total: Number(row.total),
+    changes: Number(row.changes),
+    uniqueChanges: Number(row.uniqueChanges),
   }));
 
   return series;

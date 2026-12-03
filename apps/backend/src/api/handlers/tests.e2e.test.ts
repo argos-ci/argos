@@ -361,6 +361,13 @@ describe("tests", () => {
       });
       expect(res.body.metrics.flakiness).toBeGreaterThan(0);
       expect(res.body.series.length).toBeGreaterThan(0);
+      // The MCP SDK rejects a response that does not match the schema, and
+      // `COUNT(*)` comes back from Postgres as a string.
+      expect(res.body.series[0]).toMatchObject({
+        total: expect.any(Number),
+        changes: expect.any(Number),
+        uniqueChanges: expect.any(Number),
+      });
       // The first change is the earliest diff carrying an image, the last one
       // the most recent — the one-off change of the latest build.
       expect(res.body.firstSeenChange).toMatchObject({
