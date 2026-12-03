@@ -23,6 +23,7 @@ import {
   UserPasskey,
 } from "@/database/models";
 import type { AccountPermission } from "@/database/models/Account";
+import type { ClosedAccountReason } from "@/database/models/ClosedAccount";
 import { resolveAccountSlug } from "@/database/services/account";
 import { getClosedAccountRecord } from "@/database/services/closed-account";
 import { transaction } from "@/database/transaction";
@@ -132,27 +133,33 @@ export async function getAccessibleAccounts(args: {
 }
 
 /**
- * Delete an account and all associated projects and subscriptions, keeping
- * the identity record the law requires.
+ * Delete an account the viewer administers.
  */
 export async function deleteAccount(args: {
   id: string;
   auth: AuthViewer | null;
 }): Promise<void> {
-  const account = await getAdminAccount({
-    id: args.id,
-    auth: args.auth,
-  }).then((account) =>
-    account.$fetchGraph(
-      "[projects,slackInstallation,githubAccount,user.[emails,gitlabUser,googleUser]]",
-    ),
+  const account = await getAdminAccount({ id: args.id, auth: args.auth });
+  await unsafe_deleteAccount({ account, reason: "requested" });
+}
+
+/**
+ * Delete an account and all associated projects and subscriptions, keeping
+ * the identity record the law requires. Checks no permission.
+ */
+export async function unsafe_deleteAccount(args: {
+  account: Account;
+  reason: ClosedAccountReason;
+}): Promise<void> {
+  const account = await args.account.$fetchGraph(
+    "[projects,slackInstallation,githubAccount,user.[emails,gitlabUser,googleUser]]",
   );
   const projects = account.projects;
 
   const manager = account.$getSubscriptionManager();
   const [subscription, closedAccount] = await Promise.all([
     manager.getActiveSubscription(),
-    getClosedAccountRecord({ account, reason: "requested" }),
+    getClosedAccountRecord({ account, reason: args.reason }),
   ]);
 
   const { stripeSubscriptionId } = await transaction(async (trx) => {

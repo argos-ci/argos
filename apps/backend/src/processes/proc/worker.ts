@@ -1,5 +1,6 @@
 import "../setup";
 import { teamAvatarJob } from "@/account/domain-avatar";
+import { processInactiveAccounts } from "@/account/inactivity";
 import { checkExpiringSamlCertificates } from "@/auth/saml-certificate-expiration";
 import { job as automationActionRunJob } from "@/automation/job";
 import { job as buildJob } from "@/build";
@@ -69,6 +70,10 @@ scheduleCron("media-retention", "15 * * * *", (context) =>
 
 scheduleCron("project-event-retention", "55 * * * *", (context) =>
   purgeProjectEvents(context.date),
+);
+
+scheduleCron("account-inactivity", "33 * * * *", (context) =>
+  processInactiveAccounts(context.date),
 );
 
 scheduleCron("closed-account-retention", "50 4 * * *", (context) =>

@@ -4,7 +4,7 @@ import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
 import type { SubscriptionInterval } from "./Subscription";
 
-const FREE_PLAN_NAME = "free";
+export const FREE_PLAN_NAME = "free";
 const PRO_PLAN_NAME = "pro";
 /**
  * The plans sales contracts are billed on, by the exact name each was created

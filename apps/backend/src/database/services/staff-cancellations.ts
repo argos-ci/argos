@@ -2,10 +2,12 @@ import type { QueryBuilder } from "objection";
 
 import { classifyInvoice, getInvoiceRevenue, toEuros } from "@/stripe/revenue";
 
-import { Plan, StripeInvoice, Subscription } from "../models";
-
-/** What `Account#getActiveSubscription` counts as running. */
-const RUNNING_STATUSES = ["active", "trialing", "past_due"];
+import {
+  Plan,
+  RUNNING_SUBSCRIPTION_STATUSES,
+  StripeInvoice,
+  Subscription,
+} from "../models";
 
 /**
  * The invoices that state what a subscription costs per cycle.
@@ -35,7 +37,7 @@ function whereTeamRenews(builder: QueryBuilder<Subscription>) {
       .join("plans as renewing_plan", "renewing_plan.id", "renewing.planId")
       .whereColumn("renewing.accountId", "subscriptions.accountId")
       .whereNot("renewing_plan.name", "free")
-      .whereIn("renewing.status", RUNNING_STATUSES)
+      .whereIn("renewing.status", RUNNING_SUBSCRIPTION_STATUSES)
       .whereNull("renewing.endDate")
       .whereRaw(`renewing."startDate" < now()`),
   );
@@ -58,7 +60,10 @@ export async function getStaffCancellations(
       // A granted plan keeps the team a customer whatever its subscriptions say.
       .whereNull("accounts.forcedPlanId")
       .whereNot("plans.name", "free")
-      .whereIn("subscriptions.status", ["canceled", ...RUNNING_STATUSES])
+      .whereIn("subscriptions.status", [
+        "canceled",
+        ...RUNNING_SUBSCRIPTION_STATUSES,
+      ])
       .whereNotNull("subscriptions.endDate")
       .whereRaw(
         `coalesce(subscriptions."canceledAt", subscriptions."endDate") >= now() - make_interval(days => ?)`,
