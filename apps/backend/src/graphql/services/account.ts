@@ -7,6 +7,7 @@ import type { AuthViewer } from "@/auth/payload";
 import {
   Account,
   BuildReview,
+  ClosedAccount,
   GithubAccount,
   GitlabUser,
   GoogleUser,
@@ -23,6 +24,7 @@ import {
 } from "@/database/models";
 import type { AccountPermission } from "@/database/models/Account";
 import { resolveAccountSlug } from "@/database/services/account";
+import { getClosedAccountRecord } from "@/database/services/closed-account";
 import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 import parentLogger from "@/logger";
@@ -130,7 +132,8 @@ export async function getAccessibleAccounts(args: {
 }
 
 /**
- * Delete an account and all associated projects and subscriptions.
+ * Delete an account and all associated projects and subscriptions, keeping
+ * the identity record the law requires.
  */
 export async function deleteAccount(args: {
   id: string;
@@ -140,14 +143,21 @@ export async function deleteAccount(args: {
     id: args.id,
     auth: args.auth,
   }).then((account) =>
-    account.$fetchGraph("[projects,slackInstallation,user]"),
+    account.$fetchGraph(
+      "[projects,slackInstallation,githubAccount,user.[emails,gitlabUser,googleUser]]",
+    ),
   );
   const projects = account.projects;
 
   const manager = account.$getSubscriptionManager();
-  const subscription = await manager.getActiveSubscription();
+  const [subscription, closedAccount] = await Promise.all([
+    manager.getActiveSubscription(),
+    getClosedAccountRecord({ account, reason: "requested" }),
+  ]);
 
   const { stripeSubscriptionId } = await transaction(async (trx) => {
+    await ClosedAccount.query(trx).insert(closedAccount);
+
     await Promise.all([
       // Remove all projects
       ...projects.map(async (project) => {

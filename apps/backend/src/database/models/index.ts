@@ -10,6 +10,7 @@ export * from "./BuildNotificationSubscription";
 export * from "./BuildRequestedReviewer";
 export * from "./BuildReview";
 export * from "./BuildShard";
+export * from "./ClosedAccount";
 export * from "./Deployment";
 export * from "./DeploymentAlias";
 export * from "./DeploymentNotification";

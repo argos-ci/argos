@@ -7,6 +7,7 @@ import { job as buildNotificationJob } from "@/build-notification";
 import { partialBuildJob } from "@/build/partial";
 import { commitJob } from "@/commit/job";
 import config from "@/config";
+import { purgeClosedAccounts } from "@/database/services/closed-account";
 import {
   enqueueMonthlyReports,
   monthlyReportJob,
@@ -68,6 +69,10 @@ scheduleCron("media-retention", "15 * * * *", (context) =>
 
 scheduleCron("project-event-retention", "55 * * * *", (context) =>
   purgeProjectEvents(context.date),
+);
+
+scheduleCron("closed-account-retention", "50 4 * * *", (context) =>
+  purgeClosedAccounts(context.date),
 );
 
 // Jobs pushed after their row commits, from a request or a step nothing
