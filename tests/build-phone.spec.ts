@@ -59,25 +59,20 @@ loggedTest(
       await expect(accept).toBeEnabled();
       await capture(phonePage, "snapshot");
 
-      // The dock flips the pane between the two sides.
-      const baseline = phonePage.getByRole("button", {
-        name: "Baseline",
-        exact: true,
-      });
-      await baseline.click();
-      await expect(baseline).toHaveAttribute("aria-pressed", "true");
+      // The side control: its icon flips the pane, its label says which side
+      // is on screen and opens the choice.
+      const side = (name: string) =>
+        phonePage.getByRole("button", { name: `Side: ${name}`, exact: true });
       await phonePage
-        .getByRole("button", { name: "Changes", exact: true })
+        .getByRole("button", { name: "Switch side, hold to compare" })
         .click();
-
-      await phonePage.getByRole("button", { name: "View options" }).click();
-      const options = phonePage.getByRole("dialog", { name: "View options" });
-      await expect(
-        options.getByRole("switch", { name: "Changes overlay" }),
-      ).toBeVisible();
-      await capture(phonePage, "view-options");
-      await phonePage.keyboard.press("Escape");
-      await expect(options).toBeHidden();
+      await expect(side("Baseline")).toBeVisible();
+      await side("Baseline").click();
+      await capture(phonePage, "side-menu");
+      await phonePage
+        .getByRole("option", { name: "Changes", exact: true })
+        .click();
+      await expect(side("Changes")).toBeVisible();
 
       await phonePage
         .getByRole("button", { name: "Details", exact: true })
