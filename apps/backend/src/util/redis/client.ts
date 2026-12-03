@@ -17,11 +17,7 @@ const redisClient: RedisClientType = createClient({
   url: config.get("redis.url"),
   socket:
     redisURL.protocol === "rediss:"
-      ? {
-          tls: true,
-          host: redisURL.hostname,
-          rejectUnauthorized: false,
-        }
+      ? { tls: true, host: redisURL.hostname }
       : { tls: false },
 });
 redisClient.on("error", (error: unknown) => {
