@@ -57,30 +57,42 @@ function invoice(
   };
 }
 
-/** The entries in a shape a test can read at a glance. */
+function day(time: number): string {
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+/**
+ * The entries in a shape a test can read at a glance: a yearly entry states
+ * its term only when it is not the stretch it is spread over.
+ */
 function describeEntries(invoices: RevenueInvoice[]) {
   return readRevenueEntries(invoices).map((entry) =>
     entry.kind === "yearly"
       ? {
           kind: entry.kind,
           amount: entry.amount,
-          from: new Date(entry.coverage.start).toISOString().slice(0, 10),
-          to: new Date(entry.coverage.end).toISOString().slice(0, 10),
+          from: day(entry.coverage.start),
+          to: day(entry.coverage.end),
+          ...(entry.term.start === entry.coverage.start &&
+          entry.term.end === entry.coverage.end
+            ? {}
+            : { term: `${day(entry.term.start)} to ${day(entry.term.end)}` }),
         }
       : {
           kind: entry.kind,
           amount: entry.amount,
-          at: new Date(entry.at).toISOString().slice(0, 10),
+          at: day(entry.at),
         },
   );
 }
 
 describe("readRevenueEntries", () => {
-  it("spreads an expansion over the whole term it was sold on", () => {
-    // A yearly plan renewed in May, then an expansion raised by hand in
-    // November and stamped with that day. It is sold for the contract year,
-    // so it counts over the same twelve months as the plan, and the contract
-    // reads as their total over twelve.
+  it("spreads an upsell from its day to the end of its term", () => {
+    // A yearly plan renewed in May, then an upsell raised by hand in November
+    // and stamped with that day. It counts from November to the end of the
+    // term, so the months already reported keep their figures, and still
+    // belongs to the contract year: the contract reads as its total over
+    // twelve.
     const entries = describeEntries([
       invoice("cus_initech", "2026-05-23T10:00:00Z", [
         line(4_800_000, {
@@ -96,7 +108,13 @@ describe("readRevenueEntries", () => {
 
     expect(entries).toEqual([
       { kind: "yearly", amount: 48_000, from: "2026-05-23", to: "2027-05-23" },
-      { kind: "yearly", amount: 12_000, from: "2026-05-23", to: "2027-05-23" },
+      {
+        kind: "yearly",
+        amount: 12_000,
+        from: "2026-11-02",
+        to: "2027-05-23",
+        term: "2026-05-23 to 2027-05-23",
+      },
     ]);
     const total = entries.reduce((sum, entry) => sum + entry.amount, 0);
     expect(
@@ -113,7 +131,7 @@ describe("readRevenueEntries", () => {
     // yearly metered price: the usage is overage, in the month it was
     // invoiced. The new term is a yearly plan for a set quantity, and the
     // upsell raised in October belongs to that term, not to the year after
-    // October.
+    // October: it counts from October to the term's end.
     const entries = describeEntries([
       invoice("cus_hooli", "2026-01-03T09:00:00Z", [
         line(1_500_000, {
@@ -138,7 +156,13 @@ describe("readRevenueEntries", () => {
     expect(entries).toEqual([
       { kind: "annualOverage", amount: 15_000, at: "2026-01-03" },
       { kind: "yearly", amount: 15_000, from: "2026-01-02", to: "2027-01-02" },
-      { kind: "yearly", amount: 6_000, from: "2026-01-02", to: "2027-01-02" },
+      {
+        kind: "yearly",
+        amount: 6_000,
+        from: "2026-10-20",
+        to: "2027-01-02",
+        term: "2026-01-02 to 2027-01-02",
+      },
     ]);
   });
 

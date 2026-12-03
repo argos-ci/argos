@@ -3617,7 +3617,8 @@ async function createRevenueScenario(input: {
       ],
     },
     // An upsell raised by hand two months into the term, stamped with its
-    // day as sales invoices are: it counts over the whole contract year.
+    // day as sales invoices are: it counts from that day to the end of the
+    // contract year.
     {
       stripeInvoiceId: "in_seed_umbrella_upsell",
       stripeCustomerId: customerOf("umbrella"),

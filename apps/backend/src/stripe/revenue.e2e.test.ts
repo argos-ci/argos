@@ -351,11 +351,14 @@ describe("getStaffRevenue", () => {
           },
         ],
       });
-      // An upsell raised by hand later in the term: it counts over the whole
-      // contract year, not over the year that follows its own day.
+      // An upsell raised by hand later in the term: it counts from its own day
+      // to the end of the contract year, not over the year that follows it.
+      const upsellAt = new Date(
+        startOfUTCMonth(now, 0).getTime() + 5 * 24 * 3600 * 1000,
+      );
       await createInvoice({
         customer: "cus_staff_yearly",
-        at: now,
+        at: upsellAt,
         billingReason: "manual",
         lines: [{ amount: 60_000, interval: null }],
       });
@@ -410,8 +413,11 @@ describe("getStaffRevenue", () => {
       const elapsed = now.getTime() - startOfUTCMonth(now, 0).getTime();
       const term =
         startOfUTCMonth(now, 12).getTime() - startOfUTCMonth(now, 0).getTime();
+      const upsellTerm =
+        startOfUTCMonth(now, 12).getTime() - upsellAt.getTime();
       expect(current.yearlyPlans.revenue).toBeCloseTo(
-        (1800 * elapsed) / term,
+        (1200 * elapsed) / term +
+          (600 * (now.getTime() - upsellAt.getTime())) / upsellTerm,
         3,
       );
       expect(current.yearlyPlans.teamsCount).toBe(1);
@@ -422,7 +428,8 @@ describe("getStaffRevenue", () => {
         6,
       );
 
-      // The contract is its year's plan and the upsell, a twelfth a month.
+      // The contract is its year's plan and the upsell, a twelfth a month,
+      // each invoice listed against the contract year.
       expect(
         result.yearlyContracts.map((contract) => [
           contract.slug,
@@ -457,7 +464,9 @@ describe("getStaffRevenue", () => {
       const runningMonth =
         startOfUTCMonth(now, 1).getTime() - startOfUTCMonth(now, 0).getTime();
       expect(result.projection.yearlyPlans).toBeCloseTo(
-        (1800 * runningMonth) / term,
+        (1200 * runningMonth) / term +
+          (600 * (startOfUTCMonth(now, 1).getTime() - upsellAt.getTime())) /
+            upsellTerm,
         3,
       );
       expect(result.projection.annualOverage).toBe(70);

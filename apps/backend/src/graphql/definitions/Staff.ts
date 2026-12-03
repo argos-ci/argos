@@ -693,7 +693,8 @@ export const typeDefs = gql`
     What the annual contracts contributed to the month: their yearly plans
     amortized, day by day, over the stretch each one pays for: the monthly
     equivalent of the annual book. A renewal weighs on the twelve months it
-    covers, and an upsell on the whole contract year it was sold for.
+    covers, and an upsell from the day it was invoiced to the end of the
+    contract year it was sold for.
     """
     yearlyPlans: StaffRevenueSplit!
     """
@@ -784,8 +785,8 @@ export const typeDefs = gql`
     "When it took effect."
     invoicedAt: DateTime!
     """
-    The stretch its contract lines pay for: the contract year it was sold
-    for, for an upsell raised during it.
+    The contract year its lines belong to, the whole year for an upsell
+    raised during it.
     """
     coveredFrom: DateTime!
     coveredUntil: DateTime!
@@ -843,7 +844,8 @@ export const typeDefs = gql`
     amount: Float
     """
     What the contract is worth per month, in euros: each invoice over the
-    calendar months it covers, so a year's term is its total over twelve.
+    calendar months of its contract year, so a year's term is its total over
+    twelve, upsells included.
     """
     monthlyRevenue: Float!
     "The invoices the contract is worth, newest first."

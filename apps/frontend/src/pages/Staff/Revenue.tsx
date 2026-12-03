@@ -177,7 +177,7 @@ const CURRENT_MONTHLY_HINT =
   "This month's invoices so far, ex-tax, net of credit notes.";
 
 const YEARLY_HINT =
-  "Annual contracts amortized, day by day, over the months they cover. An upsell counts over the whole contract year. In €.";
+  "Annual contracts amortized, day by day, over the months they cover. An upsell counts from its invoice to the end of the contract year. In €.";
 
 const ANNUAL_OVERAGE_HINT =
   "Usage past the quota of annual contracts, invoiced at the renewal, in the month it was invoiced. Ex-tax, net of credit notes.";
@@ -1398,7 +1398,7 @@ function ContractToDateAmount(props: {
   );
 }
 
-/** What the contract is worth per month: its invoices over the months they cover. */
+/** What the contract is worth per month: its invoices over the contract year. */
 function ContractPerMonthCell(props: { contract: YearlyContract }) {
   const { contract } = props;
 
@@ -1490,9 +1490,12 @@ function ContractRow(props: { contract: YearlyContract; index: number }) {
  * nothing, which the total alone would hide.
  *
  * Per month is each contract over the months it covers, a year's term being
- * its total over twelve. The yearly band on the cards spreads the same
- * invoices by the day instead, so a month of 30 days reads a little under the
- * table, and the running month only as far as it has gone.
+ * its total over twelve, upsells included. The yearly band on the cards
+ * spreads the same invoices by the day instead, so a month of 30 days reads a
+ * little under the table, and the running month only as far as it has gone.
+ * It also counts an upsell only from its invoice, over fewer months: from
+ * then on the band reads above the table, which is what keeps the months
+ * before it as they were reported.
  */
 function YearlyContracts(props: { contracts: readonly YearlyContract[] }) {
   const { contracts } = props;
@@ -1526,7 +1529,7 @@ function YearlyContracts(props: { contracts: readonly YearlyContract[] }) {
                   </Hint>
                 </th>
                 <th className="w-[14%] px-4 py-3 text-right">
-                  <Hint content="The contract over the months it covers, in euros: a year's term is its total over twelve.">
+                  <Hint content="The contract over the months it covers, in euros: a year's term is its total over twelve, upsells included.">
                     Per month
                   </Hint>
                 </th>

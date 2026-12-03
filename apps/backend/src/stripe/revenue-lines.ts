@@ -54,8 +54,12 @@ export type RevenueEntry<TInvoice extends RevenueInvoice = RevenueInvoice> = {
    * in the month the invoice took effect, like a monthly bill.
    */
   | { kind: "annualOverage"; at: number }
-  /** A year's contract, spread day by day over the stretch it pays for. */
-  | { kind: "yearly"; coverage: Stretch }
+  /**
+   * A year's contract, spread day by day over `coverage`. `term` is the
+   * contract year it belongs to: the same stretch, except for an upsell, which
+   * pays from the day it was sold.
+   */
+  | { kind: "yearly"; coverage: Stretch; term: Stretch }
 );
 
 function getStretch(line: StripeInvoiceLine): Stretch {
@@ -109,10 +113,12 @@ function getCreditedAmounts(invoice: RevenueInvoice): number[] {
  * - A yearly price billing a set quantity is the contract, spread over the
  *   period Stripe states for the line, prorations included.
  * - A one-off is a monthly bill, unless the customer is billed by the year
- *   when it is raised: then it belongs to the contract. One sold on top of a
- *   term counts over that whole term, whatever period it states: upsells are
- *   sold for the contract year, and the periods on hand-made invoices are
- *   bookkeeping stamps more often than coverage. Off a term, one stating
+ *   when it is raised: then it belongs to the contract. One raised with the
+ *   invoice opening a term counts over that term. One sold on top of a
+ *   running term (an upsell) counts from the day it was raised to the end of
+ *   the term, whatever period it states: the periods on hand-made invoices
+ *   are bookkeeping stamps more often than coverage, and spreading it back
+ *   over months already reported would rewrite them. Off a term, one stating
  *   more than a month is a block sold for that stretch.
  *
  * Never from the customer's subscription today: an invoice is a fact of the
@@ -173,12 +179,14 @@ export function readRevenueEntries<TInvoice extends RevenueInvoice>(
           if (!billsContract(line)) {
             entries.push({ invoice, amount, kind: "annualOverage", at });
           } else {
+            const coverage =
+              stretch.end > stretch.start ? stretch : yearFrom(stretch.start);
             entries.push({
               invoice,
               amount,
               kind: "yearly",
-              coverage:
-                stretch.end > stretch.start ? stretch : yearFrom(stretch.start),
+              coverage,
+              term: coverage,
             });
           }
           continue;
@@ -190,22 +198,49 @@ export function readRevenueEntries<TInvoice extends RevenueInvoice>(
         }
 
         if (isTerm(stretch)) {
-          entries.push({ invoice, amount, kind: "yearly", coverage: stretch });
+          entries.push({
+            invoice,
+            amount,
+            kind: "yearly",
+            coverage: stretch,
+            term: stretch,
+          });
           continue;
         }
 
-        const term =
-          ownTerm ??
-          terms
-            .filter((term) => term.start <= at && at < term.end)
-            .sort((a, b) => b.start - a.start)[0];
+        if (ownTerm) {
+          entries.push({
+            invoice,
+            amount,
+            kind: "yearly",
+            coverage: ownTerm,
+            term: ownTerm,
+          });
+          continue;
+        }
+
+        const term = terms
+          .filter((term) => term.start <= at && at < term.end)
+          .sort((a, b) => b.start - a.start)[0];
         if (term) {
-          entries.push({ invoice, amount, kind: "yearly", coverage: term });
+          entries.push({
+            invoice,
+            amount,
+            kind: "yearly",
+            coverage: { start: at, end: term.end },
+            term,
+          });
           continue;
         }
 
         if (stretch.end - stretch.start > BLOCK_MS) {
-          entries.push({ invoice, amount, kind: "yearly", coverage: stretch });
+          entries.push({
+            invoice,
+            amount,
+            kind: "yearly",
+            coverage: stretch,
+            term: stretch,
+          });
           continue;
         }
 
@@ -218,7 +253,13 @@ export function readRevenueEntries<TInvoice extends RevenueInvoice>(
           // year then reads as a sign of the same contract.
           const coverage = yearFrom(at);
           annualStretches.push(coverage);
-          entries.push({ invoice, amount, kind: "yearly", coverage });
+          entries.push({
+            invoice,
+            amount,
+            kind: "yearly",
+            coverage,
+            term: coverage,
+          });
           continue;
         }
 

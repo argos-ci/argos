@@ -730,8 +730,8 @@ type StaffContractInvoice = {
   /** When it took effect. */
   invoicedAt: Date;
   /**
-   * The stretch its money pays for: the contract year it was sold for, for
-   * an upsell raised during it.
+   * The contract year its lines belong to, the whole year for an upsell
+   * raised during it.
    */
   coveredFrom: Date;
   coveredUntil: Date;
@@ -1468,12 +1468,16 @@ export async function getStaffRevenueMonthTeams(
   );
 }
 
-/** A contract line, in euros, with the stretch it is spread over. */
+/**
+ * A contract line, in euros, with the stretch it is spread over and the
+ * contract year it belongs to.
+ */
 type YearlyRead = {
   invoice: RevenueRow;
   amount: number;
   euros: Converted;
   coverage: { start: number; end: number };
+  term: { start: number; end: number };
 };
 
 /**
@@ -1549,7 +1553,7 @@ export async function getStaffRevenue(
     const euros = convertEntry(rates, entry);
 
     if (entry.kind === "yearly") {
-      const { coverage } = entry;
+      const { coverage, term } = entry;
       const termMs = coverage.end - coverage.start;
       if (termMs <= 0) {
         continue;
@@ -1559,6 +1563,7 @@ export async function getStaffRevenue(
         amount: entry.amount,
         euros,
         coverage,
+        term,
       });
       for (const [index, bound] of amortizeBounds.entries()) {
         const overlap =
@@ -1718,7 +1723,9 @@ export async function getStaffRevenue(
  * nobody can find simply contributes nothing.
  *
  * Each one is the invoices of its term: the year's plan, and whatever was sold
- * on top of it since, which counts over the same year.
+ * on top of it since. Its monthly figure is the year's total over the year's
+ * months, upsells included, even though the revenue counts an upsell only
+ * from the day it was sold: it reads as what the contract is worth now.
  */
 function buildYearlyContracts(options: {
   yearlyReads: YearlyRead[];
@@ -1736,8 +1743,7 @@ function buildYearlyContracts(options: {
   } = options;
   const reported = yearlyReads.filter(
     (read) =>
-      read.coverage.start < runningMonth.end &&
-      read.coverage.end > runningMonth.start,
+      read.term.start < runningMonth.end && read.term.end > runningMonth.start,
   );
 
   const rows: StaffYearlyContract[] = [];
@@ -1763,10 +1769,10 @@ function buildYearlyContracts(options: {
           currency: read.invoice.currency,
           invoicedAt: new Date(read.invoice.finalizedAt),
           coveredFrom: new Date(
-            Math.min(...invoiceReads.map((each) => each.coverage.start)),
+            Math.min(...invoiceReads.map((each) => each.term.start)),
           ),
           coveredUntil: new Date(
-            Math.max(...invoiceReads.map((each) => each.coverage.end)),
+            Math.max(...invoiceReads.map((each) => each.term.end)),
           ),
           awaitingPayment: read.invoice.status === "open",
         };
@@ -1779,7 +1785,7 @@ function buildYearlyContracts(options: {
       stripeCustomerId: customerId,
       amount: reads.reduce((sum, read) => sum + read.euros.euros, 0),
       monthlyRevenue: reads.reduce((sum, read) => {
-        const months = getCoveredMonths(read.coverage);
+        const months = getCoveredMonths(read.term);
         return months > 0 ? sum + read.euros.euros / months : sum;
       }, 0),
       invoices,
