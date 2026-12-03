@@ -139,6 +139,8 @@ describe("createReview", () => {
       buildId: build.id,
       state: "rejected",
       user: { id: userAccount!.id, slug: userAccount!.slug },
+      dismissedAt: null,
+      dismissedBy: null,
     });
 
     const review = await BuildReview.query()
