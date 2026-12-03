@@ -46,18 +46,6 @@ const test = base.extend<{ teamAccount: Account }>({
   },
 });
 
-const idp = samlify.IdentityProvider({
-  entityID: IDP_ENTITY_ID,
-  privateKey: samlTestIdpPrivateKey,
-  signingCert: samlTestIdpCertificate,
-  singleSignOnService: [
-    {
-      Binding: samlify.Constants.namespace.binding.redirect,
-      Location: IDP_SSO_URL,
-    },
-  ],
-});
-
 type LoginRequestInfo = Parameters<
   samlify.IdentityProviderInstance["createLoginResponse"]
 >[1];
@@ -70,8 +58,27 @@ type LoginRequestInfo = Parameters<
  */
 function createIdp(
   teamSlug: string,
-  signed: "assertion" | "response" | "both" = "assertion",
+  options: {
+    signed?: "assertion" | "response" | "both";
+    signatureAlgorithm?: string;
+  } = {},
 ) {
+  const {
+    signed = "assertion",
+    signatureAlgorithm = samlify.Constants.algorithms.signature.RSA_SHA256,
+  } = options;
+  const idp = samlify.IdentityProvider({
+    entityID: IDP_ENTITY_ID,
+    privateKey: samlTestIdpPrivateKey,
+    signingCert: samlTestIdpCertificate,
+    requestSignatureAlgorithm: signatureAlgorithm,
+    singleSignOnService: [
+      {
+        Binding: samlify.Constants.namespace.binding.redirect,
+        Location: IDP_SSO_URL,
+      },
+    ],
+  });
   const metadata = getSamlSpMetadata(teamSlug);
   invariant(metadata.includes('WantAssertionsSigned="true"'));
   const sp = samlify.ServiceProvider({
@@ -143,7 +150,7 @@ describe("SAML assertion consumer service", () => {
   ] as const)(
     "signs in when the IdP signs $what",
     async ({ signed }, { teamAccount }) => {
-      const teamIdp = createIdp(teamAccount.slug, signed);
+      const teamIdp = createIdp(teamAccount.slug, { signed });
       const loginRes = await request(app)
         .get(`/auth/saml/${teamAccount.slug}/login`)
         .expect(302);
@@ -215,6 +222,23 @@ describe("SAML assertion consumer service", () => {
           "$1",
         ),
       }),
+    );
+  });
+
+  test("rejects a response signed with SHA-1", async ({ teamAccount }) => {
+    const samlResponse = await createIdp(teamAccount.slug, {
+      signatureAlgorithm: samlify.Constants.algorithms.signature.RSA_SHA1,
+    }).createLoginResponse();
+    expect(samlResponse).toContain(
+      'Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"',
+    );
+
+    const redirect = getRedirect(
+      await postResponse({ teamSlug: teamAccount.slug, samlResponse }),
+    );
+    expect(redirect.pathname).toBe("/login");
+    expect(redirect.searchParams.get("error")).toBe(
+      "Your identity provider signs with an algorithm Argos rejects, such as SHA-1. Ask a team admin to set it to RSA-SHA256.",
     );
   });
 

@@ -73,6 +73,14 @@ const SUBJECT_CONFIRMATION_FIELDS: samlify.Extractor.ExtractorFields = [
 
 const BEARER_METHOD = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
 
+// Unset, samlify accepts RSA-SHA1 signatures and SHA-1 digests. Each allowed
+// algorithm also allows its own digest, so this list refuses both.
+const ALLOWED_SIGNATURE_ALGORITHMS = [
+  samlify.Constants.algorithms.signature.RSA_SHA256,
+  samlify.Constants.algorithms.signature.RSA_SHA512,
+  samlify.Constants.algorithms.signature.RSA_SHA256_MGF1,
+];
+
 type SamlResponseExtract = {
   nameId: string | null;
   /**
@@ -143,6 +151,7 @@ function createServiceProvider(args: {
     // cannot ask them for more. samlify still rejects a response unless the
     // assertion or the whole Response verifies against the team's certificate.
     wantMessageSigned: false,
+    allowedSignatureAlgorithms: ALLOWED_SIGNATURE_ALGORITHMS,
     assertionConsumerService: [
       {
         Binding: samlify.Constants.namespace.binding.post,
@@ -365,6 +374,16 @@ export async function parseAndValidateSamlLoginResponse(args: {
         throw error;
       }
       logger.warn({ error, teamSlug: args.teamSlug }, "SAML response rejected");
+      if (
+        error instanceof Error &&
+        error.message === "ERR_SIGNATURE_ALGORITHM_NOT_ALLOWED"
+      ) {
+        throw boom(
+          401,
+          "Your identity provider signs with an algorithm Argos rejects, such as SHA-1. Ask a team admin to set it to RSA-SHA256.",
+          { cause: error },
+        );
+      }
       throw boom(
         401,
         "Argos could not verify the SAML response from your identity provider. Ask a team admin to check the SAML settings.",
