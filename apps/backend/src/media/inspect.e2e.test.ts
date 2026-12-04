@@ -2,14 +2,19 @@ import { Readable } from "node:stream";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { pngClaiming } from "@/storage/testing";
+
 const send = vi.hoisted(() => vi.fn());
 
 vi.mock("@/storage/s3", () => ({
   getS3Client: () => ({ send }),
 }));
 
-const { inspectMediaObject, MediaContentMismatchError } =
-  await import("./inspect");
+const {
+  inspectMediaObject,
+  MediaContentMismatchError,
+  MediaImageTooLargeError,
+} = await import("./inspect");
 
 /** Answer the next ranged read with these bytes. */
 function respondWith(buffer: Buffer) {
@@ -109,6 +114,19 @@ describe("inspectMediaObject", () => {
     });
 
     expect(result).toEqual({ width: 1024, height: 768 });
+  });
+
+  it("rejects an image the CDN cannot serve", async () => {
+    // A full page capture past sharp's own 268 MP limit, which must not make
+    // it look dimensionless and so accepted.
+    respondWith(pngClaiming(1_440, 200_000));
+
+    await expect(
+      inspectMediaObject({
+        key: "media/1/a.png",
+        declaredContentType: "image/png",
+      }),
+    ).rejects.toThrow(MediaImageTooLargeError);
   });
 
   it("only reads the first 64 KB, whatever the file size", async () => {

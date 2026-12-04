@@ -2,13 +2,13 @@ import { copyFile, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { crc32 } from "node:zlib";
 import { invariant } from "@argos/util/invariant";
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
 
 import { LocalFileHandle } from "@/storage/FileHandle";
 import { ImageHandle } from "@/storage/ImageHandle";
+import { pngClaiming } from "@/storage/testing";
 
 import { diffImages } from ".";
 
@@ -37,35 +37,6 @@ const tests = [
   ["different-dimensions", 0, true],
 ];
 
-/**
- * A PNG that claims to be `width` x `height` with no pixels behind it: what a
- * decompression bomb, or an absurdly long page, looks like from its header.
- */
-function pngClaiming(width: number, height: number): Buffer {
-  const chunk = (kind: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(kind, "ascii"), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const checksum = Buffer.alloc(4);
-    checksum.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, checksum]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  // 8-bit RGBA, deflate, adaptive filtering, not interlaced.
-  header.set([8, 6, 0, 0, 0], 8);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk(
-      "IDAT",
-      Buffer.from([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]),
-    ),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
 test("reports images too large to hold in memory as changed, without decoding them", async () => {
   const directory = await mkdtemp(join(tmpdir(), "diff-too-large-"));
   const write = async (name: string, width: number, height: number) => {
@@ -86,10 +57,13 @@ test("reports images too large to hold in memory as changed, without decoding th
   const tall = await write("tall.png", 16_000, 16_000);
   const wide = await write("wide.png", 12_000, 12_000);
   const wider = await write("wider.png", 12_000, 12_000);
+  // Over sharp's limit, which must not refuse the header read itself.
+  const huge = await write("huge.png", 1_440, 200_000);
 
   expect(await diffImages(tall, small)).toEqual({ score: 1 });
   expect(await diffImages(small, tall)).toEqual({ score: 1 });
   expect(await diffImages(wide, wider)).toEqual({ score: 1 });
+  expect(await diffImages(huge, small)).toEqual({ score: 1 });
   await rm(directory, { recursive: true, force: true });
 });
 

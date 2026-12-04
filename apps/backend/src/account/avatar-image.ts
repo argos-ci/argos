@@ -1,5 +1,6 @@
 import sharp from "sharp";
 
+import { getImageMetadata } from "@/storage/sharp";
 import { boom } from "@/util/error";
 
 /** Stored width and height: the largest size any page displays, at 2x. */
@@ -16,7 +17,7 @@ const MAX_INPUT_PIXELS = 4096 * 4096;
 
 async function readImageMetadata(input: Buffer) {
   try {
-    return await sharp(input).metadata();
+    return await getImageMetadata(input);
   } catch {
     return null;
   }

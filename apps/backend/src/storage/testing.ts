@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { crc32 } from "node:zlib";
 import { expect } from "vitest";
 
 /**
@@ -84,4 +85,33 @@ export async function uploadFileWithPostUrl(
     status: 204,
     body: "",
   });
+}
+
+/**
+ * A PNG that claims to be `width` x `height` with no pixels behind it: what a
+ * decompression bomb, or an absurdly long page, looks like from its header.
+ */
+export function pngClaiming(width: number, height: number): Buffer {
+  const chunk = (kind: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(kind, "ascii"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, checksum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  // 8-bit RGBA, deflate, adaptive filtering, not interlaced.
+  header.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk(
+      "IDAT",
+      Buffer.from([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]),
+    ),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
 }

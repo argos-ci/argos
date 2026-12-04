@@ -51,7 +51,7 @@ vi.mock("@/media/object", () => ({
 // Reading the object back is S3's job and has its own tests.
 vi.mock("@/media/inspect", () => ({
   inspectMediaObject: vi.fn(async () => ({ width: 12, height: 34 })),
-  MediaContentMismatchError: class MediaContentMismatchError extends Error {},
+  MediaRejectedError: class MediaRejectedError extends Error {},
 }));
 
 vi.mock("@aws-sdk/s3-presigned-post", () => ({

@@ -4,7 +4,7 @@ import { Media, MediaVersion } from "@/database/models";
 import { boom } from "@/util/error";
 
 import { scheduleMediaDiff } from "./diff-schedule";
-import { inspectMediaObject, MediaContentMismatchError } from "./inspect";
+import { inspectMediaObject, MediaRejectedError } from "./inspect";
 import { deleteUnreferencedMediaObjects, headMediaObject } from "./object";
 import { probeMediaPoster } from "./poster";
 
@@ -65,7 +65,7 @@ export async function finalizeMedia(
     key: version.key,
     declaredContentType: version.mimeType,
   }).catch(async (error: unknown) => {
-    if (error instanceof MediaContentMismatchError) {
+    if (error instanceof MediaRejectedError) {
       // Drop the bytes and refuse. The row stays — with `uploadedAt` still null it
       // is not serveable, and the caller gets told why.
       await deleteUnreferencedMediaObjects({
