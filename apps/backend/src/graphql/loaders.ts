@@ -38,6 +38,7 @@ import {
   GithubPullRequest,
   GithubRepository,
   GitlabProject,
+  OAuthClient,
   OriginInstallation,
   OriginPullRequest,
   OriginRepository,
@@ -2445,6 +2446,7 @@ export const createLoaders = () => ({
   GithubRepositoryBestInstallation:
     createGithubRepositoryBestInstallationLoader(),
   GitlabProject: createModelLoader(GitlabProject),
+  OAuthClient: createModelLoader(OAuthClient),
   OriginInstallation: createModelLoader(OriginInstallation),
   OriginPullRequest: createModelLoader(OriginPullRequest),
   OriginRepository: createModelLoader(OriginRepository),

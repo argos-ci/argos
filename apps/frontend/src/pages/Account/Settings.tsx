@@ -31,6 +31,7 @@ import { TeamEnforcedAuthMethod } from "@/containers/Team/EnforcedAuthMethod";
 import { TeamEnterpriseOffer } from "@/containers/Team/EnterpriseOffer";
 import { TeamGitHubLight } from "@/containers/Team/GitHubLight";
 import { TeamGitHubSSO } from "@/containers/Team/GitHubSSO";
+import { TeamMemberAccess } from "@/containers/Team/MemberAccess";
 import { TeamMembers } from "@/containers/Team/members/Members";
 import { TeamMonthlyReport } from "@/containers/Team/MonthlyReport";
 import { TeamMsTeams } from "@/containers/Team/MsTeams";
@@ -298,6 +299,7 @@ function PageContent() {
         <>
           {isUser && <UserAccessTokens account={account} />}
           <AccountProjectTokens account={account} />
+          {isTeam && <TeamMemberAccess accountSlug={accountSlug} />}
         </>
       ),
     },

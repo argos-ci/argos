@@ -51,6 +51,7 @@ import * as ScreenshotDiff from "./ScreenshotDiff";
 import * as SlackInstallation from "./SlackInstallation";
 import * as Staff from "./Staff";
 import * as Team from "./Team";
+import * as TeamMemberAccess from "./TeamMemberAccess";
 import * as TeamScim from "./TeamScim";
 import * as Test from "./Test";
 import * as TestChange from "./TestChange";
@@ -116,6 +117,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   SlackInstallation,
   Staff,
   Team,
+  TeamMemberAccess,
   TeamScim,
   Test,
   TestChange,

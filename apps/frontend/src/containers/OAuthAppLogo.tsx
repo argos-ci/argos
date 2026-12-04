@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { BadgeCheckIcon } from "lucide-react";
 
 import { Chip, type ChipProps } from "@/ui/Chip";
+import { Time } from "@/ui/Time";
 
 import { KNOWN_APP_LOGOS } from "./brand-logos";
 
@@ -50,5 +51,27 @@ export function VerifiedBadge(props: Pick<ChipProps, "scale">) {
     <Chip color="success" icon={BadgeCheckIcon} {...props}>
       Verified
     </Chip>
+  );
+}
+
+/** An authorized OAuth application: logo, name, badge and when it was authorized. */
+export function AuthorizedAppLabel(props: {
+  client: { name: string; verified: boolean; knownAppId?: string | null };
+  authorizedAt: string;
+}) {
+  const { client, authorizedAt } = props;
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <OAuthAppLogo name={client.name} knownAppId={client.knownAppId} />
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate font-medium">{client.name}</span>
+          {client.verified && <VerifiedBadge scale="xs" />}
+        </div>
+        <div className="text-low mt-0.5 text-xs" data-visual-test="transparent">
+          Authorized <Time date={authorizedAt} />
+        </div>
+      </div>
+    </div>
   );
 }
