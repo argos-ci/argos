@@ -19,7 +19,7 @@ loggedTest(
       page.getByRole("button", { name: "checkout/confirmation.png" }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
 
     // The review opens on the biggest change, which is the last step of the
@@ -165,7 +165,7 @@ loggedTest(
       page.getByRole("button", { name: "checkout/confirmation.png" }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
 
     // The list goes confirmation, the account settings test, payment; the

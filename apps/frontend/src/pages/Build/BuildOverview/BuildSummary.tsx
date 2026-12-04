@@ -51,7 +51,7 @@ function useBrowseAction(build: Build) {
   const browse = () => goToFirstDiff();
   const label = (() => {
     if (canStartReview) {
-      return "Start review";
+      return "Review changes";
     }
     return hasFailures ? "Browse test failures" : "Browse snapshots";
   })();

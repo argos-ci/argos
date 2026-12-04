@@ -73,7 +73,7 @@ const buildExamples: {
 
 function getStartButton(page: Page) {
   return page.getByRole("button", {
-    name: /^(Start review|Browse snapshots|Browse test failures)/,
+    name: /^(Review changes|Browse snapshots|Browse test failures)/,
   });
 }
 
@@ -269,7 +269,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${build.number}`,
     );
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
 
     // The metadata sidebar states which baseline the snapshot was compared
@@ -384,7 +384,7 @@ loggedTest(
       .findOne({ buildId: storybookBuild.id })
       .throwIfNotFound();
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
     await expect(page).toHaveURL(
       new RegExp(`/builds/${storybookBuild.number}/${storybookDiff.id}$`),
@@ -405,7 +405,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`,
     );
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
     // Marking the build's only change opens the review dialog on its own. That
     // dialog hosts a review form outside the page's children — it has to reach
@@ -846,7 +846,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${build.number}`,
     );
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
 
     // Both switchers offer every sibling, whichever one the review opened on.
@@ -895,7 +895,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${build.number}`,
     );
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
 
     const variants = page.getByRole("group", { name: "Snapshot variants" });
@@ -946,7 +946,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${build.number}`,
     );
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
 
     const variants = page.getByRole("group", { name: "Snapshot variants" });
@@ -992,7 +992,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${build.number}`,
     );
     await page
-      .getByRole("button", { name: /^(Start review|Browse snapshots)/ })
+      .getByRole("button", { name: /^(Review changes|Browse snapshots)/ })
       .click();
 
     const variants = page.getByRole("group", { name: "Snapshot variants" });
@@ -1063,7 +1063,7 @@ loggedTest(
     );
     await page
       .getByRole("button", {
-        name: /^(Browse test failures|Start review|Browse snapshots)/,
+        name: /^(Browse test failures|Review changes|Browse snapshots)/,
       })
       .click();
 
