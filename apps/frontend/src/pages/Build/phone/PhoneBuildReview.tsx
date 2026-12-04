@@ -323,8 +323,11 @@ function EdgeButton(props: {
           alone is lost on a white screenshot. */}
       <span
         aria-hidden
+        // Shown on a timer, then faded: a capture taken at the wrong moment
+        // would catch it half there. Argos never draws it.
+        data-visual-test="transparent"
         className={clsx(
-          "bg-app/85 text-default flex flex-1 items-center justify-center transition-opacity duration-500 group-active/edge:opacity-100 group-active/edge:duration-0 [&_svg]:size-6",
+          "bg-app/85 text-default flex flex-1 items-center justify-center transition-opacity duration-500 motion-reduce:transition-none group-active/edge:opacity-100 group-active/edge:duration-0 [&_svg]:size-6",
           side === "left"
             ? "border-r-thin rounded-l-md shadow-[6px_0_12px_-4px_rgb(0_0_0/0.18)]"
             : "border-l-thin rounded-r-md shadow-[-6px_0_12px_-4px_rgb(0_0_0/0.18)]",
