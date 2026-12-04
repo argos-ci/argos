@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 
+import { User } from "@/database/models";
 import { hasAutoInviteForUser } from "@/database/services/team-domain";
 
 import {
@@ -9,6 +10,7 @@ import {
   type SessionAuthMethod,
 } from "./session";
 import { readSessionCookie, setSessionCookies } from "./session-cookie";
+import type { SignupUtm } from "./signup-utm";
 
 /** What every login entry point hands back to the client. */
 export type AuthPayload = {
@@ -71,9 +73,18 @@ export async function completeLogin(
     userId: string;
     /** Whether this login created the account. */
     creation: boolean;
+    /** The campaign the visitor came from, recorded when the account is new. */
+    signupUtm?: SignupUtm | null;
   } & SessionAuthMethod,
 ): Promise<AuthPayload> {
-  const { req, res, userId, creation } = input;
+  const { req, res, userId, creation, signupUtm } = input;
+
+  if (creation && signupUtm) {
+    await User.query().findById(userId).patch({
+      signupUtmSource: signupUtm.source,
+      signupUtmCampaign: signupUtm.campaign,
+    });
+  }
 
   const hasAutoInvite = creation
     ? await hasAutoInviteForUser({ userId })

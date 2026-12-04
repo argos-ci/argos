@@ -11,6 +11,7 @@ import { disconnectGitLabAuth } from "@/auth/gitlab";
 import { disconnectGoogleAuth } from "@/auth/google";
 import { signInstallState } from "@/auth/install-state";
 import { completeLogin } from "@/auth/login";
+import { parseSignupUtm } from "@/auth/signup-utm";
 import config from "@/config";
 import { Account, StripeInvoice } from "@/database/models";
 import {
@@ -285,6 +286,10 @@ export const typeDefs = gql`
   input AuthFromEmailInput {
     email: String!
     code: String!
+    "utm_source of the link that brought the visitor, recorded on signup"
+    utmSource: String
+    "utm_campaign of that link"
+    utmCampaign: String
   }
 
   type AuthPayload {
@@ -937,6 +942,10 @@ export const resolvers: IResolvers = {
           userId: account.userId,
           method: "email",
           creation,
+          signupUtm: parseSignupUtm({
+            source: args.input.utmSource,
+            campaign: args.input.utmCampaign,
+          }),
         });
       } catch (error) {
         if (error instanceof HTTPError) {

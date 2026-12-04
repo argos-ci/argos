@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { getRedirectFromState } from "./oauth";
+import { getOAuthURL, getRedirectFromState } from "./oauth";
 
 const ORIGIN = "https://app.argos-ci.com";
 
@@ -29,6 +29,32 @@ describe("getRedirectFromState", () => {
   it("throws on a state that is not one Argos issued", () => {
     expect(() => getRedirectFromState("not-base64-json")).toThrow(
       "Failed to read OAuth state",
+    );
+  });
+});
+
+describe("getOAuthURL", () => {
+  function setLocation(search: string) {
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        location: { origin: ORIGIN, pathname: "/signup", search },
+        atob: globalThis.atob,
+      },
+      configurable: true,
+    });
+  }
+
+  it("carries the campaign of the page to the login", () => {
+    setLocation("?plan=pro&utm_source=chatgpt&utm_campaign=cmp_123");
+    expect(getOAuthURL({ provider: "github", redirect: "/acme" })).toBe(
+      `${ORIGIN}/auth/github/login?r=%2Facme&utm_source=chatgpt&utm_campaign=cmp_123`,
+    );
+  });
+
+  it("adds nothing when the page has no campaign", () => {
+    setLocation("?plan=pro");
+    expect(getOAuthURL({ provider: "github", redirect: "/acme" })).toBe(
+      `${ORIGIN}/auth/github/login?r=%2Facme`,
     );
   });
 });

@@ -8,14 +8,24 @@ import { LinkStyleButton } from "@/ui/Link";
 import { Loader } from "@/ui/Loader";
 import { OTPInput } from "@/ui/OTPInput";
 import { checkIsErrorCode, getErrorMessage } from "@/util/error";
+import { getSignupUtm } from "@/util/oauth";
 import { getPostAuthURL } from "@/util/welcome";
 
 const AuthenticateWithEmailMutation = graphql(`
   mutation AuthWithEmail_authenticateWithEmail(
     $email: String!
     $code: String!
+    $utmSource: String
+    $utmCampaign: String
   ) {
-    authenticateWithEmail(input: { email: $email, code: $code }) {
+    authenticateWithEmail(
+      input: {
+        email: $email
+        code: $code
+        utmSource: $utmSource
+        utmCampaign: $utmCampaign
+      }
+    ) {
       creation
       hasAutoInvite
     }
@@ -55,7 +65,7 @@ export function AuthWithEmail(props: {
         onChange={setCode}
         onComplete={() => {
           authenticateWithEmail({
-            variables: { email, code },
+            variables: { email, code, ...getSignupUtm() },
           }).catch(() => {
             // Error is handled in the mutation error state
           });

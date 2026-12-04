@@ -10,6 +10,7 @@ import {
 } from "@/auth/callback-binding";
 import { signInstallState } from "@/auth/install-state";
 import { safeSessionAuthFromExpressReq } from "@/auth/session-request";
+import { parseSignupUtm } from "@/auth/signup-utm";
 import config from "@/config";
 import { Account } from "@/database/models";
 import { isValidPgBigInt } from "@/database/util/biginteger";
@@ -74,6 +75,11 @@ function startOAuth(
       provider,
       redirect: getLoginRedirect(req.query),
       reauthenticate: req.query["reauthenticate"] === "true",
+      signupUtm:
+        parseSignupUtm({
+          source: req.query["utm_source"],
+          campaign: req.query["utm_campaign"],
+        }) ?? undefined,
     });
     res.set("Cache-Control", "no-store");
     res.redirect(getUrl(state));

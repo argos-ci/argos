@@ -38,7 +38,31 @@ export function getOAuthURL(input: {
   if (input.reauthenticate) {
     url.searchParams.set("reauthenticate", "true");
   }
+  const signupUtm = getSignupUtm();
+  if (signupUtm.utmSource) {
+    url.searchParams.set("utm_source", signupUtm.utmSource);
+  }
+  if (signupUtm.utmCampaign) {
+    url.searchParams.set("utm_campaign", signupUtm.utmCampaign);
+  }
   return url.toString();
+}
+
+/**
+ * The campaign that brought the visitor, read from the URL the marketing site
+ * sent them to. Handed to the server on signup, which records it on the new
+ * account, so the page must still carry it when the visitor picks how to sign
+ * up.
+ */
+export function getSignupUtm(): {
+  utmSource: string | null;
+  utmCampaign: string | null;
+} {
+  const searchParams = new URLSearchParams(window.location.search);
+  return {
+    utmSource: searchParams.get("utm_source"),
+    utmCampaign: searchParams.get("utm_campaign"),
+  };
 }
 
 /**

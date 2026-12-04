@@ -82,12 +82,17 @@ const oauthTest = test.extend<{ userAccount: Account; sessionCookie: string }>({
  * Start a GitHub login the way a login button does, and return the state sent
  * to GitHub with the cookies set in the browser that started it.
  */
-async function startGitHubLogin(options?: { reauthenticate?: boolean }) {
+async function startGitHubLogin(options?: {
+  reauthenticate?: boolean;
+  /** What the page the login started on carried in its URL. */
+  query?: Record<string, string>;
+}) {
   const res = await request(createTestApp(oauthRouter))
     .get("/auth/github/login")
     .query({
       r: "/settings",
       ...(options?.reauthenticate && { reauthenticate: "true" }),
+      ...options?.query,
     });
   expect(res.status).toBe(302);
   const location = res.headers["location"];
@@ -189,6 +194,93 @@ describe("POST /auth/github", () => {
 
       expect(res.status).toBe(401);
       expect(await getLinkedGithubId(userAccount)).toBeNull();
+    },
+  );
+});
+
+const signupTest = test.extend<{ database: void }>({
+  database: [
+    async ({}, use) => {
+      await setupDatabase();
+      await use();
+    },
+    { auto: true },
+  ],
+});
+
+/** The campaign recorded on the user GitHub signs in as. */
+async function getSignupUtm() {
+  const account = await Account.query()
+    .joinRelated("githubAccount")
+    .findOne("githubAccount.githubId", GITHUB_ID)
+    .withGraphFetched("user")
+    .throwIfNotFound();
+  invariant(account.user, "account has no user");
+  const { signupUtmSource, signupUtmCampaign } = account.user;
+  return { signupUtmSource, signupUtmCampaign };
+}
+
+describe("POST /auth/github, on signup", () => {
+  signupTest(
+    "records the campaign the signup page was reached with",
+    async () => {
+      const login = await startGitHubLogin({
+        query: { utm_source: "chatgpt", utm_campaign: "cmp_123" },
+      });
+
+      const res = await postGitHubCallback({ ...login, code: "code" });
+
+      expect(res.body).toEqual({ creation: true, hasAutoInvite: false });
+      expect(await getSignupUtm()).toEqual({
+        signupUtmSource: "chatgpt",
+        signupUtmCampaign: "cmp_123",
+      });
+    },
+  );
+
+  signupTest("records nothing without a campaign", async () => {
+    const login = await startGitHubLogin();
+
+    const res = await postGitHubCallback({ ...login, code: "code" });
+
+    expect(res.body).toEqual({ creation: true, hasAutoInvite: false });
+    expect(await getSignupUtm()).toEqual({
+      signupUtmSource: null,
+      signupUtmCampaign: null,
+    });
+  });
+
+  signupTest("drops a campaign that is not a plain label", async () => {
+    const login = await startGitHubLogin({
+      query: { utm_source: "<script>", utm_campaign: "cmp_123" },
+    });
+
+    await postGitHubCallback({ ...login, code: "code" });
+
+    expect(await getSignupUtm()).toEqual({
+      signupUtmSource: null,
+      signupUtmCampaign: null,
+    });
+  });
+
+  signupTest(
+    "leaves an account that already exists as it signed up",
+    async () => {
+      const first = await startGitHubLogin({
+        query: { utm_source: "chatgpt" },
+      });
+      await postGitHubCallback({ ...first, code: "code" });
+
+      const second = await startGitHubLogin({
+        query: { utm_source: "newsletter", utm_campaign: "december" },
+      });
+      const res = await postGitHubCallback({ ...second, code: "code" });
+
+      expect(res.body).toEqual({ creation: false, hasAutoInvite: false });
+      expect(await getSignupUtm()).toEqual({
+        signupUtmSource: "chatgpt",
+        signupUtmCampaign: null,
+      });
     },
   );
 });

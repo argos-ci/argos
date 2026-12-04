@@ -55,6 +55,8 @@ export class User extends Model {
             maxLength: SIGNUP_SOURCE_DETAIL_MAX_LENGTH,
           },
           signupSourceAskedAt: { type: ["string", "null"] },
+          signupUtmSource: { type: ["string", "null"] },
+          signupUtmCampaign: { type: ["string", "null"] },
         },
       },
     ],
@@ -71,6 +73,10 @@ export class User extends Model {
   signupSourceDetail!: string | null;
   /** When the welcome page asked, whether or not the question was answered. */
   signupSourceAskedAt!: string | null;
+  /** `utm_source` of the link that brought the user to sign up, if any. */
+  signupUtmSource!: string | null;
+  /** `utm_campaign` of that link. */
+  signupUtmCampaign!: string | null;
 
   static override get relationMappings(): RelationMappings {
     return {

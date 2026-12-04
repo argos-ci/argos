@@ -3,7 +3,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { generateAuthEmailCode } from "@/auth/email";
-import { Team, TeamDomain, TeamUser } from "@/database/models";
+import { Team, TeamDomain, TeamUser, User } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { apolloServer, createApolloMiddleware } from "../apollo";
@@ -200,6 +200,8 @@ describe("GraphQL team domains", () => {
           input: {
             email: "new@example.com",
             code: signupCode,
+            utmSource: "chatgpt",
+            utmCampaign: "cmp_123",
           },
         },
       });
@@ -208,6 +210,13 @@ describe("GraphQL team domains", () => {
     expect(signupRes.body.data.authenticateWithEmail).toEqual({
       creation: true,
       hasAutoInvite: true,
+    });
+    // The campaign the signup page was reached with is kept on the new user.
+    await expect(
+      User.query().findOne({ email: "new@example.com" }),
+    ).resolves.toMatchObject({
+      signupUtmSource: "chatgpt",
+      signupUtmCampaign: "cmp_123",
     });
 
     const { userId } = await createUserAccount();

@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
+\restrict WFFmagLIcdqDpljHdtGl24NbZIRNQ48OlvFjJpKRHO0fZ5DdJtPyXyZ7WyVSff8
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.4 (Homebrew)
+-- Dumped by pg_dump version 18.6 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -3557,6 +3557,8 @@ CREATE TABLE public.users (
     "signupSource" text,
     "signupSourceDetail" character varying(255),
     "signupSourceAskedAt" timestamp with time zone,
+    "signupUtmSource" character varying(255),
+    "signupUtmCampaign" character varying(255),
     CONSTRAINT "users_signupSource_check" CHECK (("signupSource" = ANY (ARRAY['search_engine'::text, 'ai_assistant'::text, 'social_media'::text, 'github'::text, 'word_of_mouth'::text, 'other'::text]))),
     CONSTRAINT users_type_check CHECK ((type = ANY (ARRAY['user'::text, 'bot'::text])))
 );
@@ -7801,7 +7803,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
+\unrestrict WFFmagLIcdqDpljHdtGl24NbZIRNQ48OlvFjJpKRHO0fZ5DdJtPyXyZ7WyVSff8
 
 -- Knex migrations
 
@@ -8108,3 +8110,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202202922_commits-sha256.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203230532_closed-accounts.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203232004_account-inactivity-warning.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204100000_users-signup-utm.js', 1, NOW());

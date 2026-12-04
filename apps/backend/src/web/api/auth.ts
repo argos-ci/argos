@@ -108,6 +108,7 @@ function withOAuth(
             userId: account.userId,
             method,
             creation,
+            signupUtm: getCheckedCallbackState(res).signupUtm ?? null,
           }),
         );
       } catch (error) {

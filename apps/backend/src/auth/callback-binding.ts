@@ -8,6 +8,7 @@ import { safeCompare } from "@/database/services/crypto";
 import { boom } from "@/util/error";
 
 import { getBaseCookieOptions, readCookie } from "./session-cookie";
+import { SignupUtmSchema } from "./signup-utm";
 
 export const OAUTH_PROVIDERS = ["github", "gitlab", "google"] as const;
 
@@ -28,6 +29,8 @@ const StateSchema = z.object({
   redirect: z.string(),
   /** Open a new session even when one is signed in. */
   reauthenticate: z.boolean().optional(),
+  /** The campaign to record if this login creates the account. */
+  signupUtm: SignupUtmSchema.optional(),
 });
 
 type CallbackState = z.infer<typeof StateSchema>;
@@ -64,7 +67,7 @@ function getCookieOptions() {
  */
 export function issueCallbackState(
   res: Response,
-  input: Pick<CallbackState, "redirect" | "reauthenticate"> & {
+  input: Pick<CallbackState, "redirect" | "reauthenticate" | "signupUtm"> & {
     provider: CallbackProvider;
   },
 ): string {
@@ -73,6 +76,7 @@ export function issueCallbackState(
       nonce: randomBytes(32).toString("base64url"),
       redirect: input.redirect,
       reauthenticate: input.reauthenticate || undefined,
+      signupUtm: input.signupUtm,
     } satisfies CallbackState),
   ).toString("base64");
   res.cookie(getCallbackCookieName(input.provider), state, {
