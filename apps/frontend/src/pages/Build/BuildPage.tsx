@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useQuery } from "@apollo/client/react";
+import { clsx } from "clsx";
 
 import { PaymentBanner } from "@/containers/PaymentBanner";
 import { GithubIpAllowListBanner } from "@/containers/Project/GithubIpAllowListBanner";
@@ -118,7 +119,16 @@ export const BuildPage = ({ params }: { params: BuildParams }) => {
                       100vh is taller than what is visible, and the overflow
                       would make the page scroll on top of its own panes. */}
                   <div
-                    className="flex h-dvh min-h-0 flex-col"
+                    className={clsx(
+                      "flex h-dvh min-h-0 flex-col",
+                      // A long press that lands beside a button of the review
+                      // screen makes iOS select the nearest text, banner and
+                      // title included. The sheets are portaled out of here,
+                      // so the snapshot's name is still copied from Details.
+                      isPhone &&
+                        params.diffId &&
+                        "select-none [-webkit-touch-callout:none]",
+                    )}
                     // Read by the e2e screenshot helper: a phone gets another
                     // tree here, not this one restyled.
                     data-phone-layout="separate"
