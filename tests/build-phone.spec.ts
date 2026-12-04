@@ -43,6 +43,16 @@ loggedTest(
         viewports: [phone.viewport],
         replacements: { [team.account.slug]: "acme" },
       });
+
+      // The build is ruled on from its overview, without opening a snapshot.
+      await phonePage.getByRole("button", { name: "Submit review" }).click();
+      const overviewReview = phonePage.getByRole("dialog", {
+        name: "Submit your review",
+      });
+      await expect(overviewReview).toBeVisible();
+      await phonePage.keyboard.press("Escape");
+      await expect(overviewReview).toBeHidden();
+
       await start.click();
 
       // The snapshot, and the dock under it.
