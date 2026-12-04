@@ -8,6 +8,7 @@ import { useEventCallback } from "@/ui/useEventCallback";
 import { useColoredRects } from "@/util/color-detection/hook";
 import type { Rect } from "@/util/color-detection/types";
 
+import { alignRect, getBlankRows, type AlignedRows } from "./alignedRows";
 import {
   Highlighter,
   useBuildDiffHighlighterContext,
@@ -137,6 +138,11 @@ export function ChangesHighlights(props: {
   verticalAlign?: "top" | "center";
   /** Areas of the mask that are not changes, in its own pixel space. */
   exclude?: ReadonlyArray<Rect> | undefined;
+  /**
+   * Where the mask's rows are drawn in the box, when it is cut (a layout
+   * shift): `layoutSize` is then the size of the aligned view.
+   */
+  rows?: AlignedRows | null | undefined;
 }) {
   const {
     url,
@@ -145,16 +151,18 @@ export function ChangesHighlights(props: {
     layoutSize = imgSize,
     verticalAlign,
     exclude,
+    rows,
   } = props;
   const color = useAtomValue(overlayColorAtom);
   const containerRef = useRef<HTMLDivElement>(null);
   const transform = useZoomTransform();
   const jpgUrl = useMemo(() => getChangesDetectionUrl(url), [url]);
-  const { rects, loading } = useColoredRects({
+  const { rects: maskRects, loading } = useColoredRects({
     url: jpgUrl,
     blockSize: 24,
     exclude,
   });
+  const rects = useAlignedRects(maskRects, rows, layoutSize);
   const [imgScale] = useScaleContext();
   const realScale = imgScale ? imgScale * transform.scale : null;
   // Convert image coordinates to pane coordinates.
@@ -281,6 +289,32 @@ export function ChangesHighlights(props: {
       })}
     </div>
   );
+}
+
+/**
+ * The changed areas to point at once the mask is cut: those found in it,
+ * where they are drawn, and the blanks, top to bottom. A blank in the changes
+ * is where rows of the baseline are gone, which the mask no longer shows.
+ */
+export function useAlignedRects(
+  rects: Rect[] | null,
+  rows: AlignedRows | null | undefined,
+  /** The size of the aligned view. */
+  layoutSize: Dimensions,
+): Rect[] | null {
+  return useMemo(() => {
+    if (!rects || !rows) {
+      return rects;
+    }
+    const blanks = getBlankRows(rows, layoutSize.height).map((blank) => ({
+      ...blank,
+      x: 0,
+      width: layoutSize.width,
+    }));
+    return [...rects.map((rect) => alignRect(rows, rect)), ...blanks].sort(
+      (a, b) => a.y - b.y,
+    );
+  }, [rects, rows, layoutSize.width, layoutSize.height]);
 }
 
 /**

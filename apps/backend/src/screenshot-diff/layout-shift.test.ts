@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { ScreenshotDiffLayoutShift } from "@/database/models";
 
-import { getLayoutShiftRegions } from "./layout-shift";
+import { getLayoutShiftAlignment, getLayoutShiftRegions } from "./layout-shift";
 
 function segment(
   x: number,
@@ -104,14 +104,29 @@ describe("moves", () => {
       [],
     ],
     [
-      "cuts removed rows out of a block, and drops what is too thin",
+      "starts a block after the removed rows it sits over, and drops what is too thin",
       {
-        segments: [segment(0, 100, 0, 50, 100)],
+        segments: [segment(0, 100, 0, 50, 100), segment(0, 100, 200, 300, 12)],
         inserted: [band(0, 0, 100, 50)],
-        // Leaves 50-60, a 2 px sliver at 80-82, and 90-150.
-        removed: [band(0, 60, 100, 20), band(0, 82, 100, 8)],
+        // Leaves 60-150 of the first block, and a 2 px sliver of the second.
+        removed: [band(0, 50, 100, 10), band(0, 302, 100, 10)],
       },
-      [segment(0, 100, 0, 50, 10), segment(0, 100, 40, 90, 60)],
+      [segment(0, 100, 10, 60, 90)],
+    ],
+    [
+      "joins parts that moved together across the rows between them",
+      {
+        // A page pushed down 30 px, found in three pieces a row apart, one of
+        // them over a removed row.
+        segments: [
+          segment(0, 100, 90, 120, 100),
+          segment(0, 100, 191, 221, 50),
+          segment(0, 100, 242, 272, 60),
+        ],
+        inserted: [band(0, 90, 100, 30), band(0, 220, 100, 1)],
+        removed: [band(0, 300, 100, 1)],
+      },
+      [segment(0, 100, 90, 120, 212)],
     ],
     [
       "joins touching parts that moved together, not the others",
@@ -155,5 +170,173 @@ describe("moves", () => {
     ],
   ])("%s", (_name, shift, expected) => {
     expect(moves(shift)).toEqual(expected);
+  });
+});
+
+describe("alignment", () => {
+  type Sizes = Parameters<typeof getLayoutShiftAlignment>[1];
+
+  function alignment(shift: Shift, sizes: Sizes) {
+    return getLayoutShiftAlignment({ ...shift, shiftedPixels: 1 }, sizes);
+  }
+
+  /** Where the rows go, without what the view hides of the mask. */
+  function alignedRows(shift: Shift, sizes: Sizes) {
+    const result = alignment(shift, sizes);
+    return (
+      result && { height: result.height, base: result.base, head: result.head }
+    );
+  }
+
+  function rows(sourceY: number, y: number, height: number) {
+    return { sourceY, y, height };
+  }
+
+  // The banner's page: 400 px tall before, 430 px after.
+  const grown: Sizes = { width: 200, baseHeight: 400, headHeight: 430 };
+  const shrunk: Sizes = { width: 200, baseHeight: 430, headHeight: 400 };
+  const level: Sizes = { width: 200, baseHeight: 400, headHeight: 400 };
+
+  test.each<[string, Shift, Sizes, ReturnType<typeof alignedRows>]>([
+    [
+      "leaves the base blank where the head has new rows",
+      banner,
+      grown,
+      {
+        height: 430,
+        base: [rows(0, 0, 90), rows(90, 120, 310)],
+        head: [rows(0, 0, 430)],
+      },
+    ],
+    [
+      "leaves the head blank where rows of the base are gone",
+      {
+        segments: [segment(0, 200, 120, 90, 310)],
+        inserted: [],
+        removed: [band(0, 90, 200, 30)],
+      },
+      shrunk,
+      {
+        height: 430,
+        base: [rows(0, 0, 430)],
+        head: [rows(0, 0, 90), rows(90, 120, 310)],
+      },
+    ],
+    [
+      "puts the blank in front of the new rows, not where the block starts",
+      {
+        // The new rows start at 62: iris reports their content, not the 8
+        // rows of background between it and the block.
+        segments: [segment(0, 200, 70, 100, 330)],
+        inserted: [band(0, 62, 200, 20)],
+        removed: [],
+      },
+      grown,
+      {
+        height: 430,
+        base: [rows(0, 0, 62), rows(62, 92, 338)],
+        head: [rows(0, 0, 430)],
+      },
+    ],
+    [
+      "comes back level after rows added then removed",
+      {
+        segments: [segment(0, 200, 90, 120, 180)],
+        inserted: [band(0, 90, 200, 30)],
+        removed: [band(0, 270, 200, 30)],
+      },
+      level,
+      {
+        height: 430,
+        base: [rows(0, 0, 90), rows(90, 120, 310)],
+        head: [rows(0, 0, 300), rows(300, 330, 100)],
+      },
+    ],
+    [
+      "reads blocks a row apart as one",
+      {
+        segments: [
+          segment(0, 200, 90, 120, 100),
+          segment(0, 200, 191, 221, 209),
+        ],
+        inserted: [band(0, 90, 200, 30), band(0, 220, 200, 1)],
+        removed: [],
+      },
+      grown,
+      {
+        height: 430,
+        base: [rows(0, 0, 90), rows(90, 120, 310)],
+        head: [rows(0, 0, 430)],
+      },
+    ],
+    [
+      "follows the tallest block when two cross",
+      {
+        segments: [
+          segment(0, 200, 200, 230, 200),
+          segment(0, 200, 300, 100, 40),
+        ],
+        inserted: [band(0, 200, 200, 30)],
+        removed: [],
+      },
+      grown,
+      {
+        height: 430,
+        base: [rows(0, 0, 200), rows(200, 230, 200)],
+        head: [rows(0, 0, 430)],
+      },
+    ],
+    [
+      "aligns nothing on a narrow column",
+      {
+        segments: [segment(0, 80, 90, 120, 310)],
+        inserted: [band(0, 90, 80, 30)],
+        removed: [],
+      },
+      grown,
+      null,
+    ],
+    [
+      "aligns nothing when content only moved sideways",
+      {
+        segments: [segment(0, 200, 90, 90, 100, 8)],
+        inserted: [],
+        removed: [],
+      },
+      level,
+      null,
+    ],
+  ])("%s", (_name, shift, sizes, expected) => {
+    expect(alignedRows(shift, sizes)).toEqual(expected);
+  });
+
+  test("hides the blocks it lines up, removed rows included", () => {
+    expect(
+      alignment(
+        {
+          segments: [segment(0, 200, 120, 90, 310)],
+          inserted: [],
+          removed: [band(0, 90, 200, 30)],
+        },
+        shrunk,
+      )?.hidden,
+      // The block where it is, then what is left of where it was.
+    ).toEqual([band(0, 90, 200, 310), band(0, 400, 200, 30)]);
+  });
+
+  test("keeps what else only moved, cut around the blocks", () => {
+    expect(
+      alignment(
+        {
+          ...banner,
+          hidden: [band(0, 100, 200, 50), band(250, 120, 60, 40)],
+        },
+        { ...grown, width: 400 },
+      )?.hidden,
+    ).toEqual([
+      band(0, 120, 200, 310),
+      band(0, 100, 200, 20),
+      band(250, 120, 60, 40),
+    ]);
   });
 });
