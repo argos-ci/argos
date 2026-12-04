@@ -38,20 +38,39 @@ const _BuildFragment = graphql(`
 
 type Build = DocumentType<typeof _BuildFragment>;
 
-function useBrowseAction(build: Build) {
-  const { stats } = useBuildDiffState();
+/** What the overview's main button does, and Enter with it. */
+export function useBrowseAction(build: Build) {
+  const { stats, diffs, setActiveDiff } = useBuildDiffState();
   const hasFailures = Boolean(stats?.failure);
   const canReview = useCanReviewBuild(build);
-  // Offer to start a review only when the viewer can review the build, hasn't
+  const progression = useBuildReviewProgression();
+  // Offer to review only when the viewer can review the build, hasn't
   // reviewed it yet, and there are no failing tests (which take precedence:
   // browse them rather than push a review CTA).
   const canStartReview =
     canReview && !build.viewerHasSubmittedReview && !hasFailures;
   const goToFirstDiff = useGoToNextDiff();
-  const browse = () => goToFirstDiff();
+  // A review under way is picked up where it stopped, at the first snapshot
+  // of the list still waiting for its verdict. The label holds before the
+  // first verdict as well as after it, so it does not change in between.
+  const resumeAt =
+    canStartReview && progression && progression.reviewed.length > 0
+      ? (diffs.find(
+          (diff) =>
+            progression.toReview.includes(diff) &&
+            !progression.reviewed.includes(diff),
+        ) ?? null)
+      : null;
+  const browse = () => {
+    if (resumeAt) {
+      setActiveDiff(resumeAt, true);
+    } else {
+      goToFirstDiff();
+    }
+  };
   const label = (() => {
     if (canStartReview) {
-      return "Start review";
+      return "Review changes";
     }
     return hasFailures ? "Browse test failures" : "Browse snapshots";
   })();

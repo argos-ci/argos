@@ -10,7 +10,11 @@ import { useGoToNextDiff } from "../BuildDiffState";
 import { whitePanelsClassName } from "../phone/PhoneUI";
 import { ReviewActivitySection } from "../sidebar/ReviewActivitySection";
 import { ReviewersSection } from "../sidebar/ReviewersSection";
-import { BuildSummary, PhoneBrowseFooter } from "./BuildSummary";
+import {
+  BuildSummary,
+  PhoneBrowseFooter,
+  useBrowseAction,
+} from "./BuildSummary";
 import { ContextSection } from "./ContextSection";
 import { DeploymentSection } from "./DeploymentSection";
 import { ImpactAnalysisSection } from "./ImpactAnalysisSection";
@@ -43,7 +47,8 @@ export function BuildOverview(props: { build: Build; repoUrl: string | null }) {
   useBuildHotkey("goToNextDiff", goToFirstDiff);
   useBuildHotkey("acceptDiff", goToFirstDiff);
   useBuildHotkey("rejectDiff", goToFirstDiff);
-  useBuildHotkey("startReview", goToFirstDiff, {
+  const { browse } = useBrowseAction(build);
+  useBuildHotkey("startReview", browse, {
     ignoreInteractiveTarget: true,
   });
 
