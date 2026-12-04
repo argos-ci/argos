@@ -1,10 +1,11 @@
-import { startTransition, use, useRef, useState } from "react";
+import { startTransition, use, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { useAtom } from "jotai";
 import {
   ArrowLeftRightIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   EyeIcon,
   EyeOffIcon,
@@ -237,92 +238,49 @@ export function PhoneBuildReview(props: {
   );
 }
 
-/** A sideways travel under this is a pan, not a move to another snapshot. */
-const SWIPE_DISTANCE = 64;
-/** This close to the left edge, the browser's own back gesture wins. */
-const SWIPE_EDGE_GUARD = 24;
+/** How long the edge buttons stay drawn when the screen opens, in ms. */
+const EDGE_HINT_DURATION = 1800;
 
 /**
  * The picture, with the two controls that set how it is looked at floating
- * over its bottom corners. Swiping it sideways moves to the next or previous
- * snapshot, as in a photo gallery. Zoomed in, the drag belongs to the picture
- * until its edge is in view: from there, swiping further leaves it.
+ * over its bottom corners, and a button down each side that moves to the
+ * previous or next snapshot.
  */
 function SnapshotStage(props: { build: Build; diff: Diff }) {
   const { build, diff } = props;
-  const { getInitialTransform, reset } = useZoomerSyncContext();
   const { mode } = useCommentTool();
   const goToNextDiff = useGoToNextDiff();
   const hasNextDiff = useHasNextDiff();
   const goToPreviousDiff = useGoToPreviousDiff();
   const hasPreviousDiff = useHasPreviousDiff();
-  const swipeRef = useRef<{
-    x: number;
-    y: number;
-    canGoNext: boolean;
-    canGoPrevious: boolean;
-  } | null>(null);
+  // Nothing says the sides can be tapped, so they show themselves when the
+  // screen opens, then get out of the picture's way.
+  const [hinting, setHinting] = useState(true);
+  useEffect(() => {
+    const timeout = setTimeout(() => setHinting(false), EDGE_HINT_DURATION);
+    return () => clearTimeout(timeout);
+  }, []);
+  // Placing a comment takes the whole picture, its sides included.
+  const showEdges = mode !== "comment";
   return (
-    <div
-      className="bg-ui relative flex min-h-0 min-w-0 flex-1 flex-col"
-      // In the capture phase: d3-zoom stops these events on the pane.
-      onTouchStartCapture={(event) => {
-        const touch = event.touches[0];
-        if (
-          !touch ||
-          event.touches.length !== 1 ||
-          mode === "comment" ||
-          touch.clientX <= SWIPE_EDGE_GUARD
-        ) {
-          swipeRef.current = null;
-          return;
-        }
-        // Read when the finger lands: the drag itself moves the picture.
-        const edges =
-          getInitialTransform().scale > 1
-            ? getPictureEdgesInView(event.currentTarget)
-            : { left: true, right: true };
-        swipeRef.current = {
-          x: touch.clientX,
-          y: touch.clientY,
-          canGoNext: edges.right,
-          canGoPrevious: edges.left,
-        };
-      }}
-      onTouchMoveCapture={(event) => {
-        if (event.touches.length > 1) {
-          swipeRef.current = null;
-        }
-      }}
-      onTouchCancelCapture={() => {
-        swipeRef.current = null;
-      }}
-      onTouchEndCapture={(event) => {
-        const start = swipeRef.current;
-        const touch = event.changedTouches[0];
-        swipeRef.current = null;
-        if (!start || !touch) {
-          return;
-        }
-        const dx = touch.clientX - start.x;
-        const dy = touch.clientY - start.y;
-        if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < 2 * Math.abs(dy)) {
-          return;
-        }
-        if (dx < 0 ? !start.canGoNext : !start.canGoPrevious) {
-          return;
-        }
-        if (dx < 0 && hasNextDiff) {
-          goToNextDiff();
-        } else if (dx > 0 && hasPreviousDiff) {
-          goToPreviousDiff();
-        } else {
-          // Nowhere to go: the picture the swipe dragged aside comes back.
-          reset();
-        }
-      }}
-    >
+    <div className="bg-ui relative flex min-h-0 min-w-0 flex-1 flex-col">
       <BuildDiffDetail build={build} diff={diff} />
+      {showEdges && hasPreviousDiff ? (
+        <EdgeButton
+          side="left"
+          aria-label="Previous snapshot"
+          hinting={hinting}
+          onClick={() => goToPreviousDiff()}
+        />
+      ) : null}
+      {showEdges && hasNextDiff ? (
+        <EdgeButton
+          side="right"
+          aria-label="Next snapshot"
+          hinting={hinting}
+          onClick={() => goToNextDiff()}
+        />
+      ) : null}
       {/* 8px inside the picture's frame, which the pane insets by 16px on the
           left, for the strip locating the changes, and 8px elsewhere: the
           chips sit on the picture and leave the strip in full view. */}
@@ -335,25 +293,48 @@ function SnapshotStage(props: { build: Build; diff: Diff }) {
 }
 
 /**
- * Whether the left and right edges of the picture on screen are inside the
- * stage, within a pixel: nothing more of it to pan to on that side.
+ * A strip down one side of the picture that moves to another snapshot.
+ * Invisible at rest so it hides nothing: it is drawn while `hinting`, and for
+ * as long as it is pressed.
  */
-function getPictureEdgesInView(stage: HTMLElement): {
-  left: boolean;
-  right: boolean;
-} {
-  const bounds = stage.getBoundingClientRect();
-  // The side that is not on screen is in the page too, hidden and sizeless.
-  const picture = Array.from(stage.querySelectorAll("img"))
-    .map((img) => img.getBoundingClientRect())
-    .find((rect) => rect.width > 0);
-  if (!picture) {
-    return { left: true, right: true };
-  }
-  return {
-    left: picture.left >= bounds.left - 1,
-    right: picture.right <= bounds.right + 1,
-  };
+function EdgeButton(props: {
+  side: "left" | "right";
+  "aria-label": string;
+  hinting: boolean;
+  onClick: () => void;
+}) {
+  const { side, hinting } = props;
+  const Icon = side === "left" ? ChevronLeftIcon : ChevronRightIcon;
+  return (
+    <button
+      type="button"
+      aria-label={props["aria-label"]}
+      onClick={props.onClick}
+      // Tappable from the screen's edge, wider on the left where the pane
+      // keeps a gutter for the strip locating the changes.
+      className={clsx(
+        "group/edge absolute inset-y-0 z-[5] flex py-2 select-none [-webkit-touch-callout:none]",
+        side === "left" ? "left-0 w-14 pl-4" : "right-0 w-12 pr-2",
+      )}
+    >
+      {/* A flat panel in the app's own colour, so it reads as a control on
+          any screenshot, dark or light. It is drawn on the picture's frame,
+          with its corners, and its shadow falls on the picture: a filet
+          alone is lost on a white screenshot. */}
+      <span
+        aria-hidden
+        className={clsx(
+          "bg-app/85 text-default flex flex-1 items-center justify-center transition-opacity duration-500 group-active/edge:opacity-100 group-active/edge:duration-0 [&_svg]:size-6",
+          side === "left"
+            ? "border-r-thin rounded-l-md shadow-[6px_0_12px_-4px_rgb(0_0_0/0.18)]"
+            : "border-l-thin rounded-r-md shadow-[-6px_0_12px_-4px_rgb(0_0_0/0.18)]",
+          hinting ? "opacity-100" : "opacity-0",
+        )}
+      >
+        <Icon />
+      </span>
+    </button>
+  );
 }
 
 /** Gives the whole screenshot back, so it shows only once the view moved. */

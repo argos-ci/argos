@@ -98,25 +98,10 @@ loggedTest(
       await accept.click();
       await expect(name).not.toHaveText("penelope-argos.jpg");
 
-      // Swiping the picture moves through the snapshots, as in a gallery.
-      const swiped = await name.textContent();
-      const stage = phonePage.getByRole("button", { name: /^Side: / });
-      const box = await stage.boundingBox();
-      if (!box) {
-        throw new Error("The side label should be on screen");
-      }
-      const y = box.y - 120;
-      const cdp = await context.newCDPSession(phonePage);
-      const touch = (type: string, x?: number) =>
-        cdp.send("Input.dispatchTouchEvent", {
-          type: type as "touchStart",
-          touchPoints: x === undefined ? [] : [{ x, y }],
-        });
-      await touch("touchStart", 300);
-      await touch("touchMove", 200);
-      await touch("touchMove", 100);
-      await touch("touchEnd");
-      await expect(name).not.toHaveText(swiped ?? "");
+      // Each side of the picture is a button to the neighbouring snapshot.
+      const before = await name.textContent();
+      await phonePage.getByRole("button", { name: "Next snapshot" }).click();
+      await expect(name).not.toHaveText(before ?? "");
 
       // The review is submitted from the list, where it is seen as a whole.
       await openList.click();
