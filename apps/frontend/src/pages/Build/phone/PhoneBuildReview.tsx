@@ -245,8 +245,8 @@ const SWIPE_EDGE_GUARD = 24;
 /**
  * The picture, with the two controls that set how it is looked at floating
  * over its bottom corners. Swiping it sideways moves to the next or previous
- * snapshot, as in a photo gallery, unless it is zoomed in: the drag then
- * belongs to the picture.
+ * snapshot, as in a photo gallery. Zoomed in, the drag belongs to the picture
+ * until its edge is in view: from there, swiping further leaves it.
  */
 function SnapshotStage(props: { build: Build; diff: Diff }) {
   const { build, diff } = props;
@@ -256,21 +256,38 @@ function SnapshotStage(props: { build: Build; diff: Diff }) {
   const hasNextDiff = useHasNextDiff();
   const goToPreviousDiff = useGoToPreviousDiff();
   const hasPreviousDiff = useHasPreviousDiff();
-  const swipeRef = useRef<{ x: number; y: number } | null>(null);
+  const swipeRef = useRef<{
+    x: number;
+    y: number;
+    canGoNext: boolean;
+    canGoPrevious: boolean;
+  } | null>(null);
   return (
     <div
       className="bg-ui relative flex min-h-0 min-w-0 flex-1 flex-col"
       // In the capture phase: d3-zoom stops these events on the pane.
       onTouchStartCapture={(event) => {
         const touch = event.touches[0];
-        swipeRef.current =
-          touch &&
-          event.touches.length === 1 &&
-          mode !== "comment" &&
-          touch.clientX > SWIPE_EDGE_GUARD &&
-          getInitialTransform().scale <= 1
-            ? { x: touch.clientX, y: touch.clientY }
-            : null;
+        if (
+          !touch ||
+          event.touches.length !== 1 ||
+          mode === "comment" ||
+          touch.clientX <= SWIPE_EDGE_GUARD
+        ) {
+          swipeRef.current = null;
+          return;
+        }
+        // Read when the finger lands: the drag itself moves the picture.
+        const edges =
+          getInitialTransform().scale > 1
+            ? getPictureEdgesInView(event.currentTarget)
+            : { left: true, right: true };
+        swipeRef.current = {
+          x: touch.clientX,
+          y: touch.clientY,
+          canGoNext: edges.right,
+          canGoPrevious: edges.left,
+        };
       }}
       onTouchMoveCapture={(event) => {
         if (event.touches.length > 1) {
@@ -290,6 +307,9 @@ function SnapshotStage(props: { build: Build; diff: Diff }) {
         const dx = touch.clientX - start.x;
         const dy = touch.clientY - start.y;
         if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < 2 * Math.abs(dy)) {
+          return;
+        }
+        if (dx < 0 ? !start.canGoNext : !start.canGoPrevious) {
           return;
         }
         if (dx < 0 && hasNextDiff) {
@@ -312,6 +332,28 @@ function SnapshotStage(props: { build: Build; diff: Diff }) {
       </div>
     </div>
   );
+}
+
+/**
+ * Whether the left and right edges of the picture on screen are inside the
+ * stage, within a pixel: nothing more of it to pan to on that side.
+ */
+function getPictureEdgesInView(stage: HTMLElement): {
+  left: boolean;
+  right: boolean;
+} {
+  const bounds = stage.getBoundingClientRect();
+  // The side that is not on screen is in the page too, hidden and sizeless.
+  const picture = Array.from(stage.querySelectorAll("img"))
+    .map((img) => img.getBoundingClientRect())
+    .find((rect) => rect.width > 0);
+  if (!picture) {
+    return { left: true, right: true };
+  }
+  return {
+    left: picture.left >= bounds.left - 1,
+    right: picture.right <= bounds.right + 1,
+  };
 }
 
 /** Gives the whole screenshot back, so it shows only once the view moved. */
