@@ -35,7 +35,7 @@ export function AnnotationsRow(props: {
       {annotations.map((annotation, index) => {
         const descriptor = getAnnotationDescriptor(annotation.type);
         return (
-          <MetadataRow key={index}>
+          <MetadataRow key={index} label="Annotation">
             <Chip color={descriptor.color} icon={descriptor.icon}>
               {annotation.description ? (
                 <span className="flex gap-1">

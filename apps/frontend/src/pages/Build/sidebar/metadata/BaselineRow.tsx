@@ -20,7 +20,7 @@ export function BaselineRow(props: { diff: Diff }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Baseline">
       <Tooltip
         content={
           <TooltipContainer>

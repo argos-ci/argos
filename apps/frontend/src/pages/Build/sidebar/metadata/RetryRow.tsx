@@ -13,7 +13,7 @@ export function RetryRow(props: { test: ScreenshotMetadataTest | null }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Retry">
       <Tooltip
         content={`Attempt number ${retry + 1} out of a total of ${retries + 1}.`}
       >

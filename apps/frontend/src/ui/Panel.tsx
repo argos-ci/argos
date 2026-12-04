@@ -26,6 +26,7 @@ export function Panel(props: {
   const { children, className, elevation = 1, spacing = true } = props;
   return (
     <div
+      data-panel=""
       className={clsx(
         getSurfaceClassName({ elevation }),
         spacing && "py-3",

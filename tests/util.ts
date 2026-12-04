@@ -236,6 +236,18 @@ function checkIsPhoneLayout(page: Page) {
   );
 }
 
+/**
+ * Whether the page's phone layout is another tree than its desktop one, the
+ * build page's case. Resizing such a page to capture it remounts it, which
+ * closes its menus and drops the focus the rest of a test goes on from: its
+ * phone layout is captured by a spec of its own, on an emulated phone.
+ */
+function checkHasSeparatePhoneTree(page: Page) {
+  return page.evaluate(() =>
+    Boolean(document.querySelector('[data-phone-layout="separate"]')),
+  );
+}
+
 export async function screenshot(
   page: Page,
   name: string,
@@ -278,7 +290,8 @@ export async function screenshot(
     test.info().project.name === "chromium" &&
     !options.element &&
     !options.viewports &&
-    (await checkIsPhoneLayout(page))
+    (await checkIsPhoneLayout(page)) &&
+    !(await checkHasSeparatePhoneTree(page))
   ) {
     // A phone hides some of what the desktop shows, the test crumb among
     // them: a text to replace may not be there.

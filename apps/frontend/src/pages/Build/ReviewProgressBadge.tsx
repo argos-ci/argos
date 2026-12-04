@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   EllipsisIcon,
   ThumbsDownIcon,
@@ -19,11 +20,13 @@ import { EvaluationStatus } from "./EvaluationStatus";
 export function useBuildReviewProgression() {
   const diffState = useBuildDiffState();
   const getDiffEvaluationStatus = useGetDiffEvaluationStatus();
-  if (diffState.ready && getDiffEvaluationStatus) {
-    const toReview = diffState.allDiffs.filter((diff) =>
-      checkDiffCanBeReviewed(diff.status, {
-        isSubsetBuild: diffState.isSubsetBuild,
-      }),
+  const { ready, allDiffs, isSubsetBuild } = diffState;
+  return useMemo(() => {
+    if (!ready || !getDiffEvaluationStatus) {
+      return null;
+    }
+    const toReview = allDiffs.filter((diff) =>
+      checkDiffCanBeReviewed(diff.status, { isSubsetBuild }),
     );
     const reviewed = toReview.filter(
       (diff) => getDiffEvaluationStatus(diff.id) !== EvaluationStatus.Pending,
@@ -35,8 +38,7 @@ export function useBuildReviewProgression() {
       (diff) => getDiffEvaluationStatus(diff.id) === EvaluationStatus.Rejected,
     );
     return { toReview, reviewed, accepted, rejected };
-  }
-  return null;
+  }, [ready, allDiffs, isSubsetBuild, getDiffEvaluationStatus]);
 }
 
 export type BuildReviewProgression = NonNullable<

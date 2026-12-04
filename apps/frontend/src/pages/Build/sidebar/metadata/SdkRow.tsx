@@ -17,7 +17,7 @@ export function SdkRow(props: { sdk: ScreenshotMetadataSdk | null }) {
   if (sdk.latestVersion) {
     const changelogUrl = `https://github.com/argos-ci/argos-javascript/releases/tag/${sdk.name}@${sdk.latestVersion}`;
     return (
-      <MetadataRow>
+      <MetadataRow label="SDK">
         <Tooltip
           disableHoverableContent={false}
           content={
@@ -51,7 +51,7 @@ export function SdkRow(props: { sdk: ScreenshotMetadataSdk | null }) {
     );
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="SDK">
       <Chip icon={<BrandShieldIcon />}>
         {sdk.name}
         <span className="text-low ml-1">v{sdk.version}</span>

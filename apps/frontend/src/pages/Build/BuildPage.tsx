@@ -8,6 +8,7 @@ import { ProjectPermissionsContext } from "@/containers/Project/PermissionsConte
 import { graphql } from "@/gql";
 import { BuildStatus } from "@/gql/graphql";
 import { Loader } from "@/ui/Loader";
+import { useIsPhone } from "@/ui/useIsPhone";
 
 import { BuildDiffProvider } from "./BuildDiffState";
 import { BuildImagePrefetcher } from "./BuildImagePrefetcher";
@@ -17,8 +18,8 @@ import type { BuildParams } from "./BuildParams";
 import { BuildReviewDialogProvider } from "./BuildReviewDialog";
 import { BuildReviewStateProvider } from "./BuildReviewState";
 import { BuildReviewUndoHotkeys } from "./BuildReviewUndoHotkeys";
-import { BuildWorkspace } from "./BuildWorkspace";
-import { BuildHeader } from "./header/BuildHeader";
+import { BuildWorkspace, getBuildView } from "./BuildWorkspace";
+import { BuildHeader, PhoneBuildHeader } from "./header/BuildHeader";
 import { NewerBuildBanner } from "./NewerBuildBanner";
 import { OvercapacityBanner } from "./OvercapacityBanner";
 import { RejectCommentDialogProvider } from "./RejectCommentDialog";
@@ -57,6 +58,7 @@ const ProjectQuery = graphql(`
 `);
 
 export const BuildPage = ({ params }: { params: BuildParams }) => {
+  const isPhone = useIsPhone();
   const { data, refetch, error } = useQuery(ProjectQuery, {
     variables: {
       accountSlug: params.accountSlug,
@@ -112,7 +114,15 @@ export const BuildPage = ({ params }: { params: BuildParams }) => {
                 <RejectCommentDialogProvider build={build}>
                   <BuildReviewUndoHotkeys />
                   <BuildImagePrefetcher />
-                  <div className="flex h-screen min-h-0 flex-col">
+                  {/* `h-dvh`, not `h-screen`: behind a phone browser's bars
+                      100vh is taller than what is visible, and the overflow
+                      would make the page scroll on top of its own panes. */}
+                  <div
+                    className="flex h-dvh min-h-0 flex-col"
+                    // Read by the e2e screenshot helper: a phone gets another
+                    // tree here, not this one restyled.
+                    data-phone-layout="separate"
+                  >
                     {data?.project?.account && (
                       <>
                         <PaymentBanner account={data.project.account} />
@@ -124,13 +134,31 @@ export const BuildPage = ({ params }: { params: BuildParams }) => {
                     )}
                     {project && <GithubIpAllowListBanner project={project} />}
                     <NewerBuildBanner params={params} />
-                    <BuildHeader
-                      buildNumber={params.buildNumber}
-                      accountSlug={params.accountSlug}
-                      projectName={params.projectName}
-                      build={build}
-                      project={data?.project ?? null}
-                    />
+                    {isPhone ? (
+                      // The review screen names the snapshot in a bar of its
+                      // own, and has no height to spare for the build's. A
+                      // build with no snapshot to show (failed, expired, in
+                      // progress) keeps the header: it is the only way out.
+                      params.diffId &&
+                      !(
+                        build && getBuildView(build, params) === "status"
+                      ) ? null : (
+                        <PhoneBuildHeader
+                          buildNumber={params.buildNumber}
+                          accountSlug={params.accountSlug}
+                          projectName={params.projectName}
+                          build={build}
+                        />
+                      )
+                    ) : (
+                      <BuildHeader
+                        buildNumber={params.buildNumber}
+                        accountSlug={params.accountSlug}
+                        projectName={params.projectName}
+                        build={build}
+                        project={data?.project ?? null}
+                      />
+                    )}
                     {project && build ? (
                       <BuildWorkspace
                         params={params}

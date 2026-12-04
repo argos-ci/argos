@@ -30,7 +30,7 @@ export function UrlRow(props: {
     : null;
   const href = formattedPreviewUrl ?? formattedUrl;
   return (
-    <MetadataRow>
+    <MetadataRow label="URL">
       <Tooltip
         content={
           formattedPreviewUrl ? (

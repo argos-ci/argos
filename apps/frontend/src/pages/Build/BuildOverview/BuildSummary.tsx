@@ -1,14 +1,18 @@
 import React, { useMemo } from "react";
 
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { DocumentType, graphql } from "@/gql";
 import { BuildType } from "@/gql/graphql";
 import { Button } from "@/ui/Button";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
+import { Progress } from "@/ui/Progress";
 import { ShortcutHint } from "@/ui/ShortcutHint";
 
 import { useBuildDiffState, useGoToNextDiff } from "../BuildDiffState";
 import { useCanReviewBuild } from "../BuildReviewability";
 import { getBrowserVersionChanges } from "../metadata/browser/browserVersionChange";
+import { PhoneButton } from "../phone/PhoneUI";
+import { useBuildReviewProgression } from "../ReviewProgressBadge";
 import { BrowserVersionNotice } from "./BrowserVersionNotice";
 import { BuildSummaryDescription } from "./BuildSummaryDescription";
 import { ChangeSummary } from "./ChangeSummary";
@@ -33,8 +37,7 @@ const _BuildFragment = graphql(`
 
 type Build = DocumentType<typeof _BuildFragment>;
 
-function BrowseSnapshotSection(props: { build: Build }) {
-  const { build } = props;
+function useBrowseAction(build: Build) {
   const { stats } = useBuildDiffState();
   const hasFailures = Boolean(stats?.failure);
   const canReview = useCanReviewBuild(build);
@@ -51,6 +54,55 @@ function BrowseSnapshotSection(props: { build: Build }) {
     }
     return hasFailures ? "Browse test failures" : "Browse snapshots";
   })();
+  return { label, canStartReview, browse };
+}
+
+/**
+ * The overview's way into the snapshots on a phone, pinned under the page:
+ * the one action of the screen stays under the thumb however long the page is.
+ */
+export function PhoneBrowseFooter(props: { build: Build }) {
+  const { stats } = useBuildDiffState();
+  const { label, canStartReview, browse } = useBrowseAction(props.build);
+  const progression = useBuildReviewProgression();
+  if (!stats?.total) {
+    return null;
+  }
+  const showProgress =
+    canStartReview && progression && progression.toReview.length > 0;
+  return (
+    // White and lifted off the tinted page: on the page's own color the bar
+    // read as one more card, and its button was scrolled past.
+    <div className="dark:bg-subtle border-t-thin relative z-10 flex shrink-0 flex-col gap-2.5 bg-white px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-6px_16px_-6px_rgb(0_0_0/0.12)]">
+      {showProgress ? (
+        <>
+          <div className="text-low flex items-center justify-between gap-2 text-xs tabular-nums">
+            <div>
+              {progression.reviewed.length} / {progression.toReview.length}{" "}
+              reviewed
+            </div>
+            <div>
+              {stats.total} {stats.total === 1 ? "snapshot" : "snapshots"}
+            </div>
+          </div>
+          <Progress
+            scale="sm"
+            value={progression.reviewed.length}
+            min={0}
+            max={progression.toReview.length}
+          />
+        </>
+      ) : null}
+      {/* Filled whatever it opens: it is the one action of the screen. */}
+      <PhoneButton variant="primary" onClick={browse}>
+        {label}
+      </PhoneButton>
+    </div>
+  );
+}
+
+function BrowseSnapshotSection(props: { build: Build }) {
+  const { label, canStartReview, browse } = useBrowseAction(props.build);
 
   return (
     <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
@@ -91,6 +143,7 @@ export function BuildSummary(props: { build: Build }) {
   const showReviewInsights = canReview && !hasFailures;
   const isOrphan = build.type === BuildType.Orphan;
   const hasSnapshots = (stats?.total ?? 0) > 0;
+  const isPhone = useIsPhoneLayout();
 
   return (
     <section className="flex flex-col gap-6 pt-4">
@@ -105,7 +158,7 @@ export function BuildSummary(props: { build: Build }) {
         </>
       )}
       {isOrphan && <OrphanNextSteps build={build} />}
-      {hasSnapshots && <BrowseSnapshotSection build={build} />}
+      {hasSnapshots && !isPhone && <BrowseSnapshotSection build={build} />}
     </section>
   );
 }

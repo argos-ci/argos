@@ -25,6 +25,7 @@ import { useObjectRef } from "@/ui/useObjectRef";
 import { useResizeObserver } from "@/ui/useResizeObserver";
 
 import { useBuildHotkey } from "./BuildHotkeys";
+import { useIsPhoneLayout } from "./PhoneLayout";
 import { useScaleContext } from "./ScaleContext";
 
 /** The content-box size of a {@link ZoomPane}, used to position overlays. */
@@ -289,6 +290,13 @@ export function ZoomerSyncProvider(props: {
     (rect, options) => {
       const maxScale = options?.maxScale;
       refInstances.current.forEach((i) => {
+        // A pane that is mounted but not shown (the side a phone is not
+        // looking at) has no size to fit the area into: its scale would come
+        // out as zero and be synced to the pane on screen. It follows instead.
+        const node = i.selection.node();
+        if (!node || node.clientWidth === 0 || node.clientHeight === 0) {
+          return;
+        }
         const t = i.selection.transition(transition().duration(400));
 
         i.zoom.interpolate(interpolate).transform(t, function () {
@@ -444,6 +452,7 @@ export function ZoomPane(props: {
     ref,
   } = props;
   const paneRef = useObjectRef(ref);
+  const isPhone = useIsPhoneLayout();
   const { register, getInitialTransform } = useZoomerSyncContext();
   const [imgScale] = useScaleContext();
   const [transform, setTransform] = useState<Transform>(identityTransform);
@@ -519,7 +528,9 @@ export function ZoomPane(props: {
           {overlay(paneSize)}
         </div>
       )}
-      {controls && (
+      {/* None on a phone: fitting the view is in the dock, pinching zooms,
+          and copying or downloading an image is desk work. */}
+      {controls && !isPhone && (
         <div className="opacity-0 transition group-focus-within/pane:opacity-100 group-hover/pane:opacity-100 group-has-[button[aria-expanded=true]]/pane:opacity-100">
           <div
             className={clsx(

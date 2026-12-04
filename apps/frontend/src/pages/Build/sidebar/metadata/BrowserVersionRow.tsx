@@ -18,7 +18,7 @@ export function BrowserVersionRow(props: {
   }
   const label = getBrowserLabel(change.name);
   return (
-    <MetadataRow>
+    <MetadataRow label="Browser version">
       <Tooltip
         open={tooltipOpen}
         content={

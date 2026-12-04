@@ -57,6 +57,12 @@ export interface StandaloneEditorProps {
    * composing rather than editing.
    */
   footerStart?: React.ReactNode;
+  /**
+   * Put the submit control on a row of its own under `footerStart`, each of
+   * its buttons taking an equal share: for a narrow host whose submit is
+   * buttons in words.
+   */
+  stackedFooter?: boolean;
   contentClassName?: string;
   /**
    * Render a custom submit control in place of the default send button (only in
@@ -100,6 +106,7 @@ export function StandaloneEditor(props: StandaloneEditorProps) {
     "aria-label": ariaLabel,
     variant = "boxed",
     footerStart,
+    stackedFooter = false,
     contentClassName,
     renderSubmit,
     mentionedUsers,
@@ -154,7 +161,7 @@ export function StandaloneEditor(props: StandaloneEditorProps) {
       disabled={disabled || isPending}
       autoFocus={autoFocus}
       aria-label={ariaLabel}
-      className={className}
+      className={clsx(className, stackedFooter && "group/editor")}
       variant={variant}
       contentClassName={clsx(
         variant === "boxed" ? "min-h-9" : undefined,
@@ -192,14 +199,32 @@ export function StandaloneEditor(props: StandaloneEditorProps) {
             </HotkeyTooltip>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 p-1.5">
+          <div
+            className={
+              stackedFooter
+                ? clsx(
+                    "flex-col gap-2 p-2",
+                    // Until there is something to send, the footer waits
+                    // for the field to be entered: a row of buttons under
+                    // an empty field is all a narrow screen would show.
+                    isEmpty ? "hidden group-focus-within/editor:flex" : "flex",
+                  )
+                : "flex items-center gap-1.5 p-1.5"
+            }
+          >
             {footerStart ? (
               <div className="flex min-w-0 flex-1 items-center">
                 {footerStart}
               </div>
             ) : null}
             {renderSubmit ? (
-              <div className="ml-auto flex items-center">
+              <div
+                className={
+                  stackedFooter
+                    ? "flex items-center gap-2 *:flex-1"
+                    : "ml-auto flex items-center"
+                }
+              >
                 {renderSubmit({
                   submit,
                   isEmpty,

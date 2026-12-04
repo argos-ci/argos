@@ -70,6 +70,8 @@ interface InteractiveStatCountProps {
   color: DiffGroupColor;
   onActive: () => void;
   hotkeyName: HotkeyName;
+  /** Set for a touch screen: the count becomes a chip that says its name. */
+  touchLabel: string | null;
 }
 
 function InteractiveStatCount({
@@ -78,9 +80,24 @@ function InteractiveStatCount({
   color,
   onActive,
   hotkeyName,
+  touchLabel,
 }: InteractiveStatCountProps) {
   const colorClassName = getStatCountColorClassName(color, true);
   const hotkey = useBuildHotkey(hotkeyName, onActive);
+  if (touchLabel) {
+    return (
+      <button
+        type="button"
+        className="border-thin text-default active:bg-hover disabled:opacity-disabled focus-ring dark:bg-subtle flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3 text-sm font-medium"
+        onClick={onActive}
+        disabled={count === 0}
+      >
+        <Icon className={clsx(colorClassName, "size-4")} />
+        {touchLabel}
+        <span className="text-low font-normal tabular-nums">{count}</span>
+      </button>
+    );
+  }
   return (
     <HotkeyTooltip keys={hotkey.displayKeys} description={hotkey.description}>
       <button
@@ -152,6 +169,11 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
    * @default true
    */
   tooltip?: boolean;
+  /**
+   * Draw the counts as labelled chips at touch height. Only applies with
+   * `onClickGroup`.
+   */
+  touch?: boolean;
 }) {
   const {
     stats,
@@ -159,6 +181,7 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
     className,
     isSubsetBuild,
     tooltip = true,
+    touch = false,
   } = props;
   const groups = DIFF_STATS_GROUPS.map((group) => {
     const count = stats[group];
@@ -181,6 +204,7 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
             color={def.color}
             onActive={() => onClickGroup(group)}
             hotkeyName={getStatHotkeyName(group)}
+            touchLabel={touch ? def.label : null}
           />
         ) : (
           <StatCount
@@ -190,9 +214,11 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
             tooltip={tooltip ? def.label : null}
           />
         )}
-        <span className="text-xs text-(--gray-7) select-none last:hidden">
-          •
-        </span>
+        {touch ? null : (
+          <span className="text-xs text-(--gray-7) select-none last:hidden">
+            •
+          </span>
+        )}
       </Fragment>
     );
   }).filter((x) => x !== null);
@@ -200,6 +226,14 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
     return null;
   }
   return (
-    <div className={clsx("flex items-center gap-1.5", className)}>{groups}</div>
+    <div
+      className={clsx(
+        "flex items-center",
+        touch ? "gap-2" : "gap-1.5",
+        className,
+      )}
+    >
+      {groups}
+    </div>
   );
 });

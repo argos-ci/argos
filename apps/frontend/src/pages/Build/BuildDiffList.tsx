@@ -22,6 +22,8 @@ import {
   HomeIcon,
   ImagesIcon,
   SquareStackIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
 } from "lucide-react";
 import memoize from "memoize";
 
@@ -41,6 +43,7 @@ import {
 } from "@/containers/Build/BuildDiffListPrimitives";
 import { NoScreenshotsBuildEmptyState } from "@/containers/Build/BuildEmptyStates";
 import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { Badge } from "@/ui/Badge";
 import { Button, ButtonIcon, LinkButton } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
@@ -58,6 +61,7 @@ import { useLiveRef } from "@/ui/useLiveRef";
 import { lowTextColorClassNames } from "@/util/colors";
 
 import {
+  checkDiffCanBeReviewed,
   Diff,
   DiffResult,
   getFirstListedStatus,
@@ -72,11 +76,14 @@ import {
 } from "./BuildReviewState";
 import { BuildStatsIndicator } from "./BuildStatsIndicator";
 import { EvaluationStatus } from "./EvaluationStatus";
+import { getBrowserLabel } from "./metadata/browser/browserLabels";
 import { FilterStateContext } from "./metadata/filters/FilterState";
+import { resolveDiffMetadata } from "./metadata/utils";
+import { ScreenshotDiffThumbnail } from "./sidebar/ScreenshotDiffThumbnail";
 import {
   useSnapshotDisplay,
-  type SnapshotDisplay,
   type SnapshotGrouping,
+  type SnapshotRowFormat,
 } from "./SnapshotListPreferences";
 
 const DIFF_IMAGE_CONFIG = {
@@ -87,6 +94,8 @@ const DIFF_IMAGE_CONFIG = {
 };
 
 const NAME_ROW_HEIGHT = 28;
+const PHONE_ROW_HEIGHT = 72;
+const PHONE_HEADER_HEIGHT = 40;
 
 interface ListHeaderRow {
   key: string;
@@ -281,15 +290,84 @@ function getRows(
   return rows;
 }
 
+/** The variant a row stands for: what tells two rows of one name apart. */
+function PhoneRowVariant(props: { diff: Diff }) {
+  const metadata = resolveDiffMetadata(props.diff);
+  const width = metadata?.viewport?.width;
+  const browser = metadata?.browser?.name;
+  const label = [
+    width ? `${width}px` : null,
+    browser ? getBrowserLabel(browser) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return label ? (
+    <div className="text-low truncate text-xs">{label}</div>
+  ) : null;
+}
+
+function getGroupReview(
+  diffs: readonly (Diff | null)[],
+  getDiffStatus: (diffId: string | null) => EvaluationStatus | null,
+  context: { isSubsetBuild: boolean },
+): { reviewed: number; total: number } | null {
+  let reviewed = 0;
+  let total = 0;
+  for (const diff of diffs) {
+    if (!diff || !checkDiffCanBeReviewed(diff.status, context)) {
+      continue;
+    }
+    const status = getDiffStatus(diff.id);
+    if (status === null) {
+      return null;
+    }
+    total += 1;
+    if (status !== EvaluationStatus.Pending) {
+      reviewed += 1;
+    }
+  }
+  return { reviewed, total };
+}
+
 function ListHeader(props: {
   style: React.HTMLProps<HTMLButtonElement>["style"];
   onClick: ComponentPropsWithRef<"button">["onClick"];
   item: ListHeaderRow;
   activeIndex: number;
   testStatuses: ReadonlyMap<string, DiffGroupName>;
+  /** Set on a phone: how far the review of the group went. */
+  review: { reviewed: number; total: number } | null;
 }) {
-  const { style, onClick, item, activeIndex, testStatuses } = props;
+  const { style, onClick, item, activeIndex, testStatuses, review } = props;
   const borderB = item.borderBottom ? "border-b-thin" : "";
+  const isPhone = useIsPhoneLayout();
+  if (isPhone) {
+    return (
+      <button
+        type="button"
+        aria-expanded={item.expanded}
+        className={clsx(
+          borderB,
+          "bg-subtle active:bg-ui border-t-thin z-10 flex w-full items-center gap-2 pr-4 pl-3.5 text-left select-none focus:outline-hidden",
+        )}
+        style={style}
+        onClick={onClick}
+      >
+        <ChevronDownIcon
+          className={clsx(
+            "text-low size-4 shrink-0 transition",
+            !item.expanded && "-rotate-90",
+          )}
+        />
+        <ListHeaderLabel group={item.group} testStatuses={testStatuses} />
+        <div className="text-low shrink-0 text-xs tabular-nums">
+          {review && review.total > 0
+            ? `${review.reviewed} / ${review.total} reviewed`
+            : item.count}
+        </div>
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -461,7 +539,7 @@ function getRowStatus(input: {
   diff: Diff;
   status: EvaluationStatus | null;
   grouping: SnapshotGrouping;
-  display: SnapshotDisplay;
+  display: SnapshotRowFormat;
   isSubsetBuild: boolean;
 }): DiffGroupName | null {
   const { diff, status, grouping, display, isSubsetBuild } = input;
@@ -471,7 +549,7 @@ function getRowStatus(input: {
   const reviewed =
     status === EvaluationStatus.Accepted ||
     status === EvaluationStatus.Rejected;
-  return reviewed || display === "names"
+  return reviewed || display !== "screenshots"
     ? getDiffListStatus(diff, null, { isSubsetBuild })
     : null;
 }
@@ -501,7 +579,7 @@ const ListItem = memo(function ListItem(props: {
    * already says it.
    */
   listStatus: DiffGroupName | null;
-  display: SnapshotDisplay;
+  display: SnapshotRowFormat;
   active: boolean;
   setActiveDiff: (diff: Diff) => void;
   observer: IntersectionObserver | null;
@@ -552,6 +630,59 @@ const ListItem = memo(function ListItem(props: {
     onClick: () => setActiveDiff(item.diff),
     "aria-current": active ? ("true" as const) : undefined,
   };
+
+  if (display === "rows") {
+    return (
+      <div className="w-full px-2" style={rowStyle}>
+        <div
+          className={clsx(
+            "flex size-full items-center gap-2 rounded-xl pr-2.5",
+            isSubItem ? "pl-6" : "pl-2",
+            active ? "bg-primary-app" : null,
+          )}
+        >
+          <ListItemButton
+            {...buttonProps}
+            className="text-default flex h-full min-w-0 flex-1 items-center gap-3 text-left text-sm"
+          >
+            <ScreenshotDiffThumbnail
+              screenshotDiff={item.diff}
+              className="border-thin h-14.5 w-11 shrink-0 rounded-md"
+              fit="cover"
+              transformations={["w-88", "h-116", "fo-top"]}
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {/* Two lines, broken anywhere: the end of a snapshot's name is
+                  what tells it from its neighbours. */}
+              <div
+                className={clsx(
+                  "line-clamp-2 leading-tight break-all",
+                  active ? "font-semibold" : "font-medium",
+                )}
+              >
+                <DiffName diff={item.diff} result={item.result} />
+              </div>
+              <PhoneRowVariant diff={item.diff} />
+            </div>
+          </ListItemButton>
+          {subItemToggle}
+          {status === EvaluationStatus.Accepted ? (
+            <ThumbsUpIcon
+              aria-label="Accepted"
+              className="text-success-low size-5 shrink-0"
+            />
+          ) : status === EvaluationStatus.Rejected ? (
+            <ThumbsDownIcon
+              aria-label="Rejected"
+              className="text-danger-low size-5 shrink-0"
+            />
+          ) : listStatus ? (
+            <DiffStatusIcon group={listStatus} />
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   if (display === "names") {
     return (
@@ -697,19 +828,21 @@ function useInViewportIndices(
  */
 function getRowStyle(
   row: ListItemRow | ListGroupItemRow,
-  display: SnapshotDisplay,
+  display: SnapshotRowFormat,
 ) {
   const { innerHeight, edgeGap, gap } =
     display === "names"
       ? { innerHeight: NAME_ROW_HEIGHT, edgeGap: 4, gap: 0 }
-      : {
-          innerHeight: Math.max(
-            getDiffDimensions(row.diff, DIFF_IMAGE_CONFIG).height,
-            DIFF_IMAGE_CONFIG.minHeight,
-          ),
-          edgeGap: 12,
-          gap: 12,
-        };
+      : display === "rows"
+        ? { innerHeight: PHONE_ROW_HEIGHT, edgeGap: 4, gap: 0 }
+        : {
+            innerHeight: Math.max(
+              getDiffDimensions(row.diff, DIFF_IMAGE_CONFIG).height,
+              DIFF_IMAGE_CONFIG.minHeight,
+            ),
+            edgeGap: 12,
+            gap: 12,
+          };
   const paddingTop = row.first ? edgeGap : gap / 2;
   const paddingBottom = row.last ? edgeGap : gap / 2;
   return {
@@ -719,7 +852,19 @@ function getRowStyle(
   };
 }
 
-const InternalBuildDiffList = memo(() => {
+/** Room kept above a row scrolled to, for the header pinned over the list. */
+const SCROLL_PADDING_START = 30;
+
+type BuildDiffListProps = {
+  /**
+   * Called when a snapshot is picked in the list, the one already shown
+   * included: a host that closes on a pick cannot tell that from the URL.
+   */
+  onPick?: () => void;
+};
+
+const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
+  const { onPick } = props;
   const {
     groups,
     toggleGroup,
@@ -736,8 +881,14 @@ const InternalBuildDiffList = memo(() => {
     grouping,
     diffs,
   } = useBuildDiffState();
+  const pickDiff = useEventCallback((diff: Diff) => {
+    setActiveDiff(diff);
+    onPick?.();
+  });
   const { searchMode } = useSearchModeState();
-  const [display] = useSnapshotDisplay();
+  const [storedDisplay] = useSnapshotDisplay();
+  const isPhone = useIsPhoneLayout();
+  const display: SnapshotRowFormat = isPhone ? "rows" : storedDisplay;
   const filterState = use(FilterStateContext);
   const rows = useMemo(
     () => getRows(groups, expanded, results, searchMode),
@@ -772,6 +923,22 @@ const InternalBuildDiffList = memo(() => {
     },
     [diffs, getListStatus, setActiveDiff],
   );
+
+  // Per group rather than in the header, which renders on every scroll.
+  const groupReviews = useMemo(() => {
+    const reviews = new Map<string, { reviewed: number; total: number }>();
+    if (display === "rows") {
+      for (const group of groups) {
+        const review = getGroupReview(group.diffs, getDiffStatus, {
+          isSubsetBuild,
+        });
+        if (review) {
+          reviews.set(group.name, review);
+        }
+      }
+    }
+    return reviews;
+  }, [groups, getDiffStatus, isSubsetBuild, display]);
 
   // Per test rather than in the header, which renders on every scroll.
   const testStatuses = useMemo(() => {
@@ -809,7 +976,7 @@ const InternalBuildDiffList = memo(() => {
       }
       switch (row.type) {
         case "header": {
-          const headerHeight = 33.5;
+          const headerHeight = display === "rows" ? PHONE_HEADER_HEIGHT : 33.5;
           return headerHeight - (row.borderBottom ? 0 : 0.5);
         }
         case "item":
@@ -826,7 +993,7 @@ const InternalBuildDiffList = memo(() => {
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     estimateSize,
-    scrollPaddingStart: 30,
+    scrollPaddingStart: SCROLL_PADDING_START,
     getScrollElement: () => containerRef.current,
     overscan: 10,
     getItemKey: (index) => {
@@ -887,6 +1054,42 @@ const InternalBuildDiffList = memo(() => {
     });
   }, [scrollRequest, getDiffIndex, getIndicesInViewport, rowVirtualizerRef]);
 
+  // On a phone a count is a way around the list, not into a snapshot: the
+  // list covers the screen, and leaving it for a snapshot nobody picked loses
+  // the place. It scrolls to where that status starts instead.
+  const scrollToGroup = useCallback(
+    (name: DiffGroupName) => {
+      const headerIndex = rows.findIndex(
+        (row) =>
+          row.type === "header" &&
+          row.group.type === "status" &&
+          row.group.name === name,
+      );
+      const firstDiff = diffs.find((diff) => getListStatus(diff) === name);
+      const index =
+        headerIndex !== -1
+          ? headerIndex
+          : firstDiff
+            ? getDiffIndex(firstDiff)
+            : -1;
+      if (index === -1) {
+        return;
+      }
+      const virtualizer = rowVirtualizerRef.current;
+      const offset = virtualizer.getOffsetForIndex(index, "start")?.[0];
+      if (headerIndex !== -1 && offset !== undefined) {
+        // A header goes flush with the top, where it takes over as the pinned
+        // one: under the padding, the previous group's header stays above it.
+        virtualizer.scrollToOffset(offset + SCROLL_PADDING_START, {
+          behavior: "smooth",
+        });
+        return;
+      }
+      virtualizer.scrollToIndex(index, { align: "start", behavior: "smooth" });
+    },
+    [rows, diffs, getListStatus, getDiffIndex, rowVirtualizerRef],
+  );
+
   const handleToggleGroupItem = useCallback(
     (groupId: string | null) => {
       if (groupId) {
@@ -905,12 +1108,19 @@ const InternalBuildDiffList = memo(() => {
         // The hairline sits on the wrapper, not on the scroller: the fade would
         // take the separator's ends with it and leave the rule looking broken.
         <div className="border-b-thin shrink-0">
-          <div className="no-scrollbar scroll-mask-x-from-90% flex items-center gap-2 overflow-x-auto px-2">
-            {hasOverview && <OverviewButton />}
+          <div
+            className={clsx(
+              "no-scrollbar scroll-mask-x-from-90% flex items-center gap-2 overflow-x-auto",
+              isPhone ? "px-4 pb-3" : "px-2",
+            )}
+          >
+            {/* The phone's bar already has the way back to the overview. */}
+            {hasOverview && !isPhone && <OverviewButton />}
             <BuildStatsIndicator
               stats={stats}
-              onClickGroup={openGroup}
+              onClickGroup={isPhone ? scrollToGroup : openGroup}
               isSubsetBuild={isSubsetBuild}
+              touch={isPhone}
             />
           </div>
         </div>
@@ -994,6 +1204,7 @@ const InternalBuildDiffList = memo(() => {
                       key={virtualRow.key}
                       item={item}
                       testStatuses={testStatuses}
+                      review={groupReviews.get(item.name) ?? null}
                       activeIndex={
                         activeDiff ? item.group.diffs.indexOf(activeDiff) : -1
                       }
@@ -1041,7 +1252,7 @@ const InternalBuildDiffList = memo(() => {
                         index={virtualRow.index}
                         item={item}
                         active={activeDiff === item.diff}
-                        setActiveDiff={setActiveDiff}
+                        setActiveDiff={pickDiff}
                         observer={observer}
                         onToggleGroupItem={handleToggleGroupItem}
                         groupStatus={groupStatus}
@@ -1069,12 +1280,12 @@ const InternalBuildDiffList = memo(() => {
   );
 });
 
-export function BuildDiffList() {
+export function BuildDiffList(props: BuildDiffListProps) {
   const { ready } = useBuildDiffState();
   if (!ready) {
     return null;
   }
-  return <InternalBuildDiffList />;
+  return <InternalBuildDiffList {...props} />;
 }
 
 /**

@@ -50,7 +50,7 @@ export function TagsRow(props: { metadata: Metadata | null }) {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Tags">
       <div className="flex flex-wrap gap-1">
         {tags.map((tag) => {
           const meta = TAG_SOURCE_META[tag.source];

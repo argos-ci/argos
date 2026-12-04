@@ -25,7 +25,7 @@ function getResponsiveHandleValue(handle: unknown) {
 
 /**
  * A page renders at the device width on a phone once a route it matches sets
- * `responsiveRouteHandle`. The others (the build page, a test's page, a shared
+ * `responsiveRouteHandle`. The others (a test's page, a shared
  * media) keep the desktop width declared in `index.html`, scaled down: tiny,
  * but whole, where the device width would cut a layout nobody designed for it.
  */

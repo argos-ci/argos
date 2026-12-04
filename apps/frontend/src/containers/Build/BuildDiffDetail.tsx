@@ -63,6 +63,7 @@ import {
   checkDiffCanBeBlended,
   checkIsBlendViewMode,
   getEffectiveViewMode,
+  getPhoneViewMode,
   onionOpacityAtom,
   swipeHandleYAtom,
   swipePositionAtom,
@@ -81,6 +82,7 @@ import {
   overlayOpacityAtom,
   overlayVisibleAtom,
 } from "./OverlayStyle";
+import { useIsPhoneLayout } from "./PhoneLayout";
 import { getImageScale } from "./projection";
 import { ScaleProvider, useScaleContext } from "./ScaleContext";
 import { SnapshotLoader } from "./SnapshotLoader";
@@ -1351,6 +1353,7 @@ const DiffIndicator = memo(function DiffIndicator(props: {
   exclude?: ReadonlyArray<Rect> | undefined;
 }) {
   const { imgSize, url, exclude } = props;
+  const isPhone = useIsPhoneLayout();
   const [imgScale] = useScaleContext();
   const { rects, loading } = useColoredRects({ url, blockSize: 5, exclude });
   const color = useAtomValue(overlayColorAtom);
@@ -1392,7 +1395,10 @@ const DiffIndicator = memo(function DiffIndicator(props: {
         // to wait for it before screenshotting, else the indicator is empty.
         aria-busy={loading}
         className={clsx(
-          "bg-ui absolute inset-y-0 -left-3 m-px w-1.5 overflow-hidden rounded-sm",
+          "absolute inset-y-0 -left-3 m-px w-1.5 overflow-hidden rounded-sm",
+          // The phone's stage is the track's own gray: there the track is
+          // drawn lighter than what it sits on, or only its marks would show.
+          isPhone ? "bg-app ring-1 ring-(--border-color-default)" : "bg-ui",
           loading && "animate-pulse",
         )}
       >
@@ -1480,10 +1486,14 @@ const BuildScreenshots = memo(
   (props: { diff: BuildDiffDetailDocument; build: BuildFragmentDocument }) => {
     const { diff, build } = props;
     const viewMode = useAtomValue(buildViewModeAtom);
-    const effectiveViewMode = getEffectiveViewMode(
+    const isPhone = useIsPhoneLayout();
+    const desktopViewMode = getEffectiveViewMode(
       viewMode,
       checkDiffCanBeBlended(diff),
     );
+    const effectiveViewMode = isPhone
+      ? getPhoneViewMode(desktopViewMode)
+      : desktopViewMode;
     const blendMode = checkIsBlendViewMode(effectiveViewMode)
       ? effectiveViewMode
       : null;
@@ -1528,6 +1538,37 @@ const BuildScreenshots = memo(
 
     const columnClassName =
       "relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 [[hidden]]:hidden";
+
+    if (isPhone) {
+      // One pane, edge to edge: the dock under it names the side on screen, so
+      // the pane headers and their gutters go. All but the left one, where the
+      // strip locating the changes hangs off the pane.
+      return (
+        <div className="flex min-h-0 min-w-0 flex-1 py-2 pr-2 pl-4">
+          <div className={columnClassName} hidden={!showBaseline}>
+            <div className="relative flex min-h-0 flex-1 justify-center">
+              <ScaleProvider>
+                <BaseScreenshot
+                  diff={diff}
+                  fileNamePrefix={getFileNamePrefix(build)}
+                />
+              </ScaleProvider>
+            </div>
+          </div>
+          <div className={columnClassName} hidden={!showChanges}>
+            <div className="relative flex min-h-0 flex-1 justify-center">
+              <ScaleProvider>
+                <CompareScreenshot
+                  diff={diff}
+                  build={build}
+                  blendMode={blendMode}
+                />
+              </ScaleProvider>
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     return (
       // `pt-2`, not `p-4`: the header row tops out level with the right
@@ -1644,7 +1685,9 @@ function BuildSnapshotsDiff(props: {
 }) {
   const { base, head, build, screenshotDiffId } = props;
   const isDiffOverlayVisible = useAtomValue(overlayVisibleAtom);
-  const viewMode = useAtomValue(buildViewModeAtom);
+  const storedViewMode = useAtomValue(buildViewModeAtom);
+  const isPhone = useIsPhoneLayout();
+  const viewMode = isPhone ? getPhoneViewMode(storedViewMode) : storedViewMode;
   // const [headText, baseText] = useTextContent([props.base, props.head]);
   switch (viewMode) {
     case "baseline": {

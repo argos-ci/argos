@@ -18,7 +18,7 @@ export function RepeatRow(props: {
   }
   const isPlaywright = automationLibrary?.name === "@playwright/test";
   return (
-    <MetadataRow>
+    <MetadataRow label="Repeat">
       <Tooltip
         content={
           isPlaywright ? (

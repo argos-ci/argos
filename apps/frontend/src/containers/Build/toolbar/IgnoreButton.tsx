@@ -69,11 +69,22 @@ function BaseIgnoreButton(props: Omit<ButtonProps, "children">) {
 
 const dontShowAgainKey = "ignoreChangeDontShowAgain";
 
+/**
+ * Draws the control itself, for a host that wants something else than the
+ * toolbar's icon button: the phone's dock draws its own.
+ */
+type IgnoreTriggerRenderer = (props: {
+  isIgnored: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) => React.ReactNode;
+
 function EnabledIgnoreButton(props: {
   diff: BuildDiffDetailDocument;
   onIgnoreChange?: () => void;
+  renderTrigger?: IgnoreTriggerRenderer;
 }) {
-  const { diff, onIgnoreChange } = props;
+  const { diff, onIgnoreChange, renderTrigger } = props;
   const params = useProjectParams();
   invariant(params, "IgnoreButton requires project params");
   invariant(diff.change, "IgnoreButton requires a change in the diff");
@@ -166,17 +177,21 @@ function EnabledIgnoreButton(props: {
 
   return (
     <>
-      <HotkeyTooltip
-        description={isIgnored ? "Unignore change" : hotkey.description}
-        keys={hotkey.displayKeys}
-      >
-        <BaseIgnoreButton
-          aria-label={hotkey.description}
-          aria-pressed={isIgnored}
-          onClick={toggle}
-          variant={isIgnored ? "danger" : "secondary"}
-        />
-      </HotkeyTooltip>
+      {renderTrigger ? (
+        renderTrigger({ isIgnored, disabled: false, onClick: toggle })
+      ) : (
+        <HotkeyTooltip
+          description={isIgnored ? "Unignore change" : hotkey.description}
+          keys={hotkey.displayKeys}
+        >
+          <BaseIgnoreButton
+            aria-label={hotkey.description}
+            aria-pressed={isIgnored}
+            onClick={toggle}
+            variant={isIgnored ? "danger" : "secondary"}
+          />
+        </HotkeyTooltip>
+      )}
       <Modal open={dialog === "ignore"} onOpenChange={handleOpenChange}>
         <Dialog size="medium">
           <DialogBody>
@@ -248,8 +263,9 @@ function EnabledIgnoreButton(props: {
 export const IgnoreButton = memo(function IgnoreButton(props: {
   diff: BuildDiffDetailDocument;
   onIgnoreChange?: () => void;
+  renderTrigger?: IgnoreTriggerRenderer;
 }) {
-  const { diff, onIgnoreChange } = props;
+  const { diff, onIgnoreChange, renderTrigger } = props;
   const ignoreEnabled = useProjectIgnoreEnabled();
 
   // Hide the button entirely when the ignore feature is disabled.
@@ -258,7 +274,21 @@ export const IgnoreButton = memo(function IgnoreButton(props: {
   }
 
   if (diff.change) {
-    return <EnabledIgnoreButton diff={diff} onIgnoreChange={onIgnoreChange} />;
+    return (
+      <EnabledIgnoreButton
+        diff={diff}
+        onIgnoreChange={onIgnoreChange}
+        renderTrigger={renderTrigger}
+      />
+    );
+  }
+
+  if (renderTrigger) {
+    return renderTrigger({
+      isIgnored: false,
+      disabled: true,
+      onClick: () => {},
+    });
   }
 
   return <BaseIgnoreButton disabled />;

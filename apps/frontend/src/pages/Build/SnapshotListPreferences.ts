@@ -6,6 +6,13 @@ export type SnapshotGrouping = "status" | "test";
 export type SnapshotDisplay = "screenshots" | "names";
 
 /**
+ * How the list draws a snapshot. The two displays a reader picks between, and
+ * the one a phone uses in their place: a thumbnail to recognize the snapshot
+ * by, next to a name with the room to be read.
+ */
+export type SnapshotRowFormat = SnapshotDisplay | "rows";
+
+/**
  * Local storage without the default `subscribe`: a choice made in another tab
  * applies from the next page load, rather than relaying the list out under the
  * reader of this one, past the setters that keep the open snapshot in view.

@@ -15,7 +15,7 @@ export function TestRow(props: {
     return null;
   }
   return (
-    <MetadataRow>
+    <MetadataRow label="Test">
       <LocationChip
         location={test.location}
         icon={FlaskConicalIcon}

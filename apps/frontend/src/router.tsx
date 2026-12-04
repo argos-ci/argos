@@ -168,11 +168,13 @@ export const router: ReturnType<typeof createBrowserRouter> =
         {
           path: "/:accountSlug/:projectName/builds/:buildNumber",
           HydrateFallback,
+          handle: responsiveRouteHandle,
           lazy: () => import("./pages/Build"),
         },
         {
           path: "/:accountSlug/:projectName/builds/:buildNumber/:diffId",
           HydrateFallback,
+          handle: responsiveRouteHandle,
           lazy: () => import("./pages/Build"),
         },
         {
@@ -214,8 +216,7 @@ export const router: ReturnType<typeof createBrowserRouter> =
         },
         {
           path: "/",
-          // Every page of the app layout is laid out for phones. The build page
-          // is not one of them: it keeps the desktop width, outside the layout.
+          // Every page of the app layout is laid out for phones.
           handle: responsiveRouteHandle,
           element: (
             <Layout>
