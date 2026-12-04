@@ -852,6 +852,9 @@ function getRowStyle(
   };
 }
 
+/** Room kept above a row scrolled to, for the header pinned over the list. */
+const SCROLL_PADDING_START = 30;
+
 type BuildDiffListProps = {
   /**
    * Called when a snapshot is picked in the list, the one already shown
@@ -990,7 +993,7 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     estimateSize,
-    scrollPaddingStart: 30,
+    scrollPaddingStart: SCROLL_PADDING_START,
     getScrollElement: () => containerRef.current,
     overscan: 10,
     getItemKey: (index) => {
@@ -1069,12 +1072,20 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
           : firstDiff
             ? getDiffIndex(firstDiff)
             : -1;
-      if (index !== -1) {
-        rowVirtualizerRef.current.scrollToIndex(index, {
-          align: "start",
+      if (index === -1) {
+        return;
+      }
+      const virtualizer = rowVirtualizerRef.current;
+      const offset = virtualizer.getOffsetForIndex(index, "start")?.[0];
+      if (headerIndex !== -1 && offset !== undefined) {
+        // A header goes flush with the top, where it takes over as the pinned
+        // one: under the padding, the previous group's header stays above it.
+        virtualizer.scrollToOffset(offset + SCROLL_PADDING_START, {
           behavior: "smooth",
         });
+        return;
       }
+      virtualizer.scrollToIndex(index, { align: "start", behavior: "smooth" });
     },
     [rows, diffs, getListStatus, getDiffIndex, rowVirtualizerRef],
   );
