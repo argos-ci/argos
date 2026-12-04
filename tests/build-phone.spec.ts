@@ -43,14 +43,27 @@ loggedTest(
         viewports: [phone.viewport],
         replacements: { [team.account.slug]: "acme" },
       });
+
+      // The build is ruled on from its overview, without opening a snapshot.
+      await phonePage.getByRole("button", { name: "Submit review" }).click();
+      const overviewReview = phonePage.getByRole("dialog", {
+        name: "Submit your review",
+      });
+      await expect(overviewReview).toBeVisible();
+      await phonePage.keyboard.press("Escape");
+      await expect(overviewReview).toBeHidden();
+
       await start.click();
 
       // The snapshot, and the dock under it.
       const accept = phonePage.getByRole("button", { name: "Accept" });
       await expect(accept).toBeVisible();
 
-      // The list picks a snapshot and steps aside.
-      await phonePage.getByRole("button", { name: "Snapshots list" }).click();
+      // The snapshot's name opens the list, which picks one and steps aside.
+      const openList = phonePage.getByRole("button", {
+        name: /open the snapshots list$/,
+      });
+      await openList.click();
       const list = phonePage.getByRole("dialog", { name: "Snapshots" });
       await expect(list).toBeVisible();
       await capture(phonePage, "list");
@@ -59,15 +72,18 @@ loggedTest(
       await expect(accept).toBeEnabled();
       await capture(phonePage, "snapshot");
 
-      // The side control: its icon flips the pane, its label says which side
-      // is on screen and opens the choice.
+      // The dock's icon shows the other side while it is held; the label on
+      // the picture says which side is on screen and opens the choice.
       const side = (name: string) =>
         phonePage.getByRole("button", { name: `Side: ${name}`, exact: true });
-      await phonePage
-        .getByRole("button", { name: "Switch side, hold to compare" })
-        .click();
+      const hold = phonePage.getByRole("button", {
+        name: "Hold to see the other side",
+      });
+      await hold.dispatchEvent("pointerdown", { pointerId: 1 });
       await expect(side("Baseline")).toBeVisible();
-      await side("Baseline").click();
+      await hold.dispatchEvent("pointerup", { pointerId: 1 });
+      await expect(side("Changes")).toBeVisible();
+      await side("Changes").click();
       await capture(phonePage, "side-menu");
       await phonePage
         .getByRole("option", { name: "Changes", exact: true })
@@ -92,8 +108,13 @@ loggedTest(
       await accept.click();
       await expect(name).not.toHaveText("penelope-argos.jpg");
 
+      // Each side of the picture is a button to the neighbouring snapshot.
+      const before = await name.textContent();
+      await phonePage.getByRole("button", { name: "Next snapshot" }).click();
+      await expect(name).not.toHaveText(before ?? "");
+
       // The review is submitted from the list, where it is seen as a whole.
-      await phonePage.getByRole("button", { name: "Snapshots list" }).click();
+      await openList.click();
       await list.getByRole("button", { name: "Submit review" }).click();
       const review = phonePage.getByRole("dialog", {
         name: "Submit your review",

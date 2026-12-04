@@ -10,6 +10,7 @@ import { ShortcutHint } from "@/ui/ShortcutHint";
 
 import { useBuildDiffState, useGoToNextDiff } from "../BuildDiffState";
 import { useCanReviewBuild } from "../BuildReviewability";
+import { useReviewDialog } from "../BuildReviewDialog";
 import { getBrowserVersionChanges } from "../metadata/browser/browserVersionChange";
 import { PhoneButton } from "../phone/PhoneUI";
 import { useBuildReviewProgression } from "../ReviewProgressBadge";
@@ -58,18 +59,27 @@ function useBrowseAction(build: Build) {
 }
 
 /**
- * The overview's way into the snapshots on a phone, pinned under the page:
- * the one action of the screen stays under the thumb however long the page is.
+ * The overview's two actions on a phone, pinned under the page so they stay
+ * under the thumb however long it is: into the snapshots, and the review's
+ * verdict. The build is seen as a whole here, so this is where it is ruled on
+ * without going through every snapshot.
  */
 export function PhoneBrowseFooter(props: { build: Build }) {
+  const { build } = props;
   const { stats } = useBuildDiffState();
-  const { label, canStartReview, browse } = useBrowseAction(props.build);
+  const { label, canStartReview, browse } = useBrowseAction(build);
+  const canReview = useCanReviewBuild(build);
+  const reviewDialog = useReviewDialog();
   const progression = useBuildReviewProgression();
   if (!stats?.total) {
     return null;
   }
-  const showProgress =
-    canStartReview && progression && progression.toReview.length > 0;
+  const toReview = progression?.toReview.length ?? 0;
+  const reviewed = progression?.reviewed.length ?? 0;
+  const showProgress = canStartReview && progression && toReview > 0;
+  const canSubmit = canReview && !build.viewerHasSubmittedReview;
+  // Once every snapshot has its verdict, submitting is what is left to do.
+  const submitFirst = canSubmit && toReview > 0 && reviewed === toReview;
   return (
     // White and lifted off the tinted page: on the page's own color the bar
     // read as one more card, and its button was scrolled past.
@@ -78,25 +88,35 @@ export function PhoneBrowseFooter(props: { build: Build }) {
         <>
           <div className="text-low flex items-center justify-between gap-2 text-xs tabular-nums">
             <div>
-              {progression.reviewed.length} / {progression.toReview.length}{" "}
-              reviewed
+              {reviewed} / {toReview} reviewed
             </div>
             <div>
               {stats.total} {stats.total === 1 ? "snapshot" : "snapshots"}
             </div>
           </div>
-          <Progress
-            scale="sm"
-            value={progression.reviewed.length}
-            min={0}
-            max={progression.toReview.length}
-          />
+          <Progress scale="sm" value={reviewed} min={0} max={toReview} />
         </>
       ) : null}
-      {/* Filled whatever it opens: it is the one action of the screen. */}
-      <PhoneButton variant="primary" onClick={browse}>
-        {label}
-      </PhoneButton>
+      <div className="flex gap-2">
+        {canSubmit ? (
+          <PhoneButton
+            variant={submitFirst ? "primary" : "plain"}
+            className="min-w-0 flex-1 px-2! whitespace-nowrap"
+            onClick={() => reviewDialog.show()}
+          >
+            Submit review
+          </PhoneButton>
+        ) : null}
+        {/* Filled whatever it opens, until submitting takes over. */}
+        <PhoneButton
+          variant={submitFirst ? "plain" : "primary"}
+          className="min-w-0 flex-1 px-2! whitespace-nowrap"
+          onClick={browse}
+        >
+          {/* Nothing is left to start once every snapshot has its verdict. */}
+          {submitFirst ? "Browse snapshots" : label}
+        </PhoneButton>
+      </div>
     </div>
   );
 }

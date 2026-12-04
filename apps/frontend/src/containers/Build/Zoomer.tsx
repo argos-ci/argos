@@ -74,6 +74,7 @@ class Zoomer {
       minScale: number;
       maxScale: number;
     },
+    options?: { doubleTapResets?: boolean },
   ) {
     this.listeners = [];
     this.zoom = zoom()
@@ -104,6 +105,24 @@ class Zoomer {
     this.selection = select(element);
 
     this.selection.call(this.zoom);
+
+    if (options?.doubleTapResets) {
+      // d3 runs this handler for a double tap as well as a double click. On a
+      // phone it gives the whole screenshot back when the view has moved, and
+      // zooms in as usual from there.
+      const zoomIn = this.selection.on("dblclick.zoom");
+      this.selection.on(
+        "dblclick.zoom",
+        (event: MouseEvent, datum: unknown) => {
+          const { scale, x, y } = this.getTransform();
+          if (scale !== 1 || x !== 0 || y !== 0) {
+            this.reset();
+            return;
+          }
+          zoomIn?.call(element, event, datum);
+        },
+      );
+    }
 
     this.selection.on(
       "wheel.zoom",
@@ -486,7 +505,7 @@ export function ZoomPane(props: {
 
     // oxlint-disable-next-line react/react-compiler
     setScales(scales);
-    const zoomer = new Zoomer(pane, scales);
+    const zoomer = new Zoomer(pane, scales, { doubleTapResets: isPhone });
 
     zoomer.subscribe((event) => {
       setTransform((previous) => {
@@ -499,7 +518,7 @@ export function ZoomPane(props: {
     const initialTransform = getInitialTransform();
     zoomer.update(initialTransform);
     return register(zoomer);
-  }, [register, getInitialTransform, dimensions, imgScale, paneRef]);
+  }, [register, getInitialTransform, dimensions, imgScale, paneRef, isPhone]);
 
   return (
     <div
