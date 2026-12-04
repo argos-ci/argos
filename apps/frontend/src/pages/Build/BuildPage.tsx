@@ -18,7 +18,7 @@ import type { BuildParams } from "./BuildParams";
 import { BuildReviewDialogProvider } from "./BuildReviewDialog";
 import { BuildReviewStateProvider } from "./BuildReviewState";
 import { BuildReviewUndoHotkeys } from "./BuildReviewUndoHotkeys";
-import { BuildWorkspace } from "./BuildWorkspace";
+import { BuildWorkspace, checkShowsBuildStatus } from "./BuildWorkspace";
 import { BuildHeader, PhoneBuildHeader } from "./header/BuildHeader";
 import { NewerBuildBanner } from "./NewerBuildBanner";
 import { OvercapacityBanner } from "./OvercapacityBanner";
@@ -136,8 +136,11 @@ export const BuildPage = ({ params }: { params: BuildParams }) => {
                     <NewerBuildBanner params={params} />
                     {isPhone ? (
                       // The review screen names the snapshot in a bar of its
-                      // own, and has no height to spare for the build's.
-                      params.diffId ? null : (
+                      // own, and has no height to spare for the build's. A
+                      // build with no snapshot to show (failed, expired, in
+                      // progress) keeps the header: it is the only way out.
+                      params.diffId &&
+                      !(build && checkShowsBuildStatus(build)) ? null : (
                         <PhoneBuildHeader
                           buildNumber={params.buildNumber}
                           accountSlug={params.accountSlug}

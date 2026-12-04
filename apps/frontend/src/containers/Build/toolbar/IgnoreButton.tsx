@@ -71,7 +71,7 @@ const dontShowAgainKey = "ignoreChangeDontShowAgain";
 
 /**
  * Draws the control itself, for a host that wants something else than the
- * toolbar's icon button: a labelled row in the phone's options sheet.
+ * toolbar's icon button: the phone's dock draws its own.
  */
 type IgnoreTriggerRenderer = (props: {
   isIgnored: boolean;

@@ -5,7 +5,7 @@ import { Control, FieldValues, Path, useController } from "react-hook-form";
 import { mergeRefs } from "@/util/merge-refs";
 
 type SwitchProps = BaseSwitch.Root.Props & {
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md";
 };
 
 export function Switch(props: SwitchProps) {
@@ -26,8 +26,6 @@ export function Switch(props: SwitchProps) {
         "data-disabled:opacity-disabled",
         size === "sm" && "h-3 w-6 p-0.5",
         size === "md" && "h-4.5 w-9 p-0.75",
-        // Touch: a 26px track, the size a finger toggles without aiming.
-        size === "lg" && "h-5 w-10 p-0.75",
         className,
       )}
     >
@@ -36,7 +34,6 @@ export function Switch(props: SwitchProps) {
           "translate-x-0 rounded-full bg-[#FDFCFD] shadow-sm transition duration-200 ease-in-out data-checked:translate-x-full",
           size === "sm" && "size-3",
           size === "md" && "size-4.5",
-          size === "lg" && "size-5",
         )}
       />
     </BaseSwitch.Root>

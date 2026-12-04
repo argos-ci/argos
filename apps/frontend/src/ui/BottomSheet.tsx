@@ -130,6 +130,7 @@ function useSheetDrag(options: {
   const state = useRef({
     /** Offset of the current resting snap, from full height. */
     base: 0,
+    startX: 0,
     startY: 0,
     startTime: 0,
     /** Raw offset while dragging: base plus the finger's travel. */
@@ -137,6 +138,8 @@ function useSheetDrag(options: {
     dragging: false,
     moved: false,
     fromHandle: false,
+    /** The gesture belongs to the content: a sideways scroll, a selection. */
+    released: false,
     scrollable: null as HTMLElement | null,
     closing: false,
   });
@@ -208,12 +211,23 @@ function useSheetDrag(options: {
   const handleTouchMove = useEventCallback((event: TouchEvent) => {
     const current = state.current;
     const touch = event.touches[0];
-    if (!touch || current.closing) {
+    if (!touch || current.closing || current.released) {
       return;
     }
     const dy = touch.clientY - current.startY;
     if (!current.dragging) {
-      if (Math.abs(dy) < 2) {
+      const dx = touch.clientX - current.startX;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 2) {
+        return;
+      }
+      // Decided once, on the first move that says which way the finger goes:
+      // a row of chips scrolls sideways and selection handles are dragged
+      // without the sheet following.
+      if (
+        !current.fromHandle &&
+        (Math.abs(dx) > Math.abs(dy) || hasSelectionIn(popupRef.current))
+      ) {
+        current.released = true;
         return;
       }
       const atFull = current.base === 0;
@@ -290,10 +304,12 @@ function useSheetDrag(options: {
         event.target instanceof HTMLElement ? event.target : null;
       state.current = {
         ...state.current,
+        startX: touch.clientX,
         startY: touch.clientY,
         startTime: performance.now(),
         dragging: false,
         moved: false,
+        released: false,
         fromHandle: Boolean(targetElement?.closest("[data-sheet-handle]")),
         scrollable: findScrollable(targetElement, popupRef.current),
       };
@@ -304,6 +320,18 @@ function useSheetDrag(options: {
       }
     },
   };
+}
+
+/** Whether text is selected inside the sheet: its handles are being moved. */
+function hasSelectionIn(popup: HTMLElement | null): boolean {
+  const selection = document.getSelection();
+  return Boolean(
+    popup &&
+    selection &&
+    !selection.isCollapsed &&
+    selection.anchorNode &&
+    popup.contains(selection.anchorNode),
+  );
 }
 
 /** The nearest ancestor that actually scrolls, stopping at the sheet. */

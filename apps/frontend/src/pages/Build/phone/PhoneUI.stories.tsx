@@ -1,0 +1,119 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import {
+  ArrowDownIcon,
+  FlagIcon,
+  ListIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+} from "lucide-react";
+
+import { BottomSheet } from "@/ui/BottomSheet";
+import { openOverlayParameters } from "@/ui/storyOverlay";
+import { StoryTitle } from "@/ui/StoryTitle";
+
+import { PhoneButton, PhoneIconButton, SheetHeader } from "./PhoneUI";
+
+const meta = {
+  title: "Build/PhoneUI",
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const IconButtons: Story = {
+  render: () => (
+    <div className="bg-app flex flex-col p-4">
+      <StoryTitle>Square</StoryTitle>
+      <div className="flex gap-2">
+        <PhoneIconButton aria-label="Snapshots list">
+          <ListIcon />
+        </PhoneIconButton>
+        <PhoneIconButton aria-label="Pressed" aria-pressed>
+          <ListIcon />
+        </PhoneIconButton>
+        <PhoneIconButton aria-label="Disabled" disabled>
+          <ListIcon />
+        </PhoneIconButton>
+      </div>
+      <StoryTitle>Round</StoryTitle>
+      <div className="flex gap-2">
+        <PhoneIconButton round aria-label="Next snapshot">
+          <ArrowDownIcon />
+        </PhoneIconButton>
+        <PhoneIconButton round aria-label="Ignored" aria-pressed>
+          <FlagIcon />
+        </PhoneIconButton>
+        <PhoneIconButton round aria-label="Disabled" disabled>
+          <ArrowDownIcon />
+        </PhoneIconButton>
+      </div>
+      <StoryTitle>Verdicts</StoryTitle>
+      <div className="flex gap-2">
+        <PhoneIconButton round wide tone="danger" aria-label="Reject">
+          <ThumbsDownIcon />
+        </PhoneIconButton>
+        <PhoneIconButton round wide tone="success" aria-label="Accept">
+          <ThumbsUpIcon />
+        </PhoneIconButton>
+      </div>
+      <StoryTitle>Verdicts, pressed</StoryTitle>
+      <div className="flex gap-2">
+        <PhoneIconButton
+          round
+          wide
+          tone="danger"
+          aria-label="Rejected"
+          aria-pressed
+        >
+          <ThumbsDownIcon />
+        </PhoneIconButton>
+        <PhoneIconButton
+          round
+          wide
+          tone="success"
+          aria-label="Accepted"
+          aria-pressed
+        >
+          <ThumbsUpIcon />
+        </PhoneIconButton>
+        <PhoneIconButton
+          round
+          wide
+          tone="primary"
+          aria-label="Commenting"
+          aria-pressed
+        >
+          <ListIcon />
+        </PhoneIconButton>
+      </div>
+    </div>
+  ),
+};
+
+export const Buttons: Story = {
+  render: () => (
+    <div className="bg-app flex max-w-sm flex-col gap-2 p-4">
+      <PhoneButton variant="primary">Add to review</PhoneButton>
+      <PhoneButton>Post comment</PhoneButton>
+      <PhoneButton variant="primary" disabled>
+        Add to review
+      </PhoneButton>
+      <PhoneButton disabled>Post comment</PhoneButton>
+    </div>
+  ),
+};
+
+/** The head of a sheet, with and without an action next to the close button. */
+export const Header: Story = {
+  parameters: openOverlayParameters,
+  render: () => (
+    <BottomSheet open onOpenChange={() => {}} aria-label="Details">
+      <SheetHeader title="Details" />
+      <SheetHeader title="Snapshots">
+        <PhoneIconButton aria-label="Snapshots list">
+          <ListIcon />
+        </PhoneIconButton>
+      </SheetHeader>
+    </BottomSheet>
+  ),
+};

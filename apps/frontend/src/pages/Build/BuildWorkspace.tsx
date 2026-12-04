@@ -219,6 +219,13 @@ function getBuildStatusBlock(
   }
 }
 
+/** Whether the build shows its status in place of its snapshots. */
+export function checkShowsBuildStatus(
+  build: DocumentType<typeof _BuildFragment>,
+): boolean {
+  return getBuildStatusBlock(build) !== null;
+}
+
 function checkShowsOverview(
   build: DocumentType<typeof _BuildFragment>,
   params: BuildParams,

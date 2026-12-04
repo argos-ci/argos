@@ -44,7 +44,6 @@ import {
 import { NoScreenshotsBuildEmptyState } from "@/containers/Build/BuildEmptyStates";
 import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
 import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
-import { ScreenshotDiffStatus } from "@/gql/graphql";
 import { Badge } from "@/ui/Badge";
 import { Button, ButtonIcon, LinkButton } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
@@ -62,6 +61,7 @@ import { useLiveRef } from "@/ui/useLiveRef";
 import { lowTextColorClassNames } from "@/util/colors";
 
 import {
+  checkDiffCanBeReviewed,
   Diff,
   DiffResult,
   getFirstListedStatus,
@@ -303,20 +303,15 @@ function PhoneRowVariant(props: { diff: Diff }) {
   ) : null;
 }
 
-const REVIEWABLE_STATUSES: ScreenshotDiffStatus[] = [
-  ScreenshotDiffStatus.Changed,
-  ScreenshotDiffStatus.Added,
-  ScreenshotDiffStatus.Removed,
-];
-
 function getGroupReview(
   diffs: readonly (Diff | null)[],
   getDiffStatus: (diffId: string | null) => EvaluationStatus | null,
+  context: { isSubsetBuild: boolean },
 ): { reviewed: number; total: number } | null {
   let reviewed = 0;
   let total = 0;
   for (const diff of diffs) {
-    if (!diff || !REVIEWABLE_STATUSES.includes(diff.status)) {
+    if (!diff || !checkDiffCanBeReviewed(diff.status, context)) {
       continue;
     }
     const status = getDiffStatus(diff.id);
@@ -854,7 +849,16 @@ function getRowStyle(
   };
 }
 
-const InternalBuildDiffList = memo(() => {
+type BuildDiffListProps = {
+  /**
+   * Called when a snapshot is picked in the list, the one already shown
+   * included: a host that closes on a pick cannot tell that from the URL.
+   */
+  onPick?: () => void;
+};
+
+const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
+  const { onPick } = props;
   const {
     groups,
     toggleGroup,
@@ -871,6 +875,10 @@ const InternalBuildDiffList = memo(() => {
     grouping,
     diffs,
   } = useBuildDiffState();
+  const pickDiff = useEventCallback((diff: Diff) => {
+    setActiveDiff(diff);
+    onPick?.();
+  });
   const { searchMode } = useSearchModeState();
   const [storedDisplay] = useSnapshotDisplay();
   const isPhone = useIsPhoneLayout();
@@ -1168,7 +1176,9 @@ const InternalBuildDiffList = memo(() => {
                       testStatuses={testStatuses}
                       review={
                         display === "rows"
-                          ? getGroupReview(item.group.diffs, getDiffStatus)
+                          ? getGroupReview(item.group.diffs, getDiffStatus, {
+                              isSubsetBuild,
+                            })
                           : null
                       }
                       activeIndex={
@@ -1218,7 +1228,7 @@ const InternalBuildDiffList = memo(() => {
                         index={virtualRow.index}
                         item={item}
                         active={activeDiff === item.diff}
-                        setActiveDiff={setActiveDiff}
+                        setActiveDiff={pickDiff}
                         observer={observer}
                         onToggleGroupItem={handleToggleGroupItem}
                         groupStatus={groupStatus}
@@ -1246,12 +1256,12 @@ const InternalBuildDiffList = memo(() => {
   );
 });
 
-export function BuildDiffList() {
+export function BuildDiffList(props: BuildDiffListProps) {
   const { ready } = useBuildDiffState();
   if (!ready) {
     return null;
   }
-  return <InternalBuildDiffList />;
+  return <InternalBuildDiffList {...props} />;
 }
 
 /**

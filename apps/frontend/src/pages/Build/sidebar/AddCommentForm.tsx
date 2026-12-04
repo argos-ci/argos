@@ -159,7 +159,9 @@ export function AddCommentForm(props: {
               disabled={disabled || pending}
               aria-disabled={isEmpty}
               onClick={() => {
-                postNowRef.current = true;
+                // An empty editor refuses the submit and never reads the ref:
+                // set, it would send the next comment the wrong way.
+                postNowRef.current = !isEmpty;
                 submit();
               }}
             >

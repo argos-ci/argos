@@ -152,16 +152,6 @@ export function PhoneBuildReview(props: {
     ? reviewability.progression
     : null;
 
-  // Picking a snapshot in the list is the list's whole job: it steps aside.
-  const activeDiffId = activeDiff?.id ?? null;
-  const [prevActiveDiffId, setPrevActiveDiffId] = useState(activeDiffId);
-  if (activeDiffId !== prevActiveDiffId) {
-    setPrevActiveDiffId(activeDiffId);
-    if (sheet === "list") {
-      setSheet(null);
-    }
-  }
-
   const openDetails = (tab: DetailsTab) => {
     setDetailsTab(tab);
     setSheet("details");
@@ -198,6 +188,7 @@ export function PhoneBuildReview(props: {
           progression={progression}
           canSubmit={checkCanSubmitReview(project)}
           onSubmitReview={() => setSheet("review")}
+          onPick={() => setSheet(null)}
         />
       </BottomSheet>
       <BottomSheet
@@ -640,7 +631,7 @@ function SideControl(props: { diff: Diff }) {
             tapTarget,
             time: performance.now(),
           };
-          setViewMode(viewMode === "baseline" ? "changes" : "baseline");
+          setViewMode(tapTarget);
         }}
         onPointerUp={() => end(false)}
         onPointerCancel={() => end(true)}
@@ -694,6 +685,7 @@ function ListSheet(props: {
   progression: BuildReviewProgression | null;
   canSubmit: boolean;
   onSubmitReview: () => void;
+  onPick: () => void;
 }) {
   const { progression } = props;
   return (
@@ -706,7 +698,8 @@ function ListSheet(props: {
         </div>
       </div>
       <FilterChips />
-      <BuildDiffList />
+      {/* Picking a snapshot is the list's whole job: it steps aside. */}
+      <BuildDiffList onPick={props.onPick} />
       {progression && progression.toReview.length > 0 ? (
         <div className="bg-app border-t-thin flex shrink-0 flex-col gap-2.5 px-4 pt-3 pb-4">
           <div className="text-low flex items-center justify-between gap-2 text-xs tabular-nums">
