@@ -11,7 +11,12 @@ import { BottomSheet } from "@/ui/BottomSheet";
 import { openOverlayParameters } from "@/ui/storyOverlay";
 import { StoryTitle } from "@/ui/StoryTitle";
 
-import { PhoneButton, PhoneIconButton, SheetHeader } from "./PhoneUI";
+import {
+  PhoneButton,
+  PhoneChip,
+  PhoneIconButton,
+  SheetHeader,
+} from "./PhoneUI";
 
 const meta = {
   title: "Build/PhoneUI",
@@ -52,6 +57,13 @@ export const IconButtons: Story = {
         <PhoneIconButton ghost aria-label="Details">
           <ListIcon />
         </PhoneIconButton>
+      </div>
+      <StoryTitle>Chips</StoryTitle>
+      <div className="flex gap-2">
+        <PhoneChip className="px-3">Changes</PhoneChip>
+        <PhoneChip aria-label="Snapshots list">
+          <ListIcon />
+        </PhoneChip>
       </div>
       <StoryTitle>Verdicts</StoryTitle>
       <div className="flex gap-2">

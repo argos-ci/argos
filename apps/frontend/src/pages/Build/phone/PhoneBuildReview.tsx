@@ -2,9 +2,8 @@ import { startTransition, use, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { useAtom } from "jotai";
 import {
-  ArrowDownIcon,
   ArrowLeftRightIcon,
-  ArrowUpIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronUpIcon,
   EyeIcon,
@@ -12,7 +11,6 @@ import {
   FlagIcon,
   FlagOffIcon,
   InfoIcon,
-  ListIcon,
   LocateFixedIcon,
   MaximizeIcon,
   MessageSquarePlusIcon,
@@ -39,7 +37,10 @@ import {
 import { CommentsEnabledContext } from "@/containers/Build/CommentsContext";
 import { useCommentTool } from "@/containers/Build/CommentTool";
 import { overlayVisibleAtom } from "@/containers/Build/OverlayStyle";
-import { useZoomerSyncContext } from "@/containers/Build/Zoomer";
+import {
+  useZoomerSyncContext,
+  useZoomTransform,
+} from "@/containers/Build/Zoomer";
 import { BuildStatusChip } from "@/containers/BuildStatusChip";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { DocumentType, graphql } from "@/gql";
@@ -96,6 +97,7 @@ import { TestInsightsSection } from "../sidebar/TestInsightsSection";
 import { useEvaluationToggle } from "../TrackButtons";
 import {
   PhoneButton,
+  PhoneChip,
   PhoneIconButton,
   SheetHeader,
   whitePanelsClassName,
@@ -174,19 +176,23 @@ export function PhoneBuildReview(props: {
       <SnapshotBar
         diff={activeDiff}
         progression={progression}
+        onOpenList={() => setSheet("list")}
         onOpenDetails={() => openDetails("snapshot")}
       />
-      <div className="bg-ui relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <BuildDiffDetail build={build} diff={activeDiff} />
-      </div>
       {activeDiff ? (
-        <Dock
-          diff={activeDiff}
-          buildType={build.type ?? null}
-          isSubsetBuild={build.subset}
-          onOpenList={() => setSheet("list")}
-        />
-      ) : null}
+        <>
+          <SnapshotStage build={build} diff={activeDiff} />
+          <Dock
+            diff={activeDiff}
+            buildType={build.type ?? null}
+            isSubsetBuild={build.subset}
+          />
+        </>
+      ) : (
+        <div className="bg-ui flex min-h-0 min-w-0 flex-1 flex-col">
+          <BuildDiffDetail build={build} diff={null} />
+        </div>
+      )}
       <BottomSheet
         {...getSheetProps("list")}
         aria-label="Snapshots"
@@ -231,35 +237,94 @@ export function PhoneBuildReview(props: {
   );
 }
 
+/** A sideways travel under this is a pan, not a move to another snapshot. */
+const SWIPE_DISTANCE = 64;
+/** This close to the left edge, the browser's own back gesture wins. */
+const SWIPE_EDGE_GUARD = 24;
+
 /**
- * What frames the picture, as one pair: the target zooms to the next changed
- * area (and round to the first one after the last), fit gives the whole
- * screenshot back. The target is the icon the desktop toolbar uses for the
- * changed areas.
+ * The picture, with the two controls that set how it is looked at floating
+ * over its bottom corners. Swiping it sideways moves to the next or previous
+ * snapshot, as in a photo gallery, unless it is zoomed in: the drag then
+ * belongs to the picture.
  */
-function FramingButtons(props: { hasChanges: boolean }) {
-  const { highlighter } = useBuildDiffHighlighterContext();
-  const { reset } = useZoomerSyncContext();
+function SnapshotStage(props: { build: Build; diff: Diff }) {
+  const { build, diff } = props;
+  const { getInitialTransform, reset } = useZoomerSyncContext();
+  const { mode } = useCommentTool();
+  const goToNextDiff = useGoToNextDiff();
+  const hasNextDiff = useHasNextDiff();
+  const goToPreviousDiff = useGoToPreviousDiff();
+  const hasPreviousDiff = useHasPreviousDiff();
+  const swipeRef = useRef<{ x: number; y: number } | null>(null);
   return (
-    <div className="flex shrink-0">
-      {props.hasChanges ? (
-        <PhoneIconButton
-          className="rounded-r-none"
-          aria-label="Next change"
-          disabled={!highlighter}
-          onClick={() => highlighter?.go(1)}
-        >
-          <LocateFixedIcon />
-        </PhoneIconButton>
-      ) : null}
-      <PhoneIconButton
-        className={props.hasChanges ? "-ml-px rounded-l-none" : undefined}
-        aria-label="Fit view"
-        onClick={reset}
-      >
-        <MaximizeIcon />
-      </PhoneIconButton>
+    <div
+      className="bg-ui relative flex min-h-0 min-w-0 flex-1 flex-col"
+      // In the capture phase: d3-zoom stops these events on the pane.
+      onTouchStartCapture={(event) => {
+        const touch = event.touches[0];
+        swipeRef.current =
+          touch &&
+          event.touches.length === 1 &&
+          mode !== "comment" &&
+          touch.clientX > SWIPE_EDGE_GUARD &&
+          getInitialTransform().scale <= 1
+            ? { x: touch.clientX, y: touch.clientY }
+            : null;
+      }}
+      onTouchMoveCapture={(event) => {
+        if (event.touches.length > 1) {
+          swipeRef.current = null;
+        }
+      }}
+      onTouchCancelCapture={() => {
+        swipeRef.current = null;
+      }}
+      onTouchEndCapture={(event) => {
+        const start = swipeRef.current;
+        const touch = event.changedTouches[0];
+        swipeRef.current = null;
+        if (!start || !touch) {
+          return;
+        }
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < 2 * Math.abs(dy)) {
+          return;
+        }
+        if (dx < 0 && hasNextDiff) {
+          goToNextDiff();
+        } else if (dx > 0 && hasPreviousDiff) {
+          goToPreviousDiff();
+        } else {
+          // Nowhere to go: the picture the swipe dragged aside comes back.
+          reset();
+        }
+      }}
+    >
+      <BuildDiffDetail build={build} diff={diff} />
+      {/* 8px inside the picture's frame, which the pane insets by 16px on the
+          left, for the strip locating the changes, and 8px elsewhere: the
+          chips sit on the picture and leave the strip in full view. */}
+      <div className="pointer-events-none absolute right-4 bottom-4 left-6 z-10 flex items-end justify-between *:pointer-events-auto">
+        <SideMenu diff={diff} />
+        <FitButton />
+      </div>
     </div>
+  );
+}
+
+/** Gives the whole screenshot back, so it shows only once the view moved. */
+function FitButton() {
+  const { reset } = useZoomerSyncContext();
+  const { scale, x, y } = useZoomTransform();
+  if (scale === 1 && x === 0 && y === 0) {
+    return null;
+  }
+  return (
+    <PhoneChip aria-label="Fit view" onClick={reset}>
+      <MaximizeIcon />
+    </PhoneChip>
   );
 }
 
@@ -277,11 +342,13 @@ const touchIconButtonsClassName =
 
 /**
  * Says which snapshot is on screen and where it stands in the review, between
- * the way back to the overview and the door to what is known about it.
+ * the way back to the overview and the door to what is known about it. The
+ * name is the way to the others: pressing it opens the list.
  */
 function SnapshotBar(props: {
   diff: Diff | null;
   progression: BuildReviewProgression | null;
+  onOpenList: () => void;
   onOpenDetails: () => void;
 }) {
   const { diff, progression } = props;
@@ -295,20 +362,32 @@ function SnapshotBar(props: {
       >
         <ChevronLeftIcon />
       </PhoneIconButton>
-      <div className="flex min-w-0 flex-1 flex-col gap-px">
-        {diff ? (
-          <>
+      {diff ? (
+        <button
+          type="button"
+          aria-label={`${diff.name}, open the snapshots list`}
+          className="focus-ring active:bg-hover -mx-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 py-0.5 text-left"
+          onClick={props.onOpenList}
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
             {/* Up to two lines, broken anywhere: a snapshot name is a path,
                 and its end is the part that tells two of them apart. */}
-            <h1 className="text-default line-clamp-2 text-sm leading-[1.125rem] font-semibold break-all">
-              <SnapshotName diff={diff} />
-            </h1>
-            <div className="text-low text-xs leading-4">
+            <span
+              role="heading"
+              aria-level={1}
+              className="text-default line-clamp-2 text-sm leading-[1.125rem] font-semibold break-all"
+            >
+              {diff.name}
+            </span>
+            <span className="text-low text-xs leading-4">
               <SnapshotStanding diff={diff} progression={progression} />
-            </div>
-          </>
-        ) : null}
-      </div>
+            </span>
+          </span>
+          <ChevronDownIcon className="text-low size-4 shrink-0" />
+        </button>
+      ) : (
+        <div className="flex-1" />
+      )}
       {diff ? (
         <PhoneIconButton
           ghost
@@ -346,8 +425,8 @@ function CommentToolButton(props: { diff: Diff }) {
 }
 
 /**
- * The snapshot's name, a link to its test when it has one: the desktop title
- * is that link too.
+ * The snapshot's name in the Details sheet, a link to its test when it has
+ * one: the bar's own name opens the list.
  */
 function SnapshotName(props: { diff: Diff }) {
   const { diff } = props;
@@ -360,7 +439,7 @@ function SnapshotName(props: { diff: Diff }) {
     <Link
       to={getTestURL({ ...params, testId }, { change: diff.change?.id })}
       aria-label={`${diff.name}, view test details`}
-      className="active:underline"
+      className="underline decoration-1 underline-offset-4"
     >
       {diff.name}
     </Link>
@@ -393,87 +472,86 @@ function SnapshotStanding(props: {
 
 /**
  * What is pressed on every snapshot, in the layout flow so it never covers
- * the picture. Top row: which side is on screen and how it is read. Bottom
- * row: move through the list, then rule.
+ * the picture, in the order a change is checked: step to it, look at it both
+ * ways, then rule. The step is the widest: it is pressed the most.
  */
 function Dock(props: {
   diff: Diff;
   buildType: BuildType | null;
   isSubsetBuild: boolean;
-  onOpenList: () => void;
 }) {
   const { diff, buildType, isSubsetBuild } = props;
   const canBeReviewed =
     buildType !== BuildType.Reference &&
     checkDiffCanBeReviewed(diff.status, { isSubsetBuild });
   const [overlayVisible, setOverlayVisible] = useAtom(overlayVisibleAtom);
-  const goToNextDiff = useGoToNextDiff();
-  const hasNextDiff = useHasNextDiff();
-  const goToPreviousDiff = useGoToPreviousDiff();
-  const hasPreviousDiff = useHasPreviousDiff();
-  const goToBuildOverview = useGoToBuildOverview();
+  const hasChanges = checkDiffHasChangesOverlay(diff);
   return (
-    <div className="bg-app border-t-thin flex shrink-0 flex-col gap-2.5 px-3 pt-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
-      <div className="flex items-center gap-2">
-        <SideControl diff={diff} />
-        <CommentToolButton diff={diff} />
-        {checkDiffHasChangesOverlay(diff) ? (
-          <PhoneIconButton
-            // Red like the overlay it shows, and like the desktop's toggle.
-            tone="danger"
-            aria-label="Changes overlay"
-            aria-pressed={overlayVisible}
-            onClick={() => setOverlayVisible((visible) => !visible)}
-          >
-            {overlayVisible ? <EyeIcon /> : <EyeOffIcon />}
-          </PhoneIconButton>
-        ) : null}
-        <FramingButtons hasChanges={checkDiffHasChangesOverlay(diff)} />
-      </div>
-      <div className="flex items-center gap-1.5">
+    <div className="bg-app border-t-thin flex shrink-0 items-center gap-1.5 px-3 pt-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+      <CommentToolButton diff={diff} />
+      {hasChanges ? <NextChangeButton /> : null}
+      {hasChanges ? (
         <PhoneIconButton
-          round
-          aria-label="Snapshots list"
-          onClick={props.onOpenList}
+          // Red like the overlay it shows, and like the desktop's toggle.
+          tone="danger"
+          aria-label="Changes overlay"
+          aria-pressed={overlayVisible}
+          onClick={() => setOverlayVisible((visible) => !visible)}
         >
-          <ListIcon />
+          {overlayVisible ? <EyeIcon /> : <EyeOffIcon />}
         </PhoneIconButton>
-        <PhoneIconButton
-          round
-          aria-label={hasPreviousDiff ? "Previous snapshot" : "Build overview"}
-          onClick={() =>
-            hasPreviousDiff ? goToPreviousDiff() : goToBuildOverview()
-          }
-        >
-          <ArrowUpIcon />
-        </PhoneIconButton>
-        <PhoneIconButton
-          round
-          aria-label="Next snapshot"
-          disabled={!hasNextDiff}
-          onClick={goToNextDiff}
-        >
-          <ArrowDownIcon />
-        </PhoneIconButton>
-        <div className="flex-1" />
-        {/* A ruling on the snapshot, like the two after it. */}
-        <ScreenshotIgnoreButton
-          diff={diff}
-          renderTrigger={({ isIgnored, disabled, onClick }) => (
-            <PhoneIconButton
-              round
-              aria-label={isIgnored ? "Unignore change" : "Ignore change"}
-              aria-pressed={isIgnored}
-              disabled={disabled}
-              onClick={onClick}
-            >
-              {isIgnored ? <FlagIcon /> : <FlagOffIcon />}
-            </PhoneIconButton>
-          )}
-        />
-        <VerdictButtons diff={diff} disabled={!canBeReviewed} />
-      </div>
+      ) : null}
+      <SwitchSideButton diff={diff} />
+      {hasChanges ? null : <div className="flex-1" />}
+      <VerdictButtons diff={diff} disabled={!canBeReviewed} />
     </div>
+  );
+}
+
+/** Above this many changes, their count no longer fits beside its noun. */
+const MAX_SPELLED_CHANGES = 99;
+
+/**
+ * Zooms to the next changed area, and round to the first one after the last.
+ * Says how many there are, in words since a bare number beside a target says
+ * nothing of what it counts, then which one is on screen. With none it says
+ * so: it keeps its width so the buttons beside it never move from one
+ * snapshot to the next, and an empty box that wide reads as broken.
+ */
+function NextChangeButton() {
+  const { highlighter, progress, loading } = useBuildDiffHighlighterContext();
+  // The noun takes the icon's room: the button is some 100px wide.
+  const { label, icon } = (() => {
+    if (!progress) {
+      return { label: null, icon: true };
+    }
+    const { index, count } = progress;
+    if (count === 0) {
+      return { label: "No changes", icon: false };
+    }
+    if (index !== null) {
+      return { label: `${index + 1} / ${count}`, icon: true };
+    }
+    if (count > MAX_SPELLED_CHANGES) {
+      return { label: String(count), icon: true };
+    }
+    return {
+      label: `${count} ${count === 1 ? "change" : "changes"}`,
+      icon: false,
+    };
+  })();
+  return (
+    <PhoneButton
+      size="md"
+      className="min-w-fit flex-1 px-1.5! text-[13px]! whitespace-nowrap tabular-nums [&_svg]:size-5"
+      aria-label={label && icon ? `Next change, ${label}` : "Next change"}
+      aria-busy={loading}
+      disabled={!highlighter}
+      onClick={() => highlighter?.go(1)}
+    >
+      {icon ? <LocateFixedIcon /> : null}
+      {label}
+    </PhoneButton>
   );
 }
 
@@ -531,111 +609,124 @@ const sideLabels: Record<ViewMode, string> = {
   onion: "Onion skin",
 };
 
-/** Under this, a press is a tap: the side it switched to stays. */
-const HOLD_THRESHOLD_MS = 300;
-
-/**
- * Which side is on screen, in two parts. The label names the side and opens
- * the choice (the two sides, then the blended modes), where the check leaves
- * no doubt about what is shown. The icon
- * after it flips the side: a tap switches for good, holding shows the other
- * side for as long as the thumb stays, the quickest way to see what moved.
- */
-function SideControl(props: { diff: Diff }) {
+/** The side on screen, and the way to set it. */
+function usePhoneViewMode(diff: Diff) {
   const [storedViewMode, setViewMode] = useAtom(buildViewModeAtom);
-  const canBlend = checkDiffCanBeBlended(props.diff);
+  const canBlend = checkDiffCanBeBlended(diff);
   const viewMode = getPhoneViewMode(
     getEffectiveViewMode(storedViewMode, canBlend),
   );
-  // What the press started from, set only while the button is down.
-  const pressRef = useRef<{
-    from: ViewMode;
-    tapTarget: ViewMode;
-    time: number;
-  } | null>(null);
-  // From a blended mode, a tap leaves the blend for the changes.
-  const tapTarget: ViewMode = viewMode === "changes" ? "baseline" : "changes";
-  const end = (cancelled: boolean) => {
-    const press = pressRef.current;
-    if (!press) {
-      return;
-    }
-    pressRef.current = null;
-    const held = performance.now() - press.time >= HOLD_THRESHOLD_MS;
-    setViewMode(cancelled || held ? press.from : press.tapTarget);
-  };
   const select = (next: ViewMode) => {
     startTransition(() => setViewMode(next));
   };
+  return { viewMode, canBlend, select };
+}
+
+/**
+ * Shows the other side for as long as it is held, then goes back: a glance at
+ * the baseline while reading the changes, or the reverse. Choosing the side
+ * that stays is the menu on the picture.
+ */
+function SwitchSideButton(props: { diff: Diff }) {
+  const { viewMode, select } = usePhoneViewMode(props.diff);
+  // The mode to go back to, while the button is held.
+  const heldFrom = useRef<ViewMode | null>(null);
+  const [held, setHeld] = useState(false);
+  const press = () => {
+    if (heldFrom.current !== null) {
+      return;
+    }
+    heldFrom.current = viewMode;
+    setHeld(true);
+    select(viewMode === "baseline" ? "changes" : "baseline");
+  };
+  const release = () => {
+    if (heldFrom.current === null) {
+      return;
+    }
+    select(heldFrom.current);
+    heldFrom.current = null;
+    setHeld(false);
+  };
+  const isHoldKey = (event: React.KeyboardEvent) =>
+    event.key === " " || event.key === "Enter";
   return (
-    <div className="flex min-w-0 flex-1">
-      <MenuRoot>
-        <MenuTrigger>
-          <PhoneButton
-            aria-label={`Side: ${sideLabels[viewMode]}`}
-            size="md"
-            className="min-w-0 flex-1 justify-between gap-1.5 rounded-r-none pr-2.5 pl-3.5"
+    <PhoneIconButton
+      aria-label="Hold to see the other side"
+      aria-pressed={held}
+      // A long press is the gesture: it must not scroll or open the system
+      // menu instead.
+      className="touch-none"
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        // Captured, so a finger that slides off the button still releases it.
+        event.currentTarget.setPointerCapture(event.pointerId);
+        press();
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+      onKeyDown={(event) => {
+        if (isHoldKey(event)) {
+          event.preventDefault();
+          press();
+        }
+      }}
+      onKeyUp={(event) => {
+        if (isHoldKey(event)) {
+          release();
+        }
+      }}
+      onBlur={release}
+    >
+      <ArrowLeftRightIcon />
+    </PhoneIconButton>
+  );
+}
+
+/**
+ * Names the side on screen, on the picture it describes, and opens the
+ * choice: the two sides, then the blended modes.
+ */
+function SideMenu(props: { diff: Diff }) {
+  const { viewMode, canBlend, select } = usePhoneViewMode(props.diff);
+  return (
+    <MenuRoot>
+      <MenuTrigger>
+        <PhoneChip
+          aria-label={`Side: ${sideLabels[viewMode]}`}
+          className="pr-2 pl-3"
+        >
+          {sideLabels[viewMode]}
+          <ChevronUpIcon className="text-low" />
+        </PhoneChip>
+      </MenuTrigger>
+      <Menu side="top" align="start" fitContent aria-label="Compare">
+        {(["baseline", "changes"] as const).map((mode) => (
+          <MenuItem
+            key={mode}
+            checked={viewMode === mode}
+            onAction={() => select(mode)}
           >
-            <span className="truncate">{sideLabels[viewMode]}</span>
-            <ChevronUpIcon className="text-low size-4 shrink-0" />
-          </PhoneButton>
-        </MenuTrigger>
-        <Menu side="top" align="start" fitContent aria-label="Compare">
-          {(["baseline", "changes"] as const).map((mode) => (
-            <MenuItem
-              key={mode}
-              checked={viewMode === mode}
-              onAction={() => select(mode)}
-            >
-              {sideLabels[mode]}
-            </MenuItem>
-          ))}
-          {canBlend ? (
-            <>
-              <MenuSeparator />
-              {(["swipe", "onion"] as const).map((mode) => (
-                <MenuItem
-                  key={mode}
-                  checked={viewMode === mode}
-                  onAction={() => select(mode)}
-                >
-                  {sideLabels[mode]}
-                </MenuItem>
-              ))}
-            </>
-          ) : null}
-        </Menu>
-      </MenuRoot>
-      <PhoneIconButton
-        aria-label="Switch side, hold to compare"
-        // A long press must not select text or open the system menu.
-        className="-ml-px touch-none rounded-l-none select-none [-webkit-touch-callout:none]"
-        onContextMenu={(event) => event.preventDefault()}
-        onPointerDown={(event) => {
-          if (pressRef.current) {
-            return;
-          }
-          event.currentTarget.setPointerCapture(event.pointerId);
-          pressRef.current = {
-            from: storedViewMode,
-            tapTarget,
-            time: performance.now(),
-          };
-          setViewMode(tapTarget);
-        }}
-        onPointerUp={() => end(false)}
-        onPointerCancel={() => end(true)}
-        onLostPointerCapture={() => end(true)}
-        onClick={(event) => {
-          // A keyboard press has no pointer to hold: it is a tap.
-          if (event.detail === 0) {
-            select(tapTarget);
-          }
-        }}
-      >
-        <ArrowLeftRightIcon />
-      </PhoneIconButton>
-    </div>
+            {sideLabels[mode]}
+          </MenuItem>
+        ))}
+        {canBlend ? (
+          <>
+            <MenuSeparator />
+            {(["swipe", "onion"] as const).map((mode) => (
+              <MenuItem
+                key={mode}
+                checked={viewMode === mode}
+                onAction={() => select(mode)}
+              >
+                {sideLabels[mode]}
+              </MenuItem>
+            ))}
+          </>
+        ) : null}
+      </Menu>
+    </MenuRoot>
   );
 }
 
@@ -767,7 +858,7 @@ function DetailsSheet(props: {
       </TabList>
       <TabPanel value="snapshot" className={detailsPanelClassName}>
         <div className="text-default text-base font-semibold break-all">
-          {diff.name}
+          <SnapshotName diff={diff} />
         </div>
         {/* A snapshot with no sibling has nothing to switch to: the switchers
             render an empty group, and the row goes with it. */}
@@ -779,6 +870,20 @@ function DetailsSheet(props: {
         >
           <VariantSwitchers diff={diff} />
         </div>
+        <ScreenshotIgnoreButton
+          diff={diff}
+          renderTrigger={({ isIgnored, disabled, onClick }) => (
+            <PhoneButton
+              size="md"
+              className="self-start"
+              disabled={disabled}
+              onClick={onClick}
+            >
+              {isIgnored ? <FlagIcon /> : <FlagOffIcon />}
+              {isIgnored ? "Unignore change" : "Ignore change"}
+            </PhoneButton>
+          )}
+        />
         <DescriptionSection diff={diff} repoUrl={repoUrl} />
         <MetadataSection
           diff={diff}

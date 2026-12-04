@@ -49,8 +49,11 @@ loggedTest(
       const accept = phonePage.getByRole("button", { name: "Accept" });
       await expect(accept).toBeVisible();
 
-      // The list picks a snapshot and steps aside.
-      await phonePage.getByRole("button", { name: "Snapshots list" }).click();
+      // The snapshot's name opens the list, which picks one and steps aside.
+      const openList = phonePage.getByRole("button", {
+        name: /open the snapshots list$/,
+      });
+      await openList.click();
       const list = phonePage.getByRole("dialog", { name: "Snapshots" });
       await expect(list).toBeVisible();
       await capture(phonePage, "list");
@@ -59,15 +62,18 @@ loggedTest(
       await expect(accept).toBeEnabled();
       await capture(phonePage, "snapshot");
 
-      // The side control: its icon flips the pane, its label says which side
-      // is on screen and opens the choice.
+      // The dock's icon shows the other side while it is held; the label on
+      // the picture says which side is on screen and opens the choice.
       const side = (name: string) =>
         phonePage.getByRole("button", { name: `Side: ${name}`, exact: true });
-      await phonePage
-        .getByRole("button", { name: "Switch side, hold to compare" })
-        .click();
+      const hold = phonePage.getByRole("button", {
+        name: "Hold to see the other side",
+      });
+      await hold.dispatchEvent("pointerdown", { pointerId: 1 });
       await expect(side("Baseline")).toBeVisible();
-      await side("Baseline").click();
+      await hold.dispatchEvent("pointerup", { pointerId: 1 });
+      await expect(side("Changes")).toBeVisible();
+      await side("Changes").click();
       await capture(phonePage, "side-menu");
       await phonePage
         .getByRole("option", { name: "Changes", exact: true })
@@ -92,8 +98,28 @@ loggedTest(
       await accept.click();
       await expect(name).not.toHaveText("penelope-argos.jpg");
 
+      // Swiping the picture moves through the snapshots, as in a gallery.
+      const swiped = await name.textContent();
+      const stage = phonePage.getByRole("button", { name: /^Side: / });
+      const box = await stage.boundingBox();
+      if (!box) {
+        throw new Error("The side label should be on screen");
+      }
+      const y = box.y - 120;
+      const cdp = await context.newCDPSession(phonePage);
+      const touch = (type: string, x?: number) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type: type as "touchStart",
+          touchPoints: x === undefined ? [] : [{ x, y }],
+        });
+      await touch("touchStart", 300);
+      await touch("touchMove", 200);
+      await touch("touchMove", 100);
+      await touch("touchEnd");
+      await expect(name).not.toHaveText(swiped ?? "");
+
       // The review is submitted from the list, where it is seen as a whole.
-      await phonePage.getByRole("button", { name: "Snapshots list" }).click();
+      await openList.click();
       await list.getByRole("button", { name: "Submit review" }).click();
       const review = phonePage.getByRole("dialog", {
         name: "Submit your review",

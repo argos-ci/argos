@@ -12,6 +12,8 @@ import { useOverlayTriggerState } from "@/ui/Dialog";
 
 /** A surface that stands out of the page: white on the app's off-white. */
 const surfaceClassName = "bg-white dark:bg-subtle border-thin";
+// Every button here is `select-none`: a finger resting on a label, a counter
+// above all, otherwise gets the system's offer to copy it.
 
 /**
  * For a container on the app's off-white: the panels inside it turn white to
@@ -52,12 +54,31 @@ export function PhoneIconButton(
       {...rest}
       className={clsx(
         !ghost && surfaceClassName,
-        "focus-ring active:bg-hover disabled:opacity-disabled flex items-center justify-center transition-colors [&_svg]:size-5",
+        "focus-ring select-none [-webkit-touch-callout:none] active:bg-hover disabled:opacity-disabled flex items-center justify-center transition-colors [&_svg]:size-5",
         tone === "neutral" && "text-default",
-        round ? "h-12 rounded-full" : "size-11 rounded-xl",
-        round && wide ? "w-17 min-w-12" : "shrink-0",
-        round && !wide && "w-12",
+        round ? "h-11 rounded-full" : "size-11 rounded-xl",
+        round && wide ? "w-13 min-w-11" : "shrink-0",
+        round && !wide && "w-11",
         pressedToneClassNames[tone],
+        className,
+      )}
+    />
+  );
+}
+
+/**
+ * A control floating on the picture: drawn 32px high so it hides little of
+ * it, with a 44px target around.
+ */
+export function PhoneChip(props: ComponentPropsWithRef<"button">) {
+  const { className, ...rest } = props;
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={clsx(
+        surfaceClassName,
+        "focus-ring select-none [-webkit-touch-callout:none] text-default active:bg-hover relative flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full text-[13px] font-medium shadow-sm transition-colors before:absolute before:-inset-1.5 [&_svg]:size-4",
         className,
       )}
     />
@@ -83,7 +104,7 @@ export function PhoneButton(
       type="button"
       {...rest}
       className={clsx(
-        "focus-ring disabled:opacity-disabled flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 font-semibold transition-colors",
+        "focus-ring select-none [-webkit-touch-callout:none] disabled:opacity-disabled flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 font-semibold transition-colors",
         buttonSizeClassNames[size],
         variant === "primary"
           ? "bg-primary-solid active:bg-primary-solid-active text-white"

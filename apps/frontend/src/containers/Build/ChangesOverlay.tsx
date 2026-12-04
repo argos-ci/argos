@@ -168,7 +168,8 @@ export function ChangesHighlights(props: {
         : 0;
     return [x * imgScale + x1, y * imgScale + y1];
   };
-  const { registerHighlighter, setLoading } = useBuildDiffHighlighterContext();
+  const { registerHighlighter, setLoading, setProgress } =
+    useBuildDiffHighlighterContext();
   // Nothing registers until the detector answers, so on its own the toolbar
   // cannot tell "still counting" from "nothing to step through". Reporting it is
   // what lets the toolbar mark those controls busy while they wait.
@@ -221,6 +222,14 @@ export function ChangesHighlights(props: {
     );
     setIndex(nextIndex);
   });
+
+  // A count of zero is an answer too: the detector read the mask and found
+  // nothing, which is not the same as not having read it.
+  const count = rects ? rects.length : null;
+  useEffect(() => {
+    setProgress(count === null ? null : { index, count });
+    return () => setProgress(null);
+  }, [index, count, setProgress]);
 
   const highlighter: Highlighter = useMemo(
     () => ({ highlight, go }),

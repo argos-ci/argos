@@ -10,7 +10,10 @@ import { BuildModeIndicator } from "@/containers/BuildModeIndicator";
 import { BuildStatusChip } from "@/containers/BuildStatusChip";
 import { BuildTestStatusChip } from "@/containers/BuildTestStatusChip";
 import { NavUserControl } from "@/containers/NavUserControl";
-import { PullRequestButton } from "@/containers/PullRequestButton";
+import {
+  PullRequestButton,
+  PullRequestNumberButton,
+} from "@/containers/PullRequestButton";
 import { DocumentType, graphql } from "@/gql";
 import { BuildMode } from "@/gql/graphql";
 import { getProjectURL } from "@/pages/Project/ProjectParams";
@@ -289,8 +292,9 @@ export const BuildHeader = memo(
 
 /**
  * The build's identity at phone width: which build, of which project. Its
- * state is the overview's own headline right under, and the pull request, the
- * review controls and the rest of the desktop header live in the page too.
+ * state is the overview's own headline right under, and the review controls
+ * and the rest of the desktop header live in the page too. Of the pull request
+ * it keeps the number, as the way back to it.
  */
 export const PhoneBuildHeader = memo(
   (props: {
@@ -334,6 +338,11 @@ export const PhoneBuildHeader = memo(
             />
           </div>
         </div>
+        {/* The way back to where the review was asked: the desktop header
+            has the whole pull request button, a phone has room for this. */}
+        {build?.pullRequest ? (
+          <PullRequestNumberButton pullRequest={build.pullRequest} />
+        ) : null}
         <NavUserControl />
       </div>
     );

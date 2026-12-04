@@ -100,7 +100,8 @@ function Dd(props: { children: React.ReactNode }) {
     <dd
       className={clsx(
         "text-default text-sm font-medium",
-        isPhone ? "no-scrollbar overflow-x-auto px-4 pb-2.5" : "mb-6",
+        // No tooltip on a phone: a long branch name wraps instead of being cut.
+        isPhone ? "px-4 pb-2.5 wrap-anywhere" : "mb-6",
       )}
     >
       {props.children}

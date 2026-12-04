@@ -21,9 +21,18 @@ type BuildDiffHighlighterContextValue = {
    * and one that never will.
    */
   loading: boolean;
+  /**
+   * Where the stepping stands among the changed areas: `index` is null until
+   * the first step. Null until they have been detected; a `count` of zero
+   * once they have and there is none.
+   */
+  progress: HighlighterProgress | null;
   registerHighlighter: (highlighter: Highlighter) => () => void;
   setLoading: (loading: boolean) => void;
+  setProgress: (progress: HighlighterProgress | null) => void;
 };
+
+type HighlighterProgress = { index: number | null; count: number };
 
 const BuildDiffHighlighterContext =
   createContext<BuildDiffHighlighterContextValue | null>(null);
@@ -33,13 +42,21 @@ export function BuildDiffHighlighterProvider(props: {
 }) {
   const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<HighlighterProgress | null>(null);
   const registerHighlighter = useCallback((highlighter: Highlighter) => {
     setHighlighter(highlighter);
     return () => setHighlighter(null);
   }, []);
   const value = useMemo(
-    () => ({ registerHighlighter, highlighter, loading, setLoading }),
-    [registerHighlighter, highlighter, loading],
+    () => ({
+      registerHighlighter,
+      highlighter,
+      loading,
+      setLoading,
+      progress,
+      setProgress,
+    }),
+    [registerHighlighter, highlighter, loading, progress],
   );
   return (
     <BuildDiffHighlighterContext value={value}>

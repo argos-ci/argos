@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { MonitorSmartphoneIcon, SunMoonIcon } from "lucide-react";
 
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { DocumentType, graphql } from "@/gql";
 import { BuildType } from "@/gql/graphql";
 import { Link } from "@/ui/Link";
@@ -87,16 +88,27 @@ function DefinitionRow(props: {
   icon?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const isPhone = useIsPhoneLayout();
   return (
     <div className="contents">
-      <span className="text-low font-[450]">{props.label}</span>
+      <span className={clsx("text-low font-[450]", isPhone && "self-start")}>
+        {props.label}
+      </span>
       <div className="flex min-w-0 items-center gap-1.5">
         {props.icon ? (
           <span className="flex items-center">{props.icon}</span>
         ) : null}
-        <Truncable className="text-default min-w-0 font-medium">
-          {props.children}
-        </Truncable>
+        {isPhone ? (
+          // A phone has no tooltip to hold what an ellipsis cuts: a long
+          // branch name goes to the next line instead.
+          <div className="text-default min-w-0 font-medium wrap-anywhere">
+            {props.children}
+          </div>
+        ) : (
+          <Truncable className="text-default min-w-0 font-medium">
+            {props.children}
+          </Truncable>
+        )}
       </div>
     </div>
   );

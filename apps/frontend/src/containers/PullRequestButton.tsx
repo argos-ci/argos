@@ -239,3 +239,25 @@ export function PullRequestButton(props: {
     </div>
   );
 }
+
+/**
+ * The pull request reduced to its state and its number, for where its title
+ * has no room: the way back to it from a phone's build header.
+ */
+export function PullRequestNumberButton(props: {
+  pullRequest: DocumentType<typeof _PullRequestButtonFragment>;
+  className?: string;
+}) {
+  const { pullRequest } = props;
+  return (
+    <LinkButton
+      variant="secondary"
+      size="small"
+      className={clsx("shrink-0 tabular-nums", props.className)}
+      href={pullRequest.url}
+      aria-label={`Pull request #${pullRequest.number}`}
+    >
+      <PullRequestStatusIcon pullRequest={pullRequest} />#{pullRequest.number}
+    </LinkButton>
+  );
+}
