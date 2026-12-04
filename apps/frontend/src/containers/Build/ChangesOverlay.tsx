@@ -101,7 +101,20 @@ export function ChangesMask(props: {
 }) {
   const style = useOverlayStyle({ src: props.url, clipUrl: props.clipUrl });
   return (
-    <span className={props.className} style={{ ...style, ...props.style }}>
+    <span
+      className={props.className}
+      style={{
+        ...style,
+        // The span has the mask's ratio, so stretching changes nothing but the
+        // rounding: WebKit fits a mask sized on one axis to whole device
+        // pixels, then centres the remainder. A tall screenshot is laid out
+        // under 100px wide on a phone, where that remainder is a dozen of its
+        // pixels once zoomed.
+        maskSize: "100% 100%",
+        maskPosition: "0 0",
+        ...props.style,
+      }}
+    >
       {props.children}
     </span>
   );
