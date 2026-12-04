@@ -5,10 +5,11 @@ import {
 } from "@argos/schemas/media";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { fileTypeFromBuffer } from "file-type";
-import sharp from "sharp";
 
 import config from "@/config";
+import { CDN_PIXELS_LIMIT } from "@/storage/public-url";
 import { getS3Client } from "@/storage/s3";
+import { getImageMetadata } from "@/storage/sharp";
 
 /**
  * How much of the uploaded object to read.
@@ -22,17 +23,34 @@ import { getS3Client } from "@/storage/s3";
 const INSPECT_BYTES = 64 * 1024;
 
 /**
- * Thrown when the uploaded bytes are not what the caller declared them to be.
- *
- * Not retryable: no amount of retrying turns an HTML file into a PNG, and leaving
- * it serveable is the actual risk.
+ * Thrown when the uploaded bytes must not be served. Not retryable: the same
+ * bytes are refused the same way.
  */
-export class MediaContentMismatchError extends Error {
+export class MediaRejectedError extends Error {}
+
+/**
+ * Thrown when the uploaded bytes are not what the caller declared them to be.
+ * Leaving them serveable is the actual risk.
+ */
+export class MediaContentMismatchError extends MediaRejectedError {
   constructor(declared: string, detected: string | null) {
     super(
       `Uploaded bytes are ${detected ?? "of an unrecognized type"}, not the declared ${declared}.`,
     );
     this.name = "MediaContentMismatchError";
+  }
+}
+
+/**
+ * Thrown for an image the CDN cannot serve. A media is only ever served
+ * through it, so the share page and every embed would show a broken image.
+ */
+export class MediaImageTooLargeError extends MediaRejectedError {
+  constructor(width: number, height: number) {
+    super(
+      `This image is ${width}x${height}, over the ${CDN_PIXELS_LIMIT / 1_000_000} million pixel limit. Resize it and upload it again.`,
+    );
+    this.name = "MediaImageTooLargeError";
   }
 }
 
@@ -89,7 +107,11 @@ export async function inspectMediaObject(args: {
     return { width: null, height: null };
   }
 
-  return readImageDimensions(header);
+  const { width, height } = await readImageDimensions(header);
+  if (width && height && width * height > CDN_PIXELS_LIMIT) {
+    throw new MediaImageTooLargeError(width, height);
+  }
+  return { width, height };
 }
 
 /**
@@ -148,7 +170,7 @@ export async function readImageDimensions(
   header: Buffer,
 ): Promise<MediaInspection> {
   try {
-    const metadata = await sharp(header).metadata();
+    const metadata = await getImageMetadata(header);
     return {
       width: metadata.width ?? null,
       height: metadata.height ?? null,

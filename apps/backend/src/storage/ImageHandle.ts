@@ -28,7 +28,7 @@ export class ImageHandle {
       },
       async () => {
         const filepath = await this.#fileHandle.getFilepath();
-        const { width, height } = await getImageMetadata({ filepath });
+        const { width, height } = await getImageMetadata(filepath);
         invariant(width && height, "unable to get image dimensions");
         return { width, height };
       },

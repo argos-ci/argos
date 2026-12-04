@@ -32,7 +32,8 @@ export async function getPublicUrl(
   return url;
 }
 
-const CDN_PIXELS_LIMIT = 100_000_000;
+/** The image CDN refuses a larger source (`infra/lambda/files-transform.ts`). */
+export const CDN_PIXELS_LIMIT = 100_000_000;
 
 function getPixelsInFile(file: FileModel) {
   if (file.isSizedImage()) {
