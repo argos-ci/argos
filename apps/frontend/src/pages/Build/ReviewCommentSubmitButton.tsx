@@ -24,6 +24,11 @@ const REVIEWABLE_STATUSES: BuildStatus[] = [
   BuildStatus.ChangesDetected,
 ];
 
+/** Whether a build in this status takes a review. */
+export function checkBuildStatusCanBeReviewed(status: BuildStatus): boolean {
+  return REVIEWABLE_STATUSES.includes(status);
+}
+
 /**
  * Whether new comments on this build should default to being added to the
  * current user's review draft. True only before the user has submitted a

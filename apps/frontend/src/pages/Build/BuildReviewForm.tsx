@@ -64,6 +64,7 @@ export function BuildReviewForm(props: {
   size?: "default" | "large" | "fluid";
 }) {
   const { build, onSubmitted, size = "default" } = props;
+  const isSheet = size === "fluid";
 
   const state = useOverlayTriggerState();
   // When hosted in a modal, lock dismissal (Escape/backdrop) while a review is
@@ -159,7 +160,7 @@ export function BuildReviewForm(props: {
       onSubmit={() => submitReview(defaultEvent)}
       className={clsx(
         "flex max-w-full flex-col",
-        size === "fluid" ? "w-full" : size === "large" ? "w-lg" : "w-md",
+        isSheet ? "w-full" : size === "large" ? "w-lg" : "w-md",
       )}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !isSubmitting) {
@@ -167,24 +168,18 @@ export function BuildReviewForm(props: {
         }
       }}
     >
-      {size === "fluid" ? (
+      {isSheet ? (
+        // A sheet closes from its own header.
         <div className="flex flex-col items-start gap-3 px-4 pt-1 pb-3">
           {progression ? <ReviewStanding progression={progression} /> : null}
           <PendingCommentChip build={build} />
         </div>
-      ) : null}
-      <div
-        className={clsx(
-          "flex items-center justify-between gap-3 p-3",
-          size === "fluid" && "hidden",
-        )}
-      >
-        <div className="flex items-center gap-2">
-          <ReviewProgressBadge scale="sm" progression={progression} />
-          <PendingCommentChip build={build} />
-        </div>
-        {/* A sheet closes from its own header. */}
-        {size === "fluid" ? null : (
+      ) : (
+        <div className="flex items-center justify-between gap-3 p-3">
+          <div className="flex items-center gap-2">
+            <ReviewProgressBadge scale="sm" progression={progression} />
+            <PendingCommentChip build={build} />
+          </div>
           <HotkeyTooltip keys={["Esc"]} description="Hide">
             <Button
               variant="ghost"
@@ -197,12 +192,12 @@ export function BuildReviewForm(props: {
               <XIcon />
             </Button>
           </HotkeyTooltip>
-        )}
-      </div>
+        </div>
+      )}
       <div className="px-4 pb-3">
         <div
           className={clsx(
-            size === "fluid" &&
+            isSheet &&
               "border-thin dark:bg-subtle focus-within:border-primary rounded-xl bg-white px-3 py-2.5",
           )}
         >
@@ -220,10 +215,10 @@ export function BuildReviewForm(props: {
             aria-label="Review comment"
             placeholder="Add review summary…"
             // 16px on a phone: under it, iOS zooms the page in on focus.
-            className={size === "fluid" ? "text-base" : "text-sm"}
+            className={isSheet ? "text-base" : "text-sm"}
             contentClassName="max-h-64 min-h-16 overflow-y-auto"
             // On a phone, focus would raise the keyboard over the verdicts.
-            autoFocus={hasRejected && size !== "fluid"}
+            autoFocus={hasRejected && !isSheet}
             disabled={isSubmitting}
           />
         </div>
@@ -236,7 +231,7 @@ export function BuildReviewForm(props: {
       <div
         className={clsx(
           "flex flex-col gap-2",
-          size === "fluid" ? "px-4 pt-1 pb-4" : "p-3",
+          isSheet ? "px-4 pt-1 pb-4" : "p-3",
         )}
       >
         <FormRootError control={form.control} />
@@ -250,7 +245,7 @@ export function BuildReviewForm(props: {
           <div
             className={clsx(
               "flex justify-end gap-2",
-              size === "fluid" &&
+              isSheet &&
                 "*:h-12 *:min-w-0 *:flex-1 *:justify-center *:rounded-xl *:px-2",
             )}
           >
@@ -258,17 +253,13 @@ export function BuildReviewForm(props: {
               const definition = BUILD_REVIEW_EVENT_DEFINITIONS[event];
               const Icon = definition.icon;
               const isDefault = event === defaultEvent;
+              const isFilledReject =
+                isSheet && isDefault && event === BuildReviewEvent.Reject;
               return (
                 <Button
                   key={event}
-                  variant={
-                    size === "fluid" &&
-                    isDefault &&
-                    event === BuildReviewEvent.Reject
-                      ? "destructive"
-                      : definition.variant
-                  }
-                  size={size === "fluid" ? "medium" : "small"}
+                  variant={isFilledReject ? "destructive" : definition.variant}
+                  size={isSheet ? "medium" : "small"}
                   className="shrink-0"
                   pending={pendingEvent === event}
                   disabled={
@@ -276,20 +267,15 @@ export function BuildReviewForm(props: {
                   }
                   // A phone has no Enter to show a default for: the suggested
                   // verdict is the filled one, said in words under the row.
-                  autoFocus={isDefault && size !== "fluid"}
+                  autoFocus={isDefault && !isSheet}
                   // Keep the ring on the focused button (not only keyboard focus)
                   // so the default action Enter triggers stays visible.
-                  showFocusRing={size !== "fluid"}
+                  showFocusRing={!isSheet}
                   onAsyncAction={() => submitReview(event)}
                 >
                   <ButtonIcon
                     colorClassName={
-                      definition.iconColor &&
-                      !(
-                        size === "fluid" &&
-                        isDefault &&
-                        event === BuildReviewEvent.Reject
-                      )
+                      definition.iconColor && !isFilledReject
                         ? lowTextColorClassNames[definition.iconColor]
                         : undefined
                     }
@@ -302,7 +288,7 @@ export function BuildReviewForm(props: {
             })}
           </div>
         </Tooltip>
-        {size === "fluid" && summary && hasRejected ? (
+        {isSheet && summary && hasRejected ? (
           <p className="text-low pt-1 text-center text-xs">
             Reject is suggested:{" "}
             {summary[EvaluationStatus.Rejected].length === 1

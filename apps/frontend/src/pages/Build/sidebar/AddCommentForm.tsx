@@ -155,7 +155,7 @@ export function AddCommentForm(props: {
         isPhone ? (
           <>
             <PhoneButton
-              className="h-11!"
+              size="md"
               disabled={disabled || pending}
               aria-disabled={isEmpty}
               onClick={() => {
@@ -170,7 +170,7 @@ export function AddCommentForm(props: {
             {canAddToReview ? (
               <PhoneButton
                 variant="primary"
-                className="h-11!"
+                size="md"
                 disabled={disabled || pending}
                 aria-disabled={isEmpty}
                 onClick={() => {

@@ -23,8 +23,10 @@ import {
 import { Link } from "react-router";
 
 import { BuildDiffDetail } from "@/containers/Build/BuildDiffDetail";
-import { checkCanCommentOnDiff } from "@/containers/Build/BuildDiffDetailToolbar";
-import { checkDiffHasChangesOverlay } from "@/containers/Build/BuildDiffDetailToolbar";
+import {
+  checkCanCommentOnDiff,
+  checkDiffHasChangesOverlay,
+} from "@/containers/Build/BuildDiffDetailToolbar";
 import { getDiffGroupDefinition } from "@/containers/Build/BuildDiffGroup";
 import { useBuildDiffHighlighterContext } from "@/containers/Build/BuildDiffHighlighterContext";
 import {
@@ -42,7 +44,6 @@ import { BuildStatusChip } from "@/containers/BuildStatusChip";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { DocumentType, graphql } from "@/gql";
 import {
-  BuildStatus,
   BuildType,
   ProjectPermission,
   ScreenshotDiffStatus,
@@ -80,7 +81,9 @@ import { BuildReviewForm } from "../BuildReviewForm";
 import { EvaluationStatus } from "../EvaluationStatus";
 import { FilterButton } from "../metadata/filters/FilterButton";
 import { FilterChips } from "../metadata/filters/FilterChips";
+import { resolveDiffMetadata } from "../metadata/utils";
 import { VariantSwitchers } from "../metadata/variants/VariantSwitchers";
+import { checkBuildStatusCanBeReviewed } from "../ReviewCommentSubmitButton";
 import { type BuildReviewProgression } from "../ReviewProgressBadge";
 import { ScreenshotIgnoreButton } from "../ScreenshotActionsToolbar";
 import { DescriptionSection } from "../sidebar/DescriptionSection";
@@ -91,7 +94,12 @@ import { TestActivitySection } from "../sidebar/TestActivitySection";
 import { TestChangeSection } from "../sidebar/TestChangeSection";
 import { TestInsightsSection } from "../sidebar/TestInsightsSection";
 import { useEvaluationToggle } from "../TrackButtons";
-import { PhoneButton, PhoneIconButton, SheetHeader } from "./PhoneUI";
+import {
+  PhoneButton,
+  PhoneIconButton,
+  SheetHeader,
+  whitePanelsClassName,
+} from "./PhoneUI";
 
 const _BuildFragment = graphql(`
   fragment PhoneBuildReview_Build on Build {
@@ -258,11 +266,7 @@ function FramingButtons(props: { hasChanges: boolean }) {
 function checkCanSubmitReview(project: Project): boolean {
   return Boolean(
     project.build &&
-    [
-      BuildStatus.Accepted,
-      BuildStatus.Rejected,
-      BuildStatus.ChangesDetected,
-    ].includes(project.build.status) &&
+    checkBuildStatusCanBeReviewed(project.build.status) &&
     project.permissions.includes(ProjectPermission.Review),
   );
 }
@@ -271,12 +275,9 @@ function checkCanSubmitReview(project: Project): boolean {
 const touchIconButtonsClassName =
   "**:data-[size=medium]:size-11 [&_button]:justify-center [&_svg]:size-5!";
 
-const barButtonClassName =
-  "focus-ring text-default active:bg-hover flex size-11 shrink-0 items-center justify-center rounded-xl [&_svg]:size-5";
-
 /**
  * Says which snapshot is on screen and where it stands in the review, between
- * the way back to the overview and the two doors to what is known about it.
+ * the way back to the overview and the door to what is known about it.
  */
 function SnapshotBar(props: {
   diff: Diff | null;
@@ -287,14 +288,13 @@ function SnapshotBar(props: {
   const goToBuildOverview = useGoToBuildOverview();
   return (
     <div className="bg-app border-b-thin flex min-h-14 shrink-0 items-center gap-1.5 px-1.5 py-1">
-      <button
-        type="button"
-        className={barButtonClassName}
+      <PhoneIconButton
+        ghost
         aria-label="Build overview"
         onClick={goToBuildOverview}
       >
         <ChevronLeftIcon />
-      </button>
+      </PhoneIconButton>
       <div className="flex min-w-0 flex-1 flex-col gap-px">
         {diff ? (
           <>
@@ -310,16 +310,13 @@ function SnapshotBar(props: {
         ) : null}
       </div>
       {diff ? (
-        <>
-          <button
-            type="button"
-            className={barButtonClassName}
-            aria-label="Details"
-            onClick={props.onOpenDetails}
-          >
-            <InfoIcon />
-          </button>
-        </>
+        <PhoneIconButton
+          ghost
+          aria-label="Details"
+          onClick={props.onOpenDetails}
+        >
+          <InfoIcon />
+        </PhoneIconButton>
       ) : null}
     </div>
   );
@@ -371,7 +368,7 @@ function SnapshotName(props: { diff: Diff }) {
 }
 
 function getViewportLabel(diff: Diff): string | null {
-  const width = diff.compareScreenshot?.metadata?.viewport?.width;
+  const width = resolveDiffMetadata(diff)?.viewport?.width;
   return width ? `${width}px` : null;
 }
 
@@ -502,7 +499,6 @@ function VerdictButtons(props: { diff: Diff; disabled: boolean }) {
       <PhoneIconButton
         round
         wide
-        className="min-w-12 shrink!"
         tone="danger"
         aria-label="Reject"
         aria-pressed={isRejected}
@@ -514,7 +510,6 @@ function VerdictButtons(props: { diff: Diff; disabled: boolean }) {
       <PhoneIconButton
         round
         wide
-        className="min-w-12 shrink!"
         tone="success"
         aria-label="Accept"
         aria-pressed={isAccepted}
@@ -578,41 +573,36 @@ function SideControl(props: { diff: Diff }) {
         <MenuTrigger>
           <PhoneButton
             aria-label={`Side: ${sideLabels[viewMode]}`}
-            className="h-11! min-w-0 flex-1 justify-between gap-1.5 rounded-r-none pr-2.5 pl-3.5"
+            size="md"
+            className="min-w-0 flex-1 justify-between gap-1.5 rounded-r-none pr-2.5 pl-3.5"
           >
             <span className="truncate">{sideLabels[viewMode]}</span>
             <ChevronUpIcon className="text-low size-4 shrink-0" />
           </PhoneButton>
         </MenuTrigger>
         <Menu side="top" align="start" fitContent aria-label="Compare">
-          <MenuItem
-            checked={viewMode === "baseline"}
-            onAction={() => select("baseline")}
-          >
-            Baseline
-          </MenuItem>
-          <MenuItem
-            checked={viewMode === "changes"}
-            onAction={() => select("changes")}
-          >
-            Changes
-          </MenuItem>
-          {canBlend ? <MenuSeparator /> : null}
-          {canBlend ? (
+          {(["baseline", "changes"] as const).map((mode) => (
             <MenuItem
-              checked={viewMode === "swipe"}
-              onAction={() => select("swipe")}
+              key={mode}
+              checked={viewMode === mode}
+              onAction={() => select(mode)}
             >
-              Swipe
+              {sideLabels[mode]}
             </MenuItem>
-          ) : null}
+          ))}
           {canBlend ? (
-            <MenuItem
-              checked={viewMode === "onion"}
-              onAction={() => select("onion")}
-            >
-              Onion skin
-            </MenuItem>
+            <>
+              <MenuSeparator />
+              {(["swipe", "onion"] as const).map((mode) => (
+                <MenuItem
+                  key={mode}
+                  checked={viewMode === mode}
+                  onAction={() => select(mode)}
+                >
+                  {sideLabels[mode]}
+                </MenuItem>
+              ))}
+            </>
           ) : null}
         </Menu>
       </MenuRoot>
@@ -729,10 +719,10 @@ function ListSheet(props: {
   );
 }
 
-const detailsPanelClassName =
-  // The sheet is the app's off-white, so the sidebar's panels turn white on it
-  // to stand out the way the cards of the other sheets do.
-  "dark:**:data-panel:bg-subtle flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain px-4 py-3 **:data-panel:bg-white **:data-panel:shadow-none";
+const detailsPanelClassName = clsx(
+  whitePanelsClassName,
+  "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain px-4 py-3",
+);
 
 /** The two desktop sidebars' panels, as the three tabs of one sheet. */
 function DetailsSheet(props: {

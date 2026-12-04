@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { DocumentType, graphql } from "@/gql";
-import { BuildStatus, ProjectPermission } from "@/gql/graphql";
+import { ProjectPermission } from "@/gql/graphql";
 import { Button } from "@/ui/Button";
 import { DialogTrigger } from "@/ui/Dialog";
 import { Dialog } from "@/ui/Dialog";
@@ -9,6 +9,7 @@ import { Popover } from "@/ui/Popover";
 import { Tooltip } from "@/ui/Tooltip";
 
 import { BuildReviewForm } from "./BuildReviewForm";
+import { checkBuildStatusCanBeReviewed } from "./ReviewCommentSubmitButton";
 
 const _ProjectFragment = graphql(`
   fragment BuildReviewButton_Project on Project {
@@ -80,11 +81,7 @@ export function BuildReviewButton(props: {
   if (
     !project.build ||
     !project.account ||
-    ![
-      BuildStatus.Accepted,
-      BuildStatus.Rejected,
-      BuildStatus.ChangesDetected,
-    ].includes(project.build.status)
+    !checkBuildStatusCanBeReviewed(project.build.status)
   ) {
     return null;
   }

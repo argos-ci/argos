@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+
 import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
 import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { PullRequestCard } from "@/containers/PullRequestCard";
@@ -5,6 +7,7 @@ import { DocumentType, graphql } from "@/gql";
 
 import { BuildDialogs } from "../BuildDialogs";
 import { useGoToNextDiff } from "../BuildDiffState";
+import { whitePanelsClassName } from "../phone/PhoneUI";
 import { ReviewActivitySection } from "../sidebar/ReviewActivitySection";
 import { ReviewersSection } from "../sidebar/ReviewersSection";
 import { BuildSummary, PhoneBrowseFooter } from "./BuildSummary";
@@ -51,7 +54,12 @@ export function BuildOverview(props: { build: Build; repoUrl: string | null }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <BuildDialogs build={build} />
         {/* The page is tinted, so its panels turn white to stand out of it. */}
-        <div className="dark:**:data-panel:bg-subtle flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-y-contain p-4 **:data-panel:bg-white **:data-panel:shadow-none">
+        <div
+          className={clsx(
+            whitePanelsClassName,
+            "flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-y-contain p-4",
+          )}
+        >
           <BuildSummary build={build} />
           <ImpactAnalysisSection build={build} repoUrl={repoUrl} />
           <div className="flex flex-col gap-3">

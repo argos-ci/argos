@@ -76,7 +76,9 @@ import {
 } from "./BuildReviewState";
 import { BuildStatsIndicator } from "./BuildStatsIndicator";
 import { EvaluationStatus } from "./EvaluationStatus";
+import { getBrowserLabel } from "./metadata/browser/browserLabels";
 import { FilterStateContext } from "./metadata/filters/FilterState";
+import { resolveDiffMetadata } from "./metadata/utils";
 import { ScreenshotDiffThumbnail } from "./sidebar/ScreenshotDiffThumbnail";
 import {
   useSnapshotDisplay,
@@ -290,16 +292,17 @@ function getRows(
 
 /** The variant a row stands for: what tells two rows of one name apart. */
 function PhoneRowVariant(props: { diff: Diff }) {
-  const metadata =
-    props.diff.compareScreenshot?.metadata ??
-    props.diff.baseScreenshot?.metadata;
+  const metadata = resolveDiffMetadata(props.diff);
   const width = metadata?.viewport?.width;
   const browser = metadata?.browser?.name;
-  const label = [width ? `${width}px` : null, browser]
+  const label = [
+    width ? `${width}px` : null,
+    browser ? getBrowserLabel(browser) : null,
+  ]
     .filter(Boolean)
     .join(" · ");
   return label ? (
-    <div className="text-low truncate text-xs capitalize">{label}</div>
+    <div className="text-low truncate text-xs">{label}</div>
   ) : null;
 }
 
@@ -918,6 +921,22 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
     [diffs, getListStatus, setActiveDiff],
   );
 
+  // Per group rather than in the header, which renders on every scroll.
+  const groupReviews = useMemo(() => {
+    const reviews = new Map<string, { reviewed: number; total: number }>();
+    if (display === "rows") {
+      for (const group of groups) {
+        const review = getGroupReview(group.diffs, getDiffStatus, {
+          isSubsetBuild,
+        });
+        if (review) {
+          reviews.set(group.name, review);
+        }
+      }
+    }
+    return reviews;
+  }, [groups, getDiffStatus, isSubsetBuild, display]);
+
   // Per test rather than in the header, which renders on every scroll.
   const testStatuses = useMemo(() => {
     const statuses = new Map<string, DiffGroupName>();
@@ -1174,13 +1193,7 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
                       key={virtualRow.key}
                       item={item}
                       testStatuses={testStatuses}
-                      review={
-                        display === "rows"
-                          ? getGroupReview(item.group.diffs, getDiffStatus, {
-                              isSubsetBuild,
-                            })
-                          : null
-                      }
+                      review={groupReviews.get(item.name) ?? null}
                       activeIndex={
                         activeDiff ? item.group.diffs.indexOf(activeDiff) : -1
                       }

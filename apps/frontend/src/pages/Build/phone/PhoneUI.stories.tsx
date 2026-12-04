@@ -47,6 +47,12 @@ export const IconButtons: Story = {
           <ArrowDownIcon />
         </PhoneIconButton>
       </div>
+      <StoryTitle>Ghost</StoryTitle>
+      <div className="flex gap-2">
+        <PhoneIconButton ghost aria-label="Details">
+          <ListIcon />
+        </PhoneIconButton>
+      </div>
       <StoryTitle>Verdicts</StoryTitle>
       <div className="flex gap-2">
         <PhoneIconButton round wide tone="danger" aria-label="Reject">
@@ -76,15 +82,6 @@ export const IconButtons: Story = {
         >
           <ThumbsUpIcon />
         </PhoneIconButton>
-        <PhoneIconButton
-          round
-          wide
-          tone="primary"
-          aria-label="Commenting"
-          aria-pressed
-        >
-          <ListIcon />
-        </PhoneIconButton>
       </div>
     </div>
   ),
@@ -99,21 +96,18 @@ export const Buttons: Story = {
         Add to review
       </PhoneButton>
       <PhoneButton disabled>Post comment</PhoneButton>
+      <PhoneButton size="md">Medium</PhoneButton>
+      <PhoneButton size="sm">Small</PhoneButton>
     </div>
   ),
 };
 
-/** The head of a sheet, with and without an action next to the close button. */
+/** The head of a sheet. */
 export const Header: Story = {
   parameters: openOverlayParameters,
   render: () => (
     <BottomSheet open onOpenChange={() => {}} aria-label="Details">
       <SheetHeader title="Details" />
-      <SheetHeader title="Snapshots">
-        <PhoneIconButton aria-label="Snapshots list">
-          <ListIcon />
-        </PhoneIconButton>
-      </SheetHeader>
     </BottomSheet>
   ),
 };

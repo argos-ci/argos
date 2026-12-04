@@ -448,7 +448,8 @@ export function CommentCard(props: {
             {isPhone && onToggleResolved ? (
               <div className="border-t-thin p-2" data-no-card-nav="">
                 <PhoneButton
-                  className="h-10! w-full text-sm!"
+                  size="sm"
+                  className="w-full"
                   onClick={onToggleResolved}
                 >
                   {resolved ? "Reopen thread" : "Resolve thread"}

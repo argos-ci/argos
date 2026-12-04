@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -9,7 +8,7 @@ import {
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { clsx } from "clsx";
 
-import { OverlayContentProvider } from "./Overlay";
+import { OverlayContentProvider, useOverlayRoot } from "./Overlay";
 import { useEventCallback } from "./useEventCallback";
 
 const backdropClassName = clsx(
@@ -54,17 +53,10 @@ export function BottomSheet(props: {
     popupRef.current = node;
     setPopup(node);
   }, []);
-  const drag = useSheetDrag({ popupRef, popup, open, onOpenChange });
+  const drag = useSheetDrag({ popup, open, onOpenChange });
   // The same overlay contract as `Modal` / `Popover`, so content written for
   // a dialog (`useOverlayTriggerState().close()`) works unchanged in a sheet.
-  const overlayState = useMemo(
-    () => ({
-      isOpen: open,
-      close: () => onOpenChange(false),
-      setOpen: onOpenChange,
-    }),
-    [open, onOpenChange],
-  );
+  const { state: overlayState } = useOverlayRoot({ open, onOpenChange });
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange} modal>
       <BaseDialog.Portal>
@@ -120,13 +112,12 @@ export function BottomSheet(props: {
  * somewhere to go.
  */
 function useSheetDrag(options: {
-  popupRef: React.RefObject<HTMLDivElement | null>;
   /** The mounted popup, or null while the sheet is closed. */
   popup: HTMLDivElement | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { popupRef, popup, open, onOpenChange } = options;
+  const { popup, open, onOpenChange } = options;
   const state = useRef({
     /** Offset of the current resting snap, from full height. */
     base: 0,
@@ -160,7 +151,6 @@ function useSheetDrag(options: {
   }, [open, popup]);
 
   const apply = useEventCallback((dy: number) => {
-    const popup = popupRef.current;
     if (!popup) {
       return;
     }
@@ -175,7 +165,6 @@ function useSheetDrag(options: {
   });
 
   const settle = useEventCallback(() => {
-    const popup = popupRef.current;
     const { offset, base, startTime } = state.current;
     state.current.dragging = false;
     if (!popup) {
@@ -225,7 +214,7 @@ function useSheetDrag(options: {
       // without the sheet following.
       if (
         !current.fromHandle &&
-        (Math.abs(dx) > Math.abs(dy) || hasSelectionIn(popupRef.current))
+        (Math.abs(dx) > Math.abs(dy) || hasSelectionIn(popup))
       ) {
         current.released = true;
         return;
@@ -311,7 +300,7 @@ function useSheetDrag(options: {
         moved: false,
         released: false,
         fromHandle: Boolean(targetElement?.closest("[data-sheet-handle]")),
-        scrollable: findScrollable(targetElement, popupRef.current),
+        scrollable: findScrollable(targetElement, popup),
       };
     },
     onTouchEnd: () => {

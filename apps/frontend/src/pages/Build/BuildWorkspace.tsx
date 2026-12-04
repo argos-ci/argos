@@ -119,6 +119,7 @@ export function BuildWorkspace(props: {
   const { build, project, params } = props;
   const repoUrl = project.repository?.url ?? null;
   const isPhone = useIsPhone();
+  const view = getBuildView(build, params);
 
   if (isPhone) {
     return (
@@ -126,19 +127,20 @@ export function BuildWorkspace(props: {
         <PhoneLayoutContext value>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <BuildDetailProviders>
-              {getBuildStatusBlock(build) ??
-                (checkShowsOverview(build, params) ? (
-                  <div className="bg-subtle flex min-h-0 flex-1">
-                    <BuildOverview build={build} repoUrl={repoUrl} />
-                  </div>
-                ) : (
-                  <PhoneBuildReview
-                    build={build}
-                    project={project}
-                    params={params}
-                    repoUrl={repoUrl}
-                  />
-                ))}
+              {view === "status" ? (
+                <BuildStatusBlock build={build} />
+              ) : view === "overview" ? (
+                <div className="bg-subtle flex min-h-0 flex-1">
+                  <BuildOverview build={build} repoUrl={repoUrl} />
+                </div>
+              ) : (
+                <PhoneBuildReview
+                  build={build}
+                  project={project}
+                  params={params}
+                  repoUrl={repoUrl}
+                />
+              )}
             </BuildDetailProviders>
           </div>
         </PhoneLayoutContext>
@@ -159,12 +161,13 @@ export function BuildWorkspace(props: {
             <div className="bg-subtle flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <BuildJourneyDrawer />
-                {getBuildStatusBlock(build) ??
-                  (checkShowsOverview(build, params) ? (
-                    <BuildOverview build={build} repoUrl={repoUrl} />
-                  ) : (
-                    <BuildDetail build={build} />
-                  ))}
+                {view === "status" ? (
+                  <BuildStatusBlock build={build} />
+                ) : view === "overview" ? (
+                  <BuildOverview build={build} repoUrl={repoUrl} />
+                ) : (
+                  <BuildDetail build={build} />
+                )}
               </div>
               <RightSidebar
                 build={build}
@@ -183,12 +186,34 @@ export function BuildWorkspace(props: {
 }
 
 /**
- * The states where the build has no snapshot to show: failed one way or
- * another, or still cooking. Null once there is something to look at.
+ * What the page shows under the header: the build's status while it has no
+ * snapshot to show (failed one way or another, or still cooking), then its
+ * overview, or one snapshot under review.
  */
-function getBuildStatusBlock(
+export function getBuildView(
   build: DocumentType<typeof _BuildFragment>,
-): React.ReactNode | null {
+  params: BuildParams,
+): "status" | "overview" | "review" {
+  switch (build.status) {
+    case BuildStatus.Aborted:
+    case BuildStatus.Error:
+    case BuildStatus.Expired:
+    case BuildStatus.Pending:
+    case BuildStatus.Progress:
+      return "status";
+    default:
+      return !params.diffId &&
+        build.type !== BuildType.Skipped &&
+        ((build.stats?.total ?? 0) > 0 || build.type === BuildType.Orphan)
+        ? "overview"
+        : "review";
+  }
+}
+
+function BuildStatusBlock(props: {
+  build: DocumentType<typeof _BuildFragment>;
+}) {
+  const { build } = props;
   switch (build.status) {
     case BuildStatus.Aborted:
     case BuildStatus.Error:
@@ -211,30 +236,9 @@ function getBuildStatusBlock(
           </Alert>
         </div>
       );
-    case BuildStatus.Pending:
-    case BuildStatus.Progress:
-      return <BuildProgress parallel={build.parallel} />;
     default:
-      return null;
+      return <BuildProgress parallel={build.parallel} />;
   }
-}
-
-/** Whether the build shows its status in place of its snapshots. */
-export function checkShowsBuildStatus(
-  build: DocumentType<typeof _BuildFragment>,
-): boolean {
-  return getBuildStatusBlock(build) !== null;
-}
-
-function checkShowsOverview(
-  build: DocumentType<typeof _BuildFragment>,
-  params: BuildParams,
-): boolean {
-  return (
-    !params.diffId &&
-    build.type !== BuildType.Skipped &&
-    ((build.stats?.total ?? 0) > 0 || build.type === BuildType.Orphan)
-  );
 }
 
 function BuildDetailProviders(props: { children: React.ReactNode }) {
