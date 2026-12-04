@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { Trash2Icon } from "lucide-react";
 
 import { AccountAvatar } from "@/containers/AccountAvatar";
-import { OAuthAppLogo, VerifiedBadge } from "@/containers/OAuthAppLogo";
+import { AuthorizedAppLabel } from "@/containers/OAuthAppLogo";
 import { ProviderMenuButton } from "@/containers/User/ui";
 import { DocumentType, graphql } from "@/gql";
 import { Card, CardBody, CardParagraph, CardTitle } from "@/ui/Card";
@@ -180,21 +180,10 @@ function OAuthAppList(props: {
             columns,
           )}
         >
-          <div className="flex min-w-0 items-center gap-3">
-            <OAuthAppLogo
-              name={app.client.name}
-              knownAppId={app.client.knownAppId}
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate font-medium">{app.client.name}</span>
-                {app.client.verified && <VerifiedBadge scale="xs" />}
-              </div>
-              <div className="text-low mt-0.5 text-xs">
-                Authorized <Time date={app.createdAt} />
-              </div>
-            </div>
-          </div>
+          <AuthorizedAppLabel
+            client={app.client}
+            authorizedAt={app.createdAt}
+          />
           <div className="text-low min-w-0 text-xs">
             {formatList(app.scopes)}
           </div>

@@ -115,6 +115,9 @@ const config: CodegenConfig = {
           TeamSamlConfig: "../../database/models/index.js#TeamSamlConfig",
           TeamScimToken: "../../database/models/index.js#TeamScimToken",
           TeamMember: "../../database/models/index.js#TeamUser",
+          TeamMemberAccessToken:
+            "../../database/models/index.js#UserAccessToken",
+          TeamMemberAuthorizedApp: "../../database/models/index.js#OAuthGrant",
           TeamGithubMember:
             "../../database/models/index.js#GithubAccountMember",
           Test: "../../database/models/index.js#Test",
