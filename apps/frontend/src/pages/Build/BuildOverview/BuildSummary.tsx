@@ -38,36 +38,17 @@ const _BuildFragment = graphql(`
 
 type Build = DocumentType<typeof _BuildFragment>;
 
-/** What the overview's main button does, and Enter with it. */
-export function useBrowseAction(build: Build) {
-  const { stats, diffs, setActiveDiff } = useBuildDiffState();
+function useBrowseAction(build: Build) {
+  const { stats } = useBuildDiffState();
   const hasFailures = Boolean(stats?.failure);
   const canReview = useCanReviewBuild(build);
-  const progression = useBuildReviewProgression();
-  // Offer to review only when the viewer can review the build, hasn't
+  // Offer to start a review only when the viewer can review the build, hasn't
   // reviewed it yet, and there are no failing tests (which take precedence:
   // browse them rather than push a review CTA).
   const canStartReview =
     canReview && !build.viewerHasSubmittedReview && !hasFailures;
   const goToFirstDiff = useGoToNextDiff();
-  // A review under way is picked up where it stopped, at the first snapshot
-  // of the list still waiting for its verdict. The label holds before the
-  // first verdict as well as after it, so it does not change in between.
-  const resumeAt =
-    canStartReview && progression && progression.reviewed.length > 0
-      ? (diffs.find(
-          (diff) =>
-            progression.toReview.includes(diff) &&
-            !progression.reviewed.includes(diff),
-        ) ?? null)
-      : null;
-  const browse = () => {
-    if (resumeAt) {
-      setActiveDiff(resumeAt, true);
-    } else {
-      goToFirstDiff();
-    }
-  };
+  const browse = () => goToFirstDiff();
   const label = (() => {
     if (canStartReview) {
       return "Review changes";
