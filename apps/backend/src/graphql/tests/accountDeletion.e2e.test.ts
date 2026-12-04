@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   Account,
   Build,
+  ClosedAccount,
   Project,
   Subscription,
   User,
@@ -312,6 +313,18 @@ describe("GraphQL confirmAccountDeletion", () => {
     expect(user?.deletedAt).not.toBeNull();
     expect(user?.email).toBeNull();
 
+    // What the law makes Argos keep outlives the deletion.
+    invariant(userAccount.user, "userAccount has no user");
+    expect(await ClosedAccount.query()).toEqual([
+      expect.objectContaining({
+        accountId: userAccount.id,
+        userId: userAccount.userId,
+        reason: "requested",
+        emails: [userAccount.user.email],
+        logins: expect.objectContaining({ slug: userAccount.slug }),
+      }),
+    ]);
+
     // Gone, not stamped.
     await expect(Project.query().findById(project.id)).resolves.toBeUndefined();
     await expect(Build.query().findById(build.id)).resolves.toBeUndefined();
@@ -463,5 +476,56 @@ describe("GraphQL confirmAccountDeletion", () => {
 
     expect(res.body.errors).toHaveLength(1);
     expect(res.body.errors[0].extensions.code).toBe("FORBIDDEN");
+  });
+});
+
+describe("GraphQL deleteTeam", () => {
+  beforeEach(async () => {
+    await setupDatabase();
+  });
+
+  it("keeps the identity record of the team", async () => {
+    const ownerAccount = await factory.UserAccount.create();
+    const { user } = await ownerAccount.$fetchGraph("user");
+    invariant(user, "ownerAccount has no user");
+    const teamAccount = await factory.TeamAccount.create();
+    invariant(teamAccount.teamId, "teamAccount has no team");
+    await factory.TeamUser.create({
+      teamId: teamAccount.teamId,
+      userId: user.id,
+      userLevel: "owner",
+    });
+
+    const app = await createApolloServerApp(
+      apolloServer,
+      createApolloMiddleware,
+      { user, account: ownerAccount },
+    );
+
+    const res = await request(app)
+      .post("/graphql")
+      .send({
+        query: `
+          mutation DeleteTeam($input: DeleteTeamInput!) {
+            deleteTeam(input: $input)
+          }
+        `,
+        variables: { input: { accountId: teamAccount.id } },
+      });
+
+    expectNoGraphQLError(res);
+    await expect(
+      Account.query().findById(teamAccount.id),
+    ).resolves.toBeUndefined();
+    expect(await ClosedAccount.query()).toEqual([
+      expect.objectContaining({
+        accountId: teamAccount.id,
+        userId: null,
+        ownerIds: [user.id],
+        reason: "requested",
+        name: teamAccount.name,
+        logins: expect.objectContaining({ slug: teamAccount.slug }),
+      }),
+    ]);
   });
 });

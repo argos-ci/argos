@@ -34,6 +34,13 @@ export const CANCELLATION_FEEDBACKS = [
 export type SubscriptionCancellationFeedback =
   (typeof CANCELLATION_FEEDBACKS)[number];
 
+/** The statuses of a subscription the account is still on. */
+export const RUNNING_SUBSCRIPTION_STATUSES: Subscription["status"][] = [
+  "active",
+  "trialing",
+  "past_due",
+];
+
 export class Subscription extends Model {
   static override tableName = "subscriptions";
 

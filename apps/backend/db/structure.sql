@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict ldBErc048nXr06BFvnJOH3Wa900gTc8DTy2Dunj9pfLTd2iUAwZrepEmwOIdsTz
+\restrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -133,6 +133,7 @@ CREATE TABLE public.accounts (
     "lastPlanLimitAlertLevel" text,
     "lastPlanLimitAlertAt" timestamp with time zone,
     "avatarKey" text,
+    "inactivityWarnedAt" timestamp with time zone,
     CONSTRAINT "accounts_lastPlanLimitAlertLevel_check" CHECK (("lastPlanLimitAlertLevel" = ANY (ARRAY['warning'::text, 'rejected'::text]))),
     CONSTRAINT accounts_only_one_owner CHECK ((num_nonnulls("userId", "teamId") = 1))
 );
@@ -604,6 +605,49 @@ ALTER SEQUENCE public.builds_id_seq OWNER TO postgres;
 --
 
 ALTER SEQUENCE public.builds_id_seq OWNED BY public.builds.id;
+
+
+--
+-- Name: closed_accounts; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.closed_accounts (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "accountId" bigint NOT NULL,
+    "userId" bigint,
+    "ownerIds" jsonb,
+    reason text NOT NULL,
+    name character varying(255),
+    emails jsonb NOT NULL,
+    logins jsonb,
+    CONSTRAINT closed_accounts_reason_check CHECK ((reason = ANY (ARRAY['requested'::text, 'inactive'::text]))),
+    CONSTRAINT closed_accounts_user_or_team CHECK ((num_nonnulls("userId", "ownerIds") = 1))
+);
+
+
+ALTER TABLE public.closed_accounts OWNER TO postgres;
+
+--
+-- Name: closed_accounts_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.closed_accounts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.closed_accounts_id_seq OWNER TO postgres;
+
+--
+-- Name: closed_accounts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.closed_accounts_id_seq OWNED BY public.closed_accounts.id;
 
 
 --
@@ -3732,6 +3776,13 @@ ALTER TABLE ONLY public.builds ALTER COLUMN id SET DEFAULT nextval('public.build
 
 
 --
+-- Name: closed_accounts id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.closed_accounts ALTER COLUMN id SET DEFAULT nextval('public.closed_accounts_id_seq'::regclass);
+
+
+--
 -- Name: comment_mentions id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
@@ -4341,6 +4392,14 @@ ALTER TABLE ONLY public.build_shards
 
 ALTER TABLE ONLY public.builds
     ADD CONSTRAINT builds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: closed_accounts closed_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.closed_accounts
+    ADD CONSTRAINT closed_accounts_pkey PRIMARY KEY (id);
 
 
 --
@@ -5640,6 +5699,13 @@ CREATE INDEX builds_projectid_prheadcommit_pattern_idx ON public.builds USING bt
 --
 
 CREATE INDEX builds_runid_index ON public.builds USING btree ("runId");
+
+
+--
+-- Name: closed_accounts_createdat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX closed_accounts_createdat_index ON public.closed_accounts USING btree ("createdAt");
 
 
 --
@@ -7735,7 +7801,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ldBErc048nXr06BFvnJOH3Wa900gTc8DTy2Dunj9pfLTd2iUAwZrepEmwOIdsTz
+\unrestrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
 
 -- Knex migrations
 
@@ -8040,3 +8106,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150501_build-abort-reason.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202150502_screenshot-buckets-open-uploads.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202202922_commits-sha256.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203230532_closed-accounts.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203232004_account-inactivity-warning.js', 1, NOW());

@@ -26,7 +26,7 @@ import {
   ScreenshotBucket,
 } from "./ScreenshotBucket";
 import { SlackInstallation } from "./SlackInstallation";
-import { Subscription } from "./Subscription";
+import { RUNNING_SUBSCRIPTION_STATUSES, Subscription } from "./Subscription";
 import { Team } from "./Team";
 import { TeamSamlConfig } from "./TeamSamlConfig";
 import { User } from "./User";
@@ -213,6 +213,7 @@ export class Account extends Model {
           lastPlanLimitAlertAt: { type: ["string", "null"] },
           lastMonthlyReportAt: { type: ["string", "null"] },
           avatarKey: { type: ["string", "null"] },
+          inactivityWarnedAt: { type: ["string", "null"] },
         },
       },
     ],
@@ -259,6 +260,11 @@ export class Account extends Model {
    * email domain. Wins over the one inferred from GitHub or GitLab.
    */
   avatarKey!: string | null;
+  /**
+   * When the owners were told the account is deleted for inactivity. A later
+   * activity outdates it: the account is then warned again before deletion.
+   */
+  inactivityWarnedAt!: string | null;
 
   override $formatDatabaseJson(json: Pojo) {
     json = super.$formatDatabaseJson(json);
@@ -450,7 +456,7 @@ export class Account extends Model {
       .joinRelated("plan")
       .whereIn("subscriptions.accountId", accountIdsNeedingSubscriptions)
       .whereRaw("?? < now()", "subscriptions.startDate")
-      .whereIn("subscriptions.status", ["active", "trialing", "past_due"])
+      .whereIn("subscriptions.status", RUNNING_SUBSCRIPTION_STATUSES)
       .where((query) =>
         query
           .whereNull("subscriptions.endDate")
@@ -532,7 +538,7 @@ export class Account extends Model {
       const subscription = await Subscription.query()
         .where("accountId", this.id)
         .whereRaw("?? < now()", "startDate")
-        .whereIn("status", ["active", "trialing", "past_due"])
+        .whereIn("status", RUNNING_SUBSCRIPTION_STATUSES)
         .where((query) =>
           query.whereNull("endDate").orWhereRaw("?? >= now()", "endDate"),
         )
