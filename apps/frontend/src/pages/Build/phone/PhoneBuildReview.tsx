@@ -1,4 +1,11 @@
-import { startTransition, use, useEffect, useRef, useState } from "react";
+import {
+  startTransition,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { clsx } from "clsx";
 import { useAtom } from "jotai";
 import {
@@ -103,6 +110,7 @@ import {
   SheetHeader,
   whitePanelsClassName,
 } from "./PhoneUI";
+import { useVerdictStamp, type Verdict } from "./VerdictStamp";
 
 const _BuildFragment = graphql(`
   fragment PhoneBuildReview_Build on Build {
@@ -158,6 +166,7 @@ export function PhoneBuildReview(props: {
   const { activeDiff } = useBuildDiffState();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [detailsTab, setDetailsTab] = useState<DetailsTab>("snapshot");
+  const [stamp, playStamp] = useVerdictStamp();
   const reviewability = useBuildReviewability(build);
   const progression = reviewability.reviewable
     ? reviewability.progression
@@ -171,6 +180,13 @@ export function PhoneBuildReview(props: {
     open: sheet === name,
     onOpenChange: (open: boolean) => setSheet(open ? name : null),
   });
+  const showVerdict = (verdict: Verdict) => {
+    // A tick under the thumb where the phone can (not iOS Safari).
+    if ("vibrate" in navigator) {
+      navigator.vibrate(10);
+    }
+    playStamp(verdict);
+  };
 
   return (
     <>
@@ -182,11 +198,14 @@ export function PhoneBuildReview(props: {
       />
       {activeDiff ? (
         <>
-          <SnapshotStage build={build} diff={activeDiff} />
+          <SnapshotStage build={build} diff={activeDiff}>
+            {stamp}
+          </SnapshotStage>
           <Dock
             diff={activeDiff}
             buildType={build.type ?? null}
             isSubsetBuild={build.subset}
+            onVerdict={showVerdict}
           />
         </>
       ) : (
@@ -197,7 +216,7 @@ export function PhoneBuildReview(props: {
       <BottomSheet
         {...getSheetProps("list")}
         aria-label="Snapshots"
-        className="h-[88dvh]"
+        detents={["large", "full"]}
       >
         <ListSheet
           progression={progression}
@@ -209,7 +228,7 @@ export function PhoneBuildReview(props: {
       <BottomSheet
         {...getSheetProps("details")}
         aria-label="Details"
-        className="h-[88dvh]"
+        detents={["large", "full"]}
       >
         {activeDiff ? (
           <DetailsSheet
@@ -246,7 +265,12 @@ const EDGE_HINT_DURATION = 1800;
  * over its bottom corners, and a button down each side that moves to the
  * previous or next snapshot.
  */
-function SnapshotStage(props: { build: Build; diff: Diff }) {
+function SnapshotStage(props: {
+  build: Build;
+  diff: Diff;
+  /** Drawn over all of it: the verdict stamp. */
+  children: ReactNode;
+}) {
   const { build, diff } = props;
   const { mode } = useCommentTool();
   const goToNextDiff = useGoToNextDiff();
@@ -288,6 +312,7 @@ function SnapshotStage(props: { build: Build; diff: Diff }) {
         <SideMenu diff={diff} />
         <FitButton />
       </div>
+      {props.children}
     </div>
   );
 }
@@ -505,6 +530,7 @@ function Dock(props: {
   diff: Diff;
   buildType: BuildType | null;
   isSubsetBuild: boolean;
+  onVerdict: (verdict: Verdict) => void;
 }) {
   const { diff, buildType, isSubsetBuild } = props;
   const canBeReviewed =
@@ -529,7 +555,11 @@ function Dock(props: {
       ) : null}
       <SwitchSideButton diff={diff} />
       {hasChanges ? null : <div className="flex-1" />}
-      <VerdictButtons diff={diff} disabled={!canBeReviewed} />
+      <VerdictButtons
+        diff={diff}
+        disabled={!canBeReviewed}
+        onVerdict={props.onVerdict}
+      />
     </div>
   );
 }
@@ -581,48 +611,64 @@ function NextChangeButton() {
   );
 }
 
-function VerdictButtons(props: { diff: Diff; disabled: boolean }) {
+function VerdictButtons(props: {
+  diff: Diff;
+  disabled: boolean;
+  onVerdict: (verdict: Verdict) => void;
+}) {
   const canReview = useProjectPermission(ProjectPermission.Review);
-  const target = {
-    diffId: props.diff.id,
-    diffGroup: props.diff.group ?? null,
-  };
-  const [isRejected, toggleReject] = useEvaluationToggle({
-    ...target,
-    target: EvaluationStatus.Rejected,
-  });
-  const [isAccepted, toggleAccept] = useEvaluationToggle({
-    ...target,
-    target: EvaluationStatus.Accepted,
-  });
   if (!canReview) {
     return null;
   }
   return (
     <>
-      <PhoneIconButton
-        round
-        wide
-        tone="danger"
-        aria-label="Reject"
-        aria-pressed={isRejected}
-        disabled={props.disabled}
-        onClick={toggleReject}
-      >
-        <ThumbsDownIcon />
-      </PhoneIconButton>
-      <PhoneIconButton
-        round
-        wide
-        tone="success"
-        aria-label="Accept"
-        aria-pressed={isAccepted}
-        disabled={props.disabled}
-        onClick={toggleAccept}
-      >
-        <ThumbsUpIcon />
-      </PhoneIconButton>
+      <VerdictButton {...props} verdict={EvaluationStatus.Rejected} />
+      <VerdictButton {...props} verdict={EvaluationStatus.Accepted} />
     </>
+  );
+}
+
+function VerdictButton(props: {
+  diff: Diff;
+  verdict: Verdict;
+  disabled: boolean;
+  onVerdict: (verdict: Verdict) => void;
+}) {
+  const { diff, verdict, onVerdict } = props;
+  const [isActive, toggle] = useEvaluationToggle({
+    diffId: diff.id,
+    diffGroup: diff.group ?? null,
+    target: verdict,
+  });
+  const [presses, setPresses] = useState(0);
+  const accepted = verdict === EvaluationStatus.Accepted;
+  const Icon = accepted ? ThumbsUpIcon : ThumbsDownIcon;
+  return (
+    <PhoneIconButton
+      round
+      wide
+      filled
+      tone={accepted ? "success" : "danger"}
+      aria-label={accepted ? "Accept" : "Reject"}
+      aria-pressed={isActive}
+      disabled={props.disabled}
+      onClick={() => {
+        const status = toggle();
+        if (status === null) {
+          return;
+        }
+        setPresses((count) => count + 1);
+        if (status === verdict) {
+          onVerdict(verdict);
+        }
+      }}
+    >
+      {/* A new icon on each press, so its pop plays again. */}
+      <Icon
+        key={presses}
+        className={presses > 0 ? "animate-press-pop" : undefined}
+      />
+    </PhoneIconButton>
   );
 }
 

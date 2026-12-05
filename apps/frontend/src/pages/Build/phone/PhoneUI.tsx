@@ -24,12 +24,28 @@ export const whitePanelsClassName =
 
 type Tone = "neutral" | "danger" | "success";
 
+const toneClassNames: Record<Tone, string> = {
+  neutral: "text-default enabled-active:bg-hover",
+  danger: "text-danger-low enabled-active:bg-danger-ui",
+  success: "text-success-low enabled-active:bg-success-ui",
+};
+
 const pressedToneClassNames: Record<Tone, string> = {
   neutral: "aria-pressed:bg-ui",
+  danger: "aria-pressed:bg-danger-app aria-pressed:border-danger",
+  success: "aria-pressed:bg-success-app aria-pressed:border-success",
+};
+
+/**
+ * Pressed, a verdict fills with its color: the desktop's tint is too quiet to
+ * read at a glance on a phone.
+ */
+const filledToneClassNames: Record<Tone, string> = {
+  neutral: pressedToneClassNames.neutral,
   danger:
-    "text-danger-low aria-pressed:bg-danger-app aria-pressed:border-danger",
+    "aria-pressed:bg-danger-solid aria-pressed:enabled-active:bg-danger-solid-active aria-pressed:border-transparent aria-pressed:text-white aria-pressed:[&_svg]:fill-current",
   success:
-    "text-success-low aria-pressed:bg-success-app aria-pressed:border-success",
+    "aria-pressed:bg-success-solid aria-pressed:enabled-active:bg-success-solid-active aria-pressed:border-transparent aria-pressed:text-white aria-pressed:[&_svg]:fill-current",
 };
 
 /**
@@ -45,21 +61,35 @@ export function PhoneIconButton(
     /** A wider target that gives way when the row runs short: the verdicts. */
     wide?: boolean;
     ghost?: boolean;
+    /** Pressed, it fills with its tone: a verdict given. */
+    filled?: boolean;
   },
 ) {
-  const { tone = "neutral", round, wide, ghost, className, ...rest } = props;
+  const {
+    tone = "neutral",
+    round,
+    wide,
+    ghost,
+    filled,
+    className,
+    ...rest
+  } = props;
   return (
     <button
       type="button"
       {...rest}
       className={clsx(
         !ghost && surfaceClassName,
-        "focus-ring select-none [-webkit-touch-callout:none] active:bg-hover disabled:opacity-disabled flex items-center justify-center transition-colors [&_svg]:size-5",
-        tone === "neutral" && "text-default",
+        // A round button stands alone: under the thumb it sinks, which shows
+        // the press when the finger hides the button itself. The squares are
+        // often joined to a neighbour and stay put.
+        round && "enabled-active:scale-[0.92]",
+        "focus-ring select-none [-webkit-touch-callout:none] disabled:opacity-disabled flex items-center justify-center transition-[color,background-color,border-color,scale] duration-150 ease-out [&_svg]:size-5",
         round ? "h-11 rounded-full" : "size-11 rounded-xl",
         round && wide ? "w-13 min-w-11" : "shrink-0",
         round && !wide && "w-11",
-        pressedToneClassNames[tone],
+        toneClassNames[tone],
+        filled ? filledToneClassNames[tone] : pressedToneClassNames[tone],
         className,
       )}
     />
@@ -115,11 +145,17 @@ export function PhoneButton(
   );
 }
 
-/** The head of a sheet: what it is, and the way out. */
+/**
+ * The head of a sheet: what it is, and the way out. The sheet is dragged by
+ * it, as by its handle.
+ */
 export function SheetHeader(props: { title: string }) {
   const state = useOverlayTriggerState();
   return (
-    <div className="flex shrink-0 items-center gap-1 pr-1.5 pb-1.5 pl-4">
+    <div
+      data-sheet-drag=""
+      className="flex shrink-0 touch-none items-center gap-1 pr-1.5 pb-1.5 pl-4 select-none"
+    >
       <h2 className="text-default flex-1 text-base font-semibold">
         {props.title}
       </h2>
