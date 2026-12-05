@@ -96,11 +96,13 @@ function getHiddenRectsFromBands(shift: ScreenshotDiffLayoutShift): Rect[] {
 
 /**
  * The parts of the moved blocks that are hidden from the mask, to be drawn
- * instead, top to bottom. A block's rows that sit over removed rows of the
- * base are real changes, so they stay in the mask and are no move of their
- * own. Parts of a strip that follow one another and moved by the same amount
- * are one move, whatever lies between them: a page pushed down as a whole
- * comes in pieces a row apart, and one outline says it better than eight.
+ * instead, top to bottom. Parts of a strip that follow one another and moved
+ * by the same amount are one move, whatever lies between them: a page pushed
+ * down as a whole comes in pieces a row apart, and one outline says it better
+ * than eight. A block's rows that sit over removed rows of the base are real
+ * changes and stay in the mask: they trim the ends of a move, and are inside
+ * its outline when they fall between two of its parts. A block that only
+ * sits over such rows is no move.
  */
 function getMoves(shift: ScreenshotDiffLayoutShift): Move[] {
   const pieces = shift.segments
@@ -148,65 +150,73 @@ export type LayoutShiftAlignment = {
   base: Rows[];
   head: Rows[];
   /**
-   * Areas of the mask to leave out of the aligned view, none overlapping
-   * another: those that only moved, and the blocks the view lines up. Over
-   * such a block the mask shows the rows the base lost, which the view puts
-   * in front of a blank instead.
+   * The blocks the view lines up, where they are in the head, to leave out of
+   * the mask too: over such a block the mask shows the rows the base lost,
+   * which the view puts in front of a blank instead.
    */
-  hidden: Rect[];
+  blocks: Rect[];
 };
 
-/** `rect` without what `hole` covers of it, in up to four pieces. */
-function subtractRect(rect: Rect, hole: Rect): Rect[] {
-  const left = Math.max(rect.x, hole.x);
-  const right = Math.min(rect.x + rect.width, hole.x + hole.width);
-  const top = Math.max(rect.y, hole.y);
-  const bottom = Math.min(rect.y + rect.height, hole.y + hole.height);
-  if (left >= right || top >= bottom) {
-    return [rect];
-  }
-  return [
-    { ...rect, height: top - rect.y },
-    { ...rect, y: bottom, height: rect.y + rect.height - bottom },
-    { x: rect.x, y: top, width: left - rect.x, height: bottom - top },
-    {
-      x: right,
-      y: top,
-      width: rect.x + rect.width - right,
-      height: bottom - top,
-    },
-  ].filter((piece) => piece.width > 0 && piece.height > 0);
+/**
+ * Where a row of a screenshot is in the aligned view. Same as `alignY` in the
+ * frontend's `alignedRows.ts`.
+ */
+function alignY(rows: Rows[], sourceY: number): number {
+  const run = rows.findLast((run) => run.sourceY <= sourceY) ?? rows[0];
+  return run ? run.y + sourceY - run.sourceY : sourceY;
 }
 
 /**
- * The blocks that say where a row of the base is in the head: the tallest
- * first, each kept when it sits in the same order as the ones before it in
- * both screenshots. Rows are cut across the whole width, so only a block at
- * least half as wide as the mask decides for its rows.
+ * The blocks that can say where a row of the base is in the head, top to
+ * bottom. Rows are cut across the whole width, so only a block at least half
+ * as wide as the mask decides for its rows, and one that sits over removed
+ * rows only is a match by coincidence (see {@link getMoves}).
+ */
+function getAnchorBlocks(
+  shift: ScreenshotDiffLayoutShift,
+  width: number,
+): Segment[] {
+  return shift.segments
+    .filter(
+      (segment) =>
+        segment.width * 2 >= width &&
+        subtract(
+          segment.headY,
+          segment.headY + segment.height,
+          getStripRows(shift.removed, segment),
+        ).length > 0,
+    )
+    .sort((a, b) => a.headY - b.headY);
+}
+
+/**
+ * The rows the aligned view keeps together, top to bottom: the anchor blocks,
+ * those side by side that moved by the same amount read as one. Null when two
+ * of them cross or moved by different amounts over the same rows: no cut
+ * lines up both.
  */
 function getAnchors(
   shift: ScreenshotDiffLayoutShift,
   width: number,
-): Segment[] {
+): Segment[] | null {
   const anchors: Segment[] = [];
-  const candidates = shift.segments
-    .filter((segment) => segment.width * 2 >= width)
-    .sort((a, b) => b.height - a.height || a.headY - b.headY);
+  const candidates = getAnchorBlocks(shift, width);
   for (const candidate of candidates) {
-    const fits = anchors.every((anchor) => {
-      const isAbove =
-        candidate.headY + candidate.height <= anchor.headY &&
-        candidate.baseY + candidate.height <= anchor.baseY;
-      const isBelow =
-        candidate.headY >= anchor.headY + anchor.height &&
-        candidate.baseY >= anchor.baseY + anchor.height;
-      return isAbove || isBelow;
-    });
-    if (fits) {
-      anchors.push(candidate);
+    const last = anchors.at(-1);
+    if (!last || candidate.headY >= last.headY + last.height) {
+      if (last && candidate.baseY < last.baseY + last.height) {
+        return null;
+      }
+      anchors.push({ ...candidate });
+    } else if (candidate.dy === last.dy) {
+      last.height =
+        Math.max(last.headY + last.height, candidate.headY + candidate.height) -
+        last.headY;
+    } else {
+      return null;
     }
   }
-  return anchors.sort((a, b) => a.headY - b.headY);
+  return anchors;
 }
 
 /** The first row a band covers in `[start, end)`, if any. */
@@ -241,8 +251,12 @@ function pushRows(list: Rows[], rows: Rows) {
  * Where the rows of each screenshot go for moved content to sit side by side,
  * as in the split view of a text diff: the screenshot that has fewer rows
  * between two blocks that moved is cut there and left blank for the
- * difference. Null when no rows are left blank: nothing moved down or up
- * across the mask.
+ * difference.
+ *
+ * Null when no rows are left blank (nothing moved down or up across the
+ * mask), and when a cut would not put every move at the same height in both
+ * screenshots: columns pushed by different amounts, blocks that swapped. The
+ * captures and their outlined moves say it better then.
  */
 export function getLayoutShiftAlignment(
   shift: ScreenshotDiffLayoutShift,
@@ -263,38 +277,48 @@ export function getLayoutShiftAlignment(
   const anchors = getAnchors(shift, size.width);
   // Without a block to line up, two heights that differ say nothing of where
   // the rows went.
-  if (anchors.length === 0) {
+  if (!anchors || anchors.length === 0) {
     return null;
   }
   for (const anchor of [...anchors, end]) {
     // Between two blocks, the screenshot with fewer rows is cut for a blank.
-    const baseRows = anchor.baseY - baseY;
-    const headRows = anchor.headY - headY;
+    const sides = [
+      {
+        rows: base,
+        y: baseY,
+        count: anchor.baseY - baseY,
+        alone: shift.removed,
+      },
+      {
+        rows: head,
+        y: headY,
+        count: anchor.headY - headY,
+        alone: shift.inserted,
+      },
+    ] as const;
     const [short, long] =
-      headRows > baseRows
-        ? [
-            { rows: base, y: baseY, count: baseRows },
-            { rows: head, y: headY, count: headRows, alone: shift.inserted },
-          ]
-        : [
-            { rows: head, y: headY, count: headRows },
-            { rows: base, y: baseY, count: baseRows, alone: shift.removed },
-          ];
-    const shortRows = short.count;
+      sides[1].count > sides[0].count ? sides : [sides[1], sides[0]];
     const blank = long.count - short.count;
     // The blank faces the first rows the other screenshot is alone to have,
-    // or closes the gap when iris reports none.
+    // or closes the gap when iris reports none. When the short one has rows
+    // of its own there too, content was replaced by taller content: the two
+    // are paired from the top, as the lines of a text diff and as the mask
+    // compares them.
     const aloneRow = getFirstBandRow(long.alone, long.y, long.y + long.count);
+    const isReplaced =
+      getFirstBandRow(short.alone, short.y, short.y + short.count) !== null;
     const before =
-      aloneRow === null ? shortRows : Math.min(aloneRow - long.y, shortRows);
+      aloneRow === null || isReplaced
+        ? short.count
+        : Math.min(aloneRow - long.y, short.count);
     pushRows(short.rows, { sourceY: short.y, y, height: before });
     pushRows(short.rows, {
       sourceY: short.y + before,
       y: y + before + blank,
-      height: shortRows - before,
+      height: short.count - before,
     });
     pushRows(long.rows, { sourceY: long.y, y, height: long.count });
-    y += shortRows + blank;
+    y += long.count;
     blankRows += blank;
     pushRows(base, { sourceY: anchor.baseY, y, height: anchor.height });
     pushRows(head, { sourceY: anchor.headY, y, height: anchor.height });
@@ -302,24 +326,28 @@ export function getLayoutShiftAlignment(
     baseY = anchor.baseY + anchor.height;
     headY = anchor.headY + anchor.height;
   }
-  if (blankRows === 0) {
+  // Rows are cut across the whole width, but a block only speaks for its own
+  // strip: every move has to face itself, from its first row to its last.
+  const isLevel = getMoves(shift).every(
+    (move) =>
+      alignY(base, move.baseY) === alignY(head, move.headY) &&
+      alignY(base, move.baseY + move.height - 1) ===
+        alignY(head, move.headY + move.height - 1),
+  );
+  if (blankRows === 0 || !isLevel) {
     return null;
   }
-  const blocks = anchors.map((anchor) => ({
-    x: anchor.x,
-    y: anchor.headY,
-    width: anchor.width,
-    height: anchor.height,
-  }));
-  const moved = (shift.hidden ?? getHiddenRectsFromBands(shift)).flatMap(
-    (rect) =>
-      blocks.reduce(
-        (pieces, block) =>
-          pieces.flatMap((piece) => subtractRect(piece, block)),
-        [rect],
-      ),
-  );
-  return { height: y, base, head, hidden: [...blocks, ...moved] };
+  return {
+    height: y,
+    base,
+    head,
+    blocks: getAnchorBlocks(shift, size.width).map((block) => ({
+      x: block.x,
+      y: block.headY,
+      width: block.width,
+      height: block.height,
+    })),
+  };
 }
 
 /**

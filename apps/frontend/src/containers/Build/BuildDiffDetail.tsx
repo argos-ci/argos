@@ -79,12 +79,11 @@ import {
 import { Editor, getLanguageFromContentType } from "./DiffEditor";
 import {
   getBlankImageUrl,
-  getUnalignedMoves,
+  getSidewaysMoves,
   useLayoutShiftAlignment,
   useLayoutShiftClipUrl,
 } from "./layoutShift";
 import {
-  AlignedBlankLabels,
   AlignedBlanks,
   AlignedLayer,
   getAlignedRunBox,
@@ -881,7 +880,7 @@ function BaseScreenshotChanged(props: {
           ? (paneSize) => (
               <>
                 {aligned && (
-                  <AlignedBlankLabels
+                  <AlignedBlanks
                     rows={aligned.alignment.base}
                     change="added"
                     paneSize={paneSize}
@@ -909,10 +908,6 @@ function BaseScreenshotChanged(props: {
         />
         {aligned ? (
           <AlignedLayer layoutSize={aligned.layoutSize}>
-            <AlignedBlanks
-              rows={aligned.alignment.base}
-              layoutSize={aligned.layoutSize}
-            />
             <AlignedScreenshotPicture
               alt="Baseline screenshot"
               screenshot={diff.baseScreenshot}
@@ -949,9 +944,9 @@ function useAlignedView(
     return {
       alignment,
       layoutSize,
-      maskSize: dimensions,
       sizerUrl: getBlankImageUrl(layoutSize),
-      moves: getUnalignedMoves(layoutShift.moves, alignment),
+      moves: getSidewaysMoves(layoutShift.moves),
+      hidden: [...layoutShift.hidden, ...alignment.blocks],
     };
   }, [alignment, layoutShift, dimensions]);
 }
@@ -1234,7 +1229,7 @@ function CompareScreenshotChanged(props: {
   const aligned = useAlignedView(diff, dimensions);
   const layoutSize = aligned?.layoutSize ?? dimensions;
   const headRows = aligned?.alignment.head;
-  const hidden = aligned?.alignment.hidden ?? layoutShift?.hidden;
+  const hidden = aligned?.hidden ?? layoutShift?.hidden;
   const clipUrl = useLayoutShiftClipUrl({ ...diff, hidden });
   invariant(url);
   const [paneSize, setPaneSize] = useState<{
@@ -1301,7 +1296,7 @@ function CompareScreenshotChanged(props: {
               ? (paneSize) => (
                   <>
                     {aligned && (
-                      <AlignedBlankLabels
+                      <AlignedBlanks
                         rows={aligned.alignment.head}
                         change="removed"
                         paneSize={paneSize}
@@ -1338,7 +1333,7 @@ function CompareScreenshotChanged(props: {
           }
         >
           <ScreenshotContainer dimensions={layoutSize} contained={contained}>
-            {aligned ? (
+            {aligned && dimensions ? (
               <>
                 <ScreenshotPicture
                   className={clsx(
@@ -1351,10 +1346,6 @@ function CompareScreenshotChanged(props: {
                   height={aligned.layoutSize.height}
                 />
                 <AlignedLayer layoutSize={aligned.layoutSize}>
-                  <AlignedBlanks
-                    rows={aligned.alignment.head}
-                    layoutSize={aligned.layoutSize}
-                  />
                   {basePicture && (
                     <AlignedScreenshotPicture
                       {...basePicture}
@@ -1372,7 +1363,7 @@ function CompareScreenshotChanged(props: {
                     clipUrl={clipUrl}
                     style={maskStyle}
                     rows={aligned.alignment.head}
-                    maskSize={aligned.maskSize}
+                    maskSize={dimensions}
                   />
                 </AlignedLayer>
               </>
@@ -1538,7 +1529,7 @@ function AlignedScreenshotPicture(
     width && height,
     "A screenshot of unknown size was aligned on a layout shift",
   );
-  return rows.map((run) => {
+  return rows.map((run, index) => {
     const box = getAlignedRunBox(run, height);
     return (
       <ScreenshotPicture
@@ -1546,7 +1537,8 @@ function AlignedScreenshotPicture(
         // `max-w-none`: the image is as wide as its screenshot, which can be
         // wider than the view when the other one is narrower.
         className={clsx("absolute left-0 max-w-none", className)}
-        alt={alt}
+        // One screenshot, however many runs it is cut into.
+        alt={index === 0 ? alt : ""}
         src={url}
         style={{
           ...style,

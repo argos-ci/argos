@@ -111,8 +111,8 @@ export const typeDefs = gql`
     height: Int!
     base: [LayoutShiftRows!]!
     head: [LayoutShiftRows!]!
-    "Areas of the mask to leave out of the aligned view, in place of LayoutShift.hidden: they also cover the blocks the view lines up"
-    hidden: [Rect!]!
+    "The blocks the view lines up, where they are in the changes: areas of the mask to leave out of the aligned view, on top of LayoutShift.hidden"
+    blocks: [Rect!]!
   }
 
   type ScreenshotDiffConnection implements Connection {

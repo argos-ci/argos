@@ -270,7 +270,39 @@ describe("alignment", () => {
       },
     ],
     [
-      "follows the tallest block when two cross",
+      "pairs replaced content from the top",
+      {
+        segments: [segment(0, 200, 160, 200, 240)],
+        inserted: [band(0, 100, 200, 100)],
+        removed: [band(0, 100, 200, 60)],
+      },
+      { width: 200, baseHeight: 400, headHeight: 440 },
+      {
+        height: 440,
+        base: [rows(0, 0, 160), rows(160, 200, 240)],
+        head: [rows(0, 0, 440)],
+      },
+    ],
+    [
+      "reads two columns pushed by the same amount as one block",
+      {
+        segments: [
+          segment(0, 100, 90, 120, 310),
+          segment(100, 100, 150, 180, 100),
+        ],
+        inserted: [band(0, 90, 100, 30), band(100, 90, 100, 30)],
+        removed: [],
+      },
+      grown,
+      {
+        height: 430,
+        base: [rows(0, 0, 90), rows(90, 120, 310)],
+        head: [rows(0, 0, 430)],
+      },
+    ],
+    [
+      // The block that crosses would be left 230 px off.
+      "aligns nothing when two blocks cross",
       {
         segments: [
           segment(0, 200, 200, 230, 200),
@@ -280,11 +312,63 @@ describe("alignment", () => {
         removed: [],
       },
       grown,
+      null,
+    ],
+    [
+      "aligns nothing when two columns moved by different amounts",
       {
-        height: 430,
-        base: [rows(0, 0, 200), rows(200, 230, 200)],
-        head: [rows(0, 0, 430)],
+        segments: [
+          segment(0, 100, 90, 120, 300),
+          segment(100, 100, 90, 190, 250),
+        ],
+        inserted: [band(0, 90, 100, 30), band(100, 90, 100, 100)],
+        removed: [],
       },
+      { width: 200, baseHeight: 400, headHeight: 440 },
+      null,
+    ],
+    [
+      "aligns nothing when a column moved less than the rows were cut",
+      {
+        // A sidebar and the content pushed 30 px, then the content 30 px more.
+        segments: [
+          segment(0, 60, 0, 30, 250),
+          segment(0, 60, 251, 281, 349),
+          segment(60, 140, 0, 30, 300),
+          segment(60, 140, 300, 360, 300),
+        ],
+        inserted: [
+          band(0, 0, 200, 30),
+          band(0, 280, 60, 1),
+          band(60, 330, 140, 30),
+        ],
+        removed: [],
+      },
+      { width: 200, baseHeight: 600, headHeight: 660 },
+      null,
+    ],
+    [
+      "aligns nothing when two blocks swapped",
+      {
+        segments: [
+          segment(0, 200, 100, 200, 100),
+          segment(0, 200, 200, 100, 100),
+        ],
+        inserted: [],
+        removed: [],
+      },
+      level,
+      null,
+    ],
+    [
+      "aligns nothing on a match by coincidence",
+      {
+        segments: [segment(0, 200, 224, 190, 13)],
+        inserted: [],
+        removed: [band(0, 190, 200, 34)],
+      },
+      level,
+      null,
     ],
     [
       "aligns nothing on a narrow column",
@@ -310,33 +394,20 @@ describe("alignment", () => {
     expect(alignedRows(shift, sizes)).toEqual(expected);
   });
 
-  test("hides the blocks it lines up, removed rows included", () => {
+  test("gives the blocks it lines up, where they are in the head", () => {
     expect(
       alignment(
         {
-          segments: [segment(0, 200, 120, 90, 310)],
+          segments: [
+            segment(0, 200, 120, 90, 310),
+            // Too narrow to line anything up.
+            segment(250, 60, 120, 90, 40),
+          ],
           inserted: [],
           removed: [band(0, 90, 200, 30)],
         },
-        shrunk,
-      )?.hidden,
-      // The block where it is, then what is left of where it was.
-    ).toEqual([band(0, 90, 200, 310), band(0, 400, 200, 30)]);
-  });
-
-  test("keeps what else only moved, cut around the blocks", () => {
-    expect(
-      alignment(
-        {
-          ...banner,
-          hidden: [band(0, 100, 200, 50), band(250, 120, 60, 40)],
-        },
-        { ...grown, width: 400 },
-      )?.hidden,
-    ).toEqual([
-      band(0, 120, 200, 310),
-      band(0, 100, 200, 20),
-      band(250, 120, 60, 40),
-    ]);
+        { ...shrunk, width: 400 },
+      )?.blocks,
+    ).toEqual([band(0, 90, 200, 310)]);
   });
 });

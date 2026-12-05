@@ -5,7 +5,7 @@ import { Badge } from "@/ui/Badge";
 import { getBlankRows, type AlignedRows } from "./alignedRows";
 import { useImageProjection } from "./projection";
 import { useScaleContext } from "./ScaleContext";
-import { useZoomTransform, type PaneSize } from "./Zoomer";
+import type { PaneSize } from "./Zoomer";
 
 type Size = { width: number; height: number };
 
@@ -54,48 +54,44 @@ export function getAlignedRunBox(
   return { top: run.y, height: run.height, position: `0 ${slide * 100}%` };
 }
 
-/** Pixels between two lines of the hatching, on screen. */
-const HATCH_STEP = 8;
-
-/**
- * The rows a screenshot is left blank for, hatched: the blank is not part of
- * the capture, and must not read as an empty area of the page. Drawn in an
- * {@link AlignedLayer}, so that it meets the rows around it at any zoom, with
- * lines sized against the zoom to stay as thin and as spaced on screen.
- */
-export function AlignedBlanks(props: {
-  /** The rows of the screenshot in the pane. */
-  rows: AlignedRows;
-  /** The size of the aligned view. */
-  layoutSize: Size;
-}) {
-  const { rows, layoutSize } = props;
-  const [imgScale] = useScaleContext();
-  const transform = useZoomTransform();
-  const pixel = 1 / (imgScale * transform.scale);
-  return getBlankRows(rows, layoutSize.height).map((blank) => (
-    <div
-      key={blank.y}
-      className="absolute left-0"
-      style={{
-        top: blank.y,
-        width: layoutSize.width,
-        height: blank.height,
-        backgroundImage: `repeating-linear-gradient(-45deg, var(--border-color-default) 0 ${pixel}px, transparent ${pixel}px ${HATCH_STEP * pixel}px)`,
-      }}
-    />
-  ));
-}
-
 /** Under this height on screen, a blank has no room for its label. */
 const MIN_LABEL_HEIGHT = 24;
 
 /**
- * What each blank of a screenshot stands for: the rows the other screenshot
- * has there. Positioned in the pane's screen space like the moves, so the
- * label keeps its size at any zoom.
+ * Rows a screenshot is left blank for, hatched: the blank is not part of the
+ * capture, and must not read as an empty area of the page. Its label says
+ * what it stands for, the rows the other screenshot has there.
  */
-export const AlignedBlankLabels = memo(function AlignedBlankLabels(props: {
+export function AlignedBlank(props: {
+  /** Rows of the other screenshot the blank stands for. */
+  rows: number;
+  /** What those rows are to this screenshot. */
+  change: "added" | "removed";
+  /** Where the blank is on screen. */
+  style: { left: number; top: number; width: number; height: number };
+}) {
+  const { rows, change, style } = props;
+  const label = `${rows} px ${change}`;
+  return (
+    <div
+      role="img"
+      aria-label={label}
+      className="absolute flex items-center justify-center bg-[repeating-linear-gradient(-45deg,var(--border-color-default)_0_1px,transparent_1px_8px)]"
+      style={style}
+    >
+      {style.height >= MIN_LABEL_HEIGHT && (
+        <Badge className="whitespace-nowrap shadow-xs">{label}</Badge>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The blanks of a screenshot in the aligned view. Positioned in the pane's
+ * screen space like the moves, so the hatching stays as thin and the label
+ * keeps its size at any zoom.
+ */
+export const AlignedBlanks = memo(function AlignedBlanks(props: {
   /** The rows of the screenshot in the pane. */
   rows: AlignedRows;
   /** What the other screenshot's rows are to this one. */
@@ -116,26 +112,17 @@ export const AlignedBlankLabels = memo(function AlignedBlankLabels(props: {
   if (!ready) {
     return null;
   }
-  return blanks.map((blank) => {
-    const rect = toScreenRect({
-      x: 0,
-      y: blank.y / layoutSize.height,
-      width: 1,
-      height: blank.height / layoutSize.height,
-    });
-    const label = `${blank.height} px ${change}`;
-    return (
-      <div
-        key={blank.y}
-        role="img"
-        aria-label={label}
-        className="absolute flex items-center justify-center"
-        style={rect}
-      >
-        {rect.height >= MIN_LABEL_HEIGHT && (
-          <Badge className="whitespace-nowrap shadow-xs">{label}</Badge>
-        )}
-      </div>
-    );
-  });
+  return blanks.map((blank) => (
+    <AlignedBlank
+      key={blank.y}
+      rows={blank.height}
+      change={change}
+      style={toScreenRect({
+        x: 0,
+        y: blank.y / layoutSize.height,
+        width: 1,
+        height: blank.height / layoutSize.height,
+      })}
+    />
+  ));
 });
