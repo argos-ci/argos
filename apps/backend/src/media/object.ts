@@ -1,11 +1,11 @@
-import { DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import type { TransactionOrKnex } from "objection";
 
 import config from "@/config";
-import { MediaDiff, MediaVersion } from "@/database/models";
+import { Media, MediaDiff, MediaVersion } from "@/database/models";
 import { nullIfMissing } from "@/storage/checkIfExists";
+import { deleteObjects } from "@/storage/delete-objects";
 import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
-import { chunk } from "@/util/chunk";
 
 import { getMediaHashFromKey } from "./key";
 
@@ -53,9 +53,6 @@ export async function headMediaObject(key: string): Promise<{
  * both reach the same media, and S3 reports a missing key as a successful delete
  * anyway.
  *
- * Chunked because `DeleteObjects` refuses more than 1000 keys per call — and a
- * project being deleted, or a purge batch of long screenshots, reaches that.
- *
  * Private on purpose — every caller goes through
  * {@link deleteUnreferencedMediaObjects} or
  * {@link deleteUnreferencedMediaDiffObjects}, so none of them can forget the
@@ -66,18 +63,12 @@ async function deleteMediaObjects(keys: string[]): Promise<void> {
   if (unique.length === 0) {
     return;
   }
-  for (const batch of chunk(unique, S3_DELETE_BATCH_SIZE)) {
-    await getS3Client().send(
-      new DeleteObjectsCommand({
-        Bucket: config.get("s3.screenshotsBucket"),
-        Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
-      }),
-    );
-  }
+  await deleteObjects({
+    s3: getS3Client(),
+    Bucket: config.get("s3.screenshotsBucket"),
+    keys: unique,
+  });
 }
-
-/** What one `DeleteObjects` call accepts. */
-const S3_DELETE_BATCH_SIZE = 1000;
 
 /**
  * Delete the objects among these keys that nothing points at any more.
@@ -204,4 +195,50 @@ export async function getMediaDiffObjects(
     keys: diffs.map((diff) => diff.key).filter((key) => key !== null),
     diffIds: diffs.map((diff) => diff.id),
   };
+}
+
+export type DeletedMediaObjects = { versionKeys: string[]; diffKeys: string[] };
+
+/**
+ * Delete media, their whole history included, and return the keys of their
+ * objects and of the masks computed from them. Both are read first: versions
+ * and masks cascade with the media, and nothing names the objects after. Hand
+ * the result to {@link deleteDeletedMediaObjects} once `trx` commits, since
+ * dropping bytes before a rollback would lose them for media still there.
+ */
+export async function deleteMediaRows(
+  mediaIds: string[],
+  trx: TransactionOrKnex,
+): Promise<DeletedMediaObjects> {
+  const versions = await MediaVersion.query(trx)
+    .select("id", "key")
+    .whereIn("mediaId", mediaIds);
+  const diffs = await getMediaDiffObjects(
+    versions.map((version) => version.id),
+    trx,
+  );
+  await Media.query(trx).whereIn("id", mediaIds).delete();
+  return {
+    versionKeys: versions.map((version) => version.key),
+    diffKeys: diffs.keys,
+  };
+}
+
+/**
+ * Delete the objects of media {@link deleteMediaRows} deleted, keeping those
+ * other media still serve. No exclusions: nothing references the deleted rows.
+ */
+export async function deleteDeletedMediaObjects(
+  objects: DeletedMediaObjects,
+): Promise<void> {
+  await Promise.all([
+    deleteUnreferencedMediaObjects({
+      keys: objects.versionKeys,
+      excludeVersionIds: [],
+    }),
+    deleteUnreferencedMediaDiffObjects({
+      keys: objects.diffKeys,
+      excludeDiffIds: [],
+    }),
+  ]);
 }
