@@ -35,7 +35,7 @@ const STRUCTURE_PATH = resolveFromPackageRoot("db/structure.sql");
  */
 const DYNAMODB_TABLES: (Pick<
   CreateTableCommandInput,
-  "KeySchema" | "AttributeDefinitions"
+  "KeySchema" | "AttributeDefinitions" | "GlobalSecondaryIndexes"
 > & { name: string })[] = [
   {
     name: "files",
@@ -53,6 +53,14 @@ const DYNAMODB_TABLES: (Pick<
     AttributeDefinitions: [
       { AttributeName: "deployment_id", AttributeType: "S" },
       { AttributeName: "path", AttributeType: "S" },
+      { AttributeName: "content_hash", AttributeType: "S" },
+    ],
+    GlobalSecondaryIndexes: [
+      {
+        IndexName: "content_hash",
+        KeySchema: [{ AttributeName: "content_hash", KeyType: "HASH" }],
+        Projection: { ProjectionType: "KEYS_ONLY" },
+      },
     ],
   },
 ];

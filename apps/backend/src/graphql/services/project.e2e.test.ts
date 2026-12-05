@@ -1,6 +1,8 @@
+import { invariant } from "@argos/util/invariant";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AuditTrail,
   DeploymentAlias,
   ProjectDomain,
   ProjectUser,
@@ -208,5 +210,25 @@ describe("deleteProject", () => {
       },
       recipients: [account.userId!],
     });
+  });
+
+  it("records who deleted the project", async () => {
+    const account = await factory.UserAccount.create();
+    invariant(account.userId, "A user account has no user");
+    const owner = await User.query().findById(account.userId).throwIfNotFound();
+    const project = await factory.Project.create({ accountId: account.id });
+
+    await deleteProject({ id: project.id, auth: sessionViewer(owner) });
+
+    const trails = await AuditTrail.query().where("projectId", project.id);
+    expect(
+      trails.map(({ action, userId, data }) => ({ action, userId, data })),
+    ).toEqual([
+      {
+        action: "project.deleted",
+        userId: owner.id,
+        data: { projectName: project.name },
+      },
+    ]);
   });
 });

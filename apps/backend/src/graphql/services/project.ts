@@ -5,6 +5,7 @@ import { TransactionOrKnex } from "objection";
 import type { AuthViewer } from "@/auth/payload";
 import {
   Account,
+  AuditTrail,
   Project,
   ProjectDomain,
   ProjectUser,
@@ -117,8 +118,10 @@ export async function deleteProject(args: {
   }).then((project) => project.$fetchGraph("account"));
   const recipients = await getProjectDeleteNotificationRecipients(project);
 
+  invariant(args.auth, "An anonymous viewer got admin access to a project");
+  const userId = args.auth.user.id;
   const released = await transaction((trx) =>
-    stampProjectDeleted({ project, trx }),
+    stampProjectDeleted({ project, userId, trx }),
   );
 
   // Lost the race, so the request that won it owns the notification.
@@ -148,12 +151,13 @@ export type ReleasedDomains = {
 };
 
 /**
- * Stamp a project deleted and release its domains, or return `null` when it
- * already was. Hand the result to {@link dropReleasedDomains} once the
- * transaction commits.
+ * Stamp a project deleted by `userId`, or by Argos, and release its domains, or
+ * return `null` when it already was. Hand the result to
+ * {@link dropReleasedDomains} once the transaction commits.
  */
 export async function stampProjectDeleted(args: {
   project: Project;
+  userId: string | null;
   trx: TransactionOrKnex;
 }): Promise<ReleasedDomains | null> {
   // The stamp is the gate, not any read before it: a concurrent request blocks
@@ -169,6 +173,14 @@ export async function stampProjectDeleted(args: {
   if (stamped === 0) {
     return null;
   }
+
+  await AuditTrail.query(args.trx).insert({
+    date: new Date().toISOString(),
+    projectId: args.project.id,
+    userId: args.userId,
+    action: "project.deleted",
+    data: { projectName: args.project.name },
+  });
 
   // Released now rather than by the purge: a CloudFront tenant is billed for as
   // long as it exists, and a domain left claimed cannot move to another

@@ -7,6 +7,7 @@ import { nullIfMissing } from "@/storage/checkIfExists";
 import { deleteObjects } from "@/storage/delete-objects";
 import { getS3Client, toS3ChecksumSha256 } from "@/storage/s3";
 
+import { recordDeletedMediaUploads } from "./billed-uploads";
 import { getMediaHashFromKey } from "./key";
 
 /**
@@ -205,18 +206,21 @@ export type DeletedMediaObjects = { versionKeys: string[]; diffKeys: string[] };
  * and masks cascade with the media, and nothing names the objects after. Hand
  * the result to {@link deleteDeletedMediaObjects} once `trx` commits, since
  * dropping bytes before a rollback would lose them for media still there.
+ *
+ * The uploads stay billed: see {@link recordDeletedMediaUploads}.
  */
 export async function deleteMediaRows(
   mediaIds: string[],
   trx: TransactionOrKnex,
 ): Promise<DeletedMediaObjects> {
   const versions = await MediaVersion.query(trx)
-    .select("id", "key")
+    .select("id", "mediaId", "key", "uploadedAt", "billedUnits")
     .whereIn("mediaId", mediaIds);
   const diffs = await getMediaDiffObjects(
     versions.map((version) => version.id),
     trx,
   );
+  await recordDeletedMediaUploads(versions, trx);
   await Media.query(trx).whereIn("id", mediaIds).delete();
   return {
     versionKeys: versions.map((version) => version.key),

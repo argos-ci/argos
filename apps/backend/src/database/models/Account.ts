@@ -7,6 +7,7 @@ import { memoize } from "lodash-es";
 import { raw, type Pojo, type RelationMappings } from "objection";
 
 import type { AuthViewer } from "@/auth/payload";
+import { getBilledMediaUploadsQuery } from "@/media/billed-uploads";
 
 import { computeAdditionalScreenshots } from "../services/additional-screenshots";
 import type { PlanLimitAlertLevel } from "../services/plan-limit-alert";
@@ -15,7 +16,6 @@ import { timestampsSchema } from "../util/schemas";
 import { DiscordWebhook } from "./DiscordWebhook";
 import { GithubAccount } from "./GithubAccount";
 import { GithubInstallation } from "./GithubInstallation";
-import { MediaVersion } from "./MediaVersion";
 import { MsTeamsWebhook } from "./MsTeamsWebhook";
 import { OriginInstallation } from "./OriginInstallation";
 import { Plan } from "./Plan";
@@ -929,7 +929,8 @@ export class Account extends Model {
    * what an account was already billed.
    *
    * Joined to the account through the project, exactly like screenshot buckets —
-   * so transferring a project moves its media's billing with it.
+   * so transferring a project moves its media's billing with it. Deleted
+   * versions still count: see `getBilledMediaUploadsQuery`.
    */
   async $getMediaUsageBetween(
     from: Date,
@@ -942,26 +943,25 @@ export class Account extends Model {
     // counts. Re-uploading a screenshot after a fix stores new bytes and costs
     // what storing them costs; byte-identical bytes never become a version in the
     // first place, so a CI re-run that changes nothing is still free.
-    const query = MediaVersion.query()
-      .sum("media_versions.billedUnits as units")
-      .count("media_versions.id as count")
-      .joinRelated("media.project")
-      .where("media:project.accountId", this.id)
-      .whereNotNull("media_versions.uploadedAt")
-      .where("media_versions.uploadedAt", ">=", from.toISOString())
+    const query = Account.knex()
+      .from(getBilledMediaUploadsQuery().as("upload"))
+      .join("projects", "projects.id", "upload.projectId")
+      .sum("upload.billedUnits as units")
+      .count("* as count")
+      .where("projects.accountId", this.id)
+      .where("upload.uploadedAt", ">=", from.toISOString())
       .first();
 
     if (to !== "now") {
-      query.where("media_versions.uploadedAt", "<", to.toISOString());
+      query.where("upload.uploadedAt", "<", to.toISOString());
     }
 
     if (options?.projectId) {
-      query.where("media.projectId", options.projectId);
+      query.where("upload.projectId", options.projectId);
     }
 
-    const result = await query.castTo<
-      { units: string | null; count: string | null } | undefined
-    >();
+    const result: { units: string | null; count: string } | undefined =
+      await query;
     return {
       count: result?.count ? Number(result.count) : 0,
       units: result?.units ? Number(result.units) : 0,

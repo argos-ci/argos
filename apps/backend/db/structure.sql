@@ -171,10 +171,11 @@ CREATE TABLE public.audit_trails (
     id bigint NOT NULL,
     date timestamp with time zone NOT NULL,
     "projectId" bigint NOT NULL,
-    "testId" bigint NOT NULL,
-    "userId" bigint NOT NULL,
+    "testId" bigint,
+    "userId" bigint,
     action character varying(255) NOT NULL,
-    fingerprint character varying(80)
+    fingerprint character varying(80),
+    data jsonb
 );
 
 
@@ -191,21 +192,28 @@ COMMENT ON COLUMN public.audit_trails."projectId" IS 'Project related to the act
 -- Name: COLUMN audit_trails."testId"; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails."testId" IS 'Test related to the action';
+COMMENT ON COLUMN public.audit_trails."testId" IS 'Test related to the action, for an action on a test';
 
 
 --
 -- Name: COLUMN audit_trails."userId"; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails."userId" IS 'User who performed the action';
+COMMENT ON COLUMN public.audit_trails."userId" IS 'User who performed the action, unless Argos did';
 
 
 --
 -- Name: COLUMN audit_trails.action; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails.action IS 'Action performed, e.g., ''file.ignored'', ''file.unignored''';
+COMMENT ON COLUMN public.audit_trails.action IS 'Action performed, e.g., ''files.ignored'', ''project.deleted''';
+
+
+--
+-- Name: COLUMN audit_trails.data; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails.data IS 'What the action needs to be read back';
 
 
 --

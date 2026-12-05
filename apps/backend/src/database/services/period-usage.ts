@@ -2,6 +2,7 @@ import { getAddOnsMonthlyPrice, type AddOn } from "@argos/schemas/add-ons";
 import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
+import { getBilledMediaUploadsQuery } from "@/media/billed-uploads";
 
 import {
   Account,
@@ -378,20 +379,12 @@ async function getMediaUnits(
     // Media reaches the account through its project, exactly as a bucket does —
     // which is what makes a project transfer carry its billing with it.
     .leftJoin("projects as p", "p.accountId", "v.accountId")
-    // Deliberately not bounded by a date, unlike the buckets above: a version
-    // can be uploaded long after the media row it hangs off was created — that
-    // is what replacing a recording is — so narrowing the media by its own date
-    // would drop uploads that fall squarely inside the window. Only the version
-    // below carries a date the window can be applied to, which leaves this join
-    // reading every media row of the account.
-    .leftJoin("media as m", "m.projectId", "p.id")
-    // Units live on the version, because every version is an upload and each one
-    // stores its own bytes. Only uploads that completed are billed, which is what
-    // `uploadedAt` records.
-    .leftJoin("media_versions as mv", (join) => {
+    // Bounded by the upload date, not the media's: a version can be uploaded
+    // long after the media row it hangs off was created, which is what
+    // replacing a recording is.
+    .leftJoin(getBilledMediaUploadsQuery().as("mv"), (join) => {
       join
-        .on("mv.mediaId", "m.id")
-        .onNotNull("mv.uploadedAt")
+        .on("mv.projectId", "p.id")
         .andOn(knex.raw(`mv."uploadedAt" >= v."from"`))
         .andOn(knex.raw(`mv."uploadedAt" < v."to"`));
     })
@@ -451,10 +444,7 @@ export async function getAccountStorybookTotals(
       .select("p.accountId")
       .select(knex.raw(`coalesce(sum(mv."billedUnits"), 0) as "all"`))
       .from("projects as p")
-      .leftJoin("media as m", "m.projectId", "p.id")
-      .leftJoin("media_versions as mv", (join) => {
-        join.on("mv.mediaId", "m.id").onNotNull("mv.uploadedAt");
-      })
+      .leftJoin(getBilledMediaUploadsQuery().as("mv"), "mv.projectId", "p.id")
       .whereIn("p.accountId", accountIds)
       .groupBy("p.accountId") as unknown as Promise<
       { accountId: string | number; all: string | number }[]

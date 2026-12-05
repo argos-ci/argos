@@ -39,6 +39,7 @@ import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 import { boltApp } from "@/slack/app";
 import { uninstallSlackInstallation } from "@/slack/helpers";
+import { deletePublicFile } from "@/storage/public-files";
 import { cancelStripeSubscription } from "@/stripe";
 
 import { badUserInput, forbidden, invalidId, unauthenticated } from "../util";
@@ -142,12 +143,17 @@ export async function deleteAccount(args: {
   auth: AuthViewer | null;
 }): Promise<void> {
   const account = await getAdminAccount({ id: args.id, auth: args.auth });
-  await unsafe_deleteAccount({ account, reason: "requested" });
+  invariant(args.auth, "An anonymous viewer got admin access to an account");
+  await unsafe_deleteAccount({
+    account,
+    reason: "requested",
+    userId: args.auth.user.id,
+  });
 }
 
 /**
- * Delete an account, keeping the identity record the law requires. Checks no
- * permission.
+ * Delete an account, by `userId` or by Argos, keeping the identity record the
+ * law requires. Checks no permission.
  *
  * What grants access or reaches out goes at once: memberships, tokens,
  * webhooks, integrations and the subscription. The projects are stamped
@@ -157,6 +163,7 @@ export async function deleteAccount(args: {
 export async function unsafe_deleteAccount(args: {
   account: Account;
   reason: ClosedAccountReason;
+  userId: string | null;
 }): Promise<void> {
   const account = await args.account.$fetchGraph(
     "[projects,slackInstallation,githubAccount,user.[emails,gitlabUser,googleUser]]",
@@ -187,7 +194,11 @@ export async function unsafe_deleteAccount(args: {
 
     const releasedDomains: ReleasedDomains[] = [];
     for (const project of account.projects) {
-      const domains = await stampProjectDeleted({ project, trx });
+      const domains = await stampProjectDeleted({
+        project,
+        userId: args.userId,
+        trx,
+      });
       if (domains) {
         releasedDomains.push(domains);
       }
@@ -238,6 +249,7 @@ export async function unsafe_deleteAccount(args: {
         originInstallationId: null,
         gitlabAccessToken: null,
         gitlabBaseUrl: null,
+        avatarKey: null,
       });
 
     return releasedDomains;
@@ -252,6 +264,7 @@ export async function unsafe_deleteAccount(args: {
       ? cancelStripeSubscription(subscription.stripeSubscriptionId)
       : null,
     ...released.map(dropReleasedDomains),
+    account.avatarKey ? deletePublicFile(account.avatarKey) : null,
   ]);
 }
 

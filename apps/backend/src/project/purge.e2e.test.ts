@@ -1,16 +1,22 @@
 import { addDays, addHours } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
-import type { DeleteObjectsCommand } from "@aws-sdk/client-s3";
+import type {
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+} from "@aws-sdk/client-s3";
+import { BatchWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { test as base, describe, expect, vi } from "vitest";
 
 import {
   Account,
+  AuditTrail,
   Build,
   BuildReview,
   Comment,
   Deployment,
   File,
   MediaDiff,
+  MediaVersion,
   Project,
   Screenshot,
   ScreenshotBucket,
@@ -20,11 +26,12 @@ import {
   Test,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
 
 import { purgeDeletedProjects } from "./purge";
 
 const s3Send = vi.hoisted(() =>
-  vi.fn(async (_command: DeleteObjectsCommand) => ({})),
+  vi.fn(async (_command: DeleteObjectsCommand | DeleteObjectCommand) => ({})),
 );
 
 vi.mock("@/storage/s3", () => ({
@@ -36,10 +43,11 @@ const twoHoursAgo = addHours(now, -2).toISOString();
 
 /** Every key the purge asked storage to delete. */
 function getDeletedKeys(): string[] {
-  return s3Send.mock.calls.flatMap(
-    ([command]) =>
-      command.input.Delete?.Objects?.flatMap((object) => object.Key ?? []) ??
-      [],
+  return s3Send.mock.calls.flatMap(([command]) =>
+    "Delete" in command.input
+      ? (command.input.Delete?.Objects?.flatMap((object) => object.Key ?? []) ??
+        [])
+      : (command.input.Key ?? []),
   );
 }
 
@@ -350,5 +358,119 @@ describe("purgeDeletedProjects", () => {
     await expect(
       Team.query().findById(account.teamId),
     ).resolves.toBeUndefined();
+  });
+  test("keeps the media usage of a deleted project", async ({ account }) => {
+    const project = await factory.Project.create({
+      accountId: account.id,
+      deletedAt: twoHoursAgo,
+    });
+    const { version } = await factory.createMediaWithVersion({
+      media: { projectId: project.id },
+      version: { uploadedAt: twoHoursAgo, billedUnits: 25 },
+    });
+    const usage = () =>
+      account.$getScreenshotCountBetween(addDays(now, -1), "now");
+    const usageBefore = await usage();
+
+    await purgeDeletedProjects(now);
+
+    await expect(
+      MediaVersion.query().findById(version.id),
+    ).resolves.toBeUndefined();
+    expect(await usage()).toEqual(usageBefore);
+    expect(usageBefore.media).toEqual({ count: 1, units: 25 });
+    const [trail] = await AuditTrail.query().where({
+      projectId: project.id,
+      action: "media_version.deleted",
+    });
+    expect(trail?.data).toEqual({
+      mediaVersionId: version.id,
+      uploadedAt: twoHoursAgo,
+      billedUnits: 25,
+    });
+  });
+
+  test(
+    "deletes the deployments, and the content no other deployment serves",
+    { timeout: 20_000 },
+    async ({ account }) => {
+      const [deleted, live] = await Promise.all([
+        factory.Project.create({
+          accountId: account.id,
+          deletedAt: twoHoursAgo,
+        }),
+        factory.Project.create({ accountId: account.id }),
+      ]);
+      const [deletedDeployment, liveDeployment] = await Promise.all([
+        factory.Deployment.create({ projectId: deleted.id }),
+        factory.Deployment.create({ projectId: live.id }),
+      ]);
+      // DynamoDB outlives the database between tests: hashes of their own.
+      const ownHash = `own-${deletedDeployment.id}`;
+      const sharedHash = `shared-${deletedDeployment.id}`;
+      const entry = (deploymentId: string, path: string, hash: string) => ({
+        PutRequest: {
+          Item: { deployment_id: deploymentId, path, content_hash: hash },
+        },
+      });
+      const dynamo = getDynamoDBClient();
+      await dynamo.send(
+        new BatchWriteCommand({
+          RequestItems: {
+            [getTableName("deployment_files")]: [
+              entry(deletedDeployment.id, "/index.html", ownHash),
+              entry(deletedDeployment.id, "/app.js", sharedHash),
+              entry(liveDeployment.id, "/app.js", sharedHash),
+            ],
+            [getTableName("files")]: [ownHash, sharedHash].map((hash) => ({
+              PutRequest: { Item: { content_hash: hash } },
+            })),
+          },
+        }),
+      );
+      const getItem = async (table: string, Key: Record<string, string>) =>
+        (
+          await dynamo.send(
+            new GetCommand({ TableName: getTableName(table), Key }),
+          )
+        ).Item;
+
+      await purgeDeletedProjects(now);
+
+      expect(getDeletedKeys()).toEqual([`content/${ownHash}`]);
+      await expect(
+        getItem("files", { content_hash: ownHash }),
+      ).resolves.toBeUndefined();
+      await expect(
+        getItem("files", { content_hash: sharedHash }),
+      ).resolves.toBeDefined();
+      await expect(
+        getItem("deployment_files", {
+          deployment_id: deletedDeployment.id,
+          path: "/app.js",
+        }),
+      ).resolves.toBeUndefined();
+      await expect(
+        getItem("deployment_files", {
+          deployment_id: liveDeployment.id,
+          path: "/app.js",
+        }),
+      ).resolves.toBeDefined();
+      await expect(
+        Deployment.query().findById(deletedDeployment.id),
+      ).resolves.toBeUndefined();
+    },
+  );
+
+  test("deletes the avatar of a deleted account", async ({ account }) => {
+    await account.$query().patch({
+      deletedAt: twoHoursAgo,
+      avatarKey: "public/avatars/team.png",
+    });
+
+    await purgeDeletedProjects(now);
+
+    expect(getDeletedKeys()).toEqual(["public/avatars/team.png"]);
+    await expect(Account.query().findById(account.id)).resolves.toBeUndefined();
   });
 });

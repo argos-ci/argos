@@ -163,6 +163,7 @@ export const resolvers: IResolvers = {
       if (!trail) {
         return null;
       }
+      invariant(trail.userId, "A test audit trail has no user");
       const account = await ctx.loaders.AccountFromRelation.load({
         userId: trail.userId,
       });

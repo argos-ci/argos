@@ -12,6 +12,7 @@ import {
   getAccountBillings,
   getEstimatedPeriodAmount,
 } from "@/database/services/period-usage";
+import { getBilledMediaUploadsQuery } from "@/media/billed-uploads";
 import { startOfUTCMonth } from "@/util/utc-month";
 
 import {
@@ -548,11 +549,9 @@ async function getMonthlyScreenshots(window: {
     .select("p.accountId")
     .select(knex.raw(`${mediaMonth} as "month"`))
     .select(knex.raw(`coalesce(sum(mv."billedUnits"), 0) as "count"`))
-    .from("media_versions as mv")
-    .join("media as m", "m.id", "mv.mediaId")
-    .join("projects as p", "p.id", "m.projectId")
+    .from(getBilledMediaUploadsQuery().as("mv"))
+    .join("projects as p", "p.id", "mv.projectId")
     .whereIn("p.accountId", window.accountIds)
-    .whereNotNull("mv.uploadedAt")
     .where("mv.uploadedAt", ">=", from)
     .where("mv.uploadedAt", "<", to)
     .groupBy("p.accountId", knex.raw(mediaMonth))) as unknown as {

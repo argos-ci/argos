@@ -252,6 +252,6 @@ async function warnInactiveAccount(
 
 async function deleteInactiveAccount(id: string) {
   const account = await Account.query().findById(id).throwIfNotFound();
-  await unsafe_deleteAccount({ account, reason: "inactive" });
+  await unsafe_deleteAccount({ account, reason: "inactive", userId: null });
   logger.info({ accountId: id }, "Inactive account deleted");
 }

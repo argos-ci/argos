@@ -96,6 +96,12 @@ export class ArgosDeploymentStack extends cdk.Stack {
           expiration: cdk.Duration.days(1),
           noncurrentVersionExpiration: cdk.Duration.days(1),
         },
+        {
+          // Content the project purge deleted, kept a while in case it was
+          // deleted by mistake. Without this its bytes stay billed forever.
+          prefix: "content/",
+          noncurrentVersionExpiration: cdk.Duration.days(30),
+        },
       ],
     });
 
@@ -210,6 +216,16 @@ export class ArgosDeploymentStack extends cdk.Stack {
         waitForReplicationToFinish: false,
       },
     );
+    // Content is shared by every deployment whose files hash to it: the project
+    // purge deletes it only once no other deployment names it.
+    this.deploymentFilesTable.addGlobalSecondaryIndex({
+      indexName: "content_hash",
+      partitionKey: {
+        name: "content_hash",
+        type: dynamodb.AttributeType.STRING,
+      },
+      projectionType: dynamodb.ProjectionType.KEYS_ONLY,
+    });
 
     // ----------------------------------------------------------------
     // ACM Certificate — wildcard for *.{baseDomain}
