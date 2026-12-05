@@ -6,10 +6,17 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { CommentCard } from "@/containers/Comment/CommentCard";
 import { applyCommentChange } from "@/containers/Comment/commentChangeCache";
-import { getCommentThreads } from "@/containers/Comment/commentThreads";
+import {
+  getCommentThreads,
+  type CommentThread,
+} from "@/containers/Comment/commentThreads";
 import { SubscribeToggleButton } from "@/containers/Comment/SubscribeToggleButton";
 import { useHighlightedCommentId } from "@/containers/Comment/useHighlightedCommentId";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
+import {
+  checkIsTestResolutionTrail,
+  TestResolutionActivityItem,
+} from "@/containers/Test/TestResolution";
 import { DocumentType, graphql } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
 import { Activity, ActivityItem } from "@/ui/Activity";
@@ -35,10 +42,14 @@ const _TestFragment = graphql(`
     comments {
       ...CommentCard_Comment
     }
+    trails {
+      ...TestResolution_AuditTrail
+    }
   }
 `);
 
 type Test = DocumentType<typeof _TestFragment>;
+type AuditTrail = Test["trails"][number];
 type Comment = Test["comments"][number];
 
 const AddTestCommentMutation = graphql(`
@@ -93,8 +104,8 @@ const TestCommentChangedSubscription = graphql(`
 `);
 
 /**
- * The test's activity feed: when it was created, then its comment threads,
- * oldest first, with a composer to start a new thread. Mirrors the build's
+ * The test’s activity feed: when it was created, then its comment threads and
+ * resolution events, oldest first, with a composer to start a new thread. Mirrors the build's
  * review activity, minus everything that only exists on a build (reviews,
  * snapshot references, draft comments).
  */
@@ -171,19 +182,29 @@ export function ActivitySection(props: { test: Test }) {
               Test created · <Time date={test.createdAt} />
             </ActivityItem>
             <AnimatePresence initial={false}>
-              {threads.map((thread) => (
-                <CommentRow
-                  key={`comment-${thread.root.id}`}
-                  comment={thread.root}
-                  replies={thread.replies}
-                  highlightedCommentId={highlightedCommentId}
-                  canReply={canComment}
-                  testId={test.id}
-                  onReply={(body) =>
-                    postComment({ threadId: thread.root.id, body })
-                  }
-                />
-              ))}
+              {getFeedItems({ threads, trails: test.trails }).map((item) =>
+                item.type === "trail" ? (
+                  <div key={`trail-${item.trail.id}`} className="pt-4">
+                    <TestResolutionActivityItem
+                      trail={item.trail}
+                      accountSlug={accountSlug}
+                      projectName={projectName}
+                    />
+                  </div>
+                ) : (
+                  <CommentRow
+                    key={`comment-${item.thread.root.id}`}
+                    comment={item.thread.root}
+                    replies={item.thread.replies}
+                    highlightedCommentId={highlightedCommentId}
+                    canReply={canComment}
+                    testId={test.id}
+                    onReply={(body) =>
+                      postComment({ threadId: item.thread.root.id, body })
+                    }
+                  />
+                ),
+              )}
             </AnimatePresence>
           </Activity>
           {canComment ? (
@@ -243,6 +264,33 @@ function TestSubscribeToggle(props: { test: Test }) {
       subscribedMessage="You will receive notifications for this test."
       unsubscribedMessage="You will no longer receive notifications for this test."
     />
+  );
+}
+
+type FeedItem =
+  | { type: "thread"; date: string; thread: CommentThread<Comment> }
+  | { type: "trail"; date: string; trail: AuditTrail };
+
+/**
+ * Comment threads and resolution events, oldest first. The other trails of a
+ * test belong to its changes, shown with each change.
+ */
+function getFeedItems(input: {
+  threads: CommentThread<Comment>[];
+  trails: AuditTrail[];
+}): FeedItem[] {
+  const items: FeedItem[] = [
+    ...input.threads.map((thread): FeedItem => ({
+      type: "thread",
+      date: thread.root.date,
+      thread,
+    })),
+    ...input.trails
+      .filter(checkIsTestResolutionTrail)
+      .map((trail): FeedItem => ({ type: "trail", date: trail.date, trail })),
+  ];
+  return items.sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
   );
 }
 

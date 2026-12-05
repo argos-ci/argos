@@ -34,6 +34,7 @@ import { PeriodSelect } from "@/containers/PeriodSelect";
 import { FlakinessCircleIndicator } from "@/containers/Test/FlakinessCircleIndicator";
 import { useTestPeriodState } from "@/containers/Test/Period";
 import { SeenChange } from "@/containers/Test/SeenChange";
+import { TestResolutionChip } from "@/containers/Test/TestResolution";
 import { graphql, type DocumentType } from "@/gql";
 import { Button } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
@@ -93,6 +94,10 @@ const ProjectTestsQuery = graphql(`
           name
           buildName
           status
+          resolution {
+            id
+            status
+          }
           screenshot {
             id
             width
@@ -503,7 +508,14 @@ function TestRow(props: { test: Test; style: React.CSSProperties }) {
           </DiffCard>
         ) : null}
         <div className="flex flex-col justify-center truncate">
-          <Truncable className="font-medium">{test.name}</Truncable>
+          <div className="flex min-w-0 items-center gap-2">
+            <Truncable className="font-medium">{test.name}</Truncable>
+            {test.resolution ? (
+              <span className="shrink-0">
+                <TestResolutionChip status={test.resolution.status} />
+              </span>
+            ) : null}
+          </div>
           {test.buildName !== "default" ? (
             <Truncable className="text-low">{test.buildName}</Truncable>
           ) : null}

@@ -232,6 +232,9 @@ Code when the snapshot changes. If they agree:
   - Action dialog (confirm, delete, revoke): `DialogActionButton` with
     `onAsyncAction`, `role="alertdialog"`, `variant="destructive"` when
     destructive, and `toast.success(...)` on completion.
+- What happens to a test or a build over time (resolved, regressed, ignored)
+  is a row in its activity feed, and its current state a badge by the title.
+  It gets no panel of its own: the feed is where its history reads.
 - A menu row that does nothing when pressed (the branch a stack ends at, a
   pull request with no build to open) is a `static` `MenuItem`: no highlight,
   and the menu stays open.
