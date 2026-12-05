@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Media, MediaDiff, MediaVersion } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
-const s3Send = vi.hoisted(() => vi.fn());
+const s3Send = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 
 vi.mock("@/storage/s3", () => ({
   getS3Client: () => ({ send: s3Send }),

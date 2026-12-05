@@ -177,7 +177,10 @@ describe("processInactiveAccounts", () => {
 
     await processInactiveAccounts(addDays(now, 30));
 
-    expect(await Account.query().findById(team.id)).toBeUndefined();
+    const closedTeam = await Account.query()
+      .findById(team.id)
+      .throwIfNotFound();
+    expect(closedTeam.deletedAt).not.toBeNull();
     const user = await User.query().findById(owner.userId).throwIfNotFound();
     expect(user.deletedAt).not.toBeNull();
     const closed = await ClosedAccount.query().orderBy("id");

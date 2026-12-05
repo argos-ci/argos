@@ -140,6 +140,7 @@ export class Project extends Model {
           deploymentProdBranchGlob: { type: ["null", "string"] },
           accountId: { type: "string" },
           deletedAt: { type: ["string", "null"] },
+          purgedAt: { type: ["string", "null"] },
           githubRepositoryId: { type: ["null", "string"] },
           gitlabProjectId: { type: ["null", "string"] },
           originRepositoryId: { type: ["null", "string"] },
@@ -197,11 +198,17 @@ export class Project extends Model {
   autoApprovalEnabled!: boolean;
   accountId!: string;
   /**
-   * When the project was soft-deleted, or `null` while it is live. Deleting a
-   * project stamps this instead of dropping its rows — see
+   * When the project was deleted, or `null` while it is live. Deleting a
+   * project stamps this and a background purge drops its rows later — see
    * `deleteProject` — so use {@link Project.queryNotDeleted} to look one up.
    */
   deletedAt!: string | null;
+  /**
+   * When the purge removed the content of a deleted project. The row stays,
+   * with its screenshot buckets, while the account lives: they hold the
+   * screenshots the account consumed and is billed for.
+   */
+  purgedAt!: string | null;
   githubRepositoryId!: string | null;
   gitlabProjectId!: string | null;
   originRepositoryId!: string | null;
@@ -226,12 +233,11 @@ export class Project extends Model {
   buildNumber!: number;
 
   /**
-   * Query the projects that have not been soft-deleted, which is what every
+   * Query the projects that have not been deleted, which is what every
    * surface serving a project to a user, to CI or to a crawler wants.
    *
    * `Project.query()` still reaches deleted rows on purpose: stamping the
-   * deletion, hard-deleting an account's projects, and staff tooling all need
-   * them.
+   * deletion, purging it, and staff tooling all need them.
    */
   static queryNotDeleted(trx?: TransactionOrKnex) {
     return Project.query(trx).whereNull("projects.deletedAt");

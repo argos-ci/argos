@@ -214,6 +214,7 @@ export class Account extends Model {
           lastMonthlyReportAt: { type: ["string", "null"] },
           avatarKey: { type: ["string", "null"] },
           inactivityWarnedAt: { type: ["string", "null"] },
+          deletedAt: { type: ["string", "null"] },
         },
       },
     ],
@@ -265,6 +266,11 @@ export class Account extends Model {
    * activity outdates it: the account is then warned again before deletion.
    */
   inactivityWarnedAt!: string | null;
+  /**
+   * When the account was deleted. The row stays, emptied, until the project
+   * purge has removed its projects (`src/project/purge.ts`).
+   */
+  deletedAt!: string | null;
 
   override $formatDatabaseJson(json: Pojo) {
     json = super.$formatDatabaseJson(json);
@@ -966,6 +972,10 @@ export class Account extends Model {
     account: Account,
     auth: AuthViewer | null,
   ): Promise<AccountPermission[]> {
+    // Staff hold every permission on any team, a deleted one included.
+    if (account.deletedAt) {
+      return [];
+    }
     switch (account.type) {
       case "user":
         return User.getPermissions(
