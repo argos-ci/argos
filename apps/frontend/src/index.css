@@ -322,6 +322,60 @@
       stroke-width: 1;
     }
   }
+
+  /* A verdict landing on the snapshot: it overshoots in like a stamp, holds,
+     then lifts away. Its resting style is the held one, so a screenshot with
+     animations off shows it. */
+  --animate-verdict-stamp: verdict-stamp 720ms both;
+
+  @keyframes verdict-stamp {
+    0% {
+      opacity: 0;
+      scale: 0.4;
+      animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    32% {
+      opacity: 1;
+      scale: 1;
+    }
+    70% {
+      opacity: 1;
+      scale: 1;
+      translate: 0 0;
+      animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+    }
+    100% {
+      opacity: 0;
+      scale: 0.9;
+      translate: 0 -16px;
+    }
+  }
+
+  --animate-verdict-flash: verdict-flash 720ms ease-out both;
+
+  @keyframes verdict-flash {
+    0% {
+      opacity: 0;
+    }
+    20% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+  /* A control taking a press it acts on, however short the tap. */
+  --animate-press-pop: press-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  @keyframes press-pop {
+    0% {
+      scale: 0.7;
+    }
+    100% {
+      scale: 1;
+    }
+  }
 }
 
 @plugin "tailwindcss-animate";
