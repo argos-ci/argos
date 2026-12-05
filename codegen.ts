@@ -38,6 +38,10 @@ const config: CodegenConfig = {
           Date: "Date",
           Timestamp: "Number",
         },
+        enumValues: {
+          AcquisitionChannel: "../../attribution/channel.js#AcquisitionChannel",
+          SignupSource: "../../database/models/index.js#SignupSource",
+        },
         mappers: {
           AccountAvatar: "../../database/models/index.js#AccountAvatar",
           AccountSubscription: "../../database/models/index.js#Subscription",
@@ -95,6 +99,8 @@ const config: CodegenConfig = {
           TeamStaffPeriodUsage: "../../database/models/index.js#Account",
           TeamStaffContact: "../../database/models/index.js#TeamOutreach",
           TeamStaffMember: "../../database/models/index.js#TeamUser",
+          StaffAcquisition:
+            "../../database/services/staff-acquisition.js#StaffAcquisition",
           StaffCancellation: "../../database/models/index.js#Subscription",
           StaffEnterpriseOffer: "../../database/models/index.js#Subscription",
           StaffEnterprise:

@@ -5,6 +5,11 @@ import DataLoader from "dataloader";
 import { memoize } from "lodash-es";
 import type { ModelClass } from "objection";
 
+import {
+  getSignupChannel,
+  type AcquisitionChannel,
+} from "@/attribution/channel";
+import type { AttributionTouch } from "@/attribution/touch";
 import type { AuthViewer } from "@/auth/payload";
 import { getPresences, type UserPresence } from "@/auth/presence";
 import {
@@ -66,6 +71,7 @@ import {
   UserEmail,
   UserSession,
   WebhookDelivery,
+  type SignupSource,
 } from "@/database/models";
 import type { AccountPermission } from "@/database/models/Account";
 import type { ProjectPermission } from "@/database/models/Project";
@@ -102,7 +108,7 @@ import {
   WEBHOOK_DELIVERY_LIST_COLUMNS,
 } from "@/webhook/manage";
 
-import { ISignupSource, ITestStatus } from "./__generated__/resolver-types";
+import { ITestStatus } from "./__generated__/resolver-types";
 import { getVisibleProjectIds } from "./services/project";
 
 function createModelLoader<TModelClass extends ModelClass<Model>>(
@@ -1165,8 +1171,9 @@ type TeamOwner = {
   id: string;
   name: string | null;
   email: string | null;
-  signupSource: ISignupSource | null;
+  signupSource: SignupSource | null;
   signupSourceDetail: string | null;
+  signupChannel: AcquisitionChannel;
 };
 
 function createTeamOwnersByTeamIdLoader() {
@@ -1178,6 +1185,11 @@ function createTeamOwnersByTeamIdLoader() {
     const rows = await TeamUser.query()
       .join("users", "users.id", "team_users.userId")
       .leftJoin("accounts", "accounts.userId", "users.id")
+      .leftJoin(
+        "user_signup_attributions",
+        "user_signup_attributions.userId",
+        "users.id",
+      )
       .select(
         "team_users.teamId",
         "users.id as userId",
@@ -1185,6 +1197,8 @@ function createTeamOwnersByTeamIdLoader() {
         "users.signupSource",
         "users.signupSourceDetail",
         "accounts.name",
+        "user_signup_attributions.id as attributionId",
+        "user_signup_attributions.firstTouch",
       )
       .whereIn("team_users.teamId", teamIds as string[])
       .where("team_users.userLevel", "owner");
@@ -1194,9 +1208,11 @@ function createTeamOwnersByTeamIdLoader() {
       teamId: string | number;
       userId: string | number;
       email: string | null;
-      signupSource: string | null;
+      signupSource: SignupSource | null;
       signupSourceDetail: string | null;
       name: string | null;
+      attributionId: string | null;
+      firstTouch: AttributionTouch | null;
     }>) {
       const teamId = String(row.teamId);
       const owners = ownersByTeamId.get(teamId) ?? [];
@@ -1204,8 +1220,12 @@ function createTeamOwnersByTeamIdLoader() {
         id: String(row.userId),
         name: row.name,
         email: row.email,
-        signupSource: row.signupSource as ISignupSource | null,
+        signupSource: row.signupSource,
         signupSourceDetail: row.signupSourceDetail,
+        signupChannel: getSignupChannel({
+          tracked: row.attributionId !== null,
+          touch: row.firstTouch,
+        }),
       });
       ownersByTeamId.set(teamId, owners);
     }

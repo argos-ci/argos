@@ -80,6 +80,7 @@ export * from "./UserEmail";
 export * from "./UserNotificationPreference";
 export * from "./UserPasskey";
 export * from "./UserSession";
+export * from "./UserSignupAttribution";
 export * from "./Webhook";
 export * from "./WebhookDelivery";
 export * from "./WebhookProject";

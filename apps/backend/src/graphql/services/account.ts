@@ -21,6 +21,7 @@ import {
   UserAccessTokenScope,
   UserEmail,
   UserPasskey,
+  UserSignupAttribution,
 } from "@/database/models";
 import type { AccountPermission } from "@/database/models/Account";
 import type { ClosedAccountReason } from "@/database/models/ClosedAccount";
@@ -244,6 +245,10 @@ export async function unsafe_deleteAccount(args: {
 
           // Remove all user emails
           UserEmail.query(trx).where("userId", userId).delete(),
+
+          // Remove where they came from: its ad click identifiers are
+          // personal data. The `users` row is only soft-deleted below.
+          UserSignupAttribution.query(trx).where("userId", userId).delete(),
 
           // Remove all passkeys. The `users` row is only soft-deleted below, so
           // the table's ON DELETE CASCADE never fires — without this the

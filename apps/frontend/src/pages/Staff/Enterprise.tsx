@@ -17,6 +17,7 @@ import {
   PageHeaderHeadline,
 } from "@/ui/Layout";
 import { PageLoader } from "@/ui/PageLoader";
+import { SectionHeader } from "@/ui/SectionHeader";
 import { TextInput, TextInputGroup, TextInputIcon } from "@/ui/TextInput";
 import { toast } from "@/ui/Toaster";
 import { getErrorMessage } from "@/util/error";
@@ -155,15 +156,6 @@ function checkMatchesSearch(
     .toLowerCase();
 
   return haystack.includes(search);
-}
-
-function SectionHeader(props: { title: string; description: string }) {
-  return (
-    <div className="mb-3">
-      <h2 className="font-semibold">{props.title}</h2>
-      <p className="text-low text-sm">{props.description}</p>
-    </div>
-  );
 }
 
 /**

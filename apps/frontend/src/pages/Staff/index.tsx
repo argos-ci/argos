@@ -27,6 +27,7 @@ export function Component() {
         <TabLink href="enterprise">Enterprise</TabLink>
         <TabLink href="cancellations">Cancellations</TabLink>
         <TabLink href="revenue">Revenue</TabLink>
+        <TabLink href="acquisition">Acquisition</TabLink>
       </TabLinkList>
       <hr className="border-t" />
       <TabLinkPanel className="flex flex-1 flex-col">
