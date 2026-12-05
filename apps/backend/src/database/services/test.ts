@@ -8,6 +8,7 @@ import {
   Screenshot,
   ScreenshotDiff,
   Test,
+  TestResolution,
 } from "@/database/models";
 import { IMetricsPeriod } from "@/graphql/__generated__/resolver-types";
 import {
@@ -460,13 +461,17 @@ const FLAKINESS_ORDER_BY = `
  */
 export type ActiveTest = Test & { metrics: TestMetricsCounts };
 
+type ActiveTestsFilters = {
+  buildName?: string | null | undefined;
+  search?: string | null | undefined;
+  /** Whether a test was marked as fixed, and whether it flaked again since. */
+  resolution?: "unresolved" | "resolved" | "regressed" | null | undefined;
+};
+
 export async function queryActiveTests(input: {
   projectIds: string[];
   period: IMetricsPeriod;
-  filters?: {
-    buildName?: string | null | undefined;
-    search?: string | null | undefined;
-  } | null;
+  filters?: ActiveTestsFilters | null;
   after: number;
   first: number;
 }): Promise<{ total: number; results: ActiveTest[] }> {
@@ -486,10 +491,7 @@ async function queryActiveTestsInner(
   input: {
     projectIds: string[];
     period: IMetricsPeriod;
-    filters?: {
-      buildName?: string | null | undefined;
-      search?: string | null | undefined;
-    } | null;
+    filters?: ActiveTestsFilters | null;
     after: number;
     first: number;
   },
@@ -586,6 +588,19 @@ async function queryActiveTestsInner(
       // `insertScreenshots`), so matching `tests.name` is equivalent to
       // matching the compare screenshot name.
       qb.whereILike("tests.name", `%${search}%`);
+    }
+    const resolution = filters?.resolution;
+    if (resolution) {
+      const resolutions = TestResolution.query()
+        .select(1)
+        .whereColumn("test_resolutions.testId", "tests.id");
+      if (resolution === "unresolved") {
+        qb.whereNotExists(resolutions);
+      } else {
+        qb.whereExists(
+          resolutions.where("test_resolutions.status", resolution),
+        );
+      }
     }
   };
 

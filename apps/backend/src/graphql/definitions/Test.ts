@@ -83,6 +83,12 @@ export const typeDefs = gql`
     date: DateTime!
     action: String!
     user: User!
+    "The commit a test was resolved in"
+    commit: String
+    "The pull request whose description resolved a test"
+    pullRequest: TestResolutionPullRequest
+    "The build that saw a resolved test flake again"
+    build: Build
   }
 `;
 
@@ -207,6 +213,21 @@ export const resolvers: IResolvers = {
       });
       invariant(account, "Account should exist");
       return account;
+    },
+    pullRequest: (auditTrail) => {
+      if (auditTrail.pullRequestNumber === null || !auditTrail.pullRequestUrl) {
+        return null;
+      }
+      return {
+        number: auditTrail.pullRequestNumber,
+        url: auditTrail.pullRequestUrl,
+      };
+    },
+    build: async (auditTrail, _args, ctx) => {
+      if (!auditTrail.buildId) {
+        return null;
+      }
+      return ctx.loaders.Build.load(auditTrail.buildId);
     },
   },
 };

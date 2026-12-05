@@ -14,6 +14,10 @@ import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
 import { TestSummarySchema } from "../schema/primitives/test";
 import {
+  getResolvedTestStatuses,
+  TestResolutionStatusSchema,
+} from "../schema/primitives/test-resolution";
+import {
   forbidden,
   invalidParameters,
   notFound,
@@ -33,6 +37,10 @@ const ListTestsParams = PageParamsSchema.extend({
     .string()
     .optional()
     .meta({ description: "Match tests on their name." }),
+  resolution: TestResolutionStatusSchema.optional().meta({
+    description:
+      "Restrict to the tests with this resolution status, `regressed` to find the fixes that did not hold.",
+  }),
 });
 
 export const listTestsOperation = {
@@ -68,7 +76,8 @@ export const listTestsOperation = {
 
 export const listTests: CreateAPIHandler = ({ get }) => {
   get("/projects/{owner}/{project}/tests", async (req, res) => {
-    const { page, perPage, metricsPeriod, buildName, search } = req.ctx.query;
+    const { page, perPage, metricsPeriod, buildName, search, resolution } =
+      req.ctx.query;
     const project = await getProjectForAuth(
       req.ctx.auth(),
       req.ctx.params,
@@ -79,10 +88,14 @@ export const listTests: CreateAPIHandler = ({ get }) => {
     const tests = await queryActiveTests({
       projectIds: [project.id],
       period: toMetricsPeriodEnum(metricsPeriod),
-      filters: { buildName, search },
+      filters: { buildName, search, resolution },
       after: (page - 1) * perPage,
       first: perPage,
     });
+
+    const resolvedStatuses = await getResolvedTestStatuses(
+      tests.results.map((test) => test.id),
+    );
 
     res.send({
       results: tests.results.map((test) => ({
@@ -92,6 +105,7 @@ export const listTests: CreateAPIHandler = ({ get }) => {
         // The ranking pass already computed the counts behind the order, so the
         // metrics come back with the row rather than costing a query each.
         metrics: computeTestMetrics(test.metrics),
+        resolutionStatus: resolvedStatuses.get(test.id) ?? "unresolved",
       })),
       pageInfo: { total: tests.total, page, perPage },
     });

@@ -123,6 +123,10 @@ import {
 } from "./handlers/resolveCommentThread";
 import { resolveDeploymentDomainOperation } from "./handlers/resolveDeploymentDomain";
 import {
+  resolveTestOperation,
+  unresolveTestOperation,
+} from "./handlers/resolveTest";
+import {
   subscribeBuildOperation,
   subscribeTestOperation,
   unsubscribeBuildOperation,
@@ -561,6 +565,12 @@ export const zodSchema = {
     },
     "/projects/{owner}/{project}/tests/{testId}/changes": {
       get: listTestChangesOperation,
+    },
+    "/projects/{owner}/{project}/tests/{testId}/resolve": {
+      post: resolveTestOperation,
+    },
+    "/projects/{owner}/{project}/tests/{testId}/unresolve": {
+      post: unresolveTestOperation,
     },
     "/projects/{owner}/{project}/tests/{testId}/comments": {
       get: listTestCommentsOperation,

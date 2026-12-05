@@ -21,6 +21,7 @@ export type NotificationCategory =
   | "account"
   | "security"
   | "review"
+  | "test"
   | "billing"
   | "project"
   | "integration";

@@ -9,6 +9,7 @@ import { Comment } from "./Comment";
 import { Project } from "./Project";
 import { Screenshot } from "./Screenshot";
 import { ScreenshotDiff } from "./ScreenshotDiff";
+import { TestResolution } from "./TestResolution";
 
 export class Test extends Model {
   static override tableName = "tests";
@@ -66,6 +67,14 @@ export class Test extends Model {
           to: "comments.testId",
         },
       },
+      resolution: {
+        relation: Model.HasOneRelation,
+        modelClass: TestResolution,
+        join: {
+          from: "tests.id",
+          to: "test_resolutions.testId",
+        },
+      },
     };
   }
 
@@ -73,6 +82,7 @@ export class Test extends Model {
   screenshotDiffs?: ScreenshotDiff[];
   screenshots?: Screenshot[];
   comments?: Comment[];
+  resolution?: TestResolution | null;
 
   /**
    * URL of the test page, used to link back to a test from outside the app

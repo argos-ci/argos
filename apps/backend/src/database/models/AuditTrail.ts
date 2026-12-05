@@ -1,6 +1,7 @@
 import { Model, type JSONSchema } from "objection";
 import { z } from "zod";
 
+import { Build } from "./Build";
 import { Project } from "./Project";
 import { Test } from "./Test";
 import { User } from "./User";
@@ -10,9 +11,12 @@ const ActionSchema = z.enum([
   "files.unignored",
   "project.deleted",
   "media_version.deleted",
+  "test.resolved",
+  "test.unresolved",
+  "test.regressed",
 ]);
 
-type Action = z.infer<typeof ActionSchema>;
+export type AuditTrailAction = z.infer<typeof ActionSchema>;
 
 /** What each action keeps in `data`. */
 export type AuditTrailData = {
@@ -28,6 +32,9 @@ export type AuditTrailData = {
     uploadedAt: string;
     billedUnits: number;
   };
+  "test.resolved": null;
+  "test.unresolved": null;
+  "test.regressed": null;
 };
 
 export class AuditTrail extends Model {
@@ -46,6 +53,10 @@ export class AuditTrail extends Model {
         fingerprint: { type: ["string", "null"] },
         action: z.toJSONSchema(ActionSchema) as JSONSchema,
         data: { type: ["object", "null"] },
+        commit: { type: ["string", "null"] },
+        pullRequestNumber: { type: ["integer", "null"] },
+        pullRequestUrl: { type: ["string", "null"] },
+        buildId: { type: ["string", "null"] },
       },
     };
   }
@@ -55,9 +66,16 @@ export class AuditTrail extends Model {
   projectId!: string;
   testId!: string | null;
   userId!: string | null;
-  action!: Action;
+  action!: AuditTrailAction;
   fingerprint!: string | null;
-  data!: AuditTrailData[Action];
+  data!: AuditTrailData[AuditTrailAction];
+  /** `test.resolved`: the commit carrying the fix, when one was given. */
+  commit!: string | null;
+  /** `test.resolved`: the pull request whose description resolved the test. */
+  pullRequestNumber!: number | null;
+  pullRequestUrl!: string | null;
+  /** `test.regressed`: the build that saw the test flake again. */
+  buildId!: string | null;
 
   static override relationMappings = {
     project: {
@@ -84,9 +102,18 @@ export class AuditTrail extends Model {
         to: "users.id",
       },
     },
+    build: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Build,
+      join: {
+        from: "audit_trails.buildId",
+        to: "builds.id",
+      },
+    },
   };
 
   project?: Project;
   test?: Test | null;
   user?: User | null;
+  build?: Build | null;
 }
