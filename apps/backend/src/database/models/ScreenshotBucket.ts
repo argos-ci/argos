@@ -20,10 +20,8 @@ export class ScreenshotBucket extends Model {
         properties: {
           name: { type: ["string", "null"] },
           commit: {
-            anyOf: [
-              { type: "null" },
-              { type: "string", pattern: GIT_COMMIT_SHA_REGEX.source },
-            ],
+            type: ["string", "null"],
+            pattern: GIT_COMMIT_SHA_REGEX.source,
           },
           branch: { type: ["string", "null"] },
           projectId: { type: "string" },
