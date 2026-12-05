@@ -549,7 +549,11 @@ async function getMonthlyScreenshots(window: {
     .select("p.accountId")
     .select(knex.raw(`${mediaMonth} as "month"`))
     .select(knex.raw(`coalesce(sum(mv."billedUnits"), 0) as "count"`))
-    .from(getBilledMediaUploadsQuery().as("mv"))
+    .from(
+      getBilledMediaUploadsQuery(
+        knex("projects").select("id").whereIn("accountId", window.accountIds),
+      ).as("mv"),
+    )
     .join("projects as p", "p.id", "mv.projectId")
     .whereIn("p.accountId", window.accountIds)
     .where("mv.uploadedAt", ">=", from)

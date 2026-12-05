@@ -943,12 +943,15 @@ export class Account extends Model {
     // counts. Re-uploading a screenshot after a fix stores new bytes and costs
     // what storing them costs; byte-identical bytes never become a version in the
     // first place, so a CI re-run that changes nothing is still free.
-    const query = Account.knex()
-      .from(getBilledMediaUploadsQuery().as("upload"))
-      .join("projects", "projects.id", "upload.projectId")
+    const knex = Account.knex();
+    const query = knex
+      .from(
+        getBilledMediaUploadsQuery(
+          knex("projects").select("id").where("accountId", this.id),
+        ).as("upload"),
+      )
       .sum("upload.billedUnits as units")
       .count("* as count")
-      .where("projects.accountId", this.id)
       .where("upload.uploadedAt", ">=", from.toISOString())
       .first();
 

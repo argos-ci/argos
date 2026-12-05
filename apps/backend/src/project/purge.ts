@@ -184,12 +184,7 @@ async function purgeProject(
     });
   } else {
     const bucketIds = await projectRows("screenshot_buckets")
-      .where((query) =>
-        query
-          .whereNot("branch", "")
-          .orWhereNot("commit", "")
-          .orWhereNot("name", ""),
-      )
+      .whereNotNull("commit")
       .pluck("id");
     if (!(await forEachChunk(deadline, bucketIds, BATCH_SIZE, clearBuckets))) {
       return false;
@@ -243,12 +238,12 @@ async function deleteBuckets(ids: string[]): Promise<void> {
 
 /**
  * Keep a bucket's counts and dates, and drop the branch, commit and build name
- * the customer chose. Through knex: the model refuses an empty commit.
+ * the customer chose.
  */
 async function clearBuckets(ids: string[]): Promise<void> {
-  await knex("screenshot_buckets")
+  await ScreenshotBucket.query()
     .whereIn("id", ids)
-    .update({ branch: "", commit: "", name: "" });
+    .patch({ branch: null, commit: null, name: null });
 }
 
 /**

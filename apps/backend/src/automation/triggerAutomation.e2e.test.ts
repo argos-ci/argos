@@ -6,9 +6,10 @@ import {
   AutomationActionRun,
   AutomationRun,
   Build,
+  checkIsBuildScreenshotBucket,
   Project,
-  ScreenshotBucket,
   SlackChannel,
+  type BuildScreenshotBucket,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
@@ -17,12 +18,13 @@ import type { AutomationMessage } from "./types/events";
 
 async function getCompareScreenshotBucket(
   build: Build,
-): Promise<ScreenshotBucket> {
+): Promise<BuildScreenshotBucket> {
   const compareScreenshotBucket = await build.$relatedQuery(
     "compareScreenshotBucket",
   );
   invariant(
-    compareScreenshotBucket,
+    compareScreenshotBucket &&
+      checkIsBuildScreenshotBucket(compareScreenshotBucket),
     `Compare screenshot bucket not found for build: ${build.id}`,
   );
   return compareScreenshotBucket;

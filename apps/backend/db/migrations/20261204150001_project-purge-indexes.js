@@ -6,6 +6,9 @@
  * versions. Then what the purge looks up: media objects by key, and deleted
  * projects and accounts, every 10 minutes. Partial when most rows leave the
  * column empty.
+ *
+ * And the deleted media versions every media usage figure reads by project,
+ * a few rows among the audit trail's test actions.
  */
 const indexes = [
   { table: "screenshot_diff_reviews", column: "screenshotDiffId" },
@@ -33,6 +36,8 @@ const indexes = [
   name: `${index.table}_${index.column.toLowerCase()}_index`,
 }));
 
+const deletedMediaIndex = "audit_trails_deleted_media_projectid_index";
+
 /**
  * @param { import("knex").Knex } knex
  * @returns { Promise<void> }
@@ -47,6 +52,14 @@ export const up = async (knex) => {
         : knex.raw(`ON ?? (??)`, [table, column]),
     );
   }
+  // A literal: DDL takes no bound parameters.
+  await createIndex(
+    knex,
+    deletedMediaIndex,
+    knex.raw(
+      `ON audit_trails ("projectId") WHERE action = 'media_version.deleted'`,
+    ),
+  );
 };
 
 /**
@@ -82,6 +95,7 @@ async function createIndex(knex, name, definition) {
  * @returns { Promise<void> }
  */
 export const down = async (knex) => {
+  await knex.raw(`DROP INDEX CONCURRENTLY IF EXISTS ??`, [deletedMediaIndex]);
   for (const { name } of indexes) {
     await knex.raw(`DROP INDEX CONCURRENTLY IF EXISTS ??`, [name]);
   }

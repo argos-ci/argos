@@ -1,8 +1,8 @@
 import type {
   Build,
   BuildNotification,
+  BuildScreenshotBucket,
   Project,
-  ScreenshotBucket,
 } from "@/database/models";
 
 /**
@@ -13,5 +13,5 @@ export type SendNotificationContext = {
   commit: string;
   build: Build;
   project: Project;
-  compareScreenshotBucket: ScreenshotBucket;
+  compareScreenshotBucket: BuildScreenshotBucket;
 };

@@ -1,9 +1,13 @@
+import { invariant } from "@argos/util/invariant";
+
 import {
   Build,
+  checkIsBuildScreenshotBucket,
   GithubPullRequest,
   OriginPullRequest,
   ScreenshotBucket,
   type BuildMode,
+  type BuildScreenshotBucket,
 } from "@/database/models";
 
 /**
@@ -162,7 +166,7 @@ function queryBaseBucket(build: Build, options?: QueryBaseBucketOptions) {
  */
 export async function getSameCommitBaseBucket(
   build: Build,
-  compareScreenshotBucket: ScreenshotBucket,
+  compareScreenshotBucket: BuildScreenshotBucket,
 ) {
   const bucket = await queryBaseBucket(build, { approved: true }).findOne({
     commit: compareScreenshotBucket.commit,
@@ -242,6 +246,10 @@ export async function getBucketFromCommits(
       .orderBy("builds.compareScreenshotBucketId", "desc")
       .first(),
   ]);
+  invariant(
+    !bucket || checkIsBuildScreenshotBucket(bucket),
+    "A build's screenshot bucket was cleared",
+  );
   if (
     prHeadBuild?.prHeadCommit &&
     (!bucket ||

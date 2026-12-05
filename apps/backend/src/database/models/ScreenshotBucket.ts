@@ -18,9 +18,14 @@ export class ScreenshotBucket extends Model {
         type: "object",
         required: ["name", "commit", "branch", "complete", "valid"],
         properties: {
-          name: { type: "string" },
-          commit: { type: "string", pattern: GIT_COMMIT_SHA_REGEX.source },
-          branch: { type: "string" },
+          name: { type: ["string", "null"] },
+          commit: {
+            anyOf: [
+              { type: "null" },
+              { type: "string", pattern: GIT_COMMIT_SHA_REGEX.source },
+            ],
+          },
+          branch: { type: ["string", "null"] },
           projectId: { type: "string" },
           screenshotCount: {
             anyOf: [{ type: "null" }, { type: "integer", minimum: 0 }],
@@ -41,19 +46,21 @@ export class ScreenshotBucket extends Model {
   };
 
   /**
-   * The name of the screenshot bucket, identic to the build name.
+   * The name of the screenshot bucket, identic to the build name. Null, as are
+   * `commit` and `branch`, once its project is purged: see
+   * `BuildScreenshotBucket`.
    */
-  name!: string;
+  name!: string | null;
 
   /**
    * The commit hash of the build.
    */
-  commit!: string;
+  commit!: string | null;
 
   /**
    * The branch of the build.
    */
-  branch!: string;
+  branch!: string | null;
 
   /**
    * The project ID of the build.
@@ -125,6 +132,24 @@ export class ScreenshotBucket extends Model {
 
   screenshots?: Screenshot[];
   project?: Project;
+}
+
+/**
+ * A bucket some build compares. The purge clears a bucket's name, commit and
+ * branch once it deleted the project's builds, so a build's buckets keep them.
+ */
+export type BuildScreenshotBucket = ScreenshotBucket & {
+  name: string;
+  commit: string;
+  branch: string;
+};
+
+export function checkIsBuildScreenshotBucket(
+  bucket: ScreenshotBucket,
+): bucket is BuildScreenshotBucket {
+  return (
+    bucket.name !== null && bucket.commit !== null && bucket.branch !== null
+  );
 }
 
 /**

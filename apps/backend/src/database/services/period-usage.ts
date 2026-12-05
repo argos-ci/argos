@@ -382,12 +382,22 @@ async function getMediaUnits(
     // Bounded by the upload date, not the media's: a version can be uploaded
     // long after the media row it hangs off was created, which is what
     // replacing a recording is.
-    .leftJoin(getBilledMediaUploadsQuery().as("mv"), (join) => {
-      join
-        .on("mv.projectId", "p.id")
-        .andOn(knex.raw(`mv."uploadedAt" >= v."from"`))
-        .andOn(knex.raw(`mv."uploadedAt" < v."to"`));
-    })
+    .leftJoin(
+      getBilledMediaUploadsQuery(
+        knex("projects")
+          .select("id")
+          .whereIn(
+            "accountId",
+            periods.map((period) => period.accountId),
+          ),
+      ).as("mv"),
+      (join) => {
+        join
+          .on("mv.projectId", "p.id")
+          .andOn(knex.raw(`mv."uploadedAt" >= v."from"`))
+          .andOn(knex.raw(`mv."uploadedAt" < v."to"`));
+      },
+    )
     .groupBy("v.accountId", "v.index")) as unknown as {
     accountId: string | number;
     index: string | number;
@@ -444,7 +454,13 @@ export async function getAccountStorybookTotals(
       .select("p.accountId")
       .select(knex.raw(`coalesce(sum(mv."billedUnits"), 0) as "all"`))
       .from("projects as p")
-      .leftJoin(getBilledMediaUploadsQuery().as("mv"), "mv.projectId", "p.id")
+      .leftJoin(
+        getBilledMediaUploadsQuery(
+          knex("projects").select("id").whereIn("accountId", accountIds),
+        ).as("mv"),
+        "mv.projectId",
+        "p.id",
+      )
       .whereIn("p.accountId", accountIds)
       .groupBy("p.accountId") as unknown as Promise<
       { accountId: string | number; all: string | number }[]

@@ -253,8 +253,8 @@ describe("purgeDeletedProjects", () => {
         screenshotCount,
       })),
     ).toEqual([
-      { branch: "", commit: "", name: "", screenshotCount: 1 },
-      { branch: "", commit: "", name: "", screenshotCount: 1 },
+      { branch: null, commit: null, name: null, screenshotCount: 1 },
+      { branch: null, commit: null, name: null, screenshotCount: 1 },
     ]);
     expect(await usage()).toEqual(usageBefore);
   });

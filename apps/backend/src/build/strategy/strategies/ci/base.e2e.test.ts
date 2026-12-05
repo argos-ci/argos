@@ -1,6 +1,6 @@
 import { test as baseTest, beforeEach, describe, expect } from "vitest";
 
-import type { Build, Project, ScreenshotBucket } from "@/database/models";
+import type { Build, BuildScreenshotBucket, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { getCIBase, type GetCIBaseArgs } from "./base";
@@ -9,7 +9,7 @@ const HEAD_COMMIT = "0000000000000000000000000000000000000000";
 
 type Fixtures = {
   project: Project;
-  compareBucket: ScreenshotBucket;
+  compareBucket: BuildScreenshotBucket;
   build: Build;
   args: GetCIBaseArgs;
 };

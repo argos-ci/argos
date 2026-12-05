@@ -1,22 +1,28 @@
 import { invariant } from "@argos/util/invariant";
+import type { Knex } from "knex";
 import type { TransactionOrKnex } from "objection";
 
 import { knex } from "@/database/knex";
 import { AuditTrail, Media, type MediaVersion } from "@/database/models";
 
 /**
- * The media uploads billed to each project (`projectId`, `uploadedAt`,
- * `billedUnits`), as a subquery to join: every uploaded version, and the ones
- * deleted since, which the audit trail keeps.
+ * The media uploads billed to the projects `projectIds` selects (`projectId`,
+ * `uploadedAt`, `billedUnits`), as a subquery to join: every uploaded version,
+ * and the ones deleted since, which the audit trail keeps.
  *
  * Every usage figure reads media through this, so deleting a media, or the
  * project holding it, never changes what a period was billed.
+ *
+ * The projects bound each branch because Postgres cannot push a join on
+ * `projectId` into a union branch that joins two tables: joined from outside,
+ * this reads every upload of every account.
  */
-export function getBilledMediaUploadsQuery() {
+export function getBilledMediaUploadsQuery(projectIds: Knex.QueryBuilder) {
   return knex
     .select("m.projectId", "mv.uploadedAt", "mv.billedUnits")
     .from("media_versions as mv")
     .join("media as m", "m.id", "mv.mediaId")
+    .whereIn("m.projectId", projectIds)
     .whereNotNull("mv.uploadedAt")
     .unionAll(
       knex
@@ -26,6 +32,7 @@ export function getBilledMediaUploadsQuery() {
           knex.raw(`(data->>'billedUnits')::integer`),
         )
         .from("audit_trails")
+        .whereIn("projectId", projectIds)
         .where("action", "media_version.deleted"),
     );
 }

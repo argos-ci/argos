@@ -2512,9 +2512,9 @@ ALTER SEQUENCE public.projects_id_seq OWNED BY public.projects.id;
 
 CREATE TABLE public.screenshot_buckets (
     id bigint NOT NULL,
-    name character varying(255) NOT NULL,
-    commit character varying(255) NOT NULL,
-    branch character varying(255) NOT NULL,
+    name character varying(255),
+    commit character varying(255),
+    branch character varying(255),
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     complete boolean DEFAULT false NOT NULL,
@@ -2535,6 +2535,27 @@ WITH (autovacuum_vacuum_insert_scale_factor='0', autovacuum_vacuum_insert_thresh
 
 
 ALTER TABLE public.screenshot_buckets OWNER TO postgres;
+
+--
+-- Name: COLUMN screenshot_buckets.name; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.screenshot_buckets.name IS 'Name of the build, null once its project is purged';
+
+
+--
+-- Name: COLUMN screenshot_buckets.commit; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.screenshot_buckets.commit IS 'Commit of the build, null once its project is purged';
+
+
+--
+-- Name: COLUMN screenshot_buckets.branch; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.screenshot_buckets.branch IS 'Branch of the build, null once its project is purged';
+
 
 --
 -- Name: screenshot_buckets_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
@@ -5559,6 +5580,13 @@ CREATE INDEX accounts_teamid_index ON public.accounts USING btree ("teamId");
 --
 
 CREATE INDEX accounts_userid_index ON public.accounts USING btree ("userId");
+
+
+--
+-- Name: audit_trails_deleted_media_projectid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_deleted_media_projectid_index ON public.audit_trails USING btree ("projectId") WHERE ((action)::text = 'media_version.deleted'::text);
 
 
 --
