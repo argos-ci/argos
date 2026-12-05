@@ -273,6 +273,12 @@ function DefaultActionLink(props: { href: string; children: React.ReactNode }) {
   );
 }
 
+/**
+ * The list can outgrow a phone's screen, and the dialog scrolls as a whole:
+ * its actions stay in reach under the list.
+ */
+const stickyFooter = "sticky bottom-0";
+
 function NextBuildDialog(props: {
   build: ReviewedBuild;
   nextBuild: SiblingBuild;
@@ -295,7 +301,7 @@ function NextBuildDialog(props: {
           projectId={build.project.id}
         />
       </DialogBody>
-      <DialogFooter>
+      <DialogFooter className={stickyFooter}>
         <DialogDismiss>Not now</DialogDismiss>
         <DefaultActionLink
           href={getBuildOverviewURL(getBuildParams(nextBuild))}
@@ -349,7 +355,7 @@ function NewerBuildDialog(props: {
           projectId={build.project.id}
         />
       </DialogBody>
-      <DialogFooter>
+      <DialogFooter className={stickyFooter}>
         <DialogDismiss>Not now</DialogDismiss>
         <DefaultActionLink
           href={getBuildOverviewURL(getBuildParams(newerBuild))}
@@ -471,6 +477,9 @@ function focusOnMount(element: HTMLElement | null) {
   element?.focus();
 }
 
+/** A phone has no tooltip to read a cut name from: there it wraps. */
+const phoneWrap = "max-sm:wrap-anywhere max-sm:whitespace-normal";
+
 function ListedBuildRow(props: {
   ref?: React.Ref<HTMLAnchorElement>;
   build: ListedBuild;
@@ -481,24 +490,33 @@ function ListedBuildRow(props: {
     <ListRowLink
       ref={ref}
       href={getBuildOverviewURL(getBuildParams(build))}
-      className="flex items-center gap-4 p-3 text-sm"
+      // Stacked on a phone: side by side, the dialog is too narrow for the
+      // name and the status, and the status was cut.
+      className="flex flex-col items-start gap-2 p-3 text-sm sm:flex-row sm:items-center sm:gap-4"
     >
       {/*
        * Named by its build name, not its number: on one commit the name is
        * what tells the builds apart, and it is the same word the reviewer
        * configured in CI.
        */}
-      <div className={clsx("shrink-0", showProject ? "w-44" : "w-28")}>
-        <Truncable className="font-medium">{build.name}</Truncable>
+      <div
+        className={clsx(
+          "max-w-full min-w-0 sm:shrink-0",
+          showProject ? "sm:w-44" : "sm:w-28",
+        )}
+      >
+        <Truncable className={clsx("font-medium", phoneWrap)}>
+          {build.name}
+        </Truncable>
         <div className="text-low mt-0.5 text-xs">
           {showProject ? (
-            <Truncable>{build.project.slug}</Truncable>
+            <Truncable className={phoneWrap}>{build.project.slug}</Truncable>
           ) : (
             <span className="tabular-nums">Build {build.number}</span>
           )}
         </div>
       </div>
-      <div className="w-44 shrink-0">
+      <div className="sm:w-44 sm:shrink-0">
         <BuildStatusChip build={build} scale="sm" />
       </div>
       <div className="hidden grow justify-end sm:flex">
