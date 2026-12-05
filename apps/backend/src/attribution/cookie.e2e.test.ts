@@ -102,6 +102,21 @@ describe("signup attribution", () => {
     ).resolves.toMatchObject({ firstTouch: null, lastTouch: null });
   });
 
+  it("records a direct signup when the cookie holds a control character", async () => {
+    await signUpWithEmail(
+      "nul@example.com",
+      getAttributionCookie({
+        v: 1,
+        first: { ...first, source: "chat\u0000gpt" },
+        last,
+      }),
+    );
+
+    await expect(
+      getAttributionByEmail("nul@example.com"),
+    ).resolves.toMatchObject({ firstTouch: null, lastTouch: null });
+  });
+
   it("records nothing when an existing user logs in", async () => {
     const userAccount = await factory.UserAccount.create();
     invariant(userAccount.userId, "A user account has no user");
@@ -176,6 +191,17 @@ describe("captureAttribution", () => {
       first,
       last: { referrer: "github.com", landingPath: "/signup" },
     });
+  });
+
+  it("records only the section of the page landed on", async () => {
+    const res = await request(app)
+      .get("/teams/invite/secret-invite-token")
+      .set("Referer", "https://app.slack.com/");
+
+    expect(readSetCookie(res)).toMatchObject({
+      first: { referrer: "app.slack.com", landingPath: "/teams" },
+    });
+    expect(findSetCookie(res)).not.toContain("secret-invite-token");
   });
 
   it("leaves a signed-in visitor alone", async () => {

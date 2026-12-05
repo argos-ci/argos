@@ -47,7 +47,18 @@ const MAX_HOST_LENGTH = 253;
  */
 const MAX_COOKIE_VALUE_LENGTH = 3800;
 
-const ParamSchema = z.string().min(1).max(MAX_PARAM_LENGTH);
+/**
+ * Postgres refuses `\u0000` in a jsonb value, so a link carrying one would fail
+ * the signup that stores it. Stripped when read off a URL, refused in a cookie.
+ */
+const CONTROL_CHARACTERS = /\p{Cc}/gu;
+
+const TextSchema = z
+  .string()
+  .min(1)
+  .regex(/^\P{Cc}*$/u);
+
+const ParamSchema = TextSchema.max(MAX_PARAM_LENGTH);
 
 const AttributionTouchSchema = z.object({
   at: z.iso.datetime(),
@@ -57,13 +68,11 @@ const AttributionTouchSchema = z.object({
   term: ParamSchema.optional(),
   content: ParamSchema.optional(),
   clickIds: z
-    .partialRecord(
-      z.enum(CLICK_ID_PARAMS),
-      z.string().min(1).max(MAX_CLICK_ID_LENGTH),
-    )
+    .partialRecord(z.enum(CLICK_ID_PARAMS), TextSchema.max(MAX_CLICK_ID_LENGTH))
     .optional(),
   /** The referring site's hostname, only when it is not Argos itself. */
-  referrer: z.string().min(1).max(MAX_HOST_LENGTH).optional(),
+  referrer: TextSchema.max(MAX_HOST_LENGTH).optional(),
+  /** The page landed on. On the app, only its first segment. */
   landingPath: ParamSchema.optional(),
 });
 
@@ -91,7 +100,7 @@ export function matchesDomain(host: string, domains: string[]) {
 }
 
 function readParam(params: URLSearchParams, name: string, maxLength: number) {
-  const value = params.get(name)?.trim();
+  const value = params.get(name)?.replace(CONTROL_CHARACTERS, "").trim();
   return value ? value.slice(0, maxLength) : undefined;
 }
 
@@ -120,13 +129,15 @@ function readExternalReferrer(
  * which must not replace the campaign that brought the visitor.
  */
 export function readTouch(input: {
-  url: URL;
+  searchParams: URLSearchParams;
   referrer: string | null;
+  /** What to record of the page landed on, which must hold no secret. */
+  landingPath: string;
   now: Date;
   /** Hostnames whose subdomains are Argos too, so never a referral. */
   internalDomains: string[];
 }): AttributionTouch | null {
-  const { searchParams } = input.url;
+  const { searchParams } = input;
   const touch: AttributionTouch = { at: input.now.toISOString() };
   let found = false;
 
@@ -156,7 +167,7 @@ export function readTouch(input: {
     return null;
   }
 
-  touch.landingPath = input.url.pathname.slice(0, MAX_PARAM_LENGTH);
+  touch.landingPath = input.landingPath.slice(0, MAX_PARAM_LENGTH);
   return touch;
 }
 

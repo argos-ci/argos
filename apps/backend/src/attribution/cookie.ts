@@ -35,6 +35,15 @@ const getInternalDomains = memoize((): string[] => {
  */
 const PROTOCOL_PATHS = ["/auth/", "/oauth/"];
 
+/**
+ * The first segment of an app path: the rest can hold a secret, as the
+ * `/teams/invite/:inviteSecret` join link does, and the cookie is sent to every
+ * subdomain of the site.
+ */
+function getAppSection(path: string): string {
+  return `/${path.split("/")[1] ?? ""}`;
+}
+
 function readAttributionCookie(req: Request): Attribution | null {
   return parseAttribution(readCookie(req, ATTRIBUTION_COOKIE_NAME));
 }
@@ -54,8 +63,10 @@ export function captureAttribution(req: Request, res: Response): void {
     return;
   }
   const touch = readTouch({
-    url: new URL(req.originalUrl, config.get("server.url")),
+    searchParams: new URL(req.originalUrl, config.get("server.url"))
+      .searchParams,
     referrer,
+    landingPath: getAppSection(req.path),
     now: new Date(),
     internalDomains: getInternalDomains(),
   });

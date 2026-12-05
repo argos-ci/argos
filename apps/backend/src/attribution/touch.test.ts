@@ -13,7 +13,14 @@ const at = now.toISOString();
 const internalDomains = ["app.argos-ci.com", "argos-ci.com"];
 
 function read(url: string, referrer: string | null = null) {
-  return readTouch({ url: new URL(url), referrer, now, internalDomains });
+  const { searchParams, pathname } = new URL(url);
+  return readTouch({
+    searchParams,
+    referrer,
+    landingPath: pathname,
+    now,
+    internalDomains,
+  });
 }
 
 describe("readTouch", () => {
@@ -63,6 +70,12 @@ describe("readTouch", () => {
       null,
     ],
     [
+      "strips control characters, which Postgres refuses in jsonb",
+      "https://argos-ci.com/?utm_source=%00chat%01gpt&gclid=%00",
+      null,
+      { at, source: "chatgpt", landingPath: "/" },
+    ],
+    [
       "truncates oversized values",
       `https://argos-ci.com/?utm_campaign=${"a".repeat(200)}`,
       null,
@@ -91,6 +104,14 @@ describe("parseAttribution", () => {
     [
       "an invalid date",
       JSON.stringify({ v: 1, first: { at: "yesterday" }, last: touch }),
+    ],
+    [
+      "a control character",
+      JSON.stringify({
+        v: 1,
+        first: { at, source: "chat\u0000gpt" },
+        last: touch,
+      }),
     ],
     [
       "an unknown click identifier",
