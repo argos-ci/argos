@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
+\restrict 9R8fmvTRLhyhnPOiTrqXkgs0C2njYvIgccdqXu8rMQTSfG0gT7ZN07lpQrFdMxz
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3541,6 +3541,43 @@ ALTER SEQUENCE public.user_sessions_id_seq OWNED BY public.user_sessions.id;
 
 
 --
+-- Name: user_signup_attributions; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.user_signup_attributions (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "userId" bigint NOT NULL,
+    "firstTouch" jsonb,
+    "lastTouch" jsonb
+);
+
+
+ALTER TABLE public.user_signup_attributions OWNER TO postgres;
+
+--
+-- Name: user_signup_attributions_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.user_signup_attributions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.user_signup_attributions_id_seq OWNER TO postgres;
+
+--
+-- Name: user_signup_attributions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.user_signup_attributions_id_seq OWNED BY public.user_signup_attributions.id;
+
+
+--
 -- Name: users; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -4228,6 +4265,13 @@ ALTER TABLE ONLY public.user_passkeys ALTER COLUMN id SET DEFAULT nextval('publi
 --
 
 ALTER TABLE ONLY public.user_sessions ALTER COLUMN id SET DEFAULT nextval('public.user_sessions_id_seq'::regclass);
+
+
+--
+-- Name: user_signup_attributions id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions ALTER COLUMN id SET DEFAULT nextval('public.user_signup_attributions_id_seq'::regclass);
 
 
 --
@@ -5400,6 +5444,22 @@ ALTER TABLE ONLY public.user_sessions
 
 ALTER TABLE ONLY public.user_sessions
     ADD CONSTRAINT user_sessions_tokenhash_unique UNIQUE ("tokenHash");
+
+
+--
+-- Name: user_signup_attributions user_signup_attributions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions
+    ADD CONSTRAINT user_signup_attributions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_signup_attributions user_signup_attributions_userid_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions
+    ADD CONSTRAINT user_signup_attributions_userid_unique UNIQUE ("userId");
 
 
 --
@@ -7742,6 +7802,14 @@ ALTER TABLE ONLY public.user_sessions
 
 
 --
+-- Name: user_signup_attributions user_signup_attributions_userid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions
+    ADD CONSTRAINT user_signup_attributions_userid_foreign FOREIGN KEY ("userId") REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: users users_gitlabuserid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7801,7 +7869,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
+\unrestrict 9R8fmvTRLhyhnPOiTrqXkgs0C2njYvIgccdqXu8rMQTSfG0gT7ZN07lpQrFdMxz
 
 -- Knex migrations
 
@@ -8108,3 +8176,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202202922_commits-sha256.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203230532_closed-accounts.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203232004_account-inactivity-warning.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205120000_signup-attribution.js', 1, NOW());

@@ -2,7 +2,6 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { CombinedGraphQLErrors } from "@apollo/client";
 import { useMutation, useQuery } from "@apollo/client/react";
 import { checkIsTrialingSubscriptionStatus } from "@argos/schemas/subscription-status";
-import { addDays, startOfDay } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import clsx from "clsx";
 import {
@@ -23,10 +22,18 @@ import {
 import { Helmet } from "react-helmet";
 
 import { AuthGuard } from "@/containers/AuthGuard";
-import { PeriodSelect, usePeriodState } from "@/containers/PeriodSelect";
+import {
+  getLastDaysPeriods,
+  PeriodSelect,
+  usePeriodState,
+} from "@/containers/PeriodSelect";
 import type { DocumentType } from "@/gql";
 import { graphql } from "@/gql";
-import { AccountSubscriptionStatus, SignupSource } from "@/gql/graphql";
+import {
+  AccountSubscriptionStatus,
+  AcquisitionChannel,
+  SignupSource,
+} from "@/gql/graphql";
 import { LinkButton } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
 import {
@@ -46,7 +53,12 @@ import { Time } from "@/ui/Time";
 import { toast } from "@/ui/Toaster";
 import { Tooltip } from "@/ui/Tooltip";
 import { getErrorMessage } from "@/util/error";
+import { capitalize } from "@/util/string";
 
+import {
+  ACQUISITION_CHANNEL_LABELS,
+  SIGNUP_SOURCE_LABELS,
+} from "./acquisition-labels";
 import {
   formatPrice,
   getFallbackMonthlyPrice,
@@ -95,6 +107,7 @@ const TrialPipelineQuery = graphql(`
           email
           signupSource
           signupSourceDetail
+          signupChannel
         }
         contact {
           id
@@ -163,23 +176,6 @@ const PERIOD_DAYS = {
   last30Days: 30,
   last90Days: 90,
 } as const;
-
-/**
- * Built per render rather than once at module load: `from` is a date relative
- * to now, and a tab left open overnight would otherwise keep resolving the
- * window against the day it was first opened.
- */
-function getTrialPeriods() {
-  return Object.fromEntries(
-    Object.entries(PERIOD_DAYS).map(([key, days]) => [
-      key,
-      {
-        from: startOfDay(addDays(new Date(), -days)),
-        label: `Last ${days} days`,
-      },
-    ]),
-  ) as Record<keyof typeof PERIOD_DAYS, { from: Date; label: string }>;
-}
 
 type SortKey =
   | "team"
@@ -653,22 +649,20 @@ function ContactCell(props: { team: PipelineTeam }) {
   );
 }
 
-const SIGNUP_SOURCE_LABELS: Record<SignupSource, string> = {
-  [SignupSource.SearchEngine]: "search engine",
-  [SignupSource.AiAssistant]: "AI assistant",
-  [SignupSource.SocialMedia]: "social media",
-  [SignupSource.Github]: "GitHub",
-  [SignupSource.WordOfMouth]: "word of mouth",
-  [SignupSource.Other]: "other",
-};
+/** Channels that say nothing about how a team found Argos. */
+const SILENT_CHANNELS = new Set([
+  AcquisitionChannel.Direct,
+  AcquisitionChannel.Untracked,
+]);
 
 /**
- * How the owners said they found Argos, on one line under the team name.
+ * How the owners found Argos, on one line under the team name: what they said
+ * on the welcome page, then the channel their first visit came through.
  *
  * Deduplicated and joined rather than listed per owner: co-owners nearly always
  * answer the same thing, and this is a hint next to the name, not a column.
- * Owners who skipped the question contribute nothing — a blank line reads
- * better here than "unknown".
+ * Owners who skipped the question or came direct contribute nothing: a blank
+ * line reads better here than "unknown".
  */
 function FoundViaLine(props: { owners: PipelineTeam["staff"]["owners"] }) {
   const answers = [
@@ -690,14 +684,27 @@ function FoundViaLine(props: { owners: PipelineTeam["staff"]["owners"] }) {
       }),
     ),
   ];
+  const channels = [
+    ...new Set(
+      props.owners.flatMap((owner) =>
+        SILENT_CHANNELS.has(owner.signupChannel)
+          ? []
+          : [ACQUISITION_CHANNEL_LABELS[owner.signupChannel]],
+      ),
+    ),
+  ];
+  const parts = [
+    answers.length > 0 ? `found via ${answers.join(", ")}` : null,
+    channels.length > 0 ? `arrived from ${channels.join(", ")}` : null,
+  ].filter((part) => part !== null);
 
-  if (answers.length === 0) {
+  if (parts.length === 0) {
     return null;
   }
 
   return (
     <div className="text-low truncate text-xs">
-      Found via {answers.join(", ")}
+      {capitalize(parts.join(" · "))}
     </div>
   );
 }
@@ -997,7 +1004,7 @@ function PipelineSummary(props: { teams: PipelineTeam[] }) {
 function StaffTrialsList() {
   const periodState = usePeriodState({
     defaultValue: "last30Days",
-    definition: getTrialPeriods(),
+    definition: getLastDaysPeriods(PERIOD_DAYS),
     paramName: "period",
   });
   const days = PERIOD_DAYS[periodState.value];

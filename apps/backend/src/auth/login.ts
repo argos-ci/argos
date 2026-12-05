@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 
+import { recordSignupAttribution } from "@/attribution/cookie";
 import { hasAutoInviteForUser } from "@/database/services/team-domain";
 
 import {
@@ -78,6 +79,11 @@ export async function completeLogin(
   const hasAutoInvite = creation
     ? await hasAutoInviteForUser({ userId })
     : false;
+
+  // A user SAML creates was provisioned by their team: no acquisition.
+  if (creation && input.method !== "saml") {
+    await recordSignupAttribution({ req, res, userId });
+  }
 
   await startSession(req, res, input);
 

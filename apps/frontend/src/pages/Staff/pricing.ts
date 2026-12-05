@@ -23,6 +23,16 @@ export type PricedPlan = {
 };
 
 /**
+ * Euros read off the invoice mirror, pinned to the French notation the revenue
+ * page reports them in.
+ */
+export const EUR_PRICE_FORMAT = new Intl.NumberFormat("fr-FR", {
+  style: "currency",
+  currency: "EUR",
+  maximumFractionDigits: 0,
+});
+
+/**
  * What Pro costs a month at list.
  *
  * The one amount on these pages nearly every team is billed, which is what

@@ -307,6 +307,11 @@ export const router: ReturnType<typeof createBrowserRouter> =
                   HydrateFallback,
                   lazy: () => import("./pages/Staff/Revenue"),
                 },
+                {
+                  path: "acquisition",
+                  HydrateFallback,
+                  lazy: () => import("./pages/Staff/Acquisition"),
+                },
               ],
             },
             {

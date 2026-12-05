@@ -1,3 +1,4 @@
+import { addDays, startOfDay } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { parseAsStringEnum, useQueryState } from "nuqs";
 
@@ -17,6 +18,25 @@ export interface PeriodState<TDef extends PeriodsDefinition> {
   value: PeriodKey<TDef>;
   setValue: (value: PeriodKey<TDef>) => void;
   definition: TDef;
+}
+
+/**
+ * The periods of the last `days` days, keyed like `days`.
+ *
+ * Built per call rather than once at module load: `from` is relative to now,
+ * and a tab left open overnight would otherwise keep resolving the window
+ * against the day it was first opened.
+ */
+export function getLastDaysPeriods<TKey extends string>(
+  days: Record<TKey, number>,
+  getLabel: (days: number) => string = (days) => `Last ${days} days`,
+): Record<TKey, PeriodEntry> {
+  return Object.fromEntries(
+    Object.entries<number>(days).map(([key, count]) => [
+      key,
+      { from: startOfDay(addDays(new Date(), -count)), label: getLabel(count) },
+    ]),
+  ) as Record<TKey, PeriodEntry>;
 }
 
 /**
