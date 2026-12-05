@@ -134,6 +134,7 @@ CREATE TABLE public.accounts (
     "lastPlanLimitAlertAt" timestamp with time zone,
     "avatarKey" text,
     "inactivityWarnedAt" timestamp with time zone,
+    "deletedAt" timestamp with time zone,
     CONSTRAINT "accounts_lastPlanLimitAlertLevel_check" CHECK (("lastPlanLimitAlertLevel" = ANY (ARRAY['warning'::text, 'rejected'::text]))),
     CONSTRAINT accounts_only_one_owner CHECK ((num_nonnulls("userId", "teamId") = 1))
 );
@@ -2466,6 +2467,7 @@ CREATE TABLE public.projects (
     "autoApprovalEnabled" boolean DEFAULT true NOT NULL,
     "githubDeploymentEnabled" boolean DEFAULT true NOT NULL,
     "diffConfig" jsonb,
+    "purgedAt" timestamp with time zone,
     CONSTRAINT "projects_awaitingReviewStatus_check" CHECK (("awaitingReviewStatus" = ANY (ARRAY['failure'::text, 'pending'::text]))),
     CONSTRAINT "projects_defaultUserLevel_check" CHECK (("defaultUserLevel" = ANY (ARRAY['admin'::text, 'reviewer'::text, 'viewer'::text]))),
     CONSTRAINT "projects_deploymentAuth_check" CHECK (("deploymentAuth" = ANY (ARRAY['public'::text, 'domain-private'::text, 'private'::text]))),
@@ -5503,6 +5505,13 @@ ALTER TABLE ONLY public.webhooks
 
 
 --
+-- Name: accounts_deletedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX accounts_deletedat_index ON public.accounts USING btree ("deletedAt") WHERE ("deletedAt" IS NOT NULL);
+
+
+--
 -- Name: accounts_forcedplanid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -5552,6 +5561,13 @@ CREATE INDEX audit_trails_projectid_testid_index ON public.audit_trails USING bt
 
 
 --
+-- Name: audit_trails_testid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_testid_index ON public.audit_trails USING btree ("testId");
+
+
+--
 -- Name: automation_action_runs_automationrunid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -5570,6 +5586,20 @@ CREATE INDEX automation_action_runs_pending_createdat_index ON public.automation
 --
 
 CREATE INDEX automation_runs_automationruleid_index ON public.automation_runs USING btree ("automationRuleId");
+
+
+--
+-- Name: automation_runs_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_runs_buildid_index ON public.automation_runs USING btree ("buildId");
+
+
+--
+-- Name: automation_runs_buildreviewid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_runs_buildreviewid_index ON public.automation_runs USING btree ("buildReviewId") WHERE ("buildReviewId" IS NOT NULL);
 
 
 --
@@ -5769,6 +5799,27 @@ CREATE INDEX closed_accounts_createdat_index ON public.closed_accounts USING btr
 
 
 --
+-- Name: comment_mentions_mentionedbuildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comment_mentions_mentionedbuildid_index ON public.comment_mentions USING btree ("mentionedBuildId") WHERE ("mentionedBuildId" IS NOT NULL);
+
+
+--
+-- Name: comment_mentions_mentionedscreenshotdiffid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comment_mentions_mentionedscreenshotdiffid_index ON public.comment_mentions USING btree ("mentionedScreenshotDiffId") WHERE ("mentionedScreenshotDiffId" IS NOT NULL);
+
+
+--
+-- Name: comment_mentions_mentionedtestid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comment_mentions_mentionedtestid_index ON public.comment_mentions USING btree ("mentionedTestId") WHERE ("mentionedTestId" IS NOT NULL);
+
+
+--
 -- Name: comment_mentions_mentioneduserid_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -5797,10 +5848,24 @@ CREATE INDEX comments_buildid_createdat_index ON public.comments USING btree ("b
 
 
 --
+-- Name: comments_buildreviewid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comments_buildreviewid_index ON public.comments USING btree ("buildReviewId") WHERE ("buildReviewId" IS NOT NULL);
+
+
+--
 -- Name: comments_mediaid_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
 CREATE INDEX comments_mediaid_createdat_index ON public.comments USING btree ("mediaId", "createdAt");
+
+
+--
+-- Name: comments_mediaversionid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comments_mediaversionid_index ON public.comments USING btree ("mediaVersionId") WHERE ("mediaVersionId" IS NOT NULL);
 
 
 --
@@ -5815,6 +5880,13 @@ CREATE INDEX comments_screenshotdiffid_index ON public.comments USING btree ("sc
 --
 
 CREATE INDEX comments_testid_createdat_index ON public.comments USING btree ("testId", "createdAt");
+
+
+--
+-- Name: comments_threadid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comments_threadid_index ON public.comments USING btree ("threadId") WHERE ("threadId" IS NOT NULL);
 
 
 --
@@ -5951,6 +6023,20 @@ CREATE INDEX github_synchronizations_pending_createdat_index ON public.github_sy
 
 
 --
+-- Name: ignored_changes_testid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX ignored_changes_testid_index ON public.ignored_changes USING btree ("testId");
+
+
+--
+-- Name: media_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX media_buildid_index ON public.media USING btree ("buildId") WHERE ("buildId" IS NOT NULL);
+
+
+--
 -- Name: media_diffs_aftermediaversionid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -5997,10 +6083,24 @@ CREATE INDEX media_projectid_createdat_index ON public.media USING btree ("proje
 
 
 --
+-- Name: media_screenshotdiffid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX media_screenshotdiffid_index ON public.media USING btree ("screenshotDiffId") WHERE ("screenshotDiffId" IS NOT NULL);
+
+
+--
 -- Name: media_versions_expiresat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
 CREATE INDEX media_versions_expiresat_index ON public.media_versions USING btree ("expiresAt");
+
+
+--
+-- Name: media_versions_key_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX media_versions_key_index ON public.media_versions USING btree (key);
 
 
 --
@@ -6193,6 +6293,13 @@ CREATE INDEX projects_accountid_index ON public.projects USING btree ("accountId
 
 
 --
+-- Name: projects_deletedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX projects_deletedat_index ON public.projects USING btree ("deletedAt") WHERE ("deletedAt" IS NOT NULL);
+
+
+--
 -- Name: projects_githubrepositoryid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6295,6 +6402,13 @@ CREATE INDEX screenshot_buckets_projectid_index ON public.screenshot_buckets USI
 --
 
 CREATE INDEX screenshot_buckets_projectid_open_uploads_index ON public.screenshot_buckets USING btree ("projectId", "lastUploadAt") INCLUDE ("uploadedScreenshotCount", "uploadedStorybookScreenshotCount") WHERE ((complete = false) AND ("lastUploadAt" IS NOT NULL));
+
+
+--
+-- Name: screenshot_diff_reviews_screenshotdiffid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshot_diff_reviews_screenshotdiffid_index ON public.screenshot_diff_reviews USING btree ("screenshotDiffId");
 
 
 --
@@ -8176,4 +8290,6 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202202922_commits-sha256.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203230532_closed-accounts.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203232004_account-inactivity-warning.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150000_project-purge.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150001_project-purge-indexes.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205120000_signup-attribution.js', 1, NOW());

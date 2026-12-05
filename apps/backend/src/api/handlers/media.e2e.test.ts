@@ -6,16 +6,14 @@ import z from "zod";
 import {
   Account,
   Media,
+  MediaDiff,
   Project,
   User,
   UserAccessTokenScope,
 } from "@/database/models";
 import { hashToken } from "@/database/services/crypto";
 import { factory, setupDatabase } from "@/database/testing";
-import {
-  deleteUnreferencedMediaDiffObjects,
-  getMediaDiffObjects,
-} from "@/media/object";
+import { deleteDeletedMediaObjects } from "@/media/object";
 
 import { createTestHandlerApp } from "../test-util";
 import {
@@ -42,16 +40,13 @@ const OTHER_HASH = "b".repeat(64);
 /** The routed project: the account slug plus the project factory's name. */
 const PROJECT_PATH = "acme/awesome-project";
 
-// The signing and delete paths talk to S3. Nothing here is testing AWS — the
+// The signing and delete paths talk to S3. Nothing here is testing AWS: the
 // shared-key logic behind `deleteUnreferencedMediaObjects` has its own test.
-vi.mock("@/media/object", () => ({
+vi.mock("@/media/object", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/media/object")>()),
   headMediaObject: vi.fn(async () => null),
   deleteUnreferencedMediaObjects: vi.fn(async () => undefined),
-  deleteUnreferencedMediaDiffObjects: vi.fn(async () => undefined),
-  getMediaDiffObjects: vi.fn(async () => ({
-    keys: ["media/1/diffs/mask.png"],
-    diffIds: ["1"],
-  })),
+  deleteDeletedMediaObjects: vi.fn(async () => undefined),
 }));
 
 vi.mock("@aws-sdk/s3-presigned-post", () => ({
@@ -702,10 +697,22 @@ describe("deleteMedia", () => {
     project,
   }) => {
     // The masks hang off the versions and their rows cascade away with them, so
-    // if they are not collected here nothing is left naming the objects — and
+    // if they are not collected here nothing is left naming the objects, and
     // unlike an expired version, the retention purge will never see them.
     const { media, version } = await factory.createMediaWithVersion({
       media: { projectId: project.id },
+      version: { key: "media/1/before.png" },
+    });
+    const after = await factory.MediaVersion.create({
+      mediaId: media.id,
+      number: 2,
+      key: "media/1/after.png",
+    });
+    await MediaDiff.query().insert({
+      beforeMediaVersionId: version.id,
+      afterMediaVersionId: after.id,
+      jobStatus: "complete",
+      key: "media/1/diffs/mask.png",
     });
 
     await request(app)
@@ -713,16 +720,12 @@ describe("deleteMedia", () => {
       .set("Authorization", `Bearer ${projectToken}`)
       .expect(204);
 
-    // Read inside the transaction, while the rows still name the objects.
-    expect(getMediaDiffObjects).toHaveBeenCalledWith(
-      [version.id],
-      expect.anything(),
-    );
-    // Dropped after it commits, so the reference check reads the real
-    // post-delete state and needs no exclusions.
-    expect(deleteUnreferencedMediaDiffObjects).toHaveBeenCalledWith({
-      keys: ["media/1/diffs/mask.png"],
-      excludeDiffIds: [],
+    expect(deleteDeletedMediaObjects).toHaveBeenCalledWith({
+      versionKeys: expect.arrayContaining([
+        "media/1/before.png",
+        "media/1/after.png",
+      ]),
+      diffKeys: ["media/1/diffs/mask.png"],
     });
   });
 });

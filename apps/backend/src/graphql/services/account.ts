@@ -1,19 +1,26 @@
 import { TEAM_AUTH_METHODS } from "@argos/schemas/team-auth-method";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
-import { TransactionOrKnex } from "objection";
+import type { TransactionOrKnex, WithGraphModel } from "objection";
 
 import type { AuthViewer } from "@/auth/payload";
 import {
   Account,
   BuildReview,
   ClosedAccount,
+  DiscordWebhook,
   GithubAccount,
   GitlabUser,
   GoogleUser,
+  MsTeamsWebhook,
+  OAuthGrantAccount,
+  ProjectToken,
   Subscription,
   Team,
+  TeamDomain,
   TeamInvite,
+  TeamSamlConfig,
+  TeamScimToken,
   TeamScimUser,
   TeamUser,
   User,
@@ -22,6 +29,7 @@ import {
   UserEmail,
   UserPasskey,
   UserSignupAttribution,
+  Webhook,
 } from "@/database/models";
 import type { AccountPermission } from "@/database/models/Account";
 import type { ClosedAccountReason } from "@/database/models/ClosedAccount";
@@ -29,15 +37,16 @@ import { resolveAccountSlug } from "@/database/services/account";
 import { getClosedAccountRecord } from "@/database/services/closed-account";
 import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
-import parentLogger from "@/logger";
 import { boltApp } from "@/slack/app";
 import { uninstallSlackInstallation } from "@/slack/helpers";
 import { cancelStripeSubscription } from "@/stripe";
 
 import { badUserInput, forbidden, invalidId, unauthenticated } from "../util";
-import { unsafe_deleteProject } from "./project";
-
-const logger = parentLogger.child({ module: "graphql/services/account" });
+import {
+  dropReleasedDomains,
+  stampProjectDeleted,
+  type ReleasedDomains,
+} from "./project";
 
 async function deleteUserAccessTokensByUserId(args: {
   userId: string;
@@ -57,14 +66,6 @@ async function deleteUserAccessTokensByUserId(args: {
     .whereIn("userAccessTokenId", ids)
     .delete();
   await UserAccessToken.query(trx).whereIn("id", ids).delete();
-}
-
-async function deleteUserAccessTokenScopesByAccountId(args: {
-  accountId: string;
-  trx?: TransactionOrKnex;
-}) {
-  const { accountId, trx } = args;
-  await UserAccessTokenScope.query(trx).where("accountId", accountId).delete();
 }
 
 /**
@@ -145,8 +146,13 @@ export async function deleteAccount(args: {
 }
 
 /**
- * Delete an account and all associated projects and subscriptions, keeping
- * the identity record the law requires. Checks no permission.
+ * Delete an account, keeping the identity record the law requires. Checks no
+ * permission.
+ *
+ * What grants access or reaches out goes at once: memberships, tokens,
+ * webhooks, integrations and the subscription. The projects are stamped
+ * deleted, and `purgeDeletedProjects` removes them, then the account row,
+ * which they hold until then.
  */
 export async function unsafe_deleteAccount(args: {
   account: Account;
@@ -155,7 +161,6 @@ export async function unsafe_deleteAccount(args: {
   const account = await args.account.$fetchGraph(
     "[projects,slackInstallation,githubAccount,user.[emails,gitlabUser,googleUser]]",
   );
-  const projects = account.projects;
 
   const manager = account.$getSubscriptionManager();
   const [subscription, closedAccount] = await Promise.all([
@@ -163,163 +168,176 @@ export async function unsafe_deleteAccount(args: {
     getClosedAccountRecord({ account, reason: args.reason }),
   ]);
 
-  const { stripeSubscriptionId } = await transaction(async (trx) => {
+  const released = await transaction(async (trx) => {
+    // The stamp is the gate, as when deleting a project: of two concurrent
+    // deletions, the second updates nothing and stops here.
+    const stamped = await Account.query(trx)
+      .findById(account.id)
+      .whereNull("deletedAt")
+      .patch({ deletedAt: new Date().toISOString() });
+    if (stamped === 0) {
+      return null;
+    }
+
+    if (account.userId) {
+      await assertNotSoleTeamOwner(account.userId, trx);
+    }
+
     await ClosedAccount.query(trx).insert(closedAccount);
 
-    await Promise.all([
-      // Remove all projects
-      ...projects.map(async (project) => {
-        await unsafe_deleteProject({ projectId: project.id, trx });
-      }),
+    const releasedDomains: ReleasedDomains[] = [];
+    for (const project of account.projects) {
+      const domains = await stampProjectDeleted({ project, trx });
+      if (domains) {
+        releasedDomains.push(domains);
+      }
+    }
 
-      // Uninstall slack installation if it exists
-      account.slackInstallation
-        ? uninstallSlackInstallation(boltApp, account.slackInstallation, trx)
-        : null,
+    if (account.slackInstallation) {
+      await uninstallSlackInstallation(boltApp, account.slackInstallation, trx);
+    }
+    // The account row outlives this transaction, so what cascades from it
+    // goes here.
+    const { id: accountId } = account;
+    await Subscription.query(trx).where({ accountId }).delete();
+    await UserAccessTokenScope.query(trx).where({ accountId }).delete();
+    await ProjectToken.query(trx).where({ accountId }).delete();
+    await Webhook.query(trx).where({ accountId }).delete();
+    await DiscordWebhook.query(trx).where({ accountId }).delete();
+    await MsTeamsWebhook.query(trx).where({ accountId }).delete();
+    await OAuthGrantAccount.query(trx).where({ accountId }).delete();
+    await TeamSamlConfig.query(trx).where({ accountId }).delete();
 
-      // Remove all subscriptions linkedto the account
-      Subscription.query(trx).where("accountId", account.id).delete(),
-
-      // Remove user access token scopes pointing to this account before deleting it
-      deleteUserAccessTokenScopesByAccountId({
-        accountId: account.id,
-        trx,
-      }),
-    ]);
-    logger.info({ accountId: account.id }, "deleting account row");
-
-    // Delete the account
-    await account.$query(trx).delete();
-    logger.info({ accountId: account.id }, "account row deleted");
-
-    // Delete the account's associated user or team
     switch (account.type) {
       case "team": {
-        const { teamId } = account;
-        invariant(teamId, "account.teamId is undefined");
-
-        await Promise.all([
-          // Delete all team user relationships
-          TeamUser.query(trx).where("teamId", teamId).delete(),
-
-          // Delete all pending team invites
-          TeamInvite.query(trx).where("teamId", teamId).delete(),
-        ]);
-
-        // Delete the team
-        await Team.query(trx).where("id", teamId).delete();
-
+        invariant(account.teamId, "A team account has no team");
+        await closeTeam(account.teamId, trx);
         break;
       }
       case "user": {
-        const { userId } = account;
-        invariant(account.user, "account.user is undefined");
-        invariant(userId, "account.userId is undefined");
-
-        const teams = await Team.query(trx)
-          .whereIn(
-            "id",
-            TeamUser.query(trx).select("teamId").where("userId", userId),
-          )
-          .withGraphFetched("[owners,account]");
-
-        for (const team of teams) {
-          const singleOwner = team.owners.length === 1 ? team.owners[0] : null;
-          if (singleOwner && singleOwner.id === userId) {
-            throw badUserInput(
-              `Cannot delete your account because you are the only owner of team ${team.account.name}. Please transfer ownership to another user or remove your team first.`,
-            );
-          }
-        }
-
-        await Promise.all([
-          // Remove user from all of its teams
-          TeamUser.query(trx).where("userId", userId).delete(),
-
-          // Unlink the user from the teams that provisioned it through SCIM,
-          // or reactivating it there would add the deleted user back.
-          TeamScimUser.query(trx).where("userId", userId).delete(),
-
-          // Remove all user access tokens owned by the user
-          deleteUserAccessTokensByUserId({ userId, trx }),
-
-          // Remove all user emails
-          UserEmail.query(trx).where("userId", userId).delete(),
-
-          // Remove where they came from: its ad click identifiers are
-          // personal data. The `users` row is only soft-deleted below.
-          UserSignupAttribution.query(trx).where("userId", userId).delete(),
-
-          // Remove all passkeys. The `users` row is only soft-deleted below, so
-          // the table's ON DELETE CASCADE never fires — without this the
-          // credential stays in the user's authenticator and stays a valid way
-          // to sign in to an account that no longer exists.
-          UserPasskey.query(trx).where("userId", userId).delete(),
-
-          // Remove user from all its build reviews
-          BuildReview.query(trx)
-            .where("userId", userId)
-            .patch({ userId: null }),
-
-          account.githubAccountId
-            ? GithubAccount.query(trx)
-                .where("id", account.githubAccountId)
-                .patch({
-                  accessToken: null,
-                  lastLoggedAt: null,
-                  emails: null,
-                })
-            : null,
-        ]);
-        const resolvedSlug = await resolveAccountSlug(
-          `deleted-user-${userId}`,
-          0,
-          trx,
-        );
-
-        await Promise.all([
-          User.query(trx).where("id", userId).patch({
-            deletedAt: new Date().toISOString(),
-            gitlabUserId: null,
-            googleUserId: null,
-            email: null,
-          }),
-          Account.query(trx).where("userId", userId).patch({
-            stripeCustomerId: null,
-            githubAccountId: null,
-            name: "Deleted user",
-            slug: resolvedSlug,
-            gitlabAccessToken: null,
-            gitlabBaseUrl: null,
-          }),
-        ]);
-
-        await Promise.all([
-          account.user.gitlabUserId
-            ? GitlabUser.query(trx)
-                .where("id", account.user.gitlabUserId)
-                .delete()
-            : null,
-
-          account.user.googleUserId
-            ? GoogleUser.query(trx)
-                .where("id", account.user.googleUserId)
-                .delete()
-            : null,
-        ]);
-
+        await closeUser(account, trx);
         break;
       }
       default:
         assertNever(account.type);
     }
 
-    return { stripeSubscriptionId: subscription?.stripeSubscriptionId ?? null };
+    const ownerId = account.teamId ?? account.userId;
+    await Account.query(trx)
+      .findById(account.id)
+      .patch({
+        name: account.type === "team" ? "Deleted team" : "Deleted user",
+        slug: await resolveAccountSlug(
+          `deleted-${account.type}-${ownerId}`,
+          0,
+          trx,
+        ),
+        stripeCustomerId: null,
+        githubAccountId: null,
+        githubLightInstallationId: null,
+        originInstallationId: null,
+        gitlabAccessToken: null,
+        gitlabBaseUrl: null,
+      });
+
+    return releasedDomains;
   });
 
-  // Cancel the stripe subscription if it exists
-  if (stripeSubscriptionId) {
-    await cancelStripeSubscription(stripeSubscriptionId);
+  if (!released) {
+    return;
+  }
+
+  await Promise.all([
+    subscription?.stripeSubscriptionId
+      ? cancelStripeSubscription(subscription.stripeSubscriptionId)
+      : null,
+    ...released.map(dropReleasedDomains),
+  ]);
+}
+
+/**
+ * A team needs an owner, so its last one cannot leave by deleting their
+ * account.
+ */
+async function assertNotSoleTeamOwner(
+  userId: string,
+  trx: TransactionOrKnex,
+): Promise<void> {
+  const teams = await Team.query(trx)
+    .whereIn("id", TeamUser.query(trx).select("teamId").where("userId", userId))
+    .withGraphFetched("[owners,account]");
+
+  for (const team of teams) {
+    const singleOwner = team.owners.length === 1 ? team.owners[0] : null;
+    if (singleOwner && singleOwner.id === userId) {
+      throw badUserInput(
+        `You are the only owner of the team ${team.account.name}. Transfer its ownership or delete it, then delete your account.`,
+      );
+    }
+  }
+}
+
+/** The team row stays until the purge, so what cascades from it goes here. */
+async function closeTeam(teamId: string, trx: TransactionOrKnex) {
+  await TeamUser.query(trx).where({ teamId }).delete();
+  await TeamInvite.query(trx).where({ teamId }).delete();
+  await TeamDomain.query(trx).where({ teamId }).delete();
+  await TeamScimToken.query(trx).where({ teamId }).delete();
+  await TeamScimUser.query(trx).where({ teamId }).delete();
+  await Team.query(trx)
+    .findById(teamId)
+    .patch({ ssoGithubAccountId: null, inviteSecret: null });
+}
+
+async function closeUser(
+  account: WithGraphModel<
+    Account,
+    "[githubAccount,user.[gitlabUser,googleUser]]"
+  >,
+  trx: TransactionOrKnex,
+) {
+  const { user } = account;
+  invariant(user, "A user account has no user");
+  const userId = user.id;
+
+  await TeamUser.query(trx).where("userId", userId).delete();
+
+  // Unlink the user from the teams that provisioned it through SCIM, or
+  // reactivating it there would add the deleted user back.
+  await TeamScimUser.query(trx).where("userId", userId).delete();
+
+  await deleteUserAccessTokensByUserId({ userId, trx });
+  await UserEmail.query(trx).where("userId", userId).delete();
+
+  // Its ad click identifiers are personal data, and the `users` row is only
+  // soft-deleted below.
+  await UserSignupAttribution.query(trx).where("userId", userId).delete();
+
+  // The `users` row is only soft-deleted below, so the table's ON DELETE
+  // CASCADE never fires: without this the passkey stays a valid way to sign in
+  // to an account that no longer exists.
+  await UserPasskey.query(trx).where("userId", userId).delete();
+
+  await BuildReview.query(trx).where("userId", userId).patch({ userId: null });
+
+  if (account.githubAccount) {
+    await GithubAccount.query(trx)
+      .findById(account.githubAccount.id)
+      .patch({ accessToken: null, lastLoggedAt: null, emails: null });
+  }
+
+  await User.query(trx).findById(userId).patch({
+    deletedAt: new Date().toISOString(),
+    gitlabUserId: null,
+    googleUserId: null,
+    email: null,
+  });
+
+  if (user.gitlabUser) {
+    await GitlabUser.query(trx).deleteById(user.gitlabUser.id);
+  }
+  if (user.googleUser) {
+    await GoogleUser.query(trx).deleteById(user.googleUser.id);
   }
 }
 

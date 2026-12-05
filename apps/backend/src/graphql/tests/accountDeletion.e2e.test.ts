@@ -1,3 +1,4 @@
+import { addHours } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -7,13 +8,17 @@ import {
   Build,
   ClosedAccount,
   Project,
+  ProjectToken,
   Subscription,
+  Team,
+  TeamUser,
   User,
   UserPasskey,
 } from "@/database/models";
 import { createPasskeys } from "@/database/seeds";
 import { hashToken } from "@/database/services/crypto";
 import { factory, setupDatabase } from "@/database/testing";
+import { purgeDeletedProjects } from "@/project/purge";
 import { getRedisClient } from "@/util/redis/client";
 import { setupRedis } from "@/util/redis/testing";
 
@@ -259,9 +264,6 @@ describe("GraphQL confirmAccountDeletion", () => {
     const userAccount = await factory.UserAccount.create();
     await userAccount.$fetchGraph("user");
 
-    // Deleting a *project* is a soft delete now, but deleting the account that
-    // owns it still has to take its rows with it: the account is gone, and
-    // nothing would ever come back for them.
     const project = await factory.Project.create({
       accountId: userAccount.id,
     });
@@ -307,8 +309,16 @@ describe("GraphQL confirmAccountDeletion", () => {
     expectNoGraphQLError(res);
     expect(res.body.data.confirmAccountDeletion).toBe(true);
 
-    const account = await Account.query().findById(userAccount.id);
-    expect(account).toBeUndefined();
+    // Closed at once, and emptied: the purge deletes the row once its projects
+    // are gone.
+    const account = await Account.query()
+      .findById(userAccount.id)
+      .throwIfNotFound();
+    expect(account.deletedAt).not.toBeNull();
+    expect(account.slug).toBe(`deleted-user-${userAccount.userId}`);
+    await expect(Project.query().findById(project.id)).resolves.toMatchObject({
+      deletedAt: expect.anything(),
+    });
     const user = await User.query().findById(userAccount.userId!);
     expect(user?.deletedAt).not.toBeNull();
     expect(user?.email).toBeNull();
@@ -325,9 +335,12 @@ describe("GraphQL confirmAccountDeletion", () => {
       }),
     ]);
 
-    // Gone, not stamped.
-    await expect(Project.query().findById(project.id)).resolves.toBeUndefined();
+    await purgeDeletedProjects(addHours(new Date(), 2));
     await expect(Build.query().findById(build.id)).resolves.toBeUndefined();
+    await expect(Project.query().findById(project.id)).resolves.toBeUndefined();
+    await expect(
+      Account.query().findById(userAccount.id),
+    ).resolves.toBeUndefined();
 
     // Every credential has to go, not just the ones the FK reaches.
     const passkeys = await UserPasskey.query().where(
@@ -484,7 +497,7 @@ describe("GraphQL deleteTeam", () => {
     await setupDatabase();
   });
 
-  it("keeps the identity record of the team", async () => {
+  it("closes the team, keeping its identity record", async () => {
     const ownerAccount = await factory.UserAccount.create();
     const { user } = await ownerAccount.$fetchGraph("user");
     invariant(user, "ownerAccount has no user");
@@ -494,6 +507,12 @@ describe("GraphQL deleteTeam", () => {
       teamId: teamAccount.teamId,
       userId: user.id,
       userLevel: "owner",
+    });
+    const project = await factory.Project.create({
+      accountId: teamAccount.id,
+    });
+    const { projectToken } = await factory.createProjectToken({
+      projects: [project],
     });
 
     const app = await createApolloServerApp(
@@ -514,9 +533,16 @@ describe("GraphQL deleteTeam", () => {
       });
 
     expectNoGraphQLError(res);
+    // Nobody reaches the team any more, and nothing it set up runs.
     await expect(
-      Account.query().findById(teamAccount.id),
+      TeamUser.query().where("teamId", teamAccount.teamId),
+    ).resolves.toEqual([]);
+    await expect(
+      ProjectToken.query().findById(projectToken.id),
     ).resolves.toBeUndefined();
+    await expect(Project.query().findById(project.id)).resolves.toMatchObject({
+      deletedAt: expect.anything(),
+    });
     expect(await ClosedAccount.query()).toEqual([
       expect.objectContaining({
         accountId: teamAccount.id,
@@ -527,5 +553,16 @@ describe("GraphQL deleteTeam", () => {
         logins: expect.objectContaining({ slug: teamAccount.slug }),
       }),
     ]);
+
+    await purgeDeletedProjects(addHours(new Date(), 2));
+    await expect(Project.query().findById(project.id)).resolves.toBeUndefined();
+    await expect(
+      Account.query().findById(teamAccount.id),
+    ).resolves.toBeUndefined();
+    await expect(
+      Team.query().findById(teamAccount.teamId),
+    ).resolves.toBeUndefined();
+    // What the law makes Argos keep outlives the purge too.
+    await expect(ClosedAccount.query()).resolves.toHaveLength(1);
   });
 });
