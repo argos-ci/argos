@@ -67,10 +67,10 @@ export const IconButtons: Story = {
       </div>
       <StoryTitle>Verdicts</StoryTitle>
       <div className="flex gap-2">
-        <PhoneIconButton round wide tone="danger" aria-label="Reject">
+        <PhoneIconButton round wide filled tone="danger" aria-label="Reject">
           <ThumbsDownIcon />
         </PhoneIconButton>
-        <PhoneIconButton round wide tone="success" aria-label="Accept">
+        <PhoneIconButton round wide filled tone="success" aria-label="Accept">
           <ThumbsUpIcon />
         </PhoneIconButton>
       </div>
@@ -79,6 +79,7 @@ export const IconButtons: Story = {
         <PhoneIconButton
           round
           wide
+          filled
           tone="danger"
           aria-label="Rejected"
           aria-pressed
@@ -88,6 +89,7 @@ export const IconButtons: Story = {
         <PhoneIconButton
           round
           wide
+          filled
           tone="success"
           aria-label="Accepted"
           aria-pressed

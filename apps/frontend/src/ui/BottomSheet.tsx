@@ -1,96 +1,138 @@
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import { invariant } from "@argos/util/invariant";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import { clsx } from "clsx";
+import {
+  animate,
+  clamp,
+  useReducedMotion,
+  type AnimationPlaybackControls,
+  type Transition,
+} from "motion/react";
+
+import { clampFraction } from "@/util/fraction";
 
 import { OverlayContentProvider, useOverlayRoot } from "./Overlay";
 import { useEventCallback } from "./useEventCallback";
 
-const backdropClassName = clsx(
-  // Darker than a modal's and not blurred: the page under a sheet stays
-  // readable, and the sheet is what stands out.
-  "z-dialog fixed inset-0 bg-black/40",
-  "data-open:animate-in data-open:fade-in data-open:duration-200 data-open:ease-out",
-  "data-closed:animate-out data-closed:fade-out data-closed:duration-200 data-closed:ease-in",
-);
+/**
+ * A height the sheet rests at. `content` fits what the sheet holds (up to
+ * `large`), `large` leaves a strip of the page above it, `full` covers the
+ * screen.
+ */
+export type BottomSheetDetent = "content" | "large" | "full";
 
-/** Fraction of the sheet still visible at the intermediate snap. */
-const HALF_SNAP_VISIBLE = 0.55;
-/** How far ahead (ms) a release projects its velocity to pick a snap. */
-const VELOCITY_PROJECTION = 150;
-/** How much of an upward drag the sheet follows — the rubber band. */
-const UPWARD_DAMPING = 0.12;
+const LARGE_FRACTION = 0.88;
+
+const detentHeights: Record<Exclude<BottomSheetDetent, "content">, string> = {
+  large: `${LARGE_FRACTION * 100}dvh`,
+  full: "100dvh",
+};
+
+const RADIUS = 20;
+/** Over this last stretch before the top of the screen, the corners square. */
+const RADIUS_FADE_DISTANCE = 32;
+/** Travel under which a press on the handle is a tap. */
+const DRAG_SLOP = 4;
+/** The window the release velocity is measured over. */
+const VELOCITY_WINDOW_MS = 100;
+/** A finger still for this long before lifting releases at rest. */
+const VELOCITY_STALE_MS = 60;
+/** iOS scroll views decelerate at this rate per ms: where a flick would land. */
+const DECELERATION_RATE = 0.998;
+
+const openTransition: Transition = {
+  type: "spring",
+  visualDuration: 0.4,
+  bounce: 0.12,
+};
+const closeTransition: Transition = {
+  type: "spring",
+  visualDuration: 0.3,
+  bounce: 0,
+};
+const reducedTransition: Transition = { duration: 0 };
 
 /**
  * A modal panel sliding up from the bottom edge, for surfaces that are
  * sidebars on desktop. Built on the same Base UI primitives as `Modal` so
- * dismissal (Escape, backdrop) and focus behave the same — plus the drawer
- * gesture: grab it anywhere to drag it between full height, half height and
- * closed, with velocity deciding borderline releases, an elastic resistance
- * above full height, and native scrolling preserved inside content that has
- * somewhere to scroll.
+ * dismissal (Escape, backdrop) and focus behave the same.
+ *
+ * It moves only from its top: the handle, and any element marked
+ * `data-sheet-drag` (a header, with `touch-none`). The content scrolls and
+ * never moves the sheet. Released, it springs to the nearest of its
+ * `detents`, or closes, carrying the finger's velocity; tapping the handle
+ * steps between detents.
  */
 export function BottomSheet(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   "aria-label": string;
   children: ReactNode;
-  /** Height class of the panel, e.g. `h-[85dvh]`. Defaults to content height. */
-  className?: string;
+  /** Where the sheet can rest, lowest first. It opens at the first one. */
+  detents?: BottomSheetDetent[];
 }) {
-  const { open, onOpenChange } = props;
-  const popupRef = useRef<HTMLDivElement>(null);
-  // The popup mounts after the commit that opens the sheet: an effect keyed on
-  // `open` alone ran while the ref was still empty, and the touch listener the
-  // drag depends on was never attached. The node is state so it is seen.
-  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
-  const setPopupNode = useCallback((node: HTMLDivElement | null) => {
-    popupRef.current = node;
-    setPopup(node);
-  }, []);
-  const drag = useSheetDrag({ popup, open, onOpenChange });
+  const { open, onOpenChange, detents = ["content"] } = props;
+  // Base UI unmounts the popup the moment it closes, unless a CSS animation
+  // runs on it. The exit here is a spring driven from JS, so the dialog stays
+  // open underneath until the spring has played out.
+  const [present, setPresent] = useState(open);
+  if (open && !present) {
+    setPresent(true);
+  }
+  const sheet = useSheetMotion({
+    open,
+    detents,
+    onOpenChange,
+    onExited: () => setPresent(false),
+  });
   // The same overlay contract as `Modal` / `Popover`, so content written for
   // a dialog (`useOverlayTriggerState().close()`) works unchanged in a sheet.
   const { state: overlayState } = useOverlayRoot({ open, onOpenChange });
+  const canStep = detents.length > 1;
   return (
-    <BaseDialog.Root open={open} onOpenChange={onOpenChange} modal>
+    <BaseDialog.Root open={present} onOpenChange={onOpenChange} modal>
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={backdropClassName} />
-        <BaseDialog.Viewport className="z-dialog fixed inset-x-0 top-0 flex h-dvh flex-col justify-end">
+        <BaseDialog.Backdrop
+          ref={sheet.backdropRef}
+          // Darker than a modal's and not blurred: the page under a sheet
+          // stays readable, and the sheet is what stands out.
+          className="z-dialog fixed inset-0 bg-black/40"
+        />
+        <BaseDialog.Viewport
+          ref={sheet.viewportRef}
+          className="z-dialog fixed inset-x-0 top-0 flex h-dvh flex-col justify-end"
+        >
           <BaseDialog.Popup
-            ref={setPopupNode}
+            ref={sheet.popupRef}
             aria-label={props["aria-label"]}
             // Same load-bearing marker as `Modal`: the build hotkeys treat
             // events from inside it as belonging to the dialog.
             data-modal=""
-            initialFocus={popupRef}
-            onTouchStart={drag.onTouchStart}
-            onTouchEnd={drag.onTouchEnd}
-            onTouchCancel={drag.onTouchEnd}
-            className={clsx(
-              "bg-app flex max-h-[92dvh] flex-col overflow-hidden overscroll-contain rounded-t-[1.25rem] pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgb(0_0_0/0.2)] outline-none",
-              "data-open:animate-in data-open:slide-in-from-bottom data-open:duration-300 data-open:ease-out",
-              "data-closed:animate-out data-closed:slide-out-to-bottom data-closed:duration-200 data-closed:ease-in data-closed:fill-mode-forwards",
-              props.className,
-            )}
+            initialFocus={sheet.focusRef}
+            onPointerDown={sheet.onPointerDown}
+            className="group/sheet bg-app flex flex-col overflow-hidden overscroll-contain rounded-t-[20px] pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgb(0_0_0/0.2)] outline-none"
           >
-            <button
-              type="button"
-              aria-label="Close"
-              data-sheet-handle=""
-              // `touch-action: none` so pointer events keep flowing during
-              // the drag; taps still land as clicks.
-              onPointerDown={drag.onHandlePointerDown}
-              onClick={drag.onHandleClick}
-              className="flex shrink-0 cursor-grab touch-none justify-center pt-2 pb-1"
-            >
-              <span aria-hidden className="bg-active h-1 w-9 rounded-full" />
-            </button>
+            {canStep ? (
+              <button
+                type="button"
+                data-sheet-handle=""
+                aria-label={sheet.isExpanded ? "Collapse" : "Expand"}
+                onClick={sheet.onHandleClick}
+                className={handleClassName}
+              >
+                <HandleBar />
+              </button>
+            ) : (
+              <div data-sheet-handle="" className={handleClassName}>
+                <HandleBar />
+              </div>
+            )}
             <OverlayContentProvider state={overlayState}>
               {props.children}
             </OverlayContentProvider>
@@ -101,243 +143,337 @@ export function BottomSheet(props: {
   );
 }
 
-/**
- * The drawer gesture, in two input flavours: pointer capture on the handle
- * (covers the mouse), and non-passive touch listeners on the whole panel.
- *
- * The touch side takes over on the very first `touchmove` — deciding later
- * loses the gesture for good on iOS, where a scrollable at its top starts
- * rubber-banding and then ignores `preventDefault` for the rest of the
- * gesture. Content scrolling wins only at full height, on a scrollable with
- * somewhere to go.
- */
-function useSheetDrag(options: {
-  /** The mounted popup, or null while the sheet is closed. */
-  popup: HTMLDivElement | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const { popup, open, onOpenChange } = options;
-  const state = useRef({
-    /** Offset of the current resting snap, from full height. */
-    base: 0,
-    startX: 0,
-    startY: 0,
-    startTime: 0,
-    /** Raw offset while dragging: base plus the finger's travel. */
-    offset: 0,
-    dragging: false,
-    moved: false,
-    fromHandle: false,
-    /** The gesture belongs to the content: a sideways scroll, a selection. */
-    released: false,
-    scrollable: null as HTMLElement | null,
-    closing: false,
-  });
+// `touch-action: none` so pointer events keep flowing while the sheet is
+// dragged: without it the browser takes the gesture for a scroll.
+const handleClassName =
+  "flex h-5 shrink-0 cursor-grab touch-none items-center justify-center select-none group-data-dragging/sheet:cursor-grabbing";
 
-  // A fresh open starts from a clean slate: the previous drag may have left
-  // an inline transform, a resting snap or a muted exit animation behind.
-  useEffect(() => {
-    if (open) {
-      if (popup) {
-        popup.style.transform = "";
-        popup.style.transition = "";
-        popup.style.animation = "";
-      }
-      state.current.base = 0;
-      state.current.closing = false;
-      state.current.moved = false;
-    }
-  }, [open, popup]);
-
-  const apply = useEventCallback((dy: number) => {
-    if (!popup) {
-      return;
-    }
-    const raw = state.current.base + dy;
-    state.current.offset = raw;
-    if (Math.abs(dy) > 5) {
-      state.current.moved = true;
-    }
-    const shown = raw >= 0 ? raw : raw * UPWARD_DAMPING;
-    popup.style.transition = "none";
-    popup.style.transform = `translateY(${shown}px)`;
-  });
-
-  const settle = useEventCallback(() => {
-    const { offset, base, startTime } = state.current;
-    state.current.dragging = false;
-    if (!popup) {
-      return;
-    }
-    const height = popup.offsetHeight;
-    const snaps = [0, height * (1 - HALF_SNAP_VISIBLE), height];
-    const elapsed = Math.max(1, performance.now() - startTime);
-    const velocity = (offset - base) / elapsed;
-    const projected = offset + velocity * VELOCITY_PROJECTION;
-    const target = snaps.reduce((best, snap) =>
-      Math.abs(snap - projected) < Math.abs(best - projected) ? snap : best,
-    );
-    if (target === height) {
-      state.current.closing = true;
-      popup.style.transition = "transform 200ms ease-in";
-      popup.style.transform = "translateY(100%)";
-      // The slide-out keyframes would snap the sheet back up before
-      // animating; the drag already played the exit, so mute them and let
-      // Base UI unmount right away.
-      popup.style.animation = "none";
-      onOpenChange(false);
-    } else {
-      state.current.base = target;
-      popup.style.transition =
-        "transform 300ms cubic-bezier(0.32, 0.72, 0.25, 1)";
-      popup.style.transform = target === 0 ? "" : `translateY(${target}px)`;
-    }
-  });
-
-  // Attached manually because dismissing requires `preventDefault` on
-  // `touchmove`, and React registers that listener as passive.
-  const handleTouchMove = useEventCallback((event: TouchEvent) => {
-    const current = state.current;
-    const touch = event.touches[0];
-    if (!touch || current.closing || current.released) {
-      return;
-    }
-    const dy = touch.clientY - current.startY;
-    if (!current.dragging) {
-      const dx = touch.clientX - current.startX;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 2) {
-        return;
-      }
-      // Decided once, on the first move that says which way the finger goes:
-      // a row of chips scrolls sideways and selection handles are dragged
-      // without the sheet following.
-      if (
-        !current.fromHandle &&
-        (Math.abs(dx) > Math.abs(dy) || hasSelectionIn(popup))
-      ) {
-        current.released = true;
-        return;
-      }
-      const atFull = current.base === 0;
-      const scrolledAway =
-        atFull && current.scrollable && current.scrollable.scrollTop > 0;
-      const takesOver =
-        current.fromHandle ||
-        !atFull ||
-        (!scrolledAway && (dy > 0 || !current.scrollable));
-      if (!takesOver) {
-        return;
-      }
-      current.dragging = true;
-      current.startY = touch.clientY;
-      current.startTime = performance.now();
-    }
-    event.preventDefault();
-    apply(touch.clientY - current.startY);
-  });
-
-  useEffect(() => {
-    if (!open || !popup) {
-      return undefined;
-    }
-    popup.addEventListener("touchmove", handleTouchMove, { passive: false });
-    return () => popup.removeEventListener("touchmove", handleTouchMove);
-  }, [open, popup, handleTouchMove]);
-
-  return {
-    onHandlePointerDown: (event: React.PointerEvent<HTMLElement>) => {
-      // Touch goes through the touch listeners; this path covers the mouse.
-      if (event.pointerType !== "mouse") {
-        return;
-      }
-      const target = event.currentTarget;
-      target.setPointerCapture(event.pointerId);
-      state.current = {
-        ...state.current,
-        startY: event.clientY,
-        startTime: performance.now(),
-        dragging: true,
-        moved: false,
-        fromHandle: true,
-        scrollable: null,
-      };
-      const onMove = (moveEvent: PointerEvent) => {
-        apply(moveEvent.clientY - state.current.startY);
-      };
-      const onUp = () => {
-        target.removeEventListener("pointermove", onMove);
-        target.removeEventListener("pointerup", onUp);
-        target.removeEventListener("pointercancel", onUp);
-        settle();
-      };
-      target.addEventListener("pointermove", onMove);
-      target.addEventListener("pointerup", onUp);
-      target.addEventListener("pointercancel", onUp);
-    },
-    onHandleClick: () => {
-      // A drag that settled releases over the handle and clicks it; only a
-      // genuine tap closes.
-      if (state.current.moved) {
-        state.current.moved = false;
-        return;
-      }
-      onOpenChange(false);
-    },
-    onTouchStart: (event: React.TouchEvent<HTMLElement>) => {
-      const touch = event.touches[0];
-      if (!touch) {
-        return;
-      }
-      const targetElement =
-        event.target instanceof HTMLElement ? event.target : null;
-      state.current = {
-        ...state.current,
-        startX: touch.clientX,
-        startY: touch.clientY,
-        startTime: performance.now(),
-        dragging: false,
-        moved: false,
-        released: false,
-        fromHandle: Boolean(targetElement?.closest("[data-sheet-handle]")),
-        scrollable: findScrollable(targetElement, popup),
-      };
-    },
-    onTouchEnd: () => {
-      if (state.current.dragging) {
-        settle();
-      }
-    },
-  };
-}
-
-/** Whether text is selected inside the sheet: its handles are being moved. */
-function hasSelectionIn(popup: HTMLElement | null): boolean {
-  const selection = document.getSelection();
-  return Boolean(
-    popup &&
-    selection &&
-    !selection.isCollapsed &&
-    selection.anchorNode &&
-    popup.contains(selection.anchorNode),
+function HandleBar() {
+  return (
+    <span
+      aria-hidden
+      className="bg-active h-1 w-9 rounded-full transition-colors group-data-dragging/sheet:bg-(--gray-8)"
+    />
   );
 }
 
-/** The nearest ancestor that actually scrolls, stopping at the sheet. */
-function findScrollable(
-  element: HTMLElement | null,
-  boundary: HTMLElement | null,
-): HTMLElement | null {
-  let node = element;
-  while (node && node !== boundary) {
-    const { overflowY } = getComputedStyle(node);
-    if (
-      (overflowY === "auto" || overflowY === "scroll") &&
-      node.scrollHeight > node.clientHeight
-    ) {
-      return node;
+type Layout = {
+  /** Visible height of each detent, in the order of `detents`. */
+  heights: number[];
+  lowest: number;
+  highest: number;
+  screen: number;
+};
+
+type Sample = { time: number; y: number };
+
+/**
+ * The sheet's position as one number, its visible height, written straight
+ * to the DOM on every frame. Between detents the panel is resized, so the
+ * bottom of its content (a footer, the end of a list) stays on screen; under
+ * the lowest one it slides down whole.
+ */
+function useSheetMotion(options: {
+  open: boolean;
+  detents: BottomSheetDetent[];
+  onOpenChange: (open: boolean) => void;
+  onExited: () => void;
+}) {
+  const { open, detents } = options;
+  const reducedMotion = useReducedMotion();
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
+  const focusRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const valueRef = useRef(0);
+  const controlsRef = useRef<AnimationPlaybackControls | null>(null);
+  const [restIndex, setRestIndex] = useState(0);
+  const closingRef = useRef(false);
+  const pressedRef = useRef(false);
+  /** A drag ends over the handle and clicks it: that click is not a tap. */
+  const suppressClickRef = useRef(false);
+
+  const popupRef = useCallback((node: HTMLDivElement | null) => {
+    focusRef.current = node;
+    if (node) {
+      // Out of sight until the open spring takes it, so the first frame does
+      // not show the sheet already in place.
+      node.style.transform = "translateY(100%)";
     }
-    node = node.parentElement;
+    setPopup(node);
+  }, []);
+
+  const measure = useEventCallback((node: HTMLDivElement): Layout => {
+    const viewport = viewportRef.current;
+    invariant(viewport, "The sheet was measured before its viewport mounted");
+    const screen = viewport.clientHeight;
+    const large = screen * LARGE_FRACTION;
+    const heights = detents.map((detent) => {
+      switch (detent) {
+        case "full":
+          return screen;
+        case "large":
+          return large;
+        case "content": {
+          const { height, maxHeight } = node.style;
+          node.style.height = "auto";
+          node.style.maxHeight = `${large}px`;
+          const natural = node.offsetHeight;
+          node.style.height = height;
+          node.style.maxHeight = maxHeight;
+          return natural;
+        }
+      }
+    });
+    return {
+      heights,
+      lowest: Math.min(...heights),
+      highest: Math.max(...heights),
+      screen,
+    };
+  });
+
+  const apply = (node: HTMLDivElement, layout: Layout, value: number) => {
+    node.style.height = `${clamp(layout.lowest, layout.screen, value)}px`;
+    node.style.maxHeight = "none";
+    node.style.transform =
+      value < layout.lowest ? `translateY(${layout.lowest - value}px)` : "";
+    setRadius(
+      node,
+      RADIUS * clampFraction((layout.screen - value) / RADIUS_FADE_DISTANCE),
+    );
+    if (backdropRef.current) {
+      backdropRef.current.style.opacity = String(
+        clampFraction(value / layout.lowest),
+      );
+    }
+  };
+
+  /** At rest the height is in CSS units again, so it follows the viewport. */
+  const rest = useEventCallback((node: HTMLDivElement, index: number) => {
+    const detent = detents[index];
+    invariant(detent, "The sheet came to rest outside of its detents");
+    node.style.height = detent === "content" ? "" : detentHeights[detent];
+    node.style.maxHeight = detent === "content" ? detentHeights.large : "none";
+    node.style.transform = "";
+    setRadius(node, detent === "full" ? 0 : RADIUS);
+    if (backdropRef.current) {
+      backdropRef.current.style.opacity = "";
+    }
+  });
+
+  const animateTo = (
+    node: HTMLDivElement,
+    layout: Layout,
+    target: number,
+    transition: Transition,
+    velocity: number,
+    onComplete: () => void,
+  ) => {
+    controlsRef.current?.stop();
+    // Placed now rather than on the first frame of the spring: this runs
+    // before the paint that shows a freshly mounted sheet.
+    apply(node, layout, valueRef.current);
+    controlsRef.current = animate(valueRef.current, target, {
+      ...(reducedMotion ? reducedTransition : transition),
+      velocity,
+      onUpdate: (latest) => {
+        valueRef.current = latest;
+        apply(node, layout, latest);
+      },
+      onComplete,
+    });
+  };
+
+  const snapTo = useEventCallback(
+    (node: HTMLDivElement, layout: Layout, index: number, velocity: number) => {
+      const target = layout.heights[index];
+      invariant(target !== undefined, "The sheet snapped outside its detents");
+      setRestIndex(index);
+      animateTo(node, layout, target, openTransition, velocity, () =>
+        rest(node, index),
+      );
+    },
+  );
+
+  /** Back to where it rests, after a press that stopped it. */
+  const snapToRest = useEventCallback((node: HTMLDivElement, layout: Layout) =>
+    snapTo(node, layout, restIndex, 0),
+  );
+
+  const close = useEventCallback(
+    (node: HTMLDivElement, layout: Layout, velocity: number) => {
+      closingRef.current = true;
+      animateTo(node, layout, 0, closeTransition, velocity, () => {
+        // Its callbacks hold the sheet, which is about to leave the DOM.
+        controlsRef.current = null;
+        // Opened again, it starts from its first detent.
+        setRestIndex(0);
+        options.onExited();
+      });
+    },
+  );
+
+  // A layout effect: a sheet that just mounted is placed before it is seen.
+  useLayoutEffect(() => {
+    if (!popup) {
+      return;
+    }
+    if (open) {
+      closingRef.current = false;
+      snapToRest(popup, measure(popup));
+    } else if (!closingRef.current) {
+      close(popup, measure(popup), 0);
+    }
+  }, [open, popup, measure, snapToRest, close]);
+
+  const settle = (node: HTMLDivElement, layout: Layout, velocity: number) => {
+    const projected = valueRef.current + project(velocity);
+    const target = [0, ...layout.heights].reduce((best, candidate) =>
+      Math.abs(candidate - projected) < Math.abs(best - projected)
+        ? candidate
+        : best,
+    );
+    if (target === 0) {
+      close(node, layout, velocity);
+      options.onOpenChange(false);
+      return;
+    }
+    snapTo(node, layout, layout.heights.indexOf(target), velocity);
+  };
+
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const node = popup;
+    invariant(node, "The sheet was pressed before it mounted");
+    if (
+      closingRef.current ||
+      pressedRef.current ||
+      (event.pointerType === "mouse" && event.button !== 0) ||
+      !(event.target instanceof Element)
+    ) {
+      return;
+    }
+    const handle = event.target.closest<HTMLElement>("[data-sheet-handle]");
+    const region =
+      handle ?? event.target.closest<HTMLElement>("[data-sheet-drag]");
+    if (
+      !region ||
+      !node.contains(region) ||
+      // In a header, the buttons and tabs keep their press.
+      (!handle && event.target.closest(interactiveSelector))
+    ) {
+      return;
+    }
+    // Caught mid-spring, the sheet stays under the finger.
+    controlsRef.current?.stop();
+    const layout = measure(node);
+    const { pointerId, clientY: startY } = event;
+    const startValue = valueRef.current;
+    let dragging = false;
+    let samples: Sample[] = [{ time: performance.now(), y: startY }];
+    pressedRef.current = true;
+    region.setPointerCapture(pointerId);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) {
+        return;
+      }
+      const dy = moveEvent.clientY - startY;
+      if (!dragging) {
+        if (Math.abs(dy) < DRAG_SLOP) {
+          return;
+        }
+        dragging = true;
+        node.setAttribute("data-dragging", "");
+      }
+      const time = performance.now();
+      samples = [
+        ...samples.filter((sample) => time - sample.time <= VELOCITY_WINDOW_MS),
+        { time, y: moveEvent.clientY },
+      ];
+      const raw = startValue - dy;
+      const value =
+        raw > layout.highest
+          ? layout.highest + rubberBand(raw - layout.highest, layout.screen)
+          : Math.max(raw, 0);
+      valueRef.current = value;
+      apply(node, layout, value);
+    };
+    const onEnd = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) {
+        return;
+      }
+      region.removeEventListener("pointermove", onMove);
+      region.removeEventListener("pointerup", onEnd);
+      region.removeEventListener("pointercancel", onEnd);
+      pressedRef.current = false;
+      node.removeAttribute("data-dragging");
+      if (!dragging) {
+        // A tap: let the spring it interrupted finish.
+        snapToRest(node, layout);
+        return;
+      }
+      suppressClickRef.current = true;
+      // The sheet moves against the finger: down is a shrinking height.
+      const velocity =
+        endEvent.type === "pointercancel" ? 0 : -getReleaseVelocity(samples);
+      settle(node, layout, velocity);
+    };
+    region.addEventListener("pointermove", onMove);
+    region.addEventListener("pointerup", onEnd);
+    region.addEventListener("pointercancel", onEnd);
+  };
+
+  const onHandleClick = () => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    invariant(popup, "The handle was clicked before the sheet mounted");
+    const next = restIndex + 1 < detents.length ? restIndex + 1 : restIndex - 1;
+    snapTo(popup, measure(popup), next, 0);
+  };
+
+  return {
+    popupRef,
+    focusRef,
+    backdropRef,
+    viewportRef,
+    onPointerDown,
+    onHandleClick,
+    isExpanded: restIndex === detents.length - 1,
+  };
+}
+
+function setRadius(node: HTMLElement, radius: number) {
+  node.style.borderTopLeftRadius = `${radius}px`;
+  node.style.borderTopRightRadius = `${radius}px`;
+}
+
+const interactiveSelector =
+  "button, a, input, textarea, select, [role=tab], [contenteditable]";
+
+/** Pulled past its highest detent, the sheet follows less and less. */
+function rubberBand(overshoot: number, dimension: number) {
+  return (1 - 1 / ((overshoot * 0.55) / dimension + 1)) * dimension;
+}
+
+/** Where momentum would carry the sheet, in px, from a velocity in px/s. */
+function project(velocity: number) {
+  return ((velocity / 1000) * DECELERATION_RATE) / (1 - DECELERATION_RATE);
+}
+
+/** Finger velocity at release in px/s, positive downwards. */
+function getReleaseVelocity(samples: { time: number; y: number }[]) {
+  const last = samples.at(-1);
+  const first = samples[0];
+  if (
+    !last ||
+    !first ||
+    performance.now() - last.time > VELOCITY_STALE_MS ||
+    last.time === first.time
+  ) {
+    return 0;
   }
-  return null;
+  return ((last.y - first.y) / (last.time - first.time)) * 1000;
 }

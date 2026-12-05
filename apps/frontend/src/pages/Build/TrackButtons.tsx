@@ -19,7 +19,8 @@ import { useRejectCommentInvite } from "./RejectCommentDialog";
 /**
  * Marks a diff (or its whole collapsed group) with a verdict, or clears the
  * mark when it already has that one. Shared with the phone dock, which draws
- * its own buttons.
+ * its own buttons. The toggle returns the status it set, or `null` when a
+ * previous mark is still being acknowledged and the press is dropped.
  */
 export function useEvaluationToggle(props: {
   diffId: string;
@@ -35,9 +36,9 @@ export function useEvaluationToggle(props: {
     diffId,
     diffGroup,
   });
-  const toggle = useEventCallback(() => {
+  const toggle = useEventCallback((): EvaluationStatus | null => {
     if (checkIsPending()) {
-      return;
+      return null;
     }
     const nextStatus =
       status === EvaluationStatus.Pending ? target : EvaluationStatus.Pending;
@@ -54,11 +55,12 @@ export function useEvaluationToggle(props: {
           : diffId;
         const proceed = planDeferredAck();
         if (promptRejectComment?.(rejectDiffId, proceed)) {
-          return;
+          return nextStatus;
         }
       }
       acknowledge();
     }
+    return nextStatus;
   });
   const isActive = status === target;
   return [isActive, toggle] as const;

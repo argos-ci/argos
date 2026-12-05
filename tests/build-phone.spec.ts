@@ -19,6 +19,9 @@ loggedTest(
     }
     const context = await browser.newContext({
       ...phone,
+      // The sheets spring from JS, which screenshots do not fast-forward as
+      // they do CSS animations: reduced, they land at once.
+      reducedMotion: "reduce",
       storageState: await page.context().storageState(),
     });
     try {
