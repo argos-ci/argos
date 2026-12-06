@@ -1,11 +1,10 @@
-import { PROJECT_NAME_MAX_LENGTH } from "@argos/schemas/project";
 import { invariant } from "@argos/util/invariant";
 import { TransactionOrKnex } from "objection";
 
+import { recordAuditTrail, type AuditActor } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import {
   Account,
-  AuditTrail,
   Project,
   ProjectDomain,
   ProjectUser,
@@ -14,7 +13,7 @@ import {
 import {
   getProjectVisibility,
   queryVisibleProjectIds,
-  DELETED_PROJECT_NAME_PREFIX,
+  getDeletedProjectName,
 } from "@/database/services/project";
 import { detachDomainAlias } from "@/database/services/project-domain";
 import { transaction } from "@/database/transaction";
@@ -119,9 +118,9 @@ export async function deleteProject(args: {
   const recipients = await getProjectDeleteNotificationRecipients(project);
 
   invariant(args.auth, "An anonymous viewer got admin access to a project");
-  const userId = args.auth.user.id;
+  const actor = args.auth;
   const released = await transaction((trx) =>
-    stampProjectDeleted({ project, userId, trx }),
+    stampProjectDeleted({ project, actor, trx }),
   );
 
   // Lost the race, so the request that won it owns the notification.
@@ -151,13 +150,13 @@ export type ReleasedDomains = {
 };
 
 /**
- * Stamp a project deleted by `userId`, or by Argos, and release its domains, or
+ * Stamp a project deleted by `actor`, and release its domains, or
  * return `null` when it already was. Hand the result to
  * {@link dropReleasedDomains} once the transaction commits.
  */
 export async function stampProjectDeleted(args: {
   project: Project;
-  userId: string | null;
+  actor: AuditActor;
   trx: TransactionOrKnex;
 }): Promise<ReleasedDomains | null> {
   // The stamp is the gate, not any read before it: a concurrent request blocks
@@ -174,11 +173,12 @@ export async function stampProjectDeleted(args: {
     return null;
   }
 
-  await AuditTrail.query(args.trx).insert({
-    date: new Date().toISOString(),
-    projectId: args.project.id,
-    userId: args.userId,
+  await recordAuditTrail({
+    trx: args.trx,
+    actor: args.actor,
     action: "project.deleted",
+    accountId: args.project.accountId,
+    projectId: args.project.id,
     data: { projectName: args.project.name },
   });
 
@@ -201,25 +201,6 @@ export async function dropReleasedDomains(
     ...released.cloudfrontTenantIds.map((id) => deleteDomainTenant(id)),
     ...released.domains.map((domain) => invalidateDeploymentCache(domain)),
   ]);
-}
-
-/**
- * The name a deleted project is parked under, which frees the one it held: the
- * account is meant to be able to recreate what it just removed.
- *
- * The id leads, so two parked names can never collide — the same name can be
- * deleted, recreated and deleted again — and it survives the truncation below.
- * The original trails it because a deleted project is still listed in the usage
- * charts, and this is the name they label it with.
- *
- * Truncated to `PROJECT_NAME_MAX_LENGTH`: the prefix must not push the name
- * past what the `name` property is validated against on the way in.
- */
-function getDeletedProjectName(project: Project): string {
-  return `${DELETED_PROJECT_NAME_PREFIX}${project.id}-${project.name}`.slice(
-    0,
-    PROJECT_NAME_MAX_LENGTH,
-  );
 }
 
 /**

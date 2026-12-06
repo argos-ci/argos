@@ -79,3 +79,54 @@ export function resolveRequestAgentId(
 
   return knownApp?.id ?? UNKNOWN_AGENT_ID;
 }
+
+/**
+ * The Argos client a request came through, when it says: the CLI, or the MCP
+ * server, whose tool calls reach the API through its loopback server.
+ */
+export type RequestSource = "cli" | "mcp";
+
+/** How a user's API request reached Argos, kept with what it changed. */
+export type RequestClient = {
+  source: RequestSource | null;
+  /** Registry id of the agent acting for the user, see `resolveRequestAgentId`. */
+  agent: string | null;
+};
+
+const kMcpRequest = Symbol("mcpRequest");
+
+/** Mark a request the MCP server sent on behalf of a tool call. */
+export function markMcpRequest(request: Request): void {
+  Object.defineProperty(request, kMcpRequest, { value: true });
+}
+
+const CLI_USER_AGENT_REGEX = /^argos-cli\//i;
+
+function resolveRequestSource(
+  request: Request,
+  auth: AuthPATPayload | AuthOAuthPayload,
+): RequestSource | null {
+  if (Reflect.get(request, kMcpRequest)) {
+    return "mcp";
+  }
+  const isCliUserAgent = CLI_USER_AGENT_REGEX.test(
+    request.get("user-agent") ?? "",
+  );
+  if (
+    isCliUserAgent ||
+    (auth.type === "oauth" && auth.knownAppId === "argos-cli")
+  ) {
+    return "cli";
+  }
+  return null;
+}
+
+export function resolveRequestClient(
+  request: Request,
+  auth: AuthPATPayload | AuthOAuthPayload,
+): RequestClient {
+  return {
+    source: resolveRequestSource(request, auth),
+    agent: resolveRequestAgentId(request, auth),
+  };
+}

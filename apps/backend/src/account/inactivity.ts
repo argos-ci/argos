@@ -1,5 +1,6 @@
 import { addDays, addMonths } from "@argos/util/date";
 
+import { ARGOS_ACTOR } from "@/audit-log/record";
 import { knex } from "@/database";
 import {
   Account,
@@ -252,6 +253,10 @@ async function warnInactiveAccount(
 
 async function deleteInactiveAccount(id: string) {
   const account = await Account.query().findById(id).throwIfNotFound();
-  await unsafe_deleteAccount({ account, reason: "inactive", userId: null });
+  await unsafe_deleteAccount({
+    account,
+    reason: "inactive",
+    actor: ARGOS_ACTOR,
+  });
   logger.info({ accountId: id }, "Inactive account deleted");
 }

@@ -10,6 +10,7 @@ import { isValidPgBigInt } from "@/database/util/biginteger";
 import logger from "@/logger";
 import type { OriginApiPullRequest } from "@/origin/api";
 import { getOriginPullRequestUrl } from "@/origin/url";
+import { getArgosBotUserId } from "@/util/argos-bot";
 import { safeParseTestId } from "@/util/test-id";
 import { GIT_COMMIT_SHA_REGEX } from "@/util/validation";
 
@@ -44,6 +45,12 @@ async function resolveTestsFromPullRequest(input: {
       ? mergeCommitSha
       : null;
 
+  // The author resolves the test through Argos, or the bot when they have no
+  // Argos account.
+  const actor = {
+    type: "argos" as const,
+    user: { id: authorUserId ?? (await getArgosBotUserId()) },
+  };
   for (const id of parseResolvedTestIds(body ?? "")) {
     const parsed = safeParseTestId(id);
     if (!parsed || !isValidPgBigInt(parsed.testId)) {
@@ -59,7 +66,13 @@ async function resolveTestsFromPullRequest(input: {
     if (!test) {
       continue;
     }
-    await resolveTest({ test, userId: authorUserId, commit, pullRequest });
+    await resolveTest({
+      test,
+      userId: authorUserId,
+      actor,
+      commit,
+      pullRequest,
+    });
     logger.info(
       { testId: test.id, pullRequestUrl: pullRequest.url },
       "Test resolved by a pull request",

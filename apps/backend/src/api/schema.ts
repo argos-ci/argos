@@ -67,6 +67,7 @@ import {
   ignoreChangeOperation,
   unignoreChangeOperation,
 } from "./handlers/ignoreChange";
+import { listAccountAuditLogOperation } from "./handlers/listAccountAuditLog";
 import { listAccountMembersOperation } from "./handlers/listAccountMembers";
 import { listBuildDiffsOperation } from "./handlers/listBuildDiffs";
 import { listBuildsOperation } from "./handlers/listBuilds";
@@ -259,6 +260,13 @@ export const zodSchema = {
       "x-page-icon": "users",
     },
     {
+      name: "Audit log",
+      parent: "Projects & teams",
+      description:
+        "Find who did what in a team: members joining, leaving or changing role, sign-in settings, tokens, integrations, and changes to projects.",
+      "x-page-icon": "clock-rotate-left",
+    },
+    {
       name: "Analytics",
       parent: "Projects & teams",
       description:
@@ -323,6 +331,9 @@ export const zodSchema = {
     },
     "/accounts/{accountSlug}/members": {
       get: listAccountMembersOperation,
+    },
+    "/accounts/{accountSlug}/audit-log": {
+      get: listAccountAuditLogOperation,
     },
     "/accounts/{accountSlug}/members/{userId}": {
       patch: setAccountMemberLevelOperation,

@@ -1,12 +1,16 @@
 {
   "possibleTypes": {
-    "Account": ["Team", "User"],
+    "Account": [
+      "Team",
+      "User"
+    ],
     "CommentAnchor": [
       "CommentAreaAnchor",
       "CommentLinesAnchor",
       "CommentPointAnchor"
     ],
     "Connection": [
+      "AuditLogConnection",
       "AutomationRuleConnection",
       "BuildConnection",
       "DeploymentConnection",
@@ -29,6 +33,7 @@
     ],
     "Node": [
       "AccountSubscription",
+      "AuditLogEntry",
       "AuditTrail",
       "AutoInvite",
       "AutomationActionRun",
@@ -80,7 +85,14 @@
       "Webhook",
       "WebhookDelivery"
     ],
-    "PullRequest": ["GithubPullRequest", "OriginPullRequest"],
-    "Repository": ["GithubRepository", "GitlabProject", "OriginRepository"]
+    "PullRequest": [
+      "GithubPullRequest",
+      "OriginPullRequest"
+    ],
+    "Repository": [
+      "GithubRepository",
+      "GitlabProject",
+      "OriginRepository"
+    ]
   }
 }

@@ -1,6 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 import type { TransactionOrKnex } from "objection";
 
+import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { sanitizeEmail } from "@/util/email";
 import { boom } from "@/util/error";
@@ -10,11 +11,12 @@ import {
 } from "@/util/public-email-domains";
 
 import { isUniqueViolationError } from "../error";
-import type { Account } from "../models/Account";
+import { Account } from "../models/Account";
 import { TeamDomain } from "../models/TeamDomain";
 import { TeamUser } from "../models/TeamUser";
 import { User } from "../models/User";
 import { UserEmail } from "../models/UserEmail";
+import { transaction } from "../transaction";
 import { assertTeamAdmin } from "./team-member";
 
 const DOMAIN_REGEX =
@@ -46,7 +48,7 @@ function normalizeTeamDomain(value: string) {
 
 async function getVerifiedEmailByDomain(args: {
   userId: string;
-  trx?: TransactionOrKnex;
+  trx?: TransactionOrKnex | undefined;
 }) {
   const userEmails = await UserEmail.query(args.trx)
     .select("email")
@@ -131,7 +133,7 @@ export async function hasAutoInviteForUser(args: {
  */
 export async function getEligibleAutoJoinDomain(args: {
   userId: string;
-  trx?: TransactionOrKnex;
+  trx?: TransactionOrKnex | undefined;
 }): Promise<string | null> {
   const emailByDomain = await getVerifiedEmailByDomain(args);
   // Returned before the provider list is consulted: a user with no verified
@@ -173,12 +175,16 @@ export async function getEligibleAutoJoinDomain(args: {
  * domain is the user's to offer.
  */
 export async function enableTeamDomainAutoJoin(args: {
-  userId: string;
+  auth: AuthViewer;
   teamId: string;
   expectedDomain?: string | null | undefined;
   trx?: TransactionOrKnex;
 }): Promise<string | null> {
-  const domain = await getEligibleAutoJoinDomain(args);
+  const { auth, teamId } = args;
+  const domain = await getEligibleAutoJoinDomain({
+    userId: auth.user.id,
+    trx: args.trx,
+  });
   if (!domain) {
     return null;
   }
@@ -186,10 +192,28 @@ export async function enableTeamDomainAutoJoin(args: {
     return null;
   }
 
-  await TeamDomain.query(args.trx)
-    .insert({ teamId: args.teamId, domain })
-    .onConflict(["teamId", "domain"])
-    .ignore();
+  await transaction(args.trx, async (trx) => {
+    const inserted = await TeamDomain.query(trx)
+      .insert({ teamId, domain })
+      .onConflict(["teamId", "domain"])
+      .ignore()
+      .returning("id");
+    // An ignored conflict hands back the input, without an id.
+    if (!inserted.id) {
+      return;
+    }
+    const teamAccount = await Account.query(trx)
+      .select("id")
+      .findOne({ teamId });
+    invariant(teamAccount, "A team has no account");
+    await recordAuditTrail({
+      trx,
+      actor: auth,
+      action: "domain.added",
+      accountId: teamAccount.id,
+      data: { domain },
+    });
+  });
 
   return domain;
 }
@@ -287,7 +311,20 @@ export async function addTeamDomain(args: {
     // Insert straight away rather than checking first: two concurrent requests
     // would both pass an existence check, and the unique index on
     // (teamId, domain) is what actually decides. The loser lands in the catch.
-    return await TeamDomain.query().insertAndFetch({ teamId, domain });
+    return await transaction(async (trx) => {
+      const teamDomain = await TeamDomain.query(trx).insertAndFetch({
+        teamId,
+        domain,
+      });
+      await recordAuditTrail({
+        trx,
+        actor: args.auth,
+        action: "domain.added",
+        accountId: args.account.id,
+        data: { domain },
+      });
+      return teamDomain;
+    });
   } catch (error) {
     if (isUniqueViolationError(error)) {
       throw boom(400, "This domain is already linked to this team", {
@@ -308,10 +345,20 @@ export async function removeTeamDomain(args: {
   domain: string;
 }): Promise<void> {
   const teamId = await assertTeamAdmin(args);
-  const deleted = await TeamDomain.query()
-    .where({ teamId, domain: args.domain.toLowerCase() })
-    .delete();
-  if (deleted === 0) {
-    throw boom(404, "Team domain not found.");
-  }
+  const domain = args.domain.toLowerCase();
+  await transaction(async (trx) => {
+    const deleted = await TeamDomain.query(trx)
+      .where({ teamId, domain })
+      .delete();
+    if (deleted === 0) {
+      throw boom(404, "Team domain not found.");
+    }
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "domain.removed",
+      accountId: args.account.id,
+      data: { domain },
+    });
+  });
 }

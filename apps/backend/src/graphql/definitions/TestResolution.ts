@@ -94,6 +94,7 @@ export const resolvers: IResolvers = {
       await resolveTest({
         test,
         userId: auth.user.id,
+        actor: auth,
         commit,
         pullRequest: null,
       });
@@ -110,7 +111,7 @@ export const resolvers: IResolvers = {
         permission: "review",
         message: "You do not have permission to unresolve this test",
       });
-      await unresolveTest({ test, userId: auth.user.id });
+      await unresolveTest({ test, actor: auth });
       return test;
     },
   },

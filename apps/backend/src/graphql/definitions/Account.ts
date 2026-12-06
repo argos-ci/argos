@@ -6,6 +6,7 @@ import type { PartialModelRow } from "objection";
 
 import { publishAccountChanged, watchAccount } from "@/account/account-events";
 import { getAccountAvatar } from "@/account/avatar";
+import { getAuditChanges, recordAuditTrail } from "@/audit-log/record";
 import { disconnectGitHubAuth } from "@/auth/github";
 import { disconnectGitLabAuth } from "@/auth/gitlab";
 import { disconnectGoogleAuth } from "@/auth/google";
@@ -32,6 +33,7 @@ import {
   getSpendLimitThreshold,
 } from "@/database/services/spend-limit";
 import { queryActiveTests } from "@/database/services/test";
+import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 import { getGitlabClient, getGitlabClientFromAccount } from "@/gitlab";
 import {
@@ -67,6 +69,7 @@ import {
 import { getVisibleProjectIds } from "../services/project";
 import { primeActiveTestMetrics } from "../services/test";
 import {
+  assertAuth,
   badUserInput,
   forbidden,
   notFound,
@@ -802,7 +805,23 @@ export const resolvers: IResolvers = {
       }
 
       const previousAccount = account.$clone();
-      const updatedAccount = await account.$query().patchAndFetch(data);
+      const actor = assertAuth(ctx.auth);
+      const changes = getAuditChanges(previousAccount, data, {
+        secrets: ["gitlabAccessToken"],
+      });
+      const updatedAccount = await transaction(async (trx) => {
+        const updatedAccount = await account.$query(trx).patchAndFetch(data);
+        if (changes.length > 0) {
+          await recordAuditTrail({
+            trx,
+            actor,
+            action: "team.updated",
+            accountId: account.id,
+            data: { changes },
+          });
+        }
+        return updatedAccount;
+      });
       if (data.name !== undefined || data.slug !== undefined) {
         await publishAccountChanged(account.id);
       }
@@ -854,10 +873,19 @@ export const resolvers: IResolvers = {
         id: accountId,
         auth: ctx.auth,
       }).then((account) => account.$fetchGraph("slackInstallation"));
-      if (!account.slackInstallation) {
+      const { slackInstallation } = account;
+      if (!slackInstallation) {
         return account;
       }
-      await uninstallSlackInstallation(boltApp, account.slackInstallation);
+      // After the fact: the uninstall calls Slack, which no transaction should
+      // wait on.
+      await uninstallSlackInstallation(boltApp, slackInstallation);
+      await recordAuditTrail({
+        actor: assertAuth(ctx.auth),
+        action: "slack.uninstalled",
+        accountId: account.id,
+        data: { workspace: slackInstallation.teamName },
+      });
       return account.$query();
     },
     syncOriginInstallation: async (_root, args, ctx) => {

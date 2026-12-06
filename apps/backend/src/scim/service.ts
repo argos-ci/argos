@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { captureException } from "@sentry/node";
 import type { TransactionOrKnex } from "objection";
 
+import { recordAuditTrail, type AuditActor } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { checkHasAccessToSAML } from "@/auth/saml";
 import { isUniqueViolationError } from "@/database/error";
@@ -19,6 +20,7 @@ import {
   assertTeamAdmin,
   changeTeamMembershipLevel,
   deleteTeamMembership,
+  recordMembersJoined,
   type TeamUserLevel,
 } from "@/database/services/team-member";
 import { transaction } from "@/database/transaction";
@@ -34,6 +36,9 @@ import { formatName, getUserAttributes, type ScimUserAttributes } from "./user";
 const SAML_REQUIRED_MESSAGE =
   "SCIM provisioning is part of SAML SSO, which is not included in your plan. Enable the SAML SSO add-on to use it.";
 
+/** The team's Identity Provider, which acts through its SCIM token. */
+const SCIM_ACTOR = { type: "scim" } as const satisfies AuditActor;
+
 /**
  * Generate a team's SCIM token, replacing the current one. Returns the token,
  * which is only stored hashed.
@@ -47,10 +52,18 @@ export async function generateTeamScimToken(args: {
     throw boom(403, SAML_REQUIRED_MESSAGE);
   }
   const token = TeamScimToken.generateToken();
-  await TeamScimToken.query()
-    .insert({ teamId, tokenHash: hashToken(token), lastUsedAt: null })
-    .onConflict("teamId")
-    .merge(["tokenHash", "lastUsedAt", "createdAt", "updatedAt"]);
+  await transaction(async (trx) => {
+    await TeamScimToken.query(trx)
+      .insert({ teamId, tokenHash: hashToken(token), lastUsedAt: null })
+      .onConflict("teamId")
+      .merge(["tokenHash", "lastUsedAt", "createdAt", "updatedAt"]);
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "scim_token.generated",
+      accountId: args.account.id,
+    });
+  });
   return token;
 }
 
@@ -59,7 +72,17 @@ export async function revokeTeamScimToken(args: {
   auth: AuthViewer;
 }): Promise<void> {
   const teamId = await assertTeamAdmin(args);
-  await TeamScimToken.query().where({ teamId }).delete();
+  await transaction(async (trx) => {
+    const deleted = await TeamScimToken.query(trx).where({ teamId }).delete();
+    if (deleted > 0) {
+      await recordAuditTrail({
+        trx,
+        actor: args.auth,
+        action: "scim_token.revoked",
+        accountId: args.account.id,
+      });
+    }
+  });
 }
 
 /**
@@ -285,6 +308,7 @@ export async function updateScimUser(args: {
           teamId: team.id,
           userId,
           level: attributes.role,
+          actor: SCIM_ACTOR,
           trx,
         });
       }
@@ -327,20 +351,29 @@ async function addMembership(args: {
   trx: TransactionOrKnex;
 }) {
   const { team, userId, role, trx } = args;
+  const level = role ?? team.defaultUserLevel;
   // On an ignored conflict Objection hands back the input, without an id.
   const [inserted] = await TeamUser.query(trx)
-    .insert([
-      { teamId: team.id, userId, userLevel: role ?? team.defaultUserLevel },
-    ])
+    .insert([{ teamId: team.id, userId, userLevel: level }])
     .onConflict(["teamId", "userId"])
     .ignore()
     .returning("id");
+  if (inserted?.id) {
+    await recordMembersJoined({
+      trx,
+      actor: SCIM_ACTOR,
+      memberships: [{ teamId: team.id, userId, level }],
+      method: "scim",
+    });
+    return;
+  }
   // Already a member, the role still applies.
-  if (!inserted?.id && role) {
+  if (role) {
     await changeTeamMembershipLevel({
       teamId: team.id,
       userId,
       level: role,
+      actor: SCIM_ACTOR,
       trx,
     });
   }
@@ -366,6 +399,7 @@ async function removeMembership(args: {
   await deleteTeamMembership({
     teamId: team.id,
     teamUserId: teamUser.id,
+    actor: SCIM_ACTOR,
     trx,
   });
   if (teamUser.userLevel !== "owner") {

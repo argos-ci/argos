@@ -15,10 +15,18 @@ import { invariant } from "@argos/util/invariant";
 import type { TransactionOrKnex } from "objection";
 import type { z } from "zod";
 
+import {
+  getUserId,
+  recordAuditTrail,
+  recordAuditTrails,
+  toAuditAccountRef,
+  type AuditActor,
+} from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { boom } from "@/util/error";
 
 import { Account } from "../models/Account";
+import type { AuditTrailData } from "../models/AuditTrail";
 import { GithubAccountMember } from "../models/GithubAccountMember";
 import { Team } from "../models/Team";
 import { TeamScimUser } from "../models/TeamScimUser";
@@ -165,7 +173,7 @@ export function queryTeamMembers(args: {
 async function getTeamUserByAccountId(args: {
   teamId: string;
   userAccountId: string;
-}): Promise<TeamUser> {
+}): Promise<{ teamUser: TeamUser; userAccount: Account }> {
   const { teamId, userAccountId } = args;
   if (!isValidPgBigInt(userAccountId)) {
     throw boom(400, "Invalid user account ID.");
@@ -181,7 +189,7 @@ async function getTeamUserByAccountId(args: {
   if (!teamUser) {
     throw boom(404, "This user is not a member of the team.");
   }
-  return teamUser;
+  return { teamUser, userAccount };
 }
 
 /**
@@ -194,7 +202,7 @@ export async function setTeamMemberLevel(args: {
   level: TeamUserLevel;
 }): Promise<TeamUser> {
   const teamId = await assertTeamAdmin(args);
-  const teamUser = await getTeamUserByAccountId({
+  const { teamUser, userAccount } = await getTeamUserByAccountId({
     teamId,
     userAccountId: args.userAccountId,
   });
@@ -203,7 +211,20 @@ export async function setTeamMemberLevel(args: {
     return teamUser;
   }
 
-  return teamUser.$query().patchAndFetch({ userLevel: args.level });
+  const from = teamUser.userLevel;
+  return transaction(async (trx) => {
+    const updated = await teamUser
+      .$query(trx)
+      .patchAndFetch({ userLevel: args.level });
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "member.level_changed",
+      accountId: args.account.id,
+      data: { member: toAuditAccountRef(userAccount), from, to: args.level },
+    });
+    return updated;
+  });
 }
 
 /**
@@ -215,11 +236,15 @@ export async function removeTeamMember(args: {
   userAccountId: string;
 }): Promise<{ teamMemberId: string }> {
   const teamId = await assertTeamAdmin(args);
-  const teamUser = await getTeamUserByAccountId({
+  const { teamUser } = await getTeamUserByAccountId({
     teamId,
     userAccountId: args.userAccountId,
   });
-  await deleteTeamMembership({ teamId, teamUserId: teamUser.id });
+  await deleteTeamMembership({
+    teamId,
+    teamUserId: teamUser.id,
+    actor: args.auth,
+  });
   return { teamMemberId: teamUser.id };
 }
 
@@ -234,9 +259,11 @@ export async function removeTeamMember(args: {
 export async function deleteTeamMembership(args: {
   teamId: string;
   teamUserId: string;
+  /** Who removes the member: the member themselves when they leave. */
+  actor: AuditActor;
   trx?: TransactionOrKnex;
 }): Promise<void> {
-  const { teamId, teamUserId } = args;
+  const { teamId, teamUserId, actor } = args;
   await transaction(args.trx, async (trx) => {
     // Both rules below are statements about the whole membership, so the set
     // has to be read under a lock: counting outside the transaction lets two
@@ -277,6 +304,12 @@ export async function deleteTeamMembership(args: {
     if (members.length === 2) {
       await TeamUser.query(trx).where({ teamId }).patch({ userLevel: "owner" });
     }
+
+    await recordMembershipsEnded({
+      trx,
+      actor,
+      memberships: [{ teamId, userId: deleted.userId }],
+    });
   });
 }
 
@@ -293,9 +326,10 @@ export async function changeTeamMembershipLevel(args: {
   teamId: string;
   userId: string;
   level: TeamUserLevel;
+  actor: AuditActor;
   trx?: TransactionOrKnex;
 }): Promise<void> {
-  const { teamId, userId, level } = args;
+  const { teamId, userId, level, actor } = args;
   await transaction(args.trx, async (trx) => {
     const teamUser = await TeamUser.query(trx)
       .select("id", "userLevel")
@@ -315,6 +349,16 @@ export async function changeTeamMembershipLevel(args: {
       }
     }
     await TeamUser.query(trx).findById(teamUser.id).patch({ userLevel: level });
+    const { getTeamAccountId, getMember } = await loadMembershipRefs(trx, [
+      { teamId, userId },
+    ]);
+    await recordAuditTrail({
+      trx,
+      actor,
+      action: "member.level_changed",
+      accountId: getTeamAccountId(teamId),
+      data: { member: getMember(userId), from: teamUser.userLevel, to: level },
+    });
   });
 }
 
@@ -328,7 +372,26 @@ export async function setTeamDefaultUserLevel(args: {
   level: TeamDefaultUserLevel;
 }): Promise<Account> {
   const teamId = await assertTeamAdmin(args);
-  await Team.query().findById(teamId).patch({ defaultUserLevel: args.level });
+  await transaction(async (trx) => {
+    const team = await Team.query(trx)
+      .select("defaultUserLevel")
+      .findById(teamId)
+      .forUpdate();
+    invariant(team, "A team account has no team");
+    if (team.defaultUserLevel === args.level) {
+      return;
+    }
+    await Team.query(trx)
+      .findById(teamId)
+      .patch({ defaultUserLevel: args.level });
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "team.default_level_changed",
+      accountId: args.account.id,
+      data: { from: team.defaultUserLevel, to: args.level },
+    });
+  });
   return args.account;
 }
 
@@ -345,6 +408,105 @@ export async function resetTeamInviteLink(args: {
   invariant(team, "team not found");
   // `$query().patch` writes the new secret back onto the instance, so
   // `$getInviteLink` builds the link from it without another read.
-  await team.$query().patch({ inviteSecret: Team.generateInviteSecret() });
+  await transaction(async (trx) => {
+    await team.$query(trx).patch({ inviteSecret: Team.generateInviteSecret() });
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "invite_link.reset",
+      accountId: args.account.id,
+    });
+  });
   return team.$getInviteLink();
+}
+
+type MembershipRef = { teamId: string; userId: string };
+
+/**
+ * The accounts naming the teams and the members of `memberships` in the audit
+ * log, read in the transaction that changed them.
+ */
+async function loadMembershipRefs(
+  trx: TransactionOrKnex,
+  memberships: MembershipRef[],
+) {
+  const [teamAccounts, memberAccounts] = await Promise.all([
+    Account.query(trx)
+      .select("id", "teamId")
+      .whereIn("teamId", [...new Set(memberships.map((m) => m.teamId))]),
+    Account.query(trx).whereIn("userId", [
+      ...new Set(memberships.map((m) => m.userId)),
+    ]),
+  ]);
+  return {
+    getTeamAccountId: (teamId: string) => {
+      const teamAccount = teamAccounts.find((a) => a.teamId === teamId);
+      invariant(teamAccount, "A team has no account");
+      return teamAccount.id;
+    },
+    getMember: (userId: string) => {
+      const memberAccount = memberAccounts.find((a) => a.userId === userId);
+      invariant(memberAccount, "A team member has no account");
+      return toAuditAccountRef(memberAccount);
+    },
+  };
+}
+
+/**
+ * Record that users joined teams, in the transaction that added them: by
+ * themselves, added by an administrator, or provisioned by the team's
+ * Identity Provider.
+ */
+export async function recordMembersJoined(args: {
+  trx: TransactionOrKnex;
+  actor: AuditActor;
+  memberships: (MembershipRef & { level: TeamUserLevel })[];
+  method: AuditTrailData["member.joined"]["method"];
+}): Promise<void> {
+  const { trx, actor, memberships, method } = args;
+  if (memberships.length === 0) {
+    return;
+  }
+  const { getTeamAccountId, getMember } = await loadMembershipRefs(
+    trx,
+    memberships,
+  );
+  await recordAuditTrails({
+    trx,
+    actor,
+    entries: memberships.map(({ teamId, userId, level }) => ({
+      action: "member.joined",
+      accountId: getTeamAccountId(teamId),
+      data: { member: getMember(userId), level, method },
+    })),
+  });
+}
+
+/**
+ * Record that users are no longer members of teams, in the transaction that
+ * removed them: they left when they are the actor, else they were removed.
+ */
+export async function recordMembershipsEnded(args: {
+  trx: TransactionOrKnex;
+  actor: AuditActor;
+  memberships: MembershipRef[];
+}): Promise<void> {
+  const { trx, actor, memberships } = args;
+  if (memberships.length === 0) {
+    return;
+  }
+  const { getTeamAccountId, getMember } = await loadMembershipRefs(
+    trx,
+    memberships,
+  );
+  const actorUserId = getUserId(actor);
+  await recordAuditTrails({
+    trx,
+    actor,
+    entries: memberships.map(({ teamId, userId }) => ({
+      action: userId === actorUserId ? "member.left" : "member.removed",
+      accountId: getTeamAccountId(teamId),
+      data: { member: getMember(userId) },
+    })),
+  });
 }

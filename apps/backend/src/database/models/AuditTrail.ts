@@ -1,22 +1,56 @@
+import {
+  AuditLogActionSchema,
+  AuditLogAuthTypeSchema,
+  type AuditLogAuthType,
+} from "@argos/schemas/audit-log";
+import type { TeamAuthMethod } from "@argos/schemas/team-auth-method";
+import type { TeamUserLevelSchema } from "@argos/schemas/team-user-level";
 import { Model, type JSONSchema } from "objection";
 import { z } from "zod";
 
+import type { RequestSource } from "@/agent/request";
+
+import type { UserLevel } from "../util/user-level";
+import { Account } from "./Account";
 import { Build } from "./Build";
 import { Project } from "./Project";
 import { Test } from "./Test";
 import { User } from "./User";
 
-const ActionSchema = z.enum([
-  "files.ignored",
-  "files.unignored",
-  "project.deleted",
+/**
+ * Actions kept for what they hold, not shown in the audit log: a deleted media
+ * version still counts in the usage of the period it was uploaded in.
+ */
+const InternalActionSchema = z.enum([
   "media_version.deleted",
   "test.resolved",
   "test.unresolved",
   "test.regressed",
 ]);
 
+const ActionSchema = z.union([AuditLogActionSchema, InternalActionSchema]);
+
 export type AuditTrailAction = z.infer<typeof ActionSchema>;
+
+type TeamUserLevel = z.infer<typeof TeamUserLevelSchema>;
+
+/**
+ * A user or a team as named when the action happened: they can be renamed or
+ * deleted since.
+ */
+export type AuditAccountRef = {
+  /** Id of the account, the one the API exposes. */
+  id: string;
+  slug: string;
+  name: string | null;
+};
+
+/** A setting changed by the action. Secrets keep no value. */
+export type AuditChange = {
+  field: string;
+  from: string | number | boolean | null;
+  to: string | number | boolean | null;
+};
 
 const TestChangeRateSchema = z.object({
   /** Reference builds that captured a change on the test since its fix. */
@@ -47,13 +81,86 @@ const TestResolvedDataSchema = z.object({
 
 /** What each action keeps in `data`. */
 export type AuditTrailData = {
+  "team.updated": { changes: AuditChange[] };
+  "team.deleted": null;
+  "team.default_level_changed": { from: TeamUserLevel; to: TeamUserLevel };
+  "subscription.cancelled": { reason: string | null };
+  "subscription.resumed": null;
+  "member.invited": { email: string; level: TeamUserLevel };
+  "invite.cancelled": { email: string };
+  "invite_link.reset": null;
+  "member.joined": {
+    member: AuditAccountRef;
+    level: TeamUserLevel;
+    method: "invite" | "invite_link" | "email_domain" | "sso" | "scim";
+  };
+  "member.left": { member: AuditAccountRef };
+  "member.removed": { member: AuditAccountRef };
+  "member.level_changed": {
+    member: AuditAccountRef;
+    from: TeamUserLevel;
+    to: TeamUserLevel;
+  };
+  "member.access_token_revoked": { member: AuditAccountRef; name: string };
+  "member.app_revoked": { member: AuditAccountRef; name: string };
+  "domain.added": { domain: string };
+  "domain.removed": { domain: string };
+  "github_sso.enabled": { organization: string };
+  "github_sso.disabled": null;
+  "saml_sso.enabled": null;
+  "saml_sso.disabled": null;
+  "saml.configured": { changes: AuditChange[] };
+  "saml.removed": null;
+  "auth_method.enforced": {
+    from: TeamAuthMethod | null;
+    to: TeamAuthMethod | null;
+  };
+  "scim_token.generated": null;
+  "scim_token.revoked": null;
+  "project_token.created": { name: string; projectNames: string[] };
+  "project_token.renamed": { from: string; to: string };
+  "project_token.deleted": { name: string };
+  "webhook.created": { url: string; events: string[] };
+  "webhook.deleted": { url: string };
+  "slack.uninstalled": { workspace: string };
+  "discord_webhook.created": { name: string };
+  "discord_webhook.deleted": { name: string };
+  "msteams_webhook.created": { name: string };
+  "msteams_webhook.deleted": { name: string };
+  "static_ip.enabled": null;
+  "static_ip.disabled": null;
+  "project.created": null;
+  "project.updated": { changes: AuditChange[] };
+  "project.transferred": {
+    projectName: string;
+    from: AuditAccountRef;
+    to: AuditAccountRef;
+  };
+  "project.deleted": { projectName: string };
+  "project.repository_linked": {
+    provider: "github" | "gitlab" | "origin";
+    repository: string;
+  };
+  "project.repository_unlinked": {
+    provider: "github" | "gitlab" | "origin";
+    repository: string;
+  };
+  "project.contributor_added": { member: AuditAccountRef; level: UserLevel };
+  "project.contributor_level_changed": {
+    member: AuditAccountRef;
+    from: UserLevel;
+    to: UserLevel;
+  };
+  "project.contributor_removed": { member: AuditAccountRef };
+  "project.domain_updated": { from: string | null; to: string };
+  "project.custom_domain_added": { domain: string };
+  "project.custom_domain_removed": { domain: string };
+  "automation_rule.created": { name: string };
+  "automation_rule.updated": { name: string };
+  "automation_rule.deactivated": { name: string };
+  "media.deleted": { name: string };
   "files.ignored": null;
   "files.unignored": null;
-  "project.deleted": { projectName: string };
-  /**
-   * A deleted media version still counts in the usage of the period it was
-   * uploaded in.
-   */
   "media_version.deleted": {
     mediaVersionId: string;
     uploadedAt: string;
@@ -70,13 +177,22 @@ export class AuditTrail extends Model {
   static override get jsonSchema() {
     return {
       type: "object",
-      required: ["date", "projectId", "action"],
+      required: ["date", "accountId", "action"],
       properties: {
         id: { type: "string" },
         date: { type: "string" },
-        projectId: { type: "string" },
+        accountId: { type: "string" },
+        projectId: { type: ["string", "null"] },
         testId: { type: ["string", "null"] },
         userId: { type: ["string", "null"] },
+        authType: {
+          anyOf: [
+            z.toJSONSchema(AuditLogAuthTypeSchema) as JSONSchema,
+            { type: "null" },
+          ],
+        },
+        source: { type: ["string", "null"], enum: ["cli", "mcp", null] },
+        agent: { type: ["string", "null"] },
         fingerprint: { type: ["string", "null"] },
         action: z.toJSONSchema(ActionSchema) as JSONSchema,
         data: { type: ["object", "null"] },
@@ -87,9 +203,17 @@ export class AuditTrail extends Model {
 
   id!: string;
   date!: string;
-  projectId!: string;
+  /**
+   * Always written. The column stays nullable until no process from before the
+   * audit log can insert a row without it.
+   */
+  accountId!: string;
+  projectId!: string | null;
   testId!: string | null;
   userId!: string | null;
+  authType!: AuditLogAuthType | null;
+  source!: RequestSource | null;
+  agent!: string | null;
   action!: AuditTrailAction;
   fingerprint!: string | null;
   data!: AuditTrailData[AuditTrailAction];
@@ -111,6 +235,14 @@ export class AuditTrail extends Model {
   }
 
   static override relationMappings = {
+    account: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Account,
+      join: {
+        from: "audit_trails.accountId",
+        to: "accounts.id",
+      },
+    },
     project: {
       relation: Model.BelongsToOneRelation,
       modelClass: Project,
@@ -145,7 +277,8 @@ export class AuditTrail extends Model {
     },
   };
 
-  project?: Project;
+  account?: Account | null;
+  project?: Project | null;
   test?: Test | null;
   user?: User | null;
   build?: Build | null;

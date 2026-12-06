@@ -1,11 +1,17 @@
 import { slugify } from "@argos/util/slug";
 import type { PartialModelRow } from "objection";
 
+import { recordAuditTrail, type AuditActor } from "@/audit-log/record";
 import config from "@/config";
 import { boom } from "@/util/error";
 
 import { isUniqueViolationError } from "../error";
-import { Deployment, DeploymentAlias, ProjectDomain } from "../models";
+import {
+  Deployment,
+  DeploymentAlias,
+  ProjectDomain,
+  type Project,
+} from "../models";
 import { transaction, type TransactionOrKnex } from "../transaction";
 
 /**
@@ -319,17 +325,20 @@ async function syncProductionDomainAlias(input: {
  * When a ready production deployment exists, its domain alias is kept in sync.
  */
 export async function upsertProductionInternalProjectDomain(input: {
-  projectId: string;
+  project: Pick<Project, "id" | "accountId">;
+  actor: AuditActor;
   domain: string;
 }) {
+  const { project, actor } = input;
+  const projectId = project.id;
   const normalizedDomain = await validateInternalDomain(
     input.domain,
-    input.projectId,
+    projectId,
   );
 
   return transaction(async (trx) => {
     const currentDomain = await getProductionInternalProjectDomain(
-      input.projectId,
+      projectId,
       trx,
     );
     const previousDomain = currentDomain?.domain ?? null;
@@ -344,14 +353,25 @@ export async function upsertProductionInternalProjectDomain(input: {
         domain: normalizedDomain,
         environment: "production",
         branch: null,
-        projectId: input.projectId,
+        projectId: projectId,
         internal: true,
       };
       projectDomain = await ProjectDomain.query(trx).insertAndFetch(insert);
     }
 
+    if (previousDomain !== projectDomain.domain) {
+      await recordAuditTrail({
+        trx,
+        actor,
+        action: "project.domain_updated",
+        accountId: project.accountId,
+        projectId,
+        data: { from: previousDomain, to: projectDomain.domain },
+      });
+    }
+
     const aliases = await syncProductionDomainAlias({
-      projectId: input.projectId,
+      projectId: projectId,
       previousDomain,
       nextDomain: projectDomain.domain,
       trx,

@@ -86,6 +86,7 @@ export const resolveTest: CreateAPIHandler = ({ post }) => {
       const resolution = await resolveTestService({
         test,
         userId: auth.user.id,
+        actor: auth,
         commit: req.ctx.body.commit ?? null,
         pullRequest: null,
       });
@@ -120,7 +121,7 @@ export const unresolveTest: CreateAPIHandler = ({ post }) => {
         req.ctx.params,
         RESOLVE_TEST_ACCESS,
       );
-      await unresolveTestService({ test, userId: auth.user.id });
+      await unresolveTestService({ test, actor: auth });
       res.send(await serializeTestResolution(null));
     },
   );

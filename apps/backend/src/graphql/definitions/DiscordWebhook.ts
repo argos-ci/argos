@@ -2,8 +2,10 @@ import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 import { UniqueViolationError } from "objection";
 
+import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthSessionPayload } from "@/auth/payload";
 import { DiscordWebhook, type Account } from "@/database/models";
+import { transaction } from "@/database/transaction";
 import { EMBED_COLOR } from "@/discord/embed";
 import {
   obfuscateDiscordWebhookUrl,
@@ -13,7 +15,7 @@ import {
 
 import type { IResolvers } from "../__generated__/resolver-types";
 import { getAdminAccount } from "../services/account";
-import { badUserInput, notFound, toGraphQLError } from "../util";
+import { assertAuth, badUserInput, notFound, toGraphQLError } from "../util";
 
 const { gql } = gqlTag;
 
@@ -121,12 +123,22 @@ export const resolvers: IResolvers = {
         );
       }
 
+      const actor = assertAuth(ctx.auth);
       try {
-        await DiscordWebhook.query().insert({
-          accountId: account.id,
-          name: trimmedName,
-          url: parsedUrl,
-          connectedAt: new Date().toISOString(),
+        await transaction(async (trx) => {
+          await DiscordWebhook.query(trx).insert({
+            accountId: account.id,
+            name: trimmedName,
+            url: parsedUrl,
+            connectedAt: new Date().toISOString(),
+          });
+          await recordAuditTrail({
+            trx,
+            actor,
+            action: "discord_webhook.created",
+            accountId: account.id,
+            data: { name: trimmedName },
+          });
         });
       } catch (error) {
         // The check above races two concurrent submits; the unique constraint
@@ -147,7 +159,17 @@ export const resolvers: IResolvers = {
         auth: ctx.auth,
       });
 
-      await webhook.$query().delete();
+      const actor = assertAuth(ctx.auth);
+      await transaction(async (trx) => {
+        await webhook.$query(trx).delete();
+        await recordAuditTrail({
+          trx,
+          actor,
+          action: "discord_webhook.deleted",
+          accountId: account.id,
+          data: { name: webhook.name },
+        });
+      });
 
       return account;
     },

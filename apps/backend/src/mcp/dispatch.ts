@@ -14,6 +14,7 @@ import type { AddressInfo } from "node:net";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import express from "express";
 
+import { markMcpRequest } from "@/agent/request";
 import { openAPIRouter } from "@/api/index";
 import {
   markAcceptedOAuthResources,
@@ -34,6 +35,7 @@ function createInternalApp(): express.Express {
     // The outer MCP request already authenticated the same bearer and recorded
     // its usage, so skip the redundant `lastUsedAt` writes on this re-auth.
     markSkipUsageTracking(req);
+    markMcpRequest(req);
     next();
   });
   app.use(openAPIRouter);

@@ -7,6 +7,7 @@ import type {
 import { BatchWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { test as base, describe, expect, vi } from "vitest";
 
+import { ARGOS_ACTOR, recordAuditTrail } from "@/audit-log/record";
 import {
   Account,
   AuditTrail,
@@ -346,6 +347,11 @@ describe("purgeDeletedProjects", () => {
       deletedAt: twoHoursAgo,
       compareFile: await factory.File.create({ type: "screenshot" }),
     });
+    await recordAuditTrail({
+      actor: ARGOS_ACTOR,
+      action: "team.deleted",
+      accountId: account.id,
+    });
 
     await purgeDeletedProjects(now);
 
@@ -358,6 +364,9 @@ describe("purgeDeletedProjects", () => {
     await expect(
       Team.query().findById(account.teamId),
     ).resolves.toBeUndefined();
+    await expect(
+      AuditTrail.query().where("accountId", account.id),
+    ).resolves.toEqual([]);
   });
   test("keeps the media usage of a deleted project", async ({ account }) => {
     const project = await factory.Project.create({

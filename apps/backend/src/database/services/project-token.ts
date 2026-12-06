@@ -5,6 +5,7 @@ import {
 import { invariant } from "@argos/util/invariant";
 import type { TransactionOrKnex } from "objection";
 
+import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { boom } from "@/util/error";
 
@@ -225,9 +226,10 @@ export async function insertProjectToken(args: {
   projectIds: readonly string[];
   expireAt?: string | null;
   createdById?: string | null;
+  trx?: TransactionOrKnex;
 }): Promise<ProjectToken> {
-  const { projectIds, ...attributes } = args;
-  return transaction(async (trx) => {
+  const { projectIds, trx: parentTrx, ...attributes } = args;
+  return transaction(parentTrx, async (trx) => {
     const projectToken = await ProjectToken.query(trx).insertAndFetch({
       ...attributes,
       token: hashToken(args.token),
@@ -270,14 +272,25 @@ export async function createProjectToken(args: {
   await assertCanManage({ account, projects, auth });
 
   const token = ProjectToken.generateToken();
-  const projectToken = await insertProjectToken({
-    accountId: account.id,
-    name,
-    token,
-    permissions,
-    projectIds: projects.map((project) => project.id),
-    expireAt,
-    createdById: auth.user.id,
+  const projectToken = await transaction(async (trx) => {
+    const projectToken = await insertProjectToken({
+      accountId: account.id,
+      name,
+      token,
+      permissions,
+      projectIds: projects.map((project) => project.id),
+      expireAt,
+      createdById: auth.user.id,
+      trx,
+    });
+    await recordAuditTrail({
+      trx,
+      actor: auth,
+      action: "project_token.created",
+      accountId: account.id,
+      data: { name, projectNames: projects.map((project) => project.name) },
+    });
+    return projectToken;
   });
   return { projectToken, token };
 }
@@ -322,9 +335,24 @@ export async function renameProjectToken(args: {
   auth: AuthViewer;
   name: string;
 }): Promise<ProjectToken> {
+  const { projectToken, auth } = args;
   const name = parseName(args.name);
   await assertCanManageToken(args);
-  return args.projectToken.$query().patchAndFetch({ name });
+  if (name === projectToken.name) {
+    return projectToken;
+  }
+  const from = projectToken.name;
+  return transaction(async (trx) => {
+    const renamed = await projectToken.$query(trx).patchAndFetch({ name });
+    await recordAuditTrail({
+      trx,
+      actor: auth,
+      action: "project_token.renamed",
+      accountId: projectToken.accountId,
+      data: { from, to: name },
+    });
+    return renamed;
+  });
 }
 
 /**
@@ -334,8 +362,20 @@ export async function deleteProjectToken(args: {
   projectToken: ProjectToken;
   auth: AuthViewer;
 }): Promise<void> {
+  const { projectToken, auth } = args;
   await assertCanManageToken(args);
-  await ProjectToken.query().deleteById(args.projectToken.id);
+  await transaction(async (trx) => {
+    const deleted = await ProjectToken.query(trx).deleteById(projectToken.id);
+    if (deleted > 0) {
+      await recordAuditTrail({
+        trx,
+        actor: auth,
+        action: "project_token.deleted",
+        accountId: projectToken.accountId,
+        data: { name: projectToken.name },
+      });
+    }
+  });
 }
 
 /**

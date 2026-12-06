@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ARGOS_ACTOR } from "@/audit-log/record";
 import { DeploymentAlias, ProjectDomain } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
@@ -209,7 +210,8 @@ describe("project-domain service", () => {
       const project = await factory.Project.create();
 
       const result = await upsertProductionInternalProjectDomain({
-        projectId: project.id,
+        project,
+        actor: ARGOS_ACTOR,
         domain: "marketing.dev.argos-ci.live",
       });
 
@@ -233,7 +235,8 @@ describe("project-domain service", () => {
 
         await expect(
           upsertProductionInternalProjectDomain({
-            projectId: project.id,
+            project,
+            actor: ARGOS_ACTOR,
             domain: `${label}.dev.argos-ci.live`,
           }),
         ).rejects.toMatchObject({ code: "PROJECT_DOMAIN_INTERNAL_SLUG" });
@@ -269,7 +272,8 @@ describe("project-domain service", () => {
       });
 
       const result = await upsertProductionInternalProjectDomain({
-        projectId: project.id,
+        project,
+        actor: ARGOS_ACTOR,
         domain: "marketing.dev.argos-ci.live",
       });
 

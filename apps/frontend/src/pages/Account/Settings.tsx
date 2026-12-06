@@ -23,6 +23,7 @@ import { useOriginEnabled } from "@/containers/Origin";
 import { PlanCancellationCard, PlanCard } from "@/containers/PlanCard";
 import { TeamAccessRole } from "@/containers/Team/AccessRole";
 import { TeamAddOns } from "@/containers/Team/AddOns";
+import { TeamAuditLog } from "@/containers/Team/AuditLog";
 import { TeamChangeAvatar } from "@/containers/Team/ChangeAvatar";
 import { TeamDelete } from "@/containers/Team/Delete";
 import { TeamDiscord } from "@/containers/Team/Discord";
@@ -349,6 +350,13 @@ function PageContent() {
             <AccountCursorOrigin account={account} />
           )}
         </>
+      ),
+    },
+    {
+      name: "Audit log",
+      slug: "audit-log",
+      element: isTeam && hasAdminPermission && (
+        <TeamAuditLog accountSlug={accountSlug} />
       ),
     },
   ];

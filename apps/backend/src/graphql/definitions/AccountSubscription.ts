@@ -1,5 +1,6 @@
 import gqlTag from "graphql-tag";
 
+import { recordAuditTrail } from "@/audit-log/record";
 import { Account } from "@/database/models";
 import {
   resumeStripeSubscription,
@@ -12,7 +13,7 @@ import {
   type IResolvers,
 } from "../__generated__/resolver-types";
 import { getAccountWithPermission } from "../services/account";
-import { badUserInput } from "../util";
+import { assertAuth, badUserInput } from "../util";
 
 const { gql } = gqlTag;
 
@@ -145,6 +146,14 @@ export const resolvers: IResolvers = {
         feedback: reason,
         comment: trimmedComment,
       });
+      const actor = assertAuth(ctx.auth);
+      // Stripe is what changed, so there is no write to share a transaction.
+      await recordAuditTrail({
+        actor,
+        action: "subscription.cancelled",
+        accountId: account.id,
+        data: { reason },
+      });
 
       return refetchAccount(account);
     },
@@ -156,6 +165,12 @@ export const resolvers: IResolvers = {
       });
       const subscriptionId = await getStripeSubscriptionIdOrThrow(account);
       await resumeStripeSubscription(subscriptionId);
+      const actor = assertAuth(ctx.auth);
+      await recordAuditTrail({
+        actor,
+        action: "subscription.resumed",
+        accountId: account.id,
+      });
       return refetchAccount(account);
     },
   },

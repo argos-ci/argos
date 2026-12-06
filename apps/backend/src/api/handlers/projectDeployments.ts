@@ -192,7 +192,8 @@ export const updateProjectDomain: CreateAPIHandler = ({ put }) => {
     // Shared with the GraphQL API — same validation, normalization and alias
     // syncing.
     const { projectDomain } = await upsertProductionInternalProjectDomain({
-      projectId: project.id,
+      project,
+      actor: await req.ctx.auth(),
       domain: req.ctx.body.domain,
     });
 

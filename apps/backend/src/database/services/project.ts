@@ -1,16 +1,30 @@
 import { normalizeDiffConfig, type DiffConfig } from "@argos/schemas/diff";
-import { ProjectNameSchema } from "@argos/schemas/project";
+import {
+  PROJECT_NAME_MAX_LENGTH,
+  ProjectNameSchema,
+} from "@argos/schemas/project";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
 import type { PartialModelRow, QueryBuilder } from "objection";
 
+import {
+  getAuditChanges,
+  recordAuditTrail,
+  recordAuditTrails,
+  toAuditAccountRef,
+  type AuditActor,
+} from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { invalidateProjectDeploymentCache } from "@/deployment/invalidate";
 import { formatDiscordLink, getProjectUrl, notifyDiscord } from "@/discord";
 import { boom } from "@/util/error";
 
 import { Account } from "../models/Account";
+import { AuditTrail, type AuditTrailData } from "../models/AuditTrail";
+import { GithubRepository } from "../models/GithubRepository";
+import { GitlabProject } from "../models/GitlabProject";
+import { OriginRepository } from "../models/OriginRepository";
 import {
   normalizeIgnoreConfig,
   Project,
@@ -31,7 +45,36 @@ const RESERVED_PROJECT_NAMES = ["new", "settings"];
  * to the account. Lowercase, and compared as such: names collide
  * case-insensitively.
  */
-export const DELETED_PROJECT_NAME_PREFIX = "deleted-";
+const DELETED_PROJECT_NAME_PREFIX = "deleted-";
+
+/**
+ * The name a deleted project is parked under, which frees the one it held: the
+ * account is meant to be able to recreate what it just removed.
+ *
+ * The id leads, so two parked names can never collide — the same name can be
+ * deleted, recreated and deleted again — and it survives the truncation below.
+ * The original trails it because a deleted project is still listed in the usage
+ * charts, and this is the name they label it with.
+ *
+ * Truncated to `PROJECT_NAME_MAX_LENGTH`: the prefix must not push the name
+ * past what the `name` property is validated against on the way in.
+ */
+export function getDeletedProjectName(project: Project): string {
+  return `${DELETED_PROJECT_NAME_PREFIX}${project.id}-${project.name}`.slice(
+    0,
+    PROJECT_NAME_MAX_LENGTH,
+  );
+}
+
+/** The name a project had before {@link getDeletedProjectName} parked it. */
+export function getProjectNameBeforeDeletion(
+  project: Pick<Project, "id" | "name" | "deletedAt">,
+): string {
+  const parked = `${DELETED_PROJECT_NAME_PREFIX}${project.id}-`;
+  return project.deletedAt && project.name.startsWith(parked)
+    ? project.name.slice(parked.length)
+    : project.name;
+}
 
 const checkProjectName = async (args: { name: string; accountId: string }) => {
   if (RESERVED_PROJECT_NAMES.includes(args.name)) {
@@ -240,7 +283,8 @@ export async function createProject(input: {
     accountId: input.account.id,
   });
 
-  const project = await Project.query().insertAndFetch({
+  const project = await insertProject({
+    actor: input.auth,
     name,
     accountId: input.account.id,
   });
@@ -253,6 +297,199 @@ export async function createProject(input: {
   });
 
   return project;
+}
+
+type RepositoryProvider =
+  AuditTrailData["project.repository_linked"]["provider"];
+
+const REPOSITORY_PROVIDERS: RepositoryProvider[] = [
+  "github",
+  "gitlab",
+  "origin",
+];
+
+/** The column holding the repository a project is linked to on a provider. */
+const REPOSITORY_COLUMNS = {
+  github: "githubRepositoryId",
+  gitlab: "gitlabProjectId",
+  origin: "originRepositoryId",
+} as const satisfies Record<RepositoryProvider, keyof Project>;
+
+/** A repository to link a project to, named as the audit log shows it. */
+export type ProjectRepositoryLink = {
+  provider: RepositoryProvider;
+  id: string;
+  /** Its full name, `owner/name`. */
+  name: string;
+};
+
+/** A project links one repository: linking one clears the others. */
+function getRepositoryPatch(link: ProjectRepositoryLink) {
+  return {
+    githubRepositoryId: null,
+    gitlabProjectId: null,
+    originRepositoryId: null,
+    [REPOSITORY_COLUMNS[link.provider]]: link.id,
+  };
+}
+
+/**
+ * Create a project, linked to the repository it is imported from, and record
+ * it. Checks no permission.
+ */
+export async function insertProject(args: {
+  actor: AuditActor;
+  name: string;
+  accountId: string;
+  repository?: ProjectRepositoryLink;
+}): Promise<Project> {
+  const { actor, name, accountId, repository } = args;
+  return transaction(async (trx) => {
+    const project = await Project.query(trx).insertAndFetch({
+      name,
+      accountId,
+      ...(repository ? getRepositoryPatch(repository) : {}),
+    });
+    const scope = { accountId, projectId: project.id };
+    await recordAuditTrails({
+      trx,
+      actor,
+      entries: [
+        { ...scope, action: "project.created" },
+        ...(repository
+          ? [
+              {
+                ...scope,
+                action: "project.repository_linked" as const,
+                data: {
+                  provider: repository.provider,
+                  repository: repository.name,
+                },
+              },
+            ]
+          : []),
+      ],
+    });
+    return project;
+  });
+}
+
+/** The repository a project is linked to on a provider, as the log names it. */
+async function getLinkedRepositoryName(
+  project: Project,
+  provider: RepositoryProvider,
+): Promise<string | null> {
+  const id = project[REPOSITORY_COLUMNS[provider]];
+  if (!id) {
+    return null;
+  }
+  switch (provider) {
+    case "github": {
+      const repository = await GithubRepository.query()
+        .findById(id)
+        .withGraphJoined("githubAccount");
+      return repository
+        ? `${repository.githubAccount.login}/${repository.name}`
+        : null;
+    }
+    case "gitlab": {
+      const repository = await GitlabProject.query().findById(id);
+      return repository?.pathWithNamespace ?? null;
+    }
+    case "origin": {
+      const repository = await OriginRepository.query().findById(id);
+      return repository?.fullName ?? null;
+    }
+    default:
+      return assertNever(provider);
+  }
+}
+
+type RepositoryRef = AuditTrailData["project.repository_linked"];
+
+async function patchProjectRepository(args: {
+  project: Project;
+  actor: AuditActor;
+  patch: Partial<
+    Record<(typeof REPOSITORY_COLUMNS)[RepositoryProvider], string | null>
+  >;
+  unlinked: RepositoryRef[];
+  linked: RepositoryRef | null;
+}): Promise<Project> {
+  const { project, actor, patch, unlinked, linked } = args;
+  const scope = { accountId: project.accountId, projectId: project.id };
+  return transaction(async (trx) => {
+    const updated = await project.$query(trx).patchAndFetch(patch);
+    await recordAuditTrails({
+      trx,
+      actor,
+      entries: [
+        ...unlinked.map((data) => ({
+          ...scope,
+          action: "project.repository_unlinked" as const,
+          data,
+        })),
+        ...(linked
+          ? [
+              {
+                ...scope,
+                action: "project.repository_linked" as const,
+                data: linked,
+              },
+            ]
+          : []),
+      ],
+    });
+    return updated;
+  });
+}
+
+/**
+ * Link a project to a repository, in place of the one it had, and record
+ * both. Checks no permission.
+ */
+export async function linkProjectRepository(args: {
+  project: Project;
+  actor: AuditActor;
+  repository: ProjectRepositoryLink;
+}): Promise<Project> {
+  const { project, actor, repository } = args;
+  const linked = { provider: repository.provider, repository: repository.name };
+  const current = await Promise.all(
+    REPOSITORY_PROVIDERS.map(async (provider) => {
+      const name = await getLinkedRepositoryName(project, provider);
+      return name ? { provider, repository: name } : null;
+    }),
+  );
+  return patchProjectRepository({
+    project,
+    actor,
+    patch: getRepositoryPatch(repository),
+    unlinked: current.flatMap((ref) =>
+      ref &&
+      (ref.provider !== linked.provider || ref.repository !== linked.repository)
+        ? [ref]
+        : [],
+    ),
+    linked,
+  });
+}
+
+/** Unlink a project from its repository on `provider`, and record it. */
+export async function unlinkProjectRepository(args: {
+  project: Project;
+  actor: AuditActor;
+  provider: RepositoryProvider;
+}): Promise<Project> {
+  const { project, actor, provider } = args;
+  const name = await getLinkedRepositoryName(project, provider);
+  return patchProjectRepository({
+    project,
+    actor,
+    patch: { [REPOSITORY_COLUMNS[provider]]: null },
+    unlinked: name ? [{ provider, repository: name }] : [],
+    linked: null,
+  });
 }
 
 /**
@@ -434,7 +671,22 @@ export async function updateProject(args: {
     return project;
   }
 
-  const updated = await project.$query().patchAndFetch(data);
+  // Read before patching: `patchAndFetch` mutates the instance in place.
+  const changes = getAuditChanges(project, data);
+  const updated = await transaction(async (trx) => {
+    const updated = await project.$query(trx).patchAndFetch(data);
+    if (changes.length > 0) {
+      await recordAuditTrail({
+        trx,
+        actor: args.auth,
+        action: "project.updated",
+        accountId: project.accountId,
+        projectId: project.id,
+        data: { changes },
+      });
+    }
+    return updated;
+  });
 
   // If deployment access changed, invalidate the project deployment cache.
   if ("deploymentEnabled" in data || "deploymentAuth" in data) {
@@ -555,7 +807,32 @@ export async function transferProject(args: {
       // A link to the account the project leaves is inert while the project
       // is away (see `querySubscribedWebhooks`), but would revive if it came back.
       WebhookProject.query(trx).where("projectId", project.id).delete(),
+      // A project's audit trail follows it, billed usage included.
+      AuditTrail.query(trx)
+        .where("projectId", project.id)
+        .patch({ accountId: targetAccount.id }),
     ]);
+    // Moved after the trail, which would otherwise take the source account's
+    // row along. That one names the project in its data alone: the project is
+    // no longer the account's.
+    const data = {
+      projectName: previousName,
+      from: toAuditAccountRef(previousAccount),
+      to: toAuditAccountRef(targetAccount),
+    };
+    await recordAuditTrails({
+      trx,
+      actor: auth,
+      entries: [
+        { action: "project.transferred", accountId: previousAccount.id, data },
+        {
+          action: "project.transferred",
+          accountId: targetAccount.id,
+          projectId: project.id,
+          data,
+        },
+      ],
+    });
     return transferredProject;
   });
 

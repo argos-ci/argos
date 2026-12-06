@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
+import { recordAuditTrail } from "@/audit-log/record";
 import type {
   AuthOAuthPayload,
   AuthPATPayload,
@@ -430,15 +431,24 @@ export const deleteMediaOperation = {
 
 export const deleteMediaHandler: CreateAPIHandler = ({ delete: del }) => {
   del("/media/{mediaId}", async (req, res) => {
+    const authPromise = req.ctx.auth();
     const media = await loadMediaForAuth({
-      authPromise: req.ctx.auth(),
+      authPromise,
       mediaId: req.ctx.params.mediaId,
       action: "destroy",
     });
 
-    const objects = await transaction((trx) =>
-      deleteMediaRows([media.id], trx),
-    );
+    const objects = await transaction(async (trx) => {
+      await recordAuditTrail({
+        trx,
+        actor: await authPromise,
+        action: "media.deleted",
+        accountId: media.project.accountId,
+        projectId: media.projectId,
+        data: { name: media.name },
+      });
+      return deleteMediaRows([media.id], trx);
+    });
     await deleteDeletedMediaObjects(objects);
 
     // The comment lists what is still there, so it has to lose this entry.
@@ -832,7 +842,7 @@ async function loadMediaForAuth(args: {
   authPromise: Promise<AnyAuth>;
   mediaId: string;
   action: MediaAction;
-}): Promise<Media> {
+}) {
   const { mediaId, action } = args;
 
   if (!isValidPgBigInt(mediaId)) {

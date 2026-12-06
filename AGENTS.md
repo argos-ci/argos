@@ -278,6 +278,28 @@ An email links to a page once. When its button opens a page, the text names
 that page without linking it: a link with the same button right below reads as
 noise.
 
+## Audit log
+
+A team's audit log (`audit_trails`, `src/audit-log/`) is how its administrators
+find who did what: the settings page, the REST API and MCP read it.
+
+- An operation that changes who reaches a team or its projects, or what they
+  can do there (members, sign-in, tokens, integrations, billing, project
+  settings, deletions), records it with `recordAuditTrail` in the function
+  GraphQL and the REST API share, in the transaction of its write, and only
+  when something changed. Pass the request's auth as `actor`: it names the user,
+  how they signed in and, through the REST API, the client (CLI, MCP) and the
+  agent that acted for them.
+- A new action goes in `AUDIT_LOG_ACTIONS` (`@argos/schemas/audit-log`, with
+  its label), `AuditTrailData` (its `data`) and `SUMMARIES`
+  (`src/audit-log/describe.ts`). `data` names people, teams and projects as
+  they were: they are renamed and deleted after.
+- `src/audit-log/operations.test.ts` lists every mutation and REST write. A new
+  one fails it until it is listed as audited, or says why it is not.
+- A project's rows follow it to another account and go with the account. The
+  table also holds the billed usage of deleted media (`media_version.deleted`),
+  which the log does not show.
+
 ## Rich-text comments (TipTap)
 
 - The extension list is duplicated in `apps/backend/src/comment/schema.ts`

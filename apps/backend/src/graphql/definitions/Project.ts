@@ -4,6 +4,7 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 
+import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthSessionPayload } from "@/auth/payload";
 import { isUniqueViolationError } from "@/database/error";
 import {
@@ -29,10 +30,13 @@ import {
 } from "@/database/services/ignored-change";
 import {
   createProject as createProjectService,
+  insertProject,
+  linkProjectRepository,
   loadProjectById,
   notifyProjectCreation,
   resolveProjectName,
   transferProject as transferProjectService,
+  unlinkProjectRepository,
   updateProject as updateProjectService,
 } from "@/database/services/project";
 import {
@@ -85,6 +89,7 @@ import { assertTeamAuthMethodSatisfied } from "../services/account";
 import { deleteProject, getAdminProject } from "../services/project";
 import { primeActiveTestMetrics } from "../services/test";
 import {
+  assertAuth,
   badUserInput,
   forbidden,
   invalidId,
@@ -574,10 +579,15 @@ async function importGithubProject(props: {
     accountId: account.id,
   });
 
-  const project = await Project.query().insertAndFetch({
+  const project = await insertProject({
+    actor: props.creator,
     name,
     accountId: account.id,
-    githubRepositoryId: ghRepo.id,
+    repository: {
+      provider: "github",
+      id: ghRepo.id,
+      name: `${props.owner}/${props.repo}`,
+    },
   });
 
   await notifyProjectCreation({
@@ -655,10 +665,15 @@ const importGitlabProject = async (props: {
     accountId: account.id,
   });
 
-  const project = await Project.query().insertAndFetch({
+  const project = await insertProject({
+    actor: props.creator,
     name,
     accountId: account.id,
-    gitlabProjectId: glProject.id,
+    repository: {
+      provider: "gitlab",
+      id: glProject.id,
+      name: glProject.pathWithNamespace,
+    },
   });
 
   await notifyProjectCreation({
@@ -719,10 +734,15 @@ const importOriginProject = async (props: {
     accountId: account.id,
   });
 
-  const project = await Project.query().insertAndFetch({
+  const project = await insertProject({
+    actor: props.creator,
     name,
     accountId: account.id,
-    originRepositoryId: repository.id,
+    repository: {
+      provider: "origin",
+      id: repository.id,
+      name: repository.fullName,
+    },
   });
 
   await notifyProjectCreation({
@@ -1330,10 +1350,14 @@ export const resolvers: IResolvers = {
         repo: args.input.repo,
       });
 
-      return project.$query().patchAndFetch({
-        githubRepositoryId: ghRepo.id,
-        gitlabProjectId: null,
-        originRepositoryId: null,
+      return linkProjectRepository({
+        project,
+        actor: ctx.auth,
+        repository: {
+          provider: "github",
+          id: ghRepo.id,
+          name: `${args.input.owner}/${args.input.repo}`,
+        },
       });
     },
     unlinkGithubRepository: async (_root, args, ctx) => {
@@ -1342,8 +1366,10 @@ export const resolvers: IResolvers = {
         auth: ctx.auth,
       });
 
-      return project.$query().patchAndFetch({
-        githubRepositoryId: null,
+      return unlinkProjectRepository({
+        project,
+        actor: assertAuth(ctx.auth),
+        provider: "github",
       });
     },
     linkGitlabProject: async (_root, args, ctx) => {
@@ -1366,10 +1392,14 @@ export const resolvers: IResolvers = {
         gitlabProjectId: args.input.gitlabProjectId,
       });
 
-      return project.$query().patchAndFetch({
-        gitlabProjectId: gitlabProject.id,
-        githubRepositoryId: null,
-        originRepositoryId: null,
+      return linkProjectRepository({
+        project,
+        actor: ctx.auth,
+        repository: {
+          provider: "gitlab",
+          id: gitlabProject.id,
+          name: gitlabProject.pathWithNamespace,
+        },
       });
     },
     unlinkGitlabProject: async (_root, args, ctx) => {
@@ -1378,8 +1408,10 @@ export const resolvers: IResolvers = {
         auth: ctx.auth,
       });
 
-      return project.$query().patchAndFetch({
-        gitlabProjectId: null,
+      return unlinkProjectRepository({
+        project,
+        actor: assertAuth(ctx.auth),
+        provider: "gitlab",
       });
     },
     linkOriginRepository: async (_root, args, ctx) => {
@@ -1400,10 +1432,14 @@ export const resolvers: IResolvers = {
         originRepositoryId: args.input.originRepositoryId,
       });
 
-      return project.$query().patchAndFetch({
-        originRepositoryId: repository.id,
-        githubRepositoryId: null,
-        gitlabProjectId: null,
+      return linkProjectRepository({
+        project,
+        actor: ctx.auth,
+        repository: {
+          provider: "origin",
+          id: repository.id,
+          name: repository.fullName,
+        },
       });
     },
     unlinkOriginRepository: async (_root, args, ctx) => {
@@ -1412,8 +1448,10 @@ export const resolvers: IResolvers = {
         auth: ctx.auth,
       });
 
-      return project.$query().patchAndFetch({
-        originRepositoryId: null,
+      return unlinkProjectRepository({
+        project,
+        actor: assertAuth(ctx.auth),
+        provider: "origin",
       });
     },
     transferProject: async (_root, args, ctx) => {
@@ -1487,8 +1525,13 @@ export const resolvers: IResolvers = {
 
       let result;
       try {
+        invariant(
+          ctx.auth,
+          "An anonymous viewer got admin access to a project",
+        );
         result = await upsertProductionInternalProjectDomain({
-          projectId: project.id,
+          project,
+          actor: ctx.auth,
           domain: args.input.domain,
         });
       } catch (error: unknown) {
@@ -1539,10 +1582,20 @@ export const resolvers: IResolvers = {
 
       await assertCustomDomainsAccess(project, ctx);
 
+      const actor = assertAuth(ctx.auth);
       try {
-        await addCustomDomain({
+        const projectDomain = await addCustomDomain({
           projectId: project.id,
           domain: args.input.domain,
+        });
+        // After the fact: adding a domain provisions CloudFront, which no
+        // transaction rolls back.
+        await recordAuditTrail({
+          actor,
+          action: "project.custom_domain_added",
+          accountId: project.accountId,
+          projectId: project.id,
+          data: { domain: projectDomain.domain },
         });
         ctx.loaders.CustomProjectDomainsByProject.clear(project.id);
         return project;
@@ -1574,6 +1627,14 @@ export const resolvers: IResolvers = {
 
       // Not gated on the plan: a lapsed account must still be able to clean up.
       await removeCustomDomain(projectDomain);
+      const actor = assertAuth(ctx.auth);
+      await recordAuditTrail({
+        actor,
+        action: "project.custom_domain_removed",
+        accountId: project.accountId,
+        projectId: project.id,
+        data: { domain: projectDomain.domain },
+      });
       ctx.loaders.CustomProjectDomainsByProject.clear(project.id);
       return project;
     },
