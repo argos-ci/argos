@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 
+import { alignRect, alignY, unalignY, type AlignedRows } from "./alignedRows";
 import { useScaleContext } from "./ScaleContext";
 import { useZoomTransform, type PaneSize } from "./Zoomer";
 
@@ -32,8 +33,13 @@ export function useImageProjection(params: {
    * CSS, or every projected point drifts by the alignment offset.
    */
   verticalAlign?: "top" | "center";
+  /**
+   * Where the image's rows are drawn when it is cut to line up with another,
+   * top-aligned. Normalized coordinates stay those of the image as captured.
+   */
+  rows?: AlignedRows | null | undefined;
 }) {
-  const { paneSize, imgSize, verticalAlign = "top" } = params;
+  const { paneSize, imgSize, verticalAlign = "top", rows } = params;
   const transform = useZoomTransform();
   const [imgScale] = useScaleContext();
 
@@ -48,17 +54,29 @@ export function useImageProjection(params: {
     [paneSize, imgSize.width, imgSize.height, imgScale, verticalAlign],
   );
 
-  const toScreen = useCallback(
-    (point: NormalizedPoint): ScreenPoint => {
+  /** From the pixels of the image as laid out, cut or not, to the pane. */
+  const layoutToScreen = useCallback(
+    (x: number, y: number): ScreenPoint => {
       const offsets = getOffsets();
-      const workspaceX = point.x * imgSize.width * imgScale + offsets.x;
-      const workspaceY = point.y * imgSize.height * imgScale + offsets.y;
+      const workspaceX = x * imgScale + offsets.x;
+      const workspaceY = y * imgScale + offsets.y;
       return {
         left: workspaceX * transform.scale + transform.x,
         top: workspaceY * transform.scale + transform.y,
       };
     },
-    [getOffsets, imgSize.width, imgSize.height, imgScale, transform],
+    [getOffsets, imgScale, transform],
+  );
+
+  const toScreen = useCallback(
+    (point: NormalizedPoint): ScreenPoint => {
+      const y = point.y * imgSize.height;
+      return layoutToScreen(
+        point.x * imgSize.width,
+        rows ? alignY(rows, y) : y,
+      );
+    },
+    [layoutToScreen, imgSize.width, imgSize.height, rows],
   );
 
   const toNormalized = useCallback(
@@ -69,18 +87,35 @@ export function useImageProjection(params: {
       const offsets = getOffsets();
       const workspaceX = (paneX - transform.x) / transform.scale;
       const workspaceY = (paneY - transform.y) / transform.scale;
+      const y = (workspaceY - offsets.y) / imgScale;
       return {
         x: (workspaceX - offsets.x) / (imgSize.width * imgScale),
-        y: (workspaceY - offsets.y) / (imgSize.height * imgScale),
+        y: (rows ? unalignY(rows, y) : y) / imgSize.height,
       };
     },
-    [paneSize, getOffsets, imgSize.width, imgSize.height, imgScale, transform],
+    [
+      paneSize,
+      getOffsets,
+      imgSize.width,
+      imgSize.height,
+      imgScale,
+      transform,
+      rows,
+    ],
   );
 
   const toScreenRect = useCallback(
     (rect: NormalizedRect): ScreenRect => {
-      const start = toScreen(rect);
-      const end = toScreen({ x: rect.x + rect.width, y: rect.y + rect.height });
+      const span = {
+        y: rect.y * imgSize.height,
+        height: rect.height * imgSize.height,
+      };
+      const { y, height } = rows ? alignRect(rows, span) : span;
+      const start = layoutToScreen(rect.x * imgSize.width, y);
+      const end = layoutToScreen(
+        (rect.x + rect.width) * imgSize.width,
+        y + height,
+      );
       return {
         left: start.left,
         top: start.top,
@@ -88,7 +123,7 @@ export function useImageProjection(params: {
         height: end.top - start.top,
       };
     },
-    [toScreen],
+    [layoutToScreen, imgSize.width, imgSize.height, rows],
   );
 
   return {

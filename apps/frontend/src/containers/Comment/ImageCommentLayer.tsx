@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 
+import type { AlignedRows } from "@/containers/Build/alignedRows";
 import {
   isPointInImage,
   useImageProjection,
@@ -106,6 +107,8 @@ export function ImageCommentLayer<TComment extends LayerComment>(props: {
    * the build's snapshots are top-aligned, a media is centered.
    */
   verticalAlign?: "top" | "center";
+  /** Where the image's rows are drawn, when it is cut (a layout shift). */
+  rows?: AlignedRows | null | undefined;
   /** The image-anchored threads to draw. */
   threads: ImageCommentThread<TComment>[];
   /**
@@ -145,6 +148,7 @@ export function ImageCommentLayer<TComment extends LayerComment>(props: {
     paneSize,
     imgSize,
     verticalAlign = "top",
+    rows,
     threads,
     placing,
     draftAvatar,
@@ -160,6 +164,7 @@ export function ImageCommentLayer<TComment extends LayerComment>(props: {
     paneSize,
     imgSize,
     verticalAlign,
+    rows,
   });
 
   const [draft, setDraft] = useState<ImageAnchor | null>(null);
