@@ -3,6 +3,7 @@ import { test as base, describe, expect } from "vitest";
 
 import {
   AuditTrail,
+  TestNotificationSubscription,
   TestResolution,
   type GithubRepository,
   type Project,
@@ -101,6 +102,33 @@ describe("resolveTestsFromGithubPullRequest", () => {
       pullRequestNumber: 12,
       pullRequestUrl: PR_URL,
     });
+    // The author hears about a regression.
+    const subscription = await TestNotificationSubscription.query().findOne({
+      testId: test.id,
+      userId: author.id,
+    });
+    expect(subscription?.isSubscribed()).toBe(true);
+  });
+
+  test("finds the test among projects of other teams sharing its name and repository", async ({
+    repository,
+    test,
+  }) => {
+    await factory.Project.create({
+      name: "web",
+      githubRepositoryId: repository.id,
+    });
+    const testId = formatTestId({ projectName: "web", testId: test.id });
+
+    await resolveTestsFromGithubPullRequest({
+      repository,
+      pullRequest: mergedPullRequest(`Fixes ${testId}`),
+    });
+
+    const resolution = await TestResolution.query().findOne({
+      testId: test.id,
+    });
+    expect(resolution?.status).toBe("resolved");
   });
 
   test("leaves the tests of projects the repository is not linked to", async ({

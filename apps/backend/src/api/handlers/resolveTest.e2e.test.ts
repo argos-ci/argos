@@ -159,6 +159,49 @@ describe("resolveTest / unresolveTest", () => {
     ).resolves.toBe(1);
   });
 
+  test("resolving a resolved test keeps one entry and its resolver, and follows it", async ({
+    user,
+    account,
+    test,
+    testId,
+    token,
+  }) => {
+    const teammate = await factory.User.create();
+    await factory.UserAccount.create({ userId: teammate.id });
+    invariant(account.teamId);
+    await factory.TeamUser.create({
+      teamId: account.teamId,
+      userId: teammate.id,
+      userLevel: "member",
+    });
+    const teammateToken = await createScopedPatToken({
+      user: teammate,
+      account,
+      token: `arp_${"t".repeat(36)}`,
+    });
+    const resolve = (bearer: string) =>
+      request(app)
+        .post(`/projects/acme/web/tests/${testId}/resolve`)
+        .set("Authorization", `Bearer ${bearer}`)
+        .expect(200);
+
+    // A double click.
+    await Promise.all([resolve(token), resolve(token)]);
+    await resolve(teammateToken);
+
+    const [resolution, trails, subscription] = await Promise.all([
+      TestResolution.query().findOne({ testId: test.id }),
+      AuditTrail.query().where({ testId: test.id }),
+      TestNotificationSubscription.query().findOne({
+        testId: test.id,
+        userId: teammate.id,
+      }),
+    ]);
+    expect(resolution?.resolvedById).toBe(user.id);
+    expect(trails.map((trail) => trail.action)).toEqual(["test.resolved"]);
+    expect(subscription?.isSubscribed()).toBe(true);
+  });
+
   test("rejects a commit that is not a full SHA", async ({ testId, token }) => {
     await request(app)
       .post(`/projects/acme/web/tests/${testId}/resolve`)

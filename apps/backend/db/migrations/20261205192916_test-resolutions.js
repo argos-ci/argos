@@ -47,6 +47,16 @@ export const up = async (knex) => {
     CREATE INDEX test_resolutions_projectid_status_idx
     ON test_resolutions ("projectId", status)
   `);
+  // Deleting a project deletes its builds one by one, and each nulls the rows
+  // pointing at it: without these, a scan of the whole table per build.
+  await knex.raw(`
+    CREATE INDEX audit_trails_buildid_index
+    ON audit_trails ("buildId") WHERE "buildId" IS NOT NULL
+  `);
+  await knex.raw(`
+    CREATE INDEX test_resolutions_regressedbuildid_index
+    ON test_resolutions ("regressedBuildId") WHERE "regressedBuildId" IS NOT NULL
+  `);
   await knex.raw(`
     ALTER TABLE test_resolutions
     ADD CONSTRAINT test_resolutions_pull_request

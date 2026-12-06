@@ -56,30 +56,59 @@ const test = base.extend<{
   },
 });
 
-/**
- * A reference build that captured a change on `test`, seen `occurrences` times
- * on reference builds so far (this one included).
- */
-async function createChangedBuild(input: {
-  project: Project;
-  test: Test;
-  occurrences: number;
-  commit?: string;
-  parentCommits?: string[] | null;
-  createdAt?: string;
-  type?: "reference" | "check";
-}) {
+type BuildCommits = {
+  commit?: string | undefined;
+  parentCommits?: string[] | null | undefined;
+  createdAt?: string | undefined;
+};
+
+async function createReferenceBuild(
+  input: BuildCommits & { project: Project; type?: "reference" | "check" },
+  baseScreenshotBucketId: string | null,
+) {
   const bucket = await factory.ScreenshotBucket.create({
     projectId: input.project.id,
     ...(input.commit ? { commit: input.commit } : {}),
   });
-  const build = await factory.Build.create({
+  return factory.Build.create({
     projectId: input.project.id,
     compareScreenshotBucketId: bucket.id,
+    baseScreenshotBucketId,
     type: input.type ?? "reference",
     parentCommits: input.parentCommits ?? null,
     createdAt: input.createdAt ?? new Date().toISOString(),
   });
+}
+
+/**
+ * A reference build that captured a change on `test`, seen `occurrences` times
+ * on reference builds so far (this one included). It compares with `base`, the
+ * previous reference build, which by default ran on the same commits.
+ */
+async function createChangedBuild(
+  input: BuildCommits & {
+    project: Project;
+    test: Test;
+    occurrences: number;
+    type?: "reference" | "check";
+    base?: BuildCommits;
+  },
+) {
+  const baseBuild = await createReferenceBuild(
+    {
+      project: input.project,
+      ...(input.base ?? {
+        commit: input.commit,
+        parentCommits: input.parentCommits,
+        createdAt: input.createdAt,
+      }),
+    },
+    null,
+  );
+  const build = await createReferenceBuild(
+    input,
+    baseBuild.compareScreenshotBucketId,
+  );
   const file = await factory.File.create({ type: "screenshotDiff" });
   await factory.ScreenshotDiff.create({
     buildId: build.id,
@@ -238,7 +267,7 @@ describe("detectTestRegressions", () => {
     expect(await getStatus(test)).toBe("resolved");
   });
 
-  test("regresses a test resolved in a commit once a build runs on it", async ({
+  test("regresses a test resolved in a commit from the build after the one bringing it in", async ({
     user,
     project,
     test,
@@ -253,12 +282,63 @@ describe("detectTestRegressions", () => {
       project,
       test,
       occurrences: 2,
-      commit: FIX_COMMIT,
+      parentCommits: [FIX_COMMIT],
+      base: { commit: FIX_COMMIT },
     });
 
     await detectTestRegressions(build.id);
 
     expect(await getStatus(test)).toBe("regressed");
+  });
+
+  test("keeps a test resolved on the build bringing its fix in", async ({
+    user,
+    project,
+    test,
+  }) => {
+    await resolveTest({
+      test,
+      userId: user.id,
+      commit: FIX_COMMIT,
+      pullRequest: null,
+    });
+    // Its baseline caught the test flaking: changing back to the stable state
+    // shows one of its recurring changes.
+    const build = await createChangedBuild({
+      project,
+      test,
+      occurrences: 2,
+      commit: FIX_COMMIT,
+      base: { commit: "0".repeat(40) },
+    });
+
+    await detectTestRegressions(build.id);
+
+    expect(await getStatus(test)).toBe("resolved");
+  });
+
+  test("keeps a test resolved from now on when the build compares with one from before", async ({
+    user,
+    project,
+    test,
+  }) => {
+    const before = new Date(Date.now() - 60_000).toISOString();
+    await resolveTest({
+      test,
+      userId: user.id,
+      commit: null,
+      pullRequest: null,
+    });
+    const build = await createChangedBuild({
+      project,
+      test,
+      occurrences: 2,
+      base: { createdAt: before },
+    });
+
+    await detectTestRegressions(build.id);
+
+    expect(await getStatus(test)).toBe("resolved");
   });
 
   test("regresses a test resolved in a commit the build descends from", async ({

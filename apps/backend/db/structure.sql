@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FOuienexs36p3S4XOoyp6vtJmUEe9rTu4J0fiyvoaxqLv8q7Zyfevy47T6awtop
+\restrict 5MVz68hSnSlgEgm7auIGhTNbOMdbflDqFwgy2Dzucp0KHVb9SuCQmsOYEW91d9m
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -5657,6 +5657,13 @@ CREATE INDEX accounts_userid_index ON public.accounts USING btree ("userId");
 
 
 --
+-- Name: audit_trails_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_buildid_index ON public.audit_trails USING btree ("buildId") WHERE ("buildId" IS NOT NULL);
+
+
+--
 -- Name: audit_trails_deleted_media_projectid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6771,6 +6778,13 @@ CREATE INDEX test_notification_subscriptions_userid_index ON public.test_notific
 --
 
 CREATE INDEX test_resolutions_projectid_status_idx ON public.test_resolutions USING btree ("projectId", status);
+
+
+--
+-- Name: test_resolutions_regressedbuildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_resolutions_regressedbuildid_index ON public.test_resolutions USING btree ("regressedBuildId") WHERE ("regressedBuildId" IS NOT NULL);
 
 
 --
@@ -8140,7 +8154,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FOuienexs36p3S4XOoyp6vtJmUEe9rTu4J0fiyvoaxqLv8q7Zyfevy47T6awtop
+\unrestrict 5MVz68hSnSlgEgm7auIGhTNbOMdbflDqFwgy2Dzucp0KHVb9SuCQmsOYEW91d9m
 
 -- Knex migrations
 

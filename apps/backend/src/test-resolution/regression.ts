@@ -10,11 +10,17 @@ import {
   ScreenshotDiff,
   Test,
   TestResolution,
+  type NotificationWorkflow,
+  type Project,
 } from "@/database/models";
 import { getTestSubscribedUserIds } from "@/database/services/test-notification-subscription";
 import { createJob, UnretryableError } from "@/job-core";
 import logger from "@/logger";
-import { sendNotification } from "@/notification";
+import {
+  createNotificationWorkflow,
+  type NotificationInput,
+} from "@/notification";
+import { notificationWorkflowJob } from "@/notification/workflow-job";
 import { getProjectNotificationRecipients } from "@/project/members";
 import { getArgosBotUserId } from "@/util/argos-bot";
 
@@ -87,6 +93,8 @@ async function getRecurringChangeResolutions(
   );
 }
 
+type ComparedBuild = WithGraphModel<Build, "compareScreenshotBucket">;
+
 /**
  * Whether the build ran on `commit` or on one of its descendants: the fix is
  * in. Without a way to tell (no provider, the GitHub light app, a commit the
@@ -94,14 +102,14 @@ async function getRecurringChangeResolutions(
  * alarm.
  */
 async function checkBuildContainsCommit(
-  build: RegressionBuild,
+  project: Project,
+  build: ComparedBuild,
   commit: string,
 ): Promise<boolean> {
   const head = build.compareScreenshotBucket.commit;
   if (head === commit || build.parentCommits?.includes(commit)) {
     return true;
   }
-  const { project } = build;
   const gitProvider = gitProviders.find((provider) => provider.detect(project));
   if (!gitProvider) {
     return false;
@@ -129,49 +137,77 @@ async function checkBuildContainsCommit(
   }
 }
 
-/**
- * Mark a resolution as regressed, unless it changed since it was read (resolved
- * again, unresolved, or regressed by a concurrent build).
- */
-async function markRegressed(input: {
-  resolution: TestResolution;
-  build: Build;
-}): Promise<boolean> {
-  const { resolution, build } = input;
-  const now = new Date().toISOString();
-  const botUserId = await getArgosBotUserId();
-  return transaction(async (trx) => {
-    const updated = await TestResolution.query(trx)
-      .patch({
-        status: "regressed",
-        regressedAt: now,
-        regressedBuildId: build.id,
-      })
-      .where({
-        id: resolution.id,
-        status: "resolved",
-        resolvedAt: resolution.resolvedAt,
-      });
-    if (updated === 0) {
-      return false;
+/** Whether a build contains a commit, asking once per commit. */
+type CommitChecker = (commit: string) => Promise<boolean>;
+
+function createCommitChecker(
+  project: Project,
+  build: ComparedBuild,
+): CommitChecker {
+  const results = new Map<string, Promise<boolean>>();
+  return (commit) => {
+    const known = results.get(commit);
+    if (known) {
+      return known;
     }
-    await AuditTrail.query(trx).insert({
-      date: now,
-      projectId: resolution.projectId,
-      testId: resolution.testId,
-      userId: botUserId,
-      fingerprint: null,
-      action: "test.regressed",
-      buildId: build.id,
-    });
-    return true;
-  });
+    const result = checkBuildContainsCommit(project, build, commit);
+    results.set(commit, result);
+    return result;
+  };
 }
 
-async function notifyRegression(input: {
+/**
+ * The build whose screenshots the build's diffs compare with: on a reference
+ * branch, the previous reference build.
+ */
+async function getBaseBuild(build: Build): Promise<ComparedBuild | null> {
+  if (!build.baseScreenshotBucketId) {
+    return null;
+  }
+  const baseBuild = await Build.query()
+    .findOne({ compareScreenshotBucketId: build.baseScreenshotBucketId })
+    .withGraphFetched("compareScreenshotBucket");
+  return baseBuild ?? null;
+}
+
+/**
+ * Whether both sides of the build's diffs contain a resolution's fix. The first
+ * build with the fix compares it with a baseline from before: a flaky test
+ * changing back to its stable state there shows one of its recurring changes,
+ * though the fix holds.
+ */
+type FixChecker = (resolution: TestResolution) => Promise<boolean>;
+
+function createFixChecker(
+  project: Project,
+  builds: ComparedBuild[],
+): FixChecker {
+  const commitCheckers = builds.map((build) =>
+    createCommitChecker(project, build),
+  );
+  return async (resolution) => {
+    const { commit } = resolution;
+    if (!commit) {
+      const resolvedAt = new Date(resolution.resolvedAt);
+      return builds.every((build) => new Date(build.createdAt) > resolvedAt);
+    }
+    for (const containsCommit of commitCheckers) {
+      if (!(await containsCommit(commit))) {
+        return false;
+      }
+    }
+    return true;
+  };
+}
+
+/**
+ * The email telling the followers of a test it regressed, or null when none of
+ * them can receive it.
+ */
+async function getRegressionNotification(input: {
   resolution: TestResolution;
   build: RegressionBuild;
-}): Promise<void> {
+}): Promise<NotificationInput<"test_regressed"> | null> {
   const { resolution, build } = input;
   const { project } = build;
   const [test, subscribedUserIds] = await Promise.all([
@@ -183,9 +219,9 @@ async function notifyRegression(input: {
     userIds: subscribedUserIds,
   });
   if (recipients.length === 0) {
-    return;
+    return null;
   }
-  await sendNotification({
+  return {
     type: "test_regressed",
     data: {
       accountSlug: project.account.slug,
@@ -202,6 +238,52 @@ async function notifyRegression(input: {
       pullRequestNumber: resolution.pullRequestNumber,
     },
     recipients,
+  };
+}
+
+/**
+ * Mark a resolution as regressed, unless it changed since it was read (resolved
+ * again, unresolved, or regressed by a concurrent build). The email is written
+ * in the same transaction: a retry finds the test already regressed and skips
+ * it, so an email written after would be lost with the attempt that failed.
+ * Returns null when the resolution changed, else the email to send.
+ */
+async function markRegressed(input: {
+  resolution: TestResolution;
+  build: Build;
+  notification: NotificationInput<"test_regressed"> | null;
+}): Promise<{ workflow: NotificationWorkflow | null } | null> {
+  const { resolution, build, notification } = input;
+  const now = new Date().toISOString();
+  const botUserId = await getArgosBotUserId();
+  return transaction(async (trx) => {
+    const updated = await TestResolution.query(trx)
+      .patch({
+        status: "regressed",
+        regressedAt: now,
+        regressedBuildId: build.id,
+      })
+      .where({
+        id: resolution.id,
+        status: "resolved",
+        resolvedAt: resolution.resolvedAt,
+      });
+    if (updated === 0) {
+      return null;
+    }
+    const [workflow] = await Promise.all([
+      notification ? createNotificationWorkflow(notification, trx) : null,
+      AuditTrail.query(trx).insert({
+        date: now,
+        projectId: resolution.projectId,
+        testId: resolution.testId,
+        userId: botUserId,
+        fingerprint: null,
+        action: "test.regressed",
+        buildId: build.id,
+      }),
+    ]);
+    return { workflow };
   });
 }
 
@@ -225,31 +307,28 @@ export async function detectTestRegressions(buildId: string): Promise<void> {
     return;
   }
 
-  const containsCommit = new Map<string, Promise<boolean>>();
-  for (const resolution of resolutions) {
-    const regressed = await (() => {
-      if (!resolution.commit) {
-        return new Date(build.createdAt) > new Date(resolution.resolvedAt);
-      }
-      const known = containsCommit.get(resolution.commit);
-      if (known) {
-        return known;
-      }
-      const result = checkBuildContainsCommit(build, resolution.commit);
-      containsCommit.set(resolution.commit, result);
-      return result;
-    })();
+  const baseBuild = await getBaseBuild(build);
+  if (!baseBuild) {
+    return;
+  }
+  const containsFix = createFixChecker(build.project, [build, baseBuild]);
 
-    if (!regressed) {
+  for (const resolution of resolutions) {
+    if (!(await containsFix(resolution))) {
       continue;
     }
 
-    if (await markRegressed({ resolution, build })) {
-      logger.info(
-        { buildId: build.id, testId: resolution.testId },
-        "Test regressed",
-      );
-      await notifyRegression({ resolution, build });
+    const notification = await getRegressionNotification({ resolution, build });
+    const regression = await markRegressed({ resolution, build, notification });
+    if (!regression) {
+      continue;
+    }
+    logger.info(
+      { buildId: build.id, testId: resolution.testId },
+      "Test regressed",
+    );
+    if (regression.workflow) {
+      await notificationWorkflowJob.push(regression.workflow.id);
     }
   }
 }

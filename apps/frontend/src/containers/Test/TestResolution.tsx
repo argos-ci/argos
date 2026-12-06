@@ -39,6 +39,7 @@ import { Time } from "@/ui/Time";
 import { toast } from "@/ui/Toaster";
 import { Tooltip } from "@/ui/Tooltip";
 import { getUserCardData, UserHoverCard } from "@/ui/UserCard";
+import { getErrorMessage } from "@/util/error";
 
 const _TestResolutionTrailFragment = graphql(`
   fragment TestResolution_AuditTrail on AuditTrail {
@@ -96,7 +97,7 @@ export function TestResolutionChip(props: { status: TestResolutionStatus }) {
 
 /**
  * Resolve a test, from now on or in a commit, or unresolve it. A regressed
- * test offers to resolve it again.
+ * test offers to resolve it again, or to unresolve it from the menu.
  */
 export function TestResolutionActions(props: {
   status: TestResolutionStatus | null;
@@ -146,18 +147,31 @@ export function TestResolutionActions(props: {
             <Button
               variant="secondary"
               iconOnly
-              aria-label="More ways to resolve"
+              aria-label="More resolution actions"
             >
               <ChevronDownIcon />
             </Button>
           </MenuTrigger>
-          <Menu aria-label="Resolve options">
+          <Menu aria-label="Resolution actions">
             <MenuItem
               icon={<GitCommitHorizontalIcon />}
               onAction={() => setCommitDialogOpen(true)}
             >
               Resolve in a commit…
             </MenuItem>
+            {status === TestResolutionStatus.Regressed ? (
+              <MenuItem
+                icon={<RotateCcwIcon />}
+                onAction={() => {
+                  onUnresolve().then(
+                    () => toast.success("Test unresolved"),
+                    (error) => toast.error(getErrorMessage(error)),
+                  );
+                }}
+              >
+                Unresolve
+              </MenuItem>
+            ) : null}
           </Menu>
         </MenuRoot>
       </ButtonGroup>

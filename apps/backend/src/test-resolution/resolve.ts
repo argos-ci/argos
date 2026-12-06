@@ -6,8 +6,9 @@ import { getArgosBotUserId } from "@/util/argos-bot";
 export type TestResolutionPullRequest = { number: number; url: string };
 
 /**
- * Mark a test as fixed. Resolving again replaces the previous resolution and
- * clears a regression. The resolver follows the test, so they hear about it
+ * Mark a test as fixed. Resolving it in another commit or pull request, or
+ * after a regression, replaces the resolution. Whoever resolves it follows the
+ * test, even when it was already resolved that way, so they hear about it
  * flaking again.
  */
 export async function resolveTest(input: {
@@ -20,22 +21,12 @@ export async function resolveTest(input: {
 }): Promise<TestResolution> {
   const { test, userId, commit, pullRequest } = input;
 
-  const existing = await TestResolution.query().findOne({ testId: test.id });
-  if (
-    existing &&
-    existing.status === "resolved" &&
-    existing.commit === commit &&
-    existing.pullRequestUrl === (pullRequest?.url ?? null)
-  ) {
-    return existing;
-  }
-
   const now = new Date().toISOString();
   const trailUserId = userId ?? (await getArgosBotUserId());
   const resolution = await transaction(async (trx) => {
-    const [resolution] = await Promise.all([
-      TestResolution.query(trx)
-        .insert({
+    const [written] = await TestResolution.query(trx)
+      .insert([
+        {
           testId: test.id,
           projectId: test.projectId,
           status: "resolved",
@@ -46,33 +37,52 @@ export async function resolveTest(input: {
           pullRequestUrl: pullRequest?.url ?? null,
           regressedAt: null,
           regressedBuildId: null,
-        })
-        .onConflict("testId")
-        .merge([
-          "updatedAt",
-          "status",
-          "resolvedAt",
-          "resolvedById",
-          "commit",
-          "pullRequestNumber",
-          "pullRequestUrl",
-          "regressedAt",
-          "regressedBuildId",
-        ])
-        .returning("*"),
-      AuditTrail.query(trx).insert({
-        date: now,
-        projectId: test.projectId,
-        testId: test.id,
-        userId: trailUserId,
-        fingerprint: null,
-        action: "test.resolved",
-        commit,
-        pullRequestNumber: pullRequest?.number ?? null,
-        pullRequestUrl: pullRequest?.url ?? null,
-      }),
-    ]);
-    return resolution;
+        },
+      ])
+      .onConflict("testId")
+      .merge([
+        "updatedAt",
+        "status",
+        "resolvedAt",
+        "resolvedById",
+        "commit",
+        "pullRequestNumber",
+        "pullRequestUrl",
+        "regressedAt",
+        "regressedBuildId",
+      ])
+      // Resolving a test the way it already is changes nothing: its resolver
+      // keeps the credit and its feed gets no second entry, even when a double
+      // click or a webhook redelivery races the first call.
+      .where((query) =>
+        query
+          .whereNot("test_resolutions.status", "resolved")
+          .orWhereRaw(
+            "test_resolutions.commit IS DISTINCT FROM excluded.commit",
+          )
+          .orWhereRaw(
+            'test_resolutions."pullRequestUrl" IS DISTINCT FROM excluded."pullRequestUrl"',
+          ),
+      )
+      .returning("*");
+    // On a conflict left alone, Objection hands back the input, without an id.
+    if (!written?.id) {
+      return TestResolution.query(trx)
+        .findOne({ testId: test.id })
+        .throwIfNotFound();
+    }
+    await AuditTrail.query(trx).insert({
+      date: now,
+      projectId: test.projectId,
+      testId: test.id,
+      userId: trailUserId,
+      fingerprint: null,
+      action: "test.resolved",
+      commit,
+      pullRequestNumber: pullRequest?.number ?? null,
+      pullRequestUrl: pullRequest?.url ?? null,
+    });
+    return written;
   });
 
   if (userId) {

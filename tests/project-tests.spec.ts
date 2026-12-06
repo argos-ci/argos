@@ -386,7 +386,7 @@ loggedTest(
     await expect(page.getByText("Resolved", { exact: true })).toHaveCount(0);
 
     // In a commit, from the menu next to the button.
-    await page.getByRole("button", { name: "More ways to resolve" }).click();
+    await page.getByRole("button", { name: "More resolution actions" }).click();
     await page.getByRole("option", { name: "Resolve in a commit…" }).click();
     const dialog = page.getByRole("dialog");
     const commit = dialog.getByLabel("Commit SHA");
@@ -464,5 +464,12 @@ loggedTest(
     // The list flags it too.
     await page.goto(`/${team.account.slug}/${project.name}/tests`);
     await expect(page.getByText("Regressed", { exact: true })).toBeVisible();
+
+    // A team can stop tracking it without resolving it again.
+    await page.goto(`/${team.account.slug}/${project.name}/tests/${testId}`);
+    await page.getByRole("button", { name: "More resolution actions" }).click();
+    await page.getByRole("option", { name: "Unresolve" }).click();
+    await expect(page.getByText(/Unresolved ·/)).toBeVisible();
+    await expect(page.getByText("Regressed", { exact: true })).toHaveCount(0);
   },
 );

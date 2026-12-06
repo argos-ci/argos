@@ -1,4 +1,5 @@
 import { invariant } from "@argos/util/invariant";
+import { GitbeakerRequestError } from "@gitbeaker/rest";
 
 import { Project } from "@/database/models";
 import { getGitlabClientForProject, type GitlabProjectClient } from "@/gitlab";
@@ -21,11 +22,22 @@ export const GitlabStrategy: MergeBaseStrategy<GitlabProjectClient> = {
     });
   },
   getMergeBaseCommitSha: async (args) => {
-    const result = await args.ctx.client.Repositories.mergeBase(
-      args.ctx.gitlabProjectId,
-      [args.base, args.head],
-    );
-    return result.id;
+    try {
+      const result = await args.ctx.client.Repositories.mergeBase(
+        args.ctx.gitlabProjectId,
+        [args.base, args.head],
+      );
+      return result.id;
+    } catch (error) {
+      // A revision GitLab does not know: no base, as with the other providers.
+      if (
+        error instanceof GitbeakerRequestError &&
+        error.cause?.response.status === 404
+      ) {
+        return null;
+      }
+      throw error;
+    }
   },
   async *listCommitPages(args) {
     const perPage = 100;

@@ -30,9 +30,15 @@ async function resolveTestsFromPullRequest(input: {
   authorUserId: string | null;
 }): Promise<void> {
   const { projects, body, mergeCommitSha, pullRequest, authorUserId } = input;
-  const projectsByName = new Map(
-    projects.map((project) => [project.name.toUpperCase(), project]),
-  );
+  // Projects of different teams can share a name and a repository.
+  const projectIdsByName = new Map<string, string[]>();
+  for (const project of projects) {
+    const name = project.name.toUpperCase();
+    projectIdsByName.set(name, [
+      ...(projectIdsByName.get(name) ?? []),
+      project.id,
+    ]);
+  }
   const commit =
     mergeCommitSha && GIT_COMMIT_SHA_REGEX.test(mergeCommitSha)
       ? mergeCommitSha
@@ -43,14 +49,13 @@ async function resolveTestsFromPullRequest(input: {
     if (!parsed || !isValidPgBigInt(parsed.testId)) {
       continue;
     }
-    const project = projectsByName.get(parsed.projectName);
-    if (!project) {
+    const projectIds = projectIdsByName.get(parsed.projectName);
+    if (!projectIds) {
       continue;
     }
-    const test = await Test.query().findOne({
-      id: parsed.testId,
-      projectId: project.id,
-    });
+    const test = await Test.query()
+      .findById(parsed.testId)
+      .whereIn("projectId", projectIds);
     if (!test) {
       continue;
     }
@@ -58,6 +63,25 @@ async function resolveTestsFromPullRequest(input: {
     logger.info(
       { testId: test.id, pullRequestUrl: pullRequest.url },
       "Test resolved by a pull request",
+    );
+  }
+}
+
+/**
+ * Resolving tests is a side effect of a pull request webhook: a failure here
+ * must not keep the handler from recording the pull request's own state, and
+ * the provider does not deliver the event again.
+ */
+async function catchResolutionFailure(
+  pullRequestUrl: string,
+  resolve: () => Promise<void>,
+): Promise<void> {
+  try {
+    await resolve();
+  } catch (error) {
+    logger.error(
+      { error, pullRequestUrl },
+      "Failed to resolve the tests of a pull request",
     );
   }
 }
@@ -77,34 +101,36 @@ export async function resolveTestsFromGithubPullRequest(input: {
   };
 }): Promise<void> {
   const { repository, pullRequest } = input;
-  if (
-    !pullRequest.body ||
-    parseResolvedTestIds(pullRequest.body).length === 0
-  ) {
-    return;
-  }
-  const [projects, authorUserId] = await Promise.all([
-    Project.queryNotDeleted().where("githubRepositoryId", repository.id),
-    (async () => {
-      if (!pullRequest.user) {
-        return null;
-      }
-      const githubAccount = await GithubAccount.query()
-        .select("id")
-        .findOne({ githubId: pullRequest.user.id });
-      if (!githubAccount) {
-        return null;
-      }
-      const user = await getUserFromGithubAccount(githubAccount.id);
-      return user?.id ?? null;
-    })(),
-  ]);
-  await resolveTestsFromPullRequest({
-    projects,
-    body: pullRequest.body,
-    mergeCommitSha: pullRequest.merge_commit_sha,
-    pullRequest: { number: pullRequest.number, url: pullRequest.html_url },
-    authorUserId,
+  await catchResolutionFailure(pullRequest.html_url, async () => {
+    if (
+      !pullRequest.body ||
+      parseResolvedTestIds(pullRequest.body).length === 0
+    ) {
+      return;
+    }
+    const [projects, authorUserId] = await Promise.all([
+      Project.queryNotDeleted().where("githubRepositoryId", repository.id),
+      (async () => {
+        if (!pullRequest.user) {
+          return null;
+        }
+        const githubAccount = await GithubAccount.query()
+          .select("id")
+          .findOne({ githubId: pullRequest.user.id });
+        if (!githubAccount) {
+          return null;
+        }
+        const user = await getUserFromGithubAccount(githubAccount.id);
+        return user?.id ?? null;
+      })(),
+    ]);
+    await resolveTestsFromPullRequest({
+      projects,
+      body: pullRequest.body,
+      mergeCommitSha: pullRequest.merge_commit_sha,
+      pullRequest: { number: pullRequest.number, url: pullRequest.html_url },
+      authorUserId,
+    });
   });
 }
 
@@ -117,25 +143,25 @@ export async function resolveTestsFromOriginPullRequest(input: {
   pullRequest: Pick<OriginApiPullRequest, "number" | "body" | "mergeCommitSha">;
 }): Promise<void> {
   const { repository, pullRequest } = input;
-  if (parseResolvedTestIds(pullRequest.body).length === 0) {
-    return;
-  }
-  const projects = await Project.queryNotDeleted().where(
-    "originRepositoryId",
-    repository.id,
-  );
-  await resolveTestsFromPullRequest({
-    projects,
-    body: pullRequest.body,
-    mergeCommitSha: pullRequest.mergeCommitSha ?? null,
-    pullRequest: {
-      number: pullRequest.number,
-      url: getOriginPullRequestUrl({
-        ownerSlug: repository.ownerSlug,
-        name: repository.name,
-        number: pullRequest.number,
-      }),
-    },
-    authorUserId: null,
+  const url = getOriginPullRequestUrl({
+    ownerSlug: repository.ownerSlug,
+    name: repository.name,
+    number: pullRequest.number,
+  });
+  await catchResolutionFailure(url, async () => {
+    if (parseResolvedTestIds(pullRequest.body).length === 0) {
+      return;
+    }
+    const projects = await Project.queryNotDeleted().where(
+      "originRepositoryId",
+      repository.id,
+    );
+    await resolveTestsFromPullRequest({
+      projects,
+      body: pullRequest.body,
+      mergeCommitSha: pullRequest.mergeCommitSha ?? null,
+      pullRequest: { number: pullRequest.number, url },
+      authorUserId: null,
+    });
   });
 }
