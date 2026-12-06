@@ -147,7 +147,7 @@ function AuthCallback(props: { provider: AuthProvider }) {
   }
 
   if (!code || !redirectUri) {
-    throw <UniversalNavigate to={redirectUri ?? "/login"} replace />;
+    return <LeaveCallback redirectUri={redirectUri} />;
   }
 
   // If there is an error param, redirect to the login page.
@@ -176,6 +176,18 @@ function AuthCallback(props: { provider: AuthProvider }) {
   }
 
   return null;
+}
+
+/**
+ * Leave a callback the provider sent back without a code, because the user
+ * cancelled there or reopened this page.
+ */
+function LeaveCallback(props: { redirectUri: string | null }) {
+  const auth = useAuth();
+  if (auth.status === "authenticated") {
+    return <Navigate to={props.redirectUri ?? "/"} replace />;
+  }
+  return <Navigate to="/login" replace />;
 }
 
 function ErrorFallback(props: { error: unknown }) {
