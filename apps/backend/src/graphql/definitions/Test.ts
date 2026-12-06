@@ -201,6 +201,7 @@ export const resolvers: IResolvers = {
   },
   AuditTrail: {
     user: async (auditTrail, _args, ctx) => {
+      invariant(auditTrail.userId, "A test audit trail has no user");
       const account = await ctx.loaders.AccountFromRelation.load({
         userId: auditTrail.userId,
       });

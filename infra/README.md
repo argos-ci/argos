@@ -428,6 +428,26 @@ A replica is billed in its region: one replicated write per new row (about 7M
 a month in production), storage beyond the region's free 25 GB, and once, a
 restore-priced copy of the table to seed it.
 
+## Deleting deployment content
+
+The project purge (`apps/backend/src/deployment/purge.ts`) deletes the
+deployments of a deleted project: their entries in `<stage>_deployment_files`,
+and the `content/` objects no other deployment names, which it finds through the
+table's `content_hash` index. Their entries in `<stage>_files` go too, so a later
+deployment of the same bytes uploads them again.
+
+Deploy this stack before the app release that purges deployments: until the
+index exists, purging a project that has deployments fails and is retried on
+every run. The ECS task role is not managed here, so if it lacks them, grant it
+once:
+
+```sh
+aws iam put-role-policy --role-name <TASK_ROLE_NAME> --policy-name ArgosDeploymentPurge --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:Query","dynamodb:BatchWriteItem"],"Resource":["arn:aws:dynamodb:us-east-1:<ACCOUNT_ID>:table/production_deployment_files","arn:aws:dynamodb:us-east-1:<ACCOUNT_ID>:table/production_deployment_files/index/content_hash","arn:aws:dynamodb:us-east-1:<ACCOUNT_ID>:table/production_files"]},{"Effect":"Allow","Action":"s3:DeleteObject","Resource":"arn:aws:s3:::argos-deployments-production/content/*"}]}'
+```
+
+The production bucket and its replica are versioned, so a deleted object stays
+as a noncurrent version for 30 days before it expires.
+
 ## Custom domains (CloudFront SaaS Manager)
 
 Customer domains are served by a **second** distribution in the deployment

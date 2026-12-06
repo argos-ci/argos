@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { checkIsStackedPullRequest } from "@/build/pull-request-stack";
 import {
   Build,
+  type BuildScreenshotBucket,
   type GithubPullRequest,
   type OriginPullRequest,
   type Project,
@@ -29,7 +30,7 @@ const gitProviders: MergeBaseStrategy<any>[] = [
 
 export type GetCIBaseArgs = {
   build: Build;
-  compareScreenshotBucket: ScreenshotBucket;
+  compareScreenshotBucket: BuildScreenshotBucket;
   project: Project;
   pullRequest: GithubPullRequest | OriginPullRequest | null;
   context: CIStrategyContext;

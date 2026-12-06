@@ -24,11 +24,7 @@ import { processPullRequest } from "@/github-pull-request/process";
 import logger from "@/logger";
 import { createMedia } from "@/media/create";
 import { finalizeMedia } from "@/media/finalize";
-import {
-  deleteUnreferencedMediaDiffObjects,
-  deleteUnreferencedMediaObjects,
-  getMediaDiffObjects,
-} from "@/media/object";
+import { deleteDeletedMediaObjects, deleteMediaRows } from "@/media/object";
 import { publishMediaForBranch } from "@/media/publish";
 import { updatePullRequestComment } from "@/media/pull-request-comment";
 import { queryProjectMedia } from "@/media/query";
@@ -440,42 +436,10 @@ export const deleteMediaHandler: CreateAPIHandler = ({ delete: del }) => {
       action: "destroy",
     });
 
-    // One transaction for the rows, storage once it commits — the order
-    // `unsafe_deleteProject` uses, and for its reason: storage is not
-    // transactional, so dropping the bytes first would lose them for a media
-    // that is still there if the delete rolled back afterwards.
-    //
-    // Every version, not just the latest: deleting a media deletes its whole
-    // history. The before/after diff masks are derived bytes hanging off those
-    // versions and their rows cascade away with them, so both sets of keys have
-    // to be read here, while something still names them.
-    const { versionKeys, diffKeys } = await transaction(async (trx) => {
-      const versions = await MediaVersion.query(trx).where("mediaId", media.id);
-      const diffs = await getMediaDiffObjects(
-        versions.map((version) => version.id),
-        trx,
-      );
-      await media.$query(trx).delete();
-      return {
-        versionKeys: versions.map((version) => version.key),
-        diffKeys: diffs.keys,
-      };
-    });
-
-    // Nothing references these rows any more, so no exclusions: the checks
-    // inside read the real post-delete state. They are still needed — keys are
-    // content-addressed, so another media can be serving the same bytes.
-    // Two independent key namespaces, so the two passes go together.
-    await Promise.all([
-      deleteUnreferencedMediaObjects({
-        keys: versionKeys,
-        excludeVersionIds: [],
-      }),
-      deleteUnreferencedMediaDiffObjects({
-        keys: diffKeys,
-        excludeDiffIds: [],
-      }),
-    ]);
+    const objects = await transaction((trx) =>
+      deleteMediaRows([media.id], trx),
+    );
+    await deleteDeletedMediaObjects(objects);
 
     // The comment lists what is still there, so it has to lose this entry.
     if (media.githubPullRequestId) {

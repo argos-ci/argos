@@ -1,7 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 import { test as baseTest, beforeEach, describe, expect, vi } from "vitest";
 
-import type { Build, Project, ScreenshotBucket } from "@/database/models";
+import type { Build, BuildScreenshotBucket, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { getCIBase, type GetCIBaseArgs } from "./base";
@@ -24,7 +24,7 @@ const mockMergeBucketWithBuildDiffs = vi.mocked(mergeBucketWithBuildDiffs);
 type Fixtures = {
   branch: string;
   project: Project;
-  compareBucket: ScreenshotBucket;
+  compareBucket: BuildScreenshotBucket;
   build: Build;
   args: GetCIBaseArgs;
 };

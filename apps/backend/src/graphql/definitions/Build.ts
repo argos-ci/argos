@@ -12,7 +12,11 @@ import { getBuildImpactAnalysis } from "@/build/impact-analysis";
 import { getNewerBuild } from "@/build/lineage";
 import { getBuildPullRequestStack } from "@/build/pull-request-stack";
 import { getSiblingBuilds } from "@/build/siblings";
-import { Build, BuildNotificationSubscription } from "@/database/models";
+import {
+  Build,
+  BuildNotificationSubscription,
+  checkIsBuildScreenshotBucket,
+} from "@/database/models";
 import { sortScreenshotDiffsForBuild } from "@/database/services/screenshot-diffs";
 import { getProjectMemberIds } from "@/project/members";
 
@@ -292,6 +296,10 @@ async function getCompareScreenshotBucket(ctx: Context, build: Build) {
     build.compareScreenshotBucketId,
   );
   invariant(bucket, "bucket not found");
+  invariant(
+    checkIsBuildScreenshotBucket(bucket),
+    "A build's screenshot bucket was cleared",
+  );
   return bucket;
 }
 

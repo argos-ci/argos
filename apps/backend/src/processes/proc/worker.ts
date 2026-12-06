@@ -29,6 +29,7 @@ import { purgeAbandonedClients } from "@/oauth/clients";
 import { originPullRequestJob } from "@/origin-pull-request/job";
 import { originInstallationSyncJob } from "@/origin/synchronize-job";
 import { warnExpiringProjectTokens } from "@/project-token/expiration";
+import { purgeDeletedProjects } from "@/project/purge";
 import { job as screenshotDiffJob } from "@/screenshot-diff";
 import { checkIsStripeConfigured } from "@/stripe";
 import { syncStripeInvoices } from "@/stripe/invoice-mirror";
@@ -78,6 +79,11 @@ scheduleCron("account-inactivity", "33 * * * *", (context) =>
 
 scheduleCron("closed-account-retention", "50 4 * * *", (context) =>
   purgeClosedAccounts(context.date),
+);
+
+// `RUN_BUDGET_MS` in `project/purge.ts` must stay under this interval.
+scheduleCron("project-purge", "*/10 * * * *", (context) =>
+  purgeDeletedProjects(context.date),
 );
 
 // Jobs pushed after their row commits, from a request or a step nothing

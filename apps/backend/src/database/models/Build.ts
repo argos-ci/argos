@@ -35,7 +35,10 @@ import { Comment } from "./Comment";
 import { GithubPullRequest } from "./GithubPullRequest";
 import { OriginPullRequest } from "./OriginPullRequest";
 import { Project } from "./Project";
-import { ScreenshotBucket } from "./ScreenshotBucket";
+import {
+  ScreenshotBucket,
+  type BuildScreenshotBucket,
+} from "./ScreenshotBucket";
 import { ScreenshotDiff } from "./ScreenshotDiff";
 import { User } from "./User";
 
@@ -274,8 +277,8 @@ export class Build extends Model {
     };
   }
 
-  baseScreenshotBucket?: ScreenshotBucket | null;
-  compareScreenshotBucket?: ScreenshotBucket;
+  baseScreenshotBucket?: BuildScreenshotBucket | null;
+  compareScreenshotBucket?: BuildScreenshotBucket;
   project?: Project;
   screenshotDiffs?: ScreenshotDiff[];
   pullRequest?: GithubPullRequest | null;

@@ -1,6 +1,8 @@
+import { transaction } from "@/database";
 import { Media, MediaVersion } from "@/database/models";
 import logger from "@/logger";
 
+import { recordDeletedMediaUploads } from "./billed-uploads";
 import {
   deleteUnreferencedMediaDiffObjects,
   deleteUnreferencedMediaObjects,
@@ -63,7 +65,10 @@ export async function purgeExpiredMedia(
       }),
     ]);
 
-    await MediaVersion.query().delete().whereIn("id", ids);
+    await transaction(async (trx) => {
+      await recordDeletedMediaUploads(batch, trx);
+      await MediaVersion.query(trx).delete().whereIn("id", ids);
+    });
 
     // A media is nothing without its bytes. Deleting it takes its comment threads
     // with it, which is correct: there is no longer an image to discuss.
