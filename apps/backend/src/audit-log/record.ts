@@ -3,15 +3,15 @@ import { assertNever } from "@argos/util/assertNever";
 import type { TransactionOrKnex } from "objection";
 
 import type { RequestClient } from "@/agent/request";
+import { AuditTrail, type Account, type User } from "@/database/models";
+
 import {
-  AuditTrail,
-  type Account,
+  AUDIT_TRAIL_DATA,
   type AuditAccountRef,
   type AuditChange,
   type AuditTrailAction,
   type AuditTrailData,
-  type User,
-} from "@/database/models";
+} from "./data";
 
 /**
  * Who performed an action: a user through the web app (`session`) or a token,
@@ -107,7 +107,9 @@ export async function recordAuditTrails(args: {
       fingerprint: entry.fingerprint ?? null,
       buildId: entry.buildId ?? null,
       action: entry.action,
-      data: entry.data ?? null,
+      // Checked here rather than typed only: a row that does not fit its
+      // action reads back as nothing the log can describe.
+      data: AUDIT_TRAIL_DATA[entry.action].parse(entry.data ?? null),
     })),
   );
 }

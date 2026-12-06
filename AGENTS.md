@@ -291,9 +291,12 @@ find who did what: the settings page, the REST API and MCP read it.
   how they signed in and, through the REST API, the client (CLI, MCP) and the
   agent that acted for them.
 - A new action goes in `AUDIT_LOG_ACTIONS` (`@argos/schemas/audit-log`, with
-  its label), `AuditTrailData` (its `data`) and `SUMMARIES`
-  (`src/audit-log/describe.ts`). `data` names people, teams and projects as
-  they were: they are renamed and deleted after.
+  its label and the category an administrator would look in), the schema of
+  its `data` in `AUDIT_TRAIL_DATA` (`src/audit-log/data.ts`) and its phrase in
+  `SUMMARIES` (`src/audit-log/describe.ts`). `data` names people, teams and
+  projects as they were: they are renamed and deleted after. Writes are checked
+  against the schema and reads parse it, so change a schema compatibly (a new
+  nullable field) or migrate its rows.
 - `src/audit-log/operations.test.ts` lists every mutation and REST write. A new
   one fails it until it is listed as audited, or says why it is not.
 - A project's rows follow it to another account and go with the account. The

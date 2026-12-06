@@ -288,7 +288,12 @@ export async function createProjectToken(args: {
       actor: auth,
       action: "project_token.created",
       accountId: account.id,
-      data: { name, projectNames: projects.map((project) => project.name) },
+      data: {
+        name,
+        projectNames: projects.map((project) => project.name),
+        permissions: [...permissions],
+        expireAt,
+      },
     });
     return projectToken;
   });
@@ -370,7 +375,7 @@ export async function deleteProjectToken(args: {
       await recordAuditTrail({
         trx,
         actor: auth,
-        action: "project_token.deleted",
+        action: "project_token.revoked",
         accountId: projectToken.accountId,
         data: { name: projectToken.name },
       });

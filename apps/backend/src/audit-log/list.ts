@@ -2,18 +2,22 @@ import {
   AUDIT_LOG_ACTION_LIST,
   type AuditLogAction,
 } from "@argos/schemas/audit-log";
+import { captureException } from "@sentry/node";
 
-import {
-  Account,
-  AuditTrail,
-  Project,
-  Test,
-  type AuditTrailAction,
-} from "@/database/models";
+import { Account, AuditTrail, Project, Test } from "@/database/models";
 import { getProjectNameBeforeDeletion } from "@/database/services/project";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 
-import { summarizeAuditTrail } from "./describe";
+import {
+  parseAuditTrailData,
+  type AuditTrailAction,
+  type AuditTrailData,
+} from "./data";
+import {
+  summarizeAuditTrail,
+  summarizeUnreadableAuditTrail,
+  type AuditSummaryContext,
+} from "./describe";
 
 export type AuditLogFilters = {
   /** Only these actions. */
@@ -30,6 +34,8 @@ export type AuditLogFilters = {
 export type AuditLogEntry = {
   trail: AuditTrail;
   action: AuditLogAction;
+  /** What the action recorded, null when it no longer fits its schema. */
+  data: AuditTrailData[AuditLogAction] | null;
   /** The personal account of the user who acted. */
   actor: Account | null;
   /** Who acted, named: the user, or what acted without one. */
@@ -54,6 +60,25 @@ function getActorName(
     default:
       return "Argos";
   }
+}
+
+function readAuditTrail<A extends AuditLogAction>(
+  action: A,
+  raw: unknown,
+  context: AuditSummaryContext,
+): { data: AuditTrailData[A] | null; summary: string } {
+  const parsed = parseAuditTrailData(action, raw);
+  if (!parsed) {
+    // Rows are checked on write, so a data shape changed without its rows.
+    captureException(new Error("An audit trail does not fit its action"), {
+      extra: { action },
+    });
+    return { data: null, summary: summarizeUnreadableAuditTrail(action) };
+  }
+  return {
+    data: parsed.data,
+    summary: summarizeAuditTrail(action, parsed.data, context),
+  };
 }
 
 function checkIsAuditLogAction(
@@ -109,14 +134,19 @@ export async function listAuditLog(args: {
     trails.flatMap(({ trail }) => trail.projectId ?? []),
   );
   const testIds = new Set(trails.flatMap(({ trail }) => trail.testId ?? []));
+  // A page of team actions names no project nor test: skip those queries.
   const [actors, projects, tests] = await Promise.all([
-    Account.query().whereIn("userId", [...userIds]),
-    Project.query()
-      .select("id", "name", "deletedAt")
-      .whereIn("id", [...projectIds]),
-    Test.query()
-      .select("id", "name")
-      .whereIn("id", [...testIds]),
+    userIds.size > 0 ? Account.query().whereIn("userId", [...userIds]) : [],
+    projectIds.size > 0
+      ? Project.query()
+          .select("id", "name", "deletedAt")
+          .whereIn("id", [...projectIds])
+      : [],
+    testIds.size > 0
+      ? Test.query()
+          .select("id", "name")
+          .whereIn("id", [...testIds])
+      : [],
   ]);
   const actorByUserId = new Map(
     actors.map((account) => [account.userId, account]),
@@ -138,18 +168,20 @@ export async function listAuditLog(args: {
       const actor = trail.userId
         ? (actorByUserId.get(trail.userId) ?? null)
         : null;
+      const { data, summary } = readAuditTrail(action, trail.data, {
+        projectName: project?.name ?? null,
+        testName: trail.testId
+          ? (testById.get(trail.testId)?.name ?? null)
+          : null,
+      });
       return {
         trail,
         action,
+        data,
         actor,
         actorName: getActorName(actor, trail.authType),
         project,
-        summary: summarizeAuditTrail(action, trail.data, {
-          projectName: project?.name ?? null,
-          testName: trail.testId
-            ? (testById.get(trail.testId)?.name ?? null)
-            : null,
-        }),
+        summary,
       };
     }),
   };

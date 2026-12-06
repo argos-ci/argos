@@ -3,10 +3,13 @@ import {
   AUDIT_LOG_ACTIONS,
   AuditLogActionSchema,
   AuditLogAuthTypeSchema,
+  type AuditLogAction,
 } from "@argos/schemas/audit-log";
+import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
+import { AUDIT_TRAIL_DATA } from "@/audit-log/data";
 import { listAuditLog, type AuditLogEntry } from "@/audit-log/list";
 import { assertTeamAdmin } from "@/database/services/team-member";
 
@@ -26,16 +29,41 @@ import {
 import { patOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
 
-const ActionSchema = AuditLogActionSchema.meta({
-  description: `What was done. ${AUDIT_LOG_ACTION_LIST.map((action) => `\`${action}\`: ${AUDIT_LOG_ACTIONS[action].label}.`).join(" ")}`,
-  id: "AuditLogAction",
-});
+/**
+ * The shapes `data` takes, once each, saying which actions record it. Read
+ * with `action`: one variant per action would repeat the whole entry in the
+ * schema for each, which MCP clients load with every tool list.
+ */
+function getAuditLogDataSchema() {
+  const actionsBySchema = new Map<z.ZodType, AuditLogAction[]>();
+  for (const action of AUDIT_LOG_ACTION_LIST) {
+    const schema = AUDIT_TRAIL_DATA[action];
+    actionsBySchema.set(schema, [
+      ...(actionsBySchema.get(schema) ?? []),
+      action,
+    ]);
+  }
+  const [first, ...rest] = [...actionsBySchema]
+    .filter(([schema]) => !schema.safeParse(null).success)
+    .map(([schema, actions]) =>
+      schema.meta({
+        description: `For ${actions.map((action) => `\`${action}\``).join(", ")}.`,
+      }),
+    );
+  invariant(first, "No audit log action records data");
+  return z
+    .union([first, ...rest])
+    .nullable()
+    .meta({
+      description:
+        "What the action recorded, as it was when it happened, in the shape of its `action`. Null for an action that records nothing, or when it no longer fits.",
+    });
+}
 
 const AuditLogEntrySchema = z
   .object({
     id: z.string(),
     date: z.iso.datetime(),
-    action: ActionSchema,
     description: z.string().meta({
       description:
         "What happened, as a sentence naming who did it, e.g. `Jane Doe (jane) removed John (john) from the team`.",
@@ -63,10 +91,10 @@ const AuditLogEntrySchema = z
       .object({ id: z.string(), name: z.string() })
       .nullable()
       .meta({ description: "The project the action happened in." }),
-    data: z.record(z.string(), z.unknown()).nullable().meta({
-      description:
-        "What the action recorded, as it was when it happened: the member, the email, the old and new value of a setting. Its shape depends on the action.",
+    action: AuditLogActionSchema.meta({
+      description: `What was done. ${AUDIT_LOG_ACTION_LIST.map((action) => `\`${action}\`: ${AUDIT_LOG_ACTIONS[action].label}.`).join(" ")}`,
     }),
+    data: getAuditLogDataSchema(),
   })
   .meta({
     description: "An action recorded in a team's audit log.",
@@ -139,7 +167,7 @@ function serializeAuditLogEntry(
       agent: serializeAgent(trail.agent),
     },
     project: entry.project,
-    data: trail.data,
+    data: entry.data,
   };
 }
 

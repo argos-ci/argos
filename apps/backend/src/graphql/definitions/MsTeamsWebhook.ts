@@ -134,7 +134,7 @@ export const resolvers: IResolvers = {
           await recordAuditTrail({
             trx,
             actor,
-            action: "msteams_webhook.created",
+            action: "msteams_channel.connected",
             accountId: account.id,
             data: { name: trimmedName },
           });
@@ -164,7 +164,7 @@ export const resolvers: IResolvers = {
         await recordAuditTrail({
           trx,
           actor,
-          action: "msteams_webhook.deleted",
+          action: "msteams_channel.removed",
           accountId: account.id,
           data: { name: webhook.name },
         });

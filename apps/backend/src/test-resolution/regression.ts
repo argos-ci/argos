@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
 import type { WithGraphModel } from "objection";
 
+import type { TestChangeRate } from "@/audit-log/data";
 import { recordAuditTrail } from "@/audit-log/record";
 import { gitProviders } from "@/build/strategy/strategies/ci/base";
 import { knex, transaction } from "@/database";
@@ -14,7 +15,6 @@ import {
   TestResolution,
   type NotificationWorkflow,
   type Project,
-  type TestChangeRate,
 } from "@/database/models";
 import { getTestSubscribedUserIds } from "@/database/services/test-notification-subscription";
 import { createJob, UnretryableError } from "@/job-core";

@@ -81,7 +81,9 @@ export async function recordDeletedMediaUploads(
         action: "media_version.deleted" as const,
         data: {
           mediaVersionId: version.id,
-          uploadedAt: version.uploadedAt,
+          // A `Date` at runtime whatever the model types: what the column
+          // used to store when it serialized the object itself.
+          uploadedAt: new Date(version.uploadedAt).toISOString(),
           billedUnits: version.billedUnits,
         },
       };

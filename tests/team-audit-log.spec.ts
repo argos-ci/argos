@@ -93,7 +93,7 @@ async function seedAuditLog(args: {
       user: owner,
       client: { source: "mcp", agent: "claude" },
     },
-    action: "project_token.deleted",
+    action: "project_token.revoked",
     accountId,
     data: { name: "GitHub Actions" },
   });
@@ -125,7 +125,7 @@ loggedTest(
       ),
     ).toBeVisible();
     await expect(
-      page.getByText("Project token deleted · MCP (Claude)"),
+      page.getByText("Project token revoked · MCP (Claude)"),
     ).toBeVisible();
     await expect(
       page.getByText("Member role changed · CLI (Claude Code)"),

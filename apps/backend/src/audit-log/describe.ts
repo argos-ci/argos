@@ -1,12 +1,13 @@
-import type { AuditLogAction } from "@argos/schemas/audit-log";
+import {
+  AUDIT_LOG_ACTIONS,
+  type AuditLogAction,
+} from "@argos/schemas/audit-log";
+import { PROJECT_TOKEN_PERMISSIONS } from "@argos/schemas/project-token";
 import { TEAM_AUTH_METHODS } from "@argos/schemas/team-auth-method";
 
-import type {
-  AuditAccountRef,
-  AuditTrail,
-  AuditChange,
-  AuditTrailData,
-} from "@/database/models";
+import { formatAmount } from "@/email/util";
+
+import type { AuditAccountRef, AuditChange, AuditTrailData } from "./data";
 
 /** What a summary names besides its data. */
 export type AuditSummaryContext = {
@@ -22,13 +23,12 @@ const PROVIDER_LABELS = {
   origin: "Grok Origin",
 } as const;
 
-/** How a changed setting reads in a sentence. Unknown fields read as is. */
+/**
+ * How a changed setting of a project or of SAML reads in a sentence. Unknown
+ * fields read as is.
+ */
 const FIELD_LABELS: Record<string, string> = {
   name: "the name",
-  slug: "the URL",
-  meteredSpendLimitByPeriod: "the spend limit",
-  blockWhenSpendLimitIsReached: "blocking uploads at the spend limit",
-  gitlabAccessToken: "the GitLab access token",
   private: "the private setting",
   defaultBaseBranch: "the default base branch",
   autoApprovedBranchGlob: "the auto-approved branches",
@@ -36,7 +36,7 @@ const FIELD_LABELS: Record<string, string> = {
   deploymentProdBranchGlob: "the production deployment branches",
   summaryCheck: "the summary check",
   awaitingReviewStatus: "the status of builds awaiting review",
-  defaultUserLevel: "the default role",
+  defaultUserLevel: "the default access role",
   ignoreConfig: "the ignore settings",
   diffConfig: "the diff settings",
   deploymentEnabled: "deployments",
@@ -47,7 +47,6 @@ const FIELD_LABELS: Record<string, string> = {
   idpEntityId: "the IdP entity ID",
   ssoUrl: "the SSO URL",
   signingCertificate: "the signing certificate",
-  enabled: "SAML sign-in",
 };
 
 function formatAccount(ref: AuditAccountRef): string {
@@ -82,6 +81,37 @@ function formatChanges(changes: AuditChange[]): string {
     .join(", ");
 }
 
+/** "a", "a and b", "a, b and c". */
+function formatList(items: string[]): string {
+  return items.length > 1
+    ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
+    : items.join("");
+}
+
+function summarizeSpendLimit(
+  data: AuditTrailData["spend_limit.updated"],
+): string {
+  const { currency, from, to } = data;
+  const format = (amount: number) =>
+    currency ? formatAmount(amount, currency.toUpperCase()) : String(amount);
+  const parts: string[] = [];
+  if (from.amount !== to.amount) {
+    parts.push(
+      to.amount === null
+        ? "removed the spend limit"
+        : from.amount === null
+          ? `set a spend limit of ${format(to.amount)}`
+          : `changed the spend limit from ${format(from.amount)} to ${format(to.amount)}`,
+    );
+  }
+  if (from.pauseBuilds !== to.pauseBuilds) {
+    parts.push(
+      `${to.pauseBuilds ? "turned on" : "turned off"} pausing builds at the spend limit`,
+    );
+  }
+  return formatList(parts);
+}
+
 type Summaries = {
   [A in AuditLogAction]: (
     data: AuditTrailData[A],
@@ -90,12 +120,11 @@ type Summaries = {
 };
 
 const SUMMARIES: Summaries = {
-  "team.updated": (data) => `changed ${formatChanges(data.changes)}`,
+  "team.renamed": (data) =>
+    `renamed the team from ${formatValue(data.from)} to ${formatValue(data.to)}`,
+  "team.slug_changed": (data) =>
+    `changed the team URL from ${data.from} to ${data.to}`,
   "team.deleted": () => "deleted the team",
-  "team.default_level_changed": (data) =>
-    `changed the default role from ${data.from} to ${data.to}`,
-  "subscription.cancelled": () => "cancelled the subscription",
-  "subscription.resumed": () => "resumed the subscription",
   "member.invited": (data) => `invited ${data.email} as ${data.level}`,
   "invite.cancelled": (data) => `cancelled the invite of ${data.email}`,
   "invite_link.reset": () => "reset the invite link",
@@ -106,7 +135,7 @@ const SUMMARIES: Summaries = {
       case "invite_link":
         return `joined the team as ${data.level} with the invite link`;
       case "email_domain":
-        return `joined the team as ${data.level} with a verified email domain`;
+        return `joined the team as ${data.level} with a team domain`;
       case "sso":
         return `joined the team as ${data.level} with SSO`;
       case "scim":
@@ -118,41 +147,63 @@ const SUMMARIES: Summaries = {
     `removed ${formatAccount(data.member)} from the team`,
   "member.level_changed": (data) =>
     `changed the role of ${formatAccount(data.member)} from ${data.from} to ${data.to}`,
-  "member.access_token_revoked": (data) =>
-    `revoked the personal access token "${data.name}" of ${formatAccount(data.member)}`,
-  "member.app_revoked": (data) =>
-    `revoked the access of ${data.name} to the team, authorized by ${formatAccount(data.member)}`,
-  "domain.added": (data) => `added the email domain ${data.domain}`,
-  "domain.removed": (data) => `removed the email domain ${data.domain}`,
+  "team.default_level_changed": (data) =>
+    `changed the default access role from ${data.from} to ${data.to}`,
+  "domain.added": (data) => `added the team domain ${data.domain}`,
+  "domain.removed": (data) => `removed the team domain ${data.domain}`,
   "github_sso.enabled": (data) =>
     `enabled GitHub SSO with the ${data.organization} organization`,
   "github_sso.disabled": () => "disabled GitHub SSO",
-  "saml_sso.enabled": () => "enabled SAML SSO",
-  "saml_sso.disabled": () => "disabled SAML SSO",
-  "saml.configured": (data) => `changed ${formatChanges(data.changes)} of SAML`,
+  "saml.enabled": () => "enabled SAML SSO",
+  "saml.disabled": () => "disabled SAML SSO",
+  "saml.configured": (data) =>
+    `changed ${formatChanges(data.changes)} of the SAML configuration`,
   "saml.removed": () => "removed the SAML configuration",
   "auth_method.enforced": (data) =>
     data.to
       ? `required members to sign in with ${TEAM_AUTH_METHODS[data.to].label}`
-      : "stopped requiring a sign-in method",
+      : data.from
+        ? `stopped requiring members to sign in with ${TEAM_AUTH_METHODS[data.from].label}`
+        : "stopped requiring a sign-in method",
   "scim_token.generated": () => "generated a SCIM token",
   "scim_token.revoked": () => "revoked the SCIM token",
-  "project_token.created": (data) => `created the project token "${data.name}"`,
+  "project_token.created": (data) => {
+    const permissions = data.permissions
+      .map((permission) => PROJECT_TOKEN_PERMISSIONS[permission].title)
+      .join(", ");
+    const expiration = data.expireAt
+      ? `expiring on ${data.expireAt.slice(0, 10)}`
+      : "with no expiration";
+    return `created the project token "${data.name}" for ${formatList(data.projectNames)} (${permissions}), ${expiration}`;
+  },
   "project_token.renamed": (data) =>
     `renamed the project token "${data.from}" to "${data.to}"`,
-  "project_token.deleted": (data) => `deleted the project token "${data.name}"`,
-  "webhook.created": (data) => `created a webhook to ${data.url}`,
+  "project_token.revoked": (data) => `revoked the project token "${data.name}"`,
+  "member.access_token_revoked": (data) =>
+    `revoked the personal access token "${data.name}" of ${formatAccount(data.member)}`,
+  "member.app_revoked": (data) =>
+    `revoked the access of ${data.name}, authorized by ${formatAccount(data.member)}`,
+  "spend_limit.updated": summarizeSpendLimit,
+  "subscription.cancelled": (data) =>
+    `cancelled the subscription, ending with the billing period${data.reason ? ` (reason: ${data.reason.replaceAll("_", " ")})` : ""}`,
+  "subscription.resumed": () => "resumed the subscription",
+  "saml_addon.enabled": () => "enabled the SAML SSO add-on",
+  "saml_addon.disabled": () => "disabled the SAML SSO add-on",
+  "webhook.created": (data) =>
+    `created a webhook to ${data.url} for ${formatList(data.events)}`,
   "webhook.deleted": (data) => `deleted the webhook to ${data.url}`,
-  "slack.uninstalled": (data) =>
+  "slack.disconnected": (data) =>
     `disconnected the Slack workspace ${data.workspace}`,
-  "discord_webhook.created": (data) =>
-    `added the Discord channel "${data.name}"`,
-  "discord_webhook.deleted": (data) =>
+  "discord_channel.connected": (data) =>
+    `connected the Discord channel "${data.name}"`,
+  "discord_channel.removed": (data) =>
     `removed the Discord channel "${data.name}"`,
-  "msteams_webhook.created": (data) =>
-    `added the Microsoft Teams channel "${data.name}"`,
-  "msteams_webhook.deleted": (data) =>
+  "msteams_channel.connected": (data) =>
+    `connected the Microsoft Teams channel "${data.name}"`,
+  "msteams_channel.removed": (data) =>
     `removed the Microsoft Teams channel "${data.name}"`,
+  "gitlab.connected": () => "connected GitLab with a new access token",
+  "gitlab.disconnected": () => "disconnected GitLab",
   "static_ip.enabled": () => "enabled static IPs",
   "static_ip.disabled": () => "disabled static IPs",
   "project.created": (_data, { project }) => `created the project ${project}`,
@@ -191,33 +242,34 @@ const SUMMARIES: Summaries = {
     `ignored a change of the test ${test} in the project ${project}`,
   "files.unignored": (_data, { project, test }) =>
     `unignored a change of the test ${test} in the project ${project}`,
+  "test.resolved": (data, { project, test }) => {
+    const where = data.pullRequest
+      ? ` from pull request #${data.pullRequest.number}`
+      : data.commit
+        ? ` in commit ${data.commit.slice(0, 7)}`
+        : "";
+    return `resolved the test ${test} in the project ${project}${where}`;
+  },
+  "test.unresolved": (_data, { project, test }) =>
+    `unresolved the test ${test} in the project ${project}`,
 };
-
-function summarize<A extends AuditLogAction>(
-  action: A,
-  data: AuditTrailData[A],
-  context: { project: string; test: string },
-): string {
-  return SUMMARIES[action](data, context);
-}
 
 /**
  * What an action did, as a phrase starting with its verb, to follow the name
  * of who did it: "removed Jane (jane) from the team".
  */
-export function summarizeAuditTrail(
-  action: AuditLogAction,
-  data: AuditTrail["data"],
+export function summarizeAuditTrail<A extends AuditLogAction>(
+  action: A,
+  data: AuditTrailData[A],
   context: AuditSummaryContext,
 ): string {
-  return summarize(
-    action,
-    // The row was written by `recordAuditTrails`, which types `data` by the
-    // same action.
-    data as AuditTrailData[typeof action],
-    {
-      project: context.projectName ?? "a deleted project",
-      test: context.testName ?? "a deleted test",
-    },
-  );
+  return SUMMARIES[action](data, {
+    project: context.projectName ?? "a deleted project",
+    test: context.testName ?? "a deleted test",
+  });
+}
+
+/** The phrase for an entry whose data no longer fits its action. */
+export function summarizeUnreadableAuditTrail(action: AuditLogAction): string {
+  return `made a change: ${AUDIT_LOG_ACTIONS[action].label}`;
 }

@@ -431,6 +431,7 @@ loggedTest(
     await AuditTrail.query().insert([
       {
         date: resolvedAt.toISOString(),
+        accountId: project.accountId,
         projectId: project.id,
         testId: test.id,
         userId: auth.user.id,
@@ -439,6 +440,7 @@ loggedTest(
       },
       {
         date: regressedAt.toISOString(),
+        accountId: project.accountId,
         projectId: project.id,
         testId: test.id,
         userId: auth.user.id,

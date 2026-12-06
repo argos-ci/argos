@@ -8,6 +8,7 @@ import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
 import type { PartialModelRow, QueryBuilder } from "objection";
 
+import type { AuditTrailData } from "@/audit-log/data";
 import {
   getAuditChanges,
   recordAuditTrail,
@@ -21,7 +22,7 @@ import { formatDiscordLink, getProjectUrl, notifyDiscord } from "@/discord";
 import { boom } from "@/util/error";
 
 import { Account } from "../models/Account";
-import { AuditTrail, type AuditTrailData } from "../models/AuditTrail";
+import { AuditTrail } from "../models/AuditTrail";
 import { GithubRepository } from "../models/GithubRepository";
 import { GitlabProject } from "../models/GitlabProject";
 import { OriginRepository } from "../models/OriginRepository";

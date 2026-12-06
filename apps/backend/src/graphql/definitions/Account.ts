@@ -2,11 +2,14 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { GitbeakerRequestError } from "@gitbeaker/rest";
 import gqlTag from "graphql-tag";
-import type { PartialModelRow } from "objection";
 
 import { publishAccountChanged, watchAccount } from "@/account/account-events";
 import { getAccountAvatar } from "@/account/avatar";
-import { getAuditChanges, recordAuditTrail } from "@/audit-log/record";
+import {
+  recordAuditTrail,
+  recordAuditTrails,
+  type AuditEntry,
+} from "@/audit-log/record";
 import { disconnectGitHubAuth } from "@/auth/github";
 import { disconnectGitLabAuth } from "@/auth/gitlab";
 import { disconnectGoogleAuth } from "@/auth/google";
@@ -27,11 +30,7 @@ import {
   getProjectVisibility,
   queryAccountProjects,
 } from "@/database/services/project";
-import {
-  checkHasSpendLimit,
-  getSpendLimitAlertData,
-  getSpendLimitThreshold,
-} from "@/database/services/spend-limit";
+import { updateSpendManagement } from "@/database/services/spend-management";
 import { queryActiveTests } from "@/database/services/test";
 import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
@@ -40,7 +39,6 @@ import {
   getAccountMetrics,
   InvalidAccountMetricsInputError,
 } from "@/metrics/account";
-import { sendNotification } from "@/notification";
 import {
   checkOriginEnabled,
   getOriginInstallUrl,
@@ -387,6 +385,45 @@ function checkIsSpendLimitUpdate(input: Record<string, unknown>): boolean {
   );
 }
 
+/**
+ * What an account update records: a rename, a new URL, GitLab connected or
+ * disconnected. Read before patching, which mutates the instance in place.
+ */
+type AccountUpdate = Partial<
+  Pick<Account, "name" | "slug" | "gitlabAccessToken">
+>;
+
+function getAccountUpdateEntries(
+  account: Account,
+  data: AccountUpdate,
+): AuditEntry[] {
+  const accountId = account.id;
+  const entries: AuditEntry[] = [];
+  if (data.name !== undefined && data.name !== account.name) {
+    entries.push({
+      action: "team.renamed",
+      accountId,
+      data: { from: account.name, to: data.name },
+    });
+  }
+  if (data.slug !== undefined && data.slug !== account.slug) {
+    entries.push({
+      action: "team.slug_changed",
+      accountId,
+      data: { from: account.slug, to: data.slug },
+    });
+  }
+  if (data.gitlabAccessToken !== undefined) {
+    entries.push({
+      action: data.gitlabAccessToken
+        ? "gitlab.connected"
+        : "gitlab.disconnected",
+      accountId,
+    });
+  }
+  return entries;
+}
+
 export const commonAccountResolvers: IResolvers["Team"] = {
   stripeClientReferenceId: (account, _args, ctx) => {
     if (!ctx.auth) {
@@ -714,7 +751,7 @@ export const resolvers: IResolvers = {
         permission: checkIsSpendLimitUpdate(input) ? "billing" : "admin",
       });
 
-      const data: PartialModelRow<Account> = {};
+      const data: AccountUpdate = {};
 
       if (input.slug && account.slug !== input.slug) {
         try {
@@ -726,17 +763,6 @@ export const resolvers: IResolvers = {
           throw error;
         }
         data.slug = input.slug;
-      }
-
-      if (input.meteredSpendLimitByPeriod !== undefined) {
-        data.meteredSpendLimitByPeriod = input.meteredSpendLimitByPeriod;
-      }
-
-      if (
-        input.blockWhenSpendLimitIsReached !== undefined &&
-        input.blockWhenSpendLimitIsReached !== null
-      ) {
-        data.blockWhenSpendLimitIsReached = input.blockWhenSpendLimitIsReached;
       }
 
       if (input.name !== undefined) {
@@ -804,65 +830,27 @@ export const resolvers: IResolvers = {
         }
       }
 
-      const previousAccount = account.$clone();
       const actor = assertAuth(ctx.auth);
-      const changes = getAuditChanges(previousAccount, data, {
-        secrets: ["gitlabAccessToken"],
+      const accountWithSpendManagement = await updateSpendManagement({
+        account,
+        actor,
+        meteredSpendLimitByPeriod: input.meteredSpendLimitByPeriod,
+        blockWhenSpendLimitIsReached:
+          input.blockWhenSpendLimitIsReached ?? undefined,
       });
+      if (Object.keys(data).length === 0) {
+        return accountWithSpendManagement;
+      }
+      const entries = getAccountUpdateEntries(account, data);
       const updatedAccount = await transaction(async (trx) => {
-        const updatedAccount = await account.$query(trx).patchAndFetch(data);
-        if (changes.length > 0) {
-          await recordAuditTrail({
-            trx,
-            actor,
-            action: "team.updated",
-            accountId: account.id,
-            data: { changes },
-          });
-        }
+        const updatedAccount = await accountWithSpendManagement
+          .$query(trx)
+          .patchAndFetch(data);
+        await recordAuditTrails({ trx, actor, entries });
         return updatedAccount;
       });
       if (data.name !== undefined || data.slug !== undefined) {
         await publishAccountChanged(account.id);
-      }
-
-      // If the spend limit has been updated, we may need to notify.
-      if (
-        input.meteredSpendLimitByPeriod !== undefined &&
-        input.meteredSpendLimitByPeriod !== null &&
-        previousAccount.meteredSpendLimitByPeriod !==
-          input.meteredSpendLimitByPeriod
-      ) {
-        await (async () => {
-          const [threshold, previousThreshold] = await Promise.all([
-            getSpendLimitThreshold({
-              account: updatedAccount,
-              comparePreviousUsage: false,
-            }),
-            getSpendLimitThreshold({
-              account: previousAccount,
-              comparePreviousUsage: false,
-            }),
-          ]);
-
-          // If there is threshold, we don't need to notify.
-          if (!threshold || !checkHasSpendLimit(updatedAccount)) {
-            return;
-          }
-
-          // If the threshold is above the previous one, we notify.
-          if (previousThreshold === null || threshold > previousThreshold) {
-            await sendNotification({
-              type: "spend_limit",
-              data: await getSpendLimitAlertData({
-                account: updatedAccount,
-                threshold,
-              }),
-              recipients:
-                await updatedAccount.$getUserIdsWithPermission("billing"),
-            });
-          }
-        })();
       }
 
       return updatedAccount;
@@ -882,7 +870,7 @@ export const resolvers: IResolvers = {
       await uninstallSlackInstallation(boltApp, slackInstallation);
       await recordAuditTrail({
         actor: assertAuth(ctx.auth),
-        action: "slack.uninstalled",
+        action: "slack.disconnected",
         accountId: account.id,
         data: { workspace: slackInstallation.teamName },
       });

@@ -20,6 +20,7 @@ import {
 import {
   getAuditChanges,
   recordAuditTrail,
+  recordAuditTrails,
   type AuditActor,
 } from "@/audit-log/record";
 import { startSession } from "@/auth/login";
@@ -1772,7 +1773,7 @@ export const resolvers: IResolvers = {
         accountId: teamAccount.id,
         actor: auth,
         patch: { samlPurchased: true },
-        action: "saml_sso.enabled",
+        action: "saml_addon.enabled",
       });
 
       return teamAccount;
@@ -1811,7 +1812,7 @@ export const resolvers: IResolvers = {
           accountId: teamAccount.id,
           actor: auth,
           patch: { samlPurchased: false },
-          action: "saml_sso.disabled",
+          action: "saml_addon.disabled",
         });
         if (!plan?.samlIncluded) {
           await clearEnforcedSaml({
@@ -2098,23 +2099,47 @@ export const resolvers: IResolvers = {
 
       const changes = getAuditChanges(existing ?? {}, patchData, {
         secrets: ["signingCertificate"],
-      }).filter((change) => change.field !== "expirationCheckAt");
+      });
+      // Turning SAML on or off is what members notice, so it is an action of
+      // its own rather than one more setting.
+      const toggled = changes.find((change) => change.field === "enabled");
+      const settings = changes.filter(
+        (change) =>
+          change.field !== "enabled" && change.field !== "expirationCheckAt",
+      );
+      const accountId = teamAccount.id;
       return transaction(async (trx) => {
         const config = existing
           ? await existing.$query(trx).patchAndFetch(patchData)
           : await TeamSamlConfig.query(trx).insertAndFetch({
-              accountId: teamAccount.id,
+              accountId,
               ...patchData,
             });
-        if (changes.length > 0) {
-          await recordAuditTrail({
-            trx,
-            actor: auth,
-            action: "saml.configured",
-            accountId: teamAccount.id,
-            data: { changes },
-          });
-        }
+        await recordAuditTrails({
+          trx,
+          actor: auth,
+          entries: [
+            ...(settings.length > 0
+              ? [
+                  {
+                    action: "saml.configured" as const,
+                    accountId,
+                    data: { changes: settings },
+                  },
+                ]
+              : []),
+            ...(toggled
+              ? [
+                  {
+                    action: toggled.to
+                      ? ("saml.enabled" as const)
+                      : ("saml.disabled" as const),
+                    accountId,
+                  },
+                ]
+              : []),
+          ],
+        });
         return config;
       });
     },
@@ -2291,8 +2316,8 @@ async function updateTeam(args: {
   >;
   action:
     | "github_sso.disabled"
-    | "saml_sso.enabled"
-    | "saml_sso.disabled"
+    | "saml_addon.enabled"
+    | "saml_addon.disabled"
     | "static_ip.enabled"
     | "static_ip.disabled";
   trx?: TransactionOrKnex;

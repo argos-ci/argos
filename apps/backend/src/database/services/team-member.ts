@@ -15,6 +15,7 @@ import { invariant } from "@argos/util/invariant";
 import type { TransactionOrKnex } from "objection";
 import type { z } from "zod";
 
+import type { AuditTrailData } from "@/audit-log/data";
 import {
   getUserId,
   recordAuditTrail,
@@ -26,7 +27,6 @@ import type { AuthViewer } from "@/auth/payload";
 import { boom } from "@/util/error";
 
 import { Account } from "../models/Account";
-import type { AuditTrailData } from "../models/AuditTrail";
 import { GithubAccountMember } from "../models/GithubAccountMember";
 import { Team } from "../models/Team";
 import { TeamScimUser } from "../models/TeamScimUser";
