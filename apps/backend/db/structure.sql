@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict CkChX2R4v84YqmlBFKpwFhKfvrvvpO2HYMxlgUEaF9bFVZkuGw0ghkV6b6nHNai
+\restrict 1X38yhxeDvCu1HkyBKRofCF50Uam0RPKZYntcWGCvX7rRjndWIjJPubCQ12UnDb
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -177,7 +177,7 @@ CREATE TABLE public.audit_trails (
     fingerprint character varying(80),
     data jsonb,
     "buildId" bigint,
-    "accountId" bigint,
+    "accountId" bigint NOT NULL,
     "authType" character varying(32),
     source character varying(32),
     agent character varying(255)
@@ -8201,7 +8201,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CkChX2R4v84YqmlBFKpwFhKfvrvvpO2HYMxlgUEaF9bFVZkuGw0ghkV6b6nHNai
+\unrestrict 1X38yhxeDvCu1HkyBKRofCF50Uam0RPKZYntcWGCvX7rRjndWIjJPubCQ12UnDb
 
 -- Knex migrations
 
@@ -8517,3 +8517,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170000_audit-log.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170001_audit-log-backfill.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170002_audit-log-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206180000_audit-log-account-not-null.js', 1, NOW());
