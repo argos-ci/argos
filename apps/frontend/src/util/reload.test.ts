@@ -1,3 +1,5 @@
+import { CombinedGraphQLErrors } from "@apollo/client";
+import type { GraphQLFormattedError } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +8,15 @@ import {
   getReloadURL,
 } from "./reload";
 
+function graphQLErrors(...errors: GraphQLFormattedError[]) {
+  return new CombinedGraphQLErrors({ errors });
+}
+
+const removedField: GraphQLFormattedError = {
+  message: 'Cannot query field "threshold" on type "ScreenshotDiff".',
+  extensions: { code: "GRAPHQL_VALIDATION_FAILED" },
+};
+
 describe("checkIsReloadableError", () => {
   it.each([
     [new TypeError("Failed to fetch dynamically imported module: /a.js")],
@@ -13,6 +24,8 @@ describe("checkIsReloadableError", () => {
     [new TypeError("Importing a module script failed.")],
     [new TypeError("Failed to fetch (app.argos-ci.com)")],
     [new TypeError("Load failed (api.argos-ci.com)")],
+    [graphQLErrors(removedField)],
+    [graphQLErrors(removedField, removedField)],
   ])("accepts %s", (error) => {
     expect(checkIsReloadableError(error)).toBe(true);
   });
@@ -22,6 +35,22 @@ describe("checkIsReloadableError", () => {
     [new Error("Failed to fetch https://x/y.txt: 404")],
     [new Error("Something else")],
     [null],
+    [graphQLErrors()],
+    [
+      graphQLErrors({
+        message: "This operation has more than 30 aliases.",
+        extensions: {
+          code: "GRAPHQL_VALIDATION_FAILED",
+          argosErrorCode: "OPERATION_LIMIT_EXCEEDED",
+        },
+      }),
+    ],
+    [
+      graphQLErrors(removedField, {
+        message: "Not found",
+        extensions: { code: "NOT_FOUND" },
+      }),
+    ],
   ])("rejects %s", (error) => {
     expect(checkIsReloadableError(error)).toBe(false);
   });

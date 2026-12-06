@@ -1,3 +1,5 @@
+import { CombinedGraphQLErrors } from "@apollo/client";
+
 import { checkIsNetworkError } from "./network-error";
 
 /**
@@ -19,11 +21,28 @@ const RELOAD_PARAM = "reload";
 const RELOAD_WINDOW_MS = 10_000;
 
 /**
- * Check if a reload can fix the error: a chunk from a previous deploy, or a
- * request lost by the network.
+ * Check if the server rejected an operation its schema no longer matches: a
+ * page loaded before a deploy that removed a field it queries. Operation
+ * limits fail validation too, and a reload sends the same operation again.
+ */
+function checkIsStaleSchemaError(error: unknown): boolean {
+  return (
+    CombinedGraphQLErrors.is(error) &&
+    error.errors.length > 0 &&
+    error.errors.every(
+      (error) =>
+        error.extensions?.["code"] === "GRAPHQL_VALIDATION_FAILED" &&
+        error.extensions["argosErrorCode"] === undefined,
+    )
+  );
+}
+
+/**
+ * Check if a reload can fix the error: a chunk or a query from a previous
+ * deploy, or a request lost by the network.
  */
 export function checkIsReloadableError(error: unknown): boolean {
-  if (checkIsNetworkError(error)) {
+  if (checkIsNetworkError(error) || checkIsStaleSchemaError(error)) {
     return true;
   }
   return (
