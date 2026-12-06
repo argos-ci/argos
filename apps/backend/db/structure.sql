@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5MVz68hSnSlgEgm7auIGhTNbOMdbflDqFwgy2Dzucp0KHVb9SuCQmsOYEW91d9m
+\restrict QKJmtt0QbLZirbPeY3mnoaPqI23AxPklRpEVOzzF6R5RbzT0dN5etpbhRaIshbv
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -176,9 +176,6 @@ CREATE TABLE public.audit_trails (
     action character varying(255) NOT NULL,
     fingerprint character varying(80),
     data jsonb,
-    commit character varying(64),
-    "pullRequestNumber" integer,
-    "pullRequestUrl" text,
     "buildId" bigint
 );
 
@@ -8154,7 +8151,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5MVz68hSnSlgEgm7auIGhTNbOMdbflDqFwgy2Dzucp0KHVb9SuCQmsOYEW91d9m
+\unrestrict QKJmtt0QbLZirbPeY3mnoaPqI23AxPklRpEVOzzF6R5RbzT0dN5etpbhRaIshbv
 
 -- Knex migrations
 

@@ -98,9 +98,7 @@ describe("resolveTestsFromGithubPullRequest", () => {
     expect(trail).toMatchObject({
       action: "test.resolved",
       userId: author.id,
-      commit: MERGE_COMMIT,
-      pullRequestNumber: 12,
-      pullRequestUrl: PR_URL,
+      data: { commit: MERGE_COMMIT, pullRequest: { number: 12, url: PR_URL } },
     });
     // The author hears about a regression.
     const subscription = await TestNotificationSubscription.query().findOne({

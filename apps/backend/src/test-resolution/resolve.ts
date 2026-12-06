@@ -78,9 +78,7 @@ export async function resolveTest(input: {
       userId: trailUserId,
       fingerprint: null,
       action: "test.resolved",
-      commit,
-      pullRequestNumber: pullRequest?.number ?? null,
-      pullRequestUrl: pullRequest?.url ?? null,
+      data: { commit, pullRequest },
     });
     return written;
   });

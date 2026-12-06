@@ -1,18 +1,13 @@
 /**
  * A test marked as fixed, and whether it flaked again since. One row per test
  * that has a resolution: unresolving deletes it, and the history lives in
- * `audit_trails`, each entry with the commit, pull request or build it is
- * about.
+ * `audit_trails`. An entry keeps the commit and pull request a test was
+ * resolved in in `data`, and the build that saw it flake again in `buildId`.
  *
  * @param {import('knex').Knex} knex
  */
 export const up = async (knex) => {
   await knex.schema.alterTable("audit_trails", (table) => {
-    // The commit and pull request a test was resolved in.
-    table.string("commit", 64);
-    table.integer("pullRequestNumber");
-    table.text("pullRequestUrl");
-    // The build that saw a resolved test flake again.
     table.bigInteger("buildId").unsigned();
     table.foreign("buildId").references("builds.id").onDelete("set null");
   });
@@ -75,9 +70,6 @@ export const up = async (knex) => {
 export const down = async (knex) => {
   await knex.schema.dropTable("test_resolutions");
   await knex.schema.alterTable("audit_trails", (table) => {
-    table.dropColumn("commit");
-    table.dropColumn("pullRequestNumber");
-    table.dropColumn("pullRequestUrl");
     table.dropColumn("buildId");
   });
 };

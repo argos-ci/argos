@@ -411,8 +411,8 @@ loggedTest(
     const testId = formatTestId({ projectName: project.name, testId: test.id });
     const commit = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b";
     const pullRequest = {
-      pullRequestNumber: 12,
-      pullRequestUrl: "https://github.com/acme/web/pull/12",
+      number: 12,
+      url: "https://github.com/acme/web/pull/12",
     };
     const resolvedAt = new Date(Date.now() - 2 * 24 * 3600 * 1000);
     const regressedAt = new Date(Date.now() - 3600 * 1000);
@@ -423,7 +423,8 @@ loggedTest(
       resolvedAt: resolvedAt.toISOString(),
       resolvedById: auth.user.id,
       commit,
-      ...pullRequest,
+      pullRequestNumber: pullRequest.number,
+      pullRequestUrl: pullRequest.url,
       regressedAt: regressedAt.toISOString(),
       regressedBuildId: build.id,
     });
@@ -434,8 +435,7 @@ loggedTest(
         testId: test.id,
         userId: auth.user.id,
         action: "test.resolved",
-        commit,
-        ...pullRequest,
+        data: { commit, pullRequest },
       },
       {
         date: regressedAt.toISOString(),

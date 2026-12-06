@@ -214,15 +214,9 @@ export const resolvers: IResolvers = {
       invariant(account, "Account should exist");
       return account;
     },
-    pullRequest: (auditTrail) => {
-      if (auditTrail.pullRequestNumber === null || !auditTrail.pullRequestUrl) {
-        return null;
-      }
-      return {
-        number: auditTrail.pullRequestNumber,
-        url: auditTrail.pullRequestUrl,
-      };
-    },
+    commit: (auditTrail) => auditTrail.$getTestResolvedData()?.commit ?? null,
+    pullRequest: (auditTrail) =>
+      auditTrail.$getTestResolvedData()?.pullRequest ?? null,
     build: async (auditTrail, _args, ctx) => {
       if (!auditTrail.buildId) {
         return null;

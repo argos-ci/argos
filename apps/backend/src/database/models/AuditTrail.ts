@@ -18,6 +18,13 @@ const ActionSchema = z.enum([
 
 export type AuditTrailAction = z.infer<typeof ActionSchema>;
 
+const TestResolvedDataSchema = z.object({
+  /** The commit carrying the fix, when one was given. */
+  commit: z.string().nullable(),
+  /** The pull request whose description resolved the test. */
+  pullRequest: z.object({ number: z.int(), url: z.string() }).nullable(),
+});
+
 /** What each action keeps in `data`. */
 export type AuditTrailData = {
   "files.ignored": null;
@@ -32,7 +39,7 @@ export type AuditTrailData = {
     uploadedAt: string;
     billedUnits: number;
   };
-  "test.resolved": null;
+  "test.resolved": z.infer<typeof TestResolvedDataSchema>;
   "test.unresolved": null;
   "test.regressed": null;
 };
@@ -53,9 +60,6 @@ export class AuditTrail extends Model {
         fingerprint: { type: ["string", "null"] },
         action: z.toJSONSchema(ActionSchema) as JSONSchema,
         data: { type: ["object", "null"] },
-        commit: { type: ["string", "null"] },
-        pullRequestNumber: { type: ["integer", "null"] },
-        pullRequestUrl: { type: ["string", "null"] },
         buildId: { type: ["string", "null"] },
       },
     };
@@ -69,13 +73,15 @@ export class AuditTrail extends Model {
   action!: AuditTrailAction;
   fingerprint!: string | null;
   data!: AuditTrailData[AuditTrailAction];
-  /** `test.resolved`: the commit carrying the fix, when one was given. */
-  commit!: string | null;
-  /** `test.resolved`: the pull request whose description resolved the test. */
-  pullRequestNumber!: number | null;
-  pullRequestUrl!: string | null;
   /** `test.regressed`: the build that saw the test flake again. */
   buildId!: string | null;
+
+  /** What a `test.resolved` entry keeps in `data`, null for another action. */
+  $getTestResolvedData(): AuditTrailData["test.resolved"] | null {
+    return this.action === "test.resolved"
+      ? TestResolvedDataSchema.parse(this.data)
+      : null;
+  }
 
   static override relationMappings = {
     project: {
