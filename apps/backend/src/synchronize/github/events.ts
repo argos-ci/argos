@@ -24,6 +24,7 @@ import { getOrCreatePullRequest } from "@/github-pull-request/create";
 import { parsePullRequestData } from "@/github-pull-request/remote";
 import parentLogger from "@/logger";
 import { publishBranchMedia } from "@/media/publish";
+import { resolveTestsFromGithubPullRequest } from "@/test-resolution/pull-request";
 
 import { synchronizeFromInstallationId } from "../helpers";
 import {
@@ -226,6 +227,15 @@ export async function handleGitHubEvents(
           .patchAndFetch(parsePullRequestData(payload.pull_request));
         await publishBranchMedia(updated);
         return;
+      }
+
+      // Before the lookup below: a pull request with no build has no row, and
+      // its description can still resolve tests.
+      if (payload.action === "closed" && payload.pull_request.merged) {
+        await resolveTestsFromGithubPullRequest({
+          repository,
+          pullRequest: payload.pull_request,
+        });
       }
 
       const pr = await GithubPullRequest.query().findOne({

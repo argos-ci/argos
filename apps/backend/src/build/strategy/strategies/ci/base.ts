@@ -22,7 +22,7 @@ import { GitlabStrategy } from "./strategies/gitlab";
 import { OriginStrategy } from "./strategies/origin";
 import type { MergeBaseStrategy } from "./types";
 
-const gitProviders: MergeBaseStrategy<any>[] = [
+export const gitProviders: MergeBaseStrategy<any>[] = [
   GithubStrategy,
   GitlabStrategy,
   OriginStrategy,

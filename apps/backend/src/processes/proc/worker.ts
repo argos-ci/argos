@@ -34,6 +34,7 @@ import { job as screenshotDiffJob } from "@/screenshot-diff";
 import { checkIsStripeConfigured } from "@/stripe";
 import { syncStripeInvoices } from "@/stripe/invoice-mirror";
 import { job as synchronizeJob } from "@/synchronize";
+import { testRegressionJob } from "@/test-resolution/regression";
 import { scheduleCron } from "@/util/cron";
 import { webhookDeliveryJob } from "@/webhook/job";
 
@@ -162,5 +163,6 @@ createJobWorker(
   screenshotDiffJob,
   monthlyReportJob,
   teamAvatarJob,
+  testRegressionJob,
   webhookDeliveryJob,
 );

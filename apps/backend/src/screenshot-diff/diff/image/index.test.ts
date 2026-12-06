@@ -74,6 +74,21 @@ function imageAt(path: string) {
   });
 }
 
+// On the reference branch, a test that glitches once changes twice: the glitch,
+// then its revert. Both diffs sharing a fingerprint is what makes the glitch a
+// recurring change, which regresses a resolved test (`test-resolution/`).
+test.each(["simple", "tableAlpha", "different-dimensions"])(
+  "gives a change and its revert the same fingerprint (%s)",
+  async (name) => {
+    const base = imageAt(`__fixtures__/${name}/base.png`);
+    const compare = imageAt(`__fixtures__/${name}/compare.png`);
+    const change = await diffImages(base, compare);
+    const revert = await diffImages(compare, base);
+    invariant(change.file && revert.file, "both diffs report a change");
+    expect(revert.file.fingerprint).toBe(change.file.fingerprint);
+  },
+);
+
 describe("layout shift", () => {
   test("reports content that moved below an inserted band", async () => {
     const directory = await mkdtemp(join(tmpdir(), "diff-layout-shift-"));

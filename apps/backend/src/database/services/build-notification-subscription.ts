@@ -16,7 +16,7 @@ import {
 /**
  * Get the Argos User linked to a GitHub account, if any.
  */
-async function getUserFromGithubAccount(
+export async function getUserFromGithubAccount(
   githubAccountId: string,
 ): Promise<User | null> {
   const account = await Account.query()

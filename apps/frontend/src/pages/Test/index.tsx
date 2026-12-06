@@ -37,6 +37,7 @@ import {
   type TestMetricPeriodState,
 } from "@/containers/Test/Period";
 import { SeenChange } from "@/containers/Test/SeenChange";
+import { TestResolutionChip } from "@/containers/Test/TestResolution";
 import { TestStatusIndicator } from "@/containers/TestStatusIndicator";
 import { graphql, type DocumentType } from "@/gql";
 import { Button } from "@/ui/Button";
@@ -50,6 +51,7 @@ import {
   Page,
   PageContainer,
   PageHeader,
+  PageHeaderActions,
   PageHeaderContent,
 } from "@/ui/Layout";
 import { Panel } from "@/ui/Panel";
@@ -70,6 +72,7 @@ import {
 } from "./ChangesFilter";
 import { Counter, CounterLabel, CounterValue } from "./Counter";
 import { FixFlakinessSection } from "./FixFlakinessSection";
+import { TestResolutionControls } from "./ResolutionControls";
 import { useTestParams, type TestSearchParams } from "./TestParams";
 import {
   BuildsCounter,
@@ -104,6 +107,7 @@ const TestQuery = graphql(`
         ...ChangeHistorySection_Test
         ...FixFlakinessSection_Test
         ...TestActivity_Test
+        ...TestResolutionControls_Test
         changes(period: $period, after: 0, first: 30, ignored: $ignored) {
           edges {
             ...TestChangeFragment
@@ -171,20 +175,26 @@ export function Component() {
   return (
     <Page>
       <PageContainer>
-        <PageHeader>
-          <PageHeaderContent>
-            <Helmet>
-              <title>
-                {test.id} • {test.name}
-              </title>
-            </Helmet>
-            <Heading className="text-lg!">{test.name}</Heading>
-            <div className="text-low text-sm">
-              <TestStatusIndicator status={test.status} />
-            </div>
-          </PageHeaderContent>
-        </PageHeader>
         <ProjectPermissionsContext value={project.permissions}>
+          <PageHeader>
+            <PageHeaderContent>
+              <Helmet>
+                <title>
+                  {test.id} • {test.name}
+                </title>
+              </Helmet>
+              <Heading className="text-lg!">{test.name}</Heading>
+              <div className="text-low flex items-center gap-2 text-sm">
+                <TestStatusIndicator status={test.status} />
+                {test.resolution ? (
+                  <TestResolutionChip status={test.resolution.status} />
+                ) : null}
+              </div>
+            </PageHeaderContent>
+            <PageHeaderActions>
+              <TestResolutionControls test={test} params={params} />
+            </PageHeaderActions>
+          </PageHeader>
           <ProjectRepositoryProvider url={project.repository?.url ?? null}>
             <div className="flex flex-col gap-4 xl:flex-row xl:items-start">
               <div className="flex min-w-0 flex-1 flex-col gap-10">

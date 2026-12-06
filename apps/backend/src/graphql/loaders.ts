@@ -67,6 +67,7 @@ import {
   Team,
   TeamUser,
   Test,
+  TestResolution,
   User,
   UserEmail,
   UserSession,
@@ -2160,6 +2161,21 @@ function createChangeOccurrencesSinceLoader() {
   );
 }
 
+/**
+ * The resolution of each test, `null` for a test nobody resolved.
+ */
+function createTestResolutionLoader() {
+  return new DataLoader<string, TestResolution | null>(async (testIds) => {
+    const resolutions = await TestResolution.query().whereIn("testId", [
+      ...testIds,
+    ]);
+    const byTestId = new Map(
+      resolutions.map((resolution) => [resolution.testId, resolution]),
+    );
+    return testIds.map((testId) => byTestId.get(testId) ?? null);
+  });
+}
+
 function createTestAuditTrailLoader() {
   return new DataLoader<
     {
@@ -2501,5 +2517,6 @@ export const createLoaders = () => ({
   getChangeStatsLoader: createTestChangeStatsLoader(),
   TestAllMetrics: createTestAllMetricsLoader(),
   TestAuditTrailLoader: createTestAuditTrailLoader(),
+  TestResolution: createTestResolutionLoader(),
   User: createModelLoader(User),
 });

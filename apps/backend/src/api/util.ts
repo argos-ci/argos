@@ -325,7 +325,12 @@ function handler<TMethod extends "get" | "post" | "put" | "patch" | "delete">(
               ctx.body = operation.requestBody.content[
                 "application/json"
               ].schema.parse(
-                req.body,
+                // A body explicitly marked optional reads as empty when the
+                // client sends none: there is nothing for it to parse.
+                req.body === undefined &&
+                  operation.requestBody.required === false
+                  ? {}
+                  : req.body,
               ) as RequestCtx<ZodOpenApiOperationObject>["body"];
             }
           } catch (error) {

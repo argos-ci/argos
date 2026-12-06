@@ -1,6 +1,10 @@
 import { expect } from "@playwright/test";
 
-import { Comment } from "../apps/backend/src/database/models";
+import {
+  AuditTrail,
+  Comment,
+  TestResolution,
+} from "../apps/backend/src/database/models";
 import {
   createFlakyTestScenario,
   createIgnoredChangeScenario,
@@ -354,5 +358,118 @@ loggedTest(
     await page.getByRole("button", { name: "See all changes" }).click();
     await expect(page.getByRole("heading", { name: /^Changes/ })).toBeVisible();
     await expect(page.getByText("Occurrences")).toBeVisible();
+  },
+);
+
+loggedTest(
+  "test view resolves a test, then resolves it in a commit",
+  async ({ page, team, project }) => {
+    const { test } = await createTestChangeScenario({ projectId: project.id });
+    const testId = formatTestId({ projectName: project.name, testId: test.id });
+
+    await page.goto(`/${team.account.slug}/${project.name}/tests/${testId}`);
+    await expect(
+      page.getByRole("heading", { name: "penelope-argos.jpg" }),
+    ).toBeVisible();
+
+    // Resolving flags the test and lands in its activity.
+    await page.getByRole("button", { name: "Resolve", exact: true }).click();
+    await expect(page.getByText("Resolved", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Resolved ·/)).toBeVisible();
+    // Resolving follows the test.
+    await expect(
+      page.getByRole("button", { name: "Unsubscribe" }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Unresolve" }).click();
+    await expect(page.getByText(/Unresolved ·/)).toBeVisible();
+    await expect(page.getByText("Resolved", { exact: true })).toHaveCount(0);
+
+    // In a commit, from the menu next to the button.
+    await page.getByRole("button", { name: "More resolution actions" }).click();
+    await page.getByRole("option", { name: "Resolve in a commit…" }).click();
+    const dialog = page.getByRole("dialog");
+    const commit = dialog.getByLabel("Commit SHA");
+    await commit.fill("1a2b3c4");
+    await dialog.getByRole("button", { name: "Resolve" }).click();
+    await expect(dialog.getByText(/Enter the full commit SHA/)).toBeVisible();
+    await commit.fill("1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b");
+    await dialog.getByRole("button", { name: "Resolve" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText(/Resolved in 1a2b3c4 ·/)).toBeVisible();
+
+    await screenshot(page, "test-view-resolved", maskTestId(testId));
+  },
+);
+
+loggedTest(
+  "test view shows a regressed test",
+  async ({ page, team, project, auth }) => {
+    const { test, build } = await createTestChangeScenario({
+      projectId: project.id,
+    });
+    const testId = formatTestId({ projectName: project.name, testId: test.id });
+    const commit = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b";
+    const pullRequest = {
+      number: 12,
+      url: "https://github.com/acme/web/pull/12",
+    };
+    const resolvedAt = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+    const regressedAt = new Date(Date.now() - 3600 * 1000);
+    await TestResolution.query().insert({
+      testId: test.id,
+      projectId: project.id,
+      status: "regressed",
+      resolvedAt: resolvedAt.toISOString(),
+      resolvedById: auth.user.id,
+      commit,
+      pullRequestNumber: pullRequest.number,
+      pullRequestUrl: pullRequest.url,
+      regressedAt: regressedAt.toISOString(),
+      regressedBuildId: build.id,
+    });
+    await AuditTrail.query().insert([
+      {
+        date: resolvedAt.toISOString(),
+        projectId: project.id,
+        testId: test.id,
+        userId: auth.user.id,
+        action: "test.resolved",
+        data: { commit, pullRequest },
+      },
+      {
+        date: regressedAt.toISOString(),
+        projectId: project.id,
+        testId: test.id,
+        userId: auth.user.id,
+        action: "test.regressed",
+        buildId: build.id,
+      },
+    ]);
+
+    await page.goto(`/${team.account.slug}/${project.name}/tests/${testId}`);
+    await expect(page.getByText("Regressed", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "pull request #12" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: `build #${build.number}` }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Resolve again" }),
+    ).toBeVisible();
+
+    await screenshot(page, "test-view-regressed", maskTestId(testId));
+
+    // The list flags it too.
+    await page.goto(`/${team.account.slug}/${project.name}/tests`);
+    await expect(page.getByText("Regressed", { exact: true })).toBeVisible();
+
+    // A team can stop tracking it without resolving it again.
+    await page.goto(`/${team.account.slug}/${project.name}/tests/${testId}`);
+    await page.getByRole("button", { name: "More resolution actions" }).click();
+    await page.getByRole("option", { name: "Unresolve" }).click();
+    await expect(page.getByText(/Unresolved ·/)).toBeVisible();
+    await expect(page.getByText("Regressed", { exact: true })).toHaveCount(0);
   },
 );

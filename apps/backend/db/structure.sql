@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict liYyRBqduxJT11epFfOTXxzEqGNJdzqsBYBIq18wLR0pDBEWFajHCt1KwOKa2dS
+\restrict 9qdtm5jRshc13ooOVWBaSxT9taWXDztVJPXJzPsNeyERLc9vVpec3Zp5bJZPlqX
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -175,7 +175,8 @@ CREATE TABLE public.audit_trails (
     "userId" bigint,
     action character varying(255) NOT NULL,
     fingerprint character varying(80),
-    data jsonb
+    data jsonb,
+    "buildId" bigint
 );
 
 
@@ -3287,6 +3288,55 @@ CREATE TABLE public.test_notification_subscriptions (
 ALTER TABLE public.test_notification_subscriptions OWNER TO postgres;
 
 --
+-- Name: test_resolutions; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_resolutions (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "testId" bigint NOT NULL,
+    "projectId" bigint NOT NULL,
+    status text NOT NULL,
+    "resolvedAt" timestamp with time zone NOT NULL,
+    "resolvedById" bigint,
+    commit character varying(64),
+    "pullRequestNumber" integer,
+    "pullRequestUrl" text,
+    "regressedAt" timestamp with time zone,
+    "regressedBuildId" bigint,
+    "landedAt" timestamp with time zone,
+    CONSTRAINT test_resolutions_landed_at CHECK (((commit IS NOT NULL) OR ("landedAt" IS NOT NULL))),
+    CONSTRAINT test_resolutions_pull_request CHECK ((("pullRequestNumber" IS NULL) = ("pullRequestUrl" IS NULL))),
+    CONSTRAINT test_resolutions_regressed_at CHECK (((status = 'regressed'::text) = ("regressedAt" IS NOT NULL))),
+    CONSTRAINT test_resolutions_status_check CHECK ((status = ANY (ARRAY['resolved'::text, 'regressed'::text])))
+);
+
+
+ALTER TABLE public.test_resolutions OWNER TO postgres;
+
+--
+-- Name: test_resolutions_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.test_resolutions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.test_resolutions_id_seq OWNER TO postgres;
+
+--
+-- Name: test_resolutions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.test_resolutions_id_seq OWNED BY public.test_resolutions.id;
+
+
+--
 -- Name: test_stats_builds; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -4255,6 +4305,13 @@ ALTER TABLE ONLY public.team_users ALTER COLUMN id SET DEFAULT nextval('public.t
 --
 
 ALTER TABLE ONLY public.teams ALTER COLUMN id SET DEFAULT nextval('public.teams_id_seq'::regclass);
+
+
+--
+-- Name: test_resolutions id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions ALTER COLUMN id SET DEFAULT nextval('public.test_resolutions_id_seq'::regclass);
 
 
 --
@@ -5367,6 +5424,22 @@ ALTER TABLE ONLY public.test_notification_subscriptions
 
 
 --
+-- Name: test_resolutions test_resolutions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: test_resolutions test_resolutions_testid_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_testid_unique UNIQUE ("testId");
+
+
+--
 -- Name: test_stats_builds test_stats_builds_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -5581,6 +5654,13 @@ CREATE INDEX accounts_teamid_index ON public.accounts USING btree ("teamId");
 --
 
 CREATE INDEX accounts_userid_index ON public.accounts USING btree ("userId");
+
+
+--
+-- Name: audit_trails_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_buildid_index ON public.audit_trails USING btree ("buildId") WHERE ("buildId" IS NOT NULL);
 
 
 --
@@ -6694,6 +6774,20 @@ CREATE INDEX test_notification_subscriptions_userid_index ON public.test_notific
 
 
 --
+-- Name: test_resolutions_projectid_status_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_resolutions_projectid_status_idx ON public.test_resolutions USING btree ("projectId", status);
+
+
+--
+-- Name: test_resolutions_regressedbuildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_resolutions_regressedbuildid_index ON public.test_resolutions USING btree ("regressedBuildId") WHERE ("regressedBuildId" IS NOT NULL);
+
+
+--
 -- Name: test_stats_fingerprints_testid_date_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6838,6 +6932,14 @@ ALTER TABLE ONLY public.accounts
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_userid_foreign FOREIGN KEY ("userId") REFERENCES public.users(id);
+
+
+--
+-- Name: audit_trails audit_trails_buildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.audit_trails
+    ADD CONSTRAINT audit_trails_buildid_foreign FOREIGN KEY ("buildId") REFERENCES public.builds(id) ON DELETE SET NULL;
 
 
 --
@@ -7865,6 +7967,38 @@ ALTER TABLE ONLY public.test_notification_subscriptions
 
 
 --
+-- Name: test_resolutions test_resolutions_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: test_resolutions test_resolutions_regressedbuildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_regressedbuildid_foreign FOREIGN KEY ("regressedBuildId") REFERENCES public.builds(id) ON DELETE SET NULL;
+
+
+--
+-- Name: test_resolutions test_resolutions_resolvedbyid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_resolvedbyid_foreign FOREIGN KEY ("resolvedById") REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: test_resolutions test_resolutions_testid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_testid_foreign FOREIGN KEY ("testId") REFERENCES public.tests(id) ON DELETE CASCADE;
+
+
+--
 -- Name: test_stats_builds test_stats_builds_testid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8020,7 +8154,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict liYyRBqduxJT11epFfOTXxzEqGNJdzqsBYBIq18wLR0pDBEWFajHCt1KwOKa2dS
+\unrestrict 9qdtm5jRshc13ooOVWBaSxT9taWXDztVJPXJzPsNeyERLc9vVpec3Zp5bJZPlqX
 
 -- Knex migrations
 
@@ -8330,4 +8464,6 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150000_project-purge.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150001_project-purge-indexes.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205120000_signup-attribution.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205192916_test-resolutions.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206125936_test-resolution-change-rate.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206150000_deployment-storybook-manifest.js', 1, NOW());
