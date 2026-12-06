@@ -51,10 +51,6 @@ export class AuditTrail extends Model {
 
   id!: string;
   date!: string;
-  /**
-   * Always written. The column stays nullable until no process from before the
-   * audit log can insert a row without it.
-   */
   accountId!: string;
   projectId!: string | null;
   testId!: string | null;
@@ -125,7 +121,7 @@ export class AuditTrail extends Model {
     },
   };
 
-  account?: Account | null;
+  account?: Account;
   project?: Project | null;
   test?: Test | null;
   user?: User | null;
