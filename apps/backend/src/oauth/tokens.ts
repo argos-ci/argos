@@ -8,7 +8,8 @@ import {
 import { hashToken } from "@/database/services/crypto";
 import { transaction } from "@/database/transaction";
 
-import { checkIsKnownResource, normalizeResource } from "./metadata";
+import { checkIsKnownResource } from "./known-resource";
+import { normalizeResource } from "./metadata";
 import { isOAuthScope, type OAuthScope } from "./scopes";
 
 const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour

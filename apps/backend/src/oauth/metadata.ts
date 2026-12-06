@@ -1,7 +1,6 @@
 import { trimTrailingSlash } from "@argos/util/url";
 
 import config from "@/config";
-import { resolveDeploymentByDomain } from "@/deployment/resolve";
 import { checkIsDeploymentsHostname } from "@/deployment/url";
 
 import { API_SCOPE_LIST, OAUTH_SCOPE_LIST, type OAuthScope } from "./scopes";
@@ -82,7 +81,7 @@ export function getStorybookMcpProtectedResourceMetadataUrl(
  * The host a resource identifier names when it has the shape of a Storybook
  * MCP URL, `null` otherwise. The shape alone sets it apart from the REST API
  * and the Argos MCP; whether a deployment answers on the host is
- * {@link checkIsKnownResource}'s to check.
+ * `checkIsKnownResource`'s to check.
  */
 export function parseStorybookMcpResource(resource: string): string | null {
   let url: URL;
@@ -122,23 +121,6 @@ export function acceptsStorybookMcpResource(
     resourceHost !== null &&
     (resourceHost === host || checkIsDeploymentsHostname(resourceHost))
   );
-}
-
-/**
- * Whether the Authorization Server issues tokens for a resource identifier
- * (RFC 8707 audience): the REST API, the Argos MCP, or the Storybook MCP of a
- * host a deployment answers on.
- */
-export async function checkIsKnownResource(resource: string): Promise<boolean> {
-  if (
-    [getApiResourceUrl(), getMcpResourceUrl()].includes(
-      normalizeResource(resource),
-    )
-  ) {
-    return true;
-  }
-  const host = parseStorybookMcpResource(resource);
-  return host !== null && (await resolveDeploymentByDomain(host)) !== null;
 }
 
 /**

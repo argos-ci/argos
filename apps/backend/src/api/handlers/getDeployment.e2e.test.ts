@@ -78,6 +78,7 @@ describe("getDeployment", () => {
           url: "https://web-preview-acme.dev.argos-ci.live/",
           external: false,
           createdAt: new Date(deployment.createdAt).toISOString(),
+          storybookMcpUrl: null,
         });
       });
   });

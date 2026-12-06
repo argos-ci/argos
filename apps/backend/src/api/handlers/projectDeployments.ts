@@ -18,8 +18,8 @@ import {
 } from "../auth/project";
 import { BooleanQueryParamSchema } from "../schema/primitives/boolean";
 import {
-  DeploymentSchema,
-  serializeDeployment,
+  DeploymentDetailsSchema,
+  serializeDeploymentDetails,
 } from "../schema/primitives/deployment";
 import { GitBranchSchema, GitCommitShaSchema } from "../schema/primitives/git";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
@@ -70,7 +70,9 @@ export const listProjectDeploymentsOperation = {
   responses: {
     "200": {
       description: "List of deployments",
-      content: { "application/json": { schema: paginated(DeploymentSchema) } },
+      content: {
+        "application/json": { schema: paginated(DeploymentDetailsSchema) },
+      },
     },
     "400": invalidParameters,
     "401": unauthorized,
@@ -92,10 +94,14 @@ export const listProjectDeployments: CreateAPIHandler = ({ get }) => {
     const deployments = await queryDeployments({
       projectId: project.id,
       filters,
-    }).range((page - 1) * perPage, page * perPage - 1);
+    })
+      .withGraphFetched("aliases")
+      .range((page - 1) * perPage, page * perPage - 1);
 
     res.send({
-      results: deployments.results.map(serializeDeployment),
+      results: deployments.results.map((deployment) =>
+        serializeDeploymentDetails(deployment, deployment.aliases),
+      ),
       pageInfo: { total: deployments.total, page, perPage },
     });
   });

@@ -1,7 +1,7 @@
 import gqlTag from "graphql-tag";
 
 import { getDeploymentAliasUrl } from "@/deployment/url";
-import { getStorybookMcpResourceUrl } from "@/oauth/metadata";
+import { getStorybookMcpUrl } from "@/storybook-mcp/url";
 
 import {
   IDeploymentAliasType,
@@ -86,16 +86,10 @@ export const resolvers: IResolvers = {
       if (!deployment.storybookManifest) {
         return null;
       }
-      // The aliases serving this deployment, the custom domain first, then
-      // the internal domain, then the branch: an agent keeps using the URL
-      // as production or the branch moves on.
-      const [alias] = await ctx.loaders.DeploymentAliasesByDeploymentId.load(
+      const aliases = await ctx.loaders.DeploymentAliasesByDeploymentId.load(
         deployment.id,
       );
-      const { hostname } = new URL(
-        alias ? getDeploymentAliasUrl(alias) : deployment.url,
-      );
-      return getStorybookMcpResourceUrl(hostname);
+      return getStorybookMcpUrl(deployment, aliases);
     },
     pullRequest: async (deployment, _args, ctx) => {
       if (!deployment.githubPullRequestId) {
