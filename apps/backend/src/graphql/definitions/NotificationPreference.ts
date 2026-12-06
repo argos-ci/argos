@@ -19,6 +19,7 @@ const { gql } = gqlTag;
 export const typeDefs = gql`
   enum NotificationCategory {
     review
+    test
     billing
     project
     integration

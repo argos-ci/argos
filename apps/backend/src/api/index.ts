@@ -87,6 +87,7 @@ import {
   unresolveCommentThread,
 } from "./handlers/resolveCommentThread";
 import { resolveDeploymentDomain } from "./handlers/resolveDeploymentDomain";
+import { resolveTest, unresolveTest } from "./handlers/resolveTest";
 import {
   subscribeBuild,
   subscribeTest,
@@ -177,6 +178,8 @@ registerHandler(router, getBuild);
 registerHandler(router, listBuildDiffs);
 registerHandler(router, ignoreChange);
 registerHandler(router, unignoreChange);
+registerHandler(router, resolveTest);
+registerHandler(router, unresolveTest);
 registerHandler(router, getProject);
 registerHandler(router, getTest);
 registerHandler(router, listTestChanges);

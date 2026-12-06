@@ -73,6 +73,7 @@ export * from "./TeamScimUser";
 export * from "./TeamUser";
 export * from "./Test";
 export * from "./TestNotificationSubscription";
+export * from "./TestResolution";
 export * from "./UserAccessToken";
 export * from "./UserAccessTokenScope";
 export * from "./User";

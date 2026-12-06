@@ -1,7 +1,12 @@
 import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 
-import { ScreenshotDiff, type Project, type Test } from "@/database/models";
+import {
+  ScreenshotDiff,
+  TestResolution,
+  type Project,
+  type Test,
+} from "@/database/models";
 import {
   getTestChangesStats,
   getTestsSeenDiffs,
@@ -20,6 +25,11 @@ import {
   SnapshotDiffSchema,
   TestSchema,
 } from "./snapshot-diff";
+import {
+  serializeTestResolution,
+  TestResolutionSchema,
+  TestResolutionStatusSchema,
+} from "./test-resolution";
 
 export const TestId = z.string().meta({
   description: "The test identifier, as returned in a diff's `test.id`",
@@ -82,7 +92,9 @@ const TestChangeOccurrenceSchema = z
  * deliberately left out: a page of them would be a query each, and the ranking
  * already answers what a list is for.
  */
-export const TestSummarySchema = TestSchema.meta({
+export const TestSummarySchema = TestSchema.extend({
+  resolutionStatus: TestResolutionStatusSchema,
+}).meta({
   description:
     "A test with its flakiness metrics over the requested period. Fetch the test itself for its history and the changes behind the score.",
   id: "TestSummary",
@@ -108,6 +120,7 @@ export const TestDetailsSchema = TestSchema.extend({
     description:
       "The last time this test changed, whatever the period. Null when it never changed.",
   }),
+  resolution: TestResolutionSchema,
 }).meta({
   description:
     "A test with its flakiness metrics, both aggregated and over time, and when it first and last changed.",
@@ -173,13 +186,17 @@ export async function serializeTestDetails(
 ): Promise<z.infer<typeof TestDetailsSchema>> {
   const { project, metricsFrom } = options;
 
-  const [[metrics], series, [seenDiffs], status, url] = await Promise.all([
-    getTestAllMetrics([test.id], { from: metricsFrom }),
-    getTestSeriesMetrics({ testId: test.id, from: metricsFrom }),
-    getTestsSeenDiffs([test.id]),
-    getTestStatus(test),
-    test.getUrl(),
-  ]);
+  const [[metrics], series, [seenDiffs], status, url, resolution] =
+    await Promise.all([
+      getTestAllMetrics([test.id], { from: metricsFrom }),
+      getTestSeriesMetrics({ testId: test.id, from: metricsFrom }),
+      getTestsSeenDiffs([test.id]),
+      getTestStatus(test),
+      test.getUrl(),
+      TestResolution.query()
+        .findOne({ testId: test.id })
+        .then((resolution) => serializeTestResolution(resolution ?? null)),
+    ]);
 
   invariant(metrics, "Metrics should be loaded for the test");
   invariant(seenDiffs, "Seen diffs should be loaded for the test");
@@ -210,6 +227,7 @@ export async function serializeTestDetails(
     })),
     firstSeenChange,
     lastSeenChange,
+    resolution,
   };
 }
 

@@ -147,10 +147,15 @@ Data rules:
 - Ids are `bigint`, and Postgres answers any other string with a 500. Check a
   path parameter or GraphQL `ID` with `isValidPgBigInt`
   (`src/database/util/biginteger.ts`) and treat a malformed one as not found.
-- Insert idempotently with `onConflict([...]).ignore()` (or `.merge(...)`),
-  never behind an existence check: two requests pass the check and race. An
-  empty `.returning(...)` means the conflict was ignored (skip the
-  notification, for example).
+- Insert idempotently with `onConflict([...]).ignore()` (or `.merge(...)`,
+  followed by `.where(...)` to update only a row that differs), never behind an
+  existence check: two requests pass the check and race. An empty
+  `.returning(...)` means the conflict was left alone (skip the notification,
+  for example); Objection then hands back the input, without an id.
+- Index a foreign key column whose target rows get deleted (builds, projects):
+  Postgres looks up the rows pointing at each deleted row, a scan of the whole
+  table without an index. Make it partial (`WHERE ... IS NOT NULL`) when the
+  column is mostly null.
 - When the thing created lives elsewhere (a GitHub deployment whose id you
   store), no constraint covers the race. Take a `redisLock` keyed on the row in
   the function that checks and creates, and read the row inside it. The job
@@ -232,6 +237,9 @@ Code when the snapshot changes. If they agree:
   - Action dialog (confirm, delete, revoke): `DialogActionButton` with
     `onAsyncAction`, `role="alertdialog"`, `variant="destructive"` when
     destructive, and `toast.success(...)` on completion.
+- What happens to a test or a build over time (resolved, regressed, ignored)
+  is a row in its activity feed, and its current state a badge by the title.
+  It gets no panel of its own: the feed is where its history reads.
 - A menu row that does nothing when pressed (the branch a stack ends at, a
   pull request with no build to open) is a `static` `MenuItem`: no highlight,
   and the menu stays open.
@@ -260,6 +268,11 @@ Code when the snapshot changes. If they agree:
 `NotificationWorkflowType` and the `sendNotification` props derive from that
 array, and `data` is JSON, so no migration.
 `recipients` are user ids you compute; nothing discovers them.
+
+A notification about a state change that a job retry would skip (the row is
+already updated) is written in that change's transaction with
+`createNotificationWorkflow(input, trx)`, and `notificationWorkflowJob` is
+pushed after the commit. Sent after the transaction, a failure loses it.
 
 An email links to a page once. When its button opens a page, the text names
 that page without linking it: a link with the same button right below reads as

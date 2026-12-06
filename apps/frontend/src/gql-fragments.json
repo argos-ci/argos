@@ -1,9 +1,6 @@
 {
   "possibleTypes": {
-    "Account": [
-      "Team",
-      "User"
-    ],
+    "Account": ["Team", "User"],
     "CommentAnchor": [
       "CommentAreaAnchor",
       "CommentLinesAnchor",
@@ -78,18 +75,12 @@
       "TeamMember",
       "Test",
       "TestChange",
+      "TestResolution",
       "User",
       "Webhook",
       "WebhookDelivery"
     ],
-    "PullRequest": [
-      "GithubPullRequest",
-      "OriginPullRequest"
-    ],
-    "Repository": [
-      "GithubRepository",
-      "GitlabProject",
-      "OriginRepository"
-    ]
+    "PullRequest": ["GithubPullRequest", "OriginPullRequest"],
+    "Repository": ["GithubRepository", "GitlabProject", "OriginRepository"]
   }
 }
