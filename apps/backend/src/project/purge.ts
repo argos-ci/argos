@@ -265,6 +265,8 @@ async function deleteEmptyAccounts(deletedBefore: string): Promise<void> {
       await transaction(async (trx) => {
         // A Stripe event for the canceled subscription can write it back.
         await Subscription.query(trx).where("accountId", account.id).delete();
+        // Its projects took theirs, so what is left is about the team itself.
+        await AuditTrail.query(trx).where("accountId", account.id).delete();
         await Account.query(trx).deleteById(account.id);
         if (account.teamId) {
           await Team.query(trx).deleteById(account.teamId);

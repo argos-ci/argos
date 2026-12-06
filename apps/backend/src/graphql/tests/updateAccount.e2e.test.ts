@@ -2,7 +2,8 @@ import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { Account, type TeamUser } from "@/database/models";
+import { listAuditLog } from "@/audit-log/list";
+import { Account, AuditTrail, type TeamUser } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { apolloServer, createApolloMiddleware } from "../apollo";
@@ -21,11 +22,23 @@ const UpdateAccountMutation = `
 async function updateTeamAs(
   userLevel: TeamUser["userLevel"],
   input: Record<string, unknown>,
+  options?: { currency: "usd" | "eur" },
 ) {
   const [userAccount, teamAccount] = await Promise.all([
     factory.UserAccount.create(),
     factory.TeamAccount.create({ name: "Acme" }),
   ]);
+  if (options) {
+    const subscriber = await factory.User.create();
+    await factory.Subscription.create({
+      accountId: teamAccount.id,
+      subscriberId: subscriber.id,
+      provider: "stripe",
+      stripeSubscriptionId: "sub_audit_log",
+      status: "active",
+      currency: options.currency,
+    });
+  }
   await userAccount.$fetchGraph("user");
   invariant(userAccount.user, "user not fetched");
   invariant(teamAccount.teamId, "team account has no team");
@@ -87,4 +100,45 @@ describe("GraphQL updateAccount", () => {
       expect(updated.meteredSpendLimitByPeriod).toBeNull();
     },
   );
+
+  it("records a spend limit change as a billing action, in its currency", async () => {
+    const { res, updated } = await updateTeamAs(
+      "billing",
+      { meteredSpendLimitByPeriod: 100, blockWhenSpendLimitIsReached: true },
+      { currency: "eur" },
+    );
+    expect(res.body.errors).toBeUndefined();
+
+    const trails = await AuditTrail.query().where("accountId", updated.id);
+    expect(trails).toMatchObject([
+      {
+        action: "spend_limit.updated",
+        authType: "session",
+        data: {
+          currency: "eur",
+          from: { amount: null, pauseBuilds: false },
+          to: { amount: 100, pauseBuilds: true },
+        },
+      },
+    ]);
+    const { entries } = await listAuditLog({
+      accountId: updated.id,
+      filters: {},
+      offset: 0,
+      limit: 10,
+    });
+    expect(entries[0]?.summary).toBe(
+      "set a spend limit of €100 and turned on pausing builds at the spend limit",
+    );
+  });
+
+  it("records a rename apart from the spend limit", async () => {
+    const { res, updated } = await updateTeamAs("owner", { name: "Acme Inc" });
+    expect(res.body.errors).toBeUndefined();
+
+    const trails = await AuditTrail.query().where("accountId", updated.id);
+    expect(trails).toMatchObject([
+      { action: "team.renamed", data: { from: "Acme", to: "Acme Inc" } },
+    ]);
+  });
 });

@@ -12,6 +12,7 @@ import {
   assertAccountAdmin,
   checkIsAccountAdmin,
   createWebhook,
+  deleteWebhook,
   findAccountWebhook,
   findWebhookDelivery,
   listAccountWebhooks,
@@ -26,7 +27,7 @@ import {
   IWebhookEvent,
   type IResolvers,
 } from "../__generated__/resolver-types";
-import { toGraphQLError, unauthenticated } from "../util";
+import { assertAuth, toGraphQLError } from "../util";
 import { paginateResult } from "./PageInfo";
 
 const { gql } = gqlTag;
@@ -171,13 +172,6 @@ const EVENT_FROM_GRAPHQL = {
   [IWebhookEvent.DeploymentReady]: "deployment.ready",
 } satisfies Record<IWebhookEvent, ProjectEventName>;
 
-function assertAuth(auth: AuthViewer | null): AuthViewer {
-  if (!auth) {
-    throw unauthenticated();
-  }
-  return auth;
-}
-
 /**
  * A webhook by id, for an administrator of its account: the guard of every
  * webhook mutation.
@@ -305,6 +299,7 @@ export const resolvers: IResolvers = {
           : null;
         const { webhook, secret } = await createWebhook({
           account,
+          actor: auth,
           url,
           events: events.map((event) => EVENT_FROM_GRAPHQL[event]),
           projects,
@@ -318,7 +313,7 @@ export const resolvers: IResolvers = {
       const auth = assertAuth(ctx.auth);
       try {
         const webhook = await loadAdminWebhook(args.input.id, auth);
-        await webhook.$query().delete();
+        await deleteWebhook({ webhook, actor: auth });
         return webhook.id;
       } catch (error) {
         throw toGraphQLError(error);

@@ -40,6 +40,8 @@ const config: CodegenConfig = {
         },
         enumValues: {
           AcquisitionChannel: "../../attribution/channel.js#AcquisitionChannel",
+          AuditLogAuthType: "@argos/schemas/audit-log#AuditLogAuthType",
+          AuditLogSource: "../../agent/request.js#RequestSource",
           SignupSource: "../../database/models/index.js#SignupSource",
         },
         mappers: {
@@ -47,6 +49,7 @@ const config: CodegenConfig = {
           AccountSubscription: "../../database/models/index.js#Subscription",
           AutoInvite: "../../database/services/team-domain.js#AutoInvite",
           AuditTrail: "../../database/models/index.js#AuditTrail",
+          AuditLogEntry: "../../audit-log/list.js#AuditLogEntry",
           DiffConfig: "@argos/schemas/diff#DiffConfig",
           AuthorizedApp: "../../database/models/index.js#OAuthGrant",
           AutomationRule: "../../database/models/index.js#AutomationRule",

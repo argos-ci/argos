@@ -3,6 +3,7 @@ import type { ProjectTokenPermission } from "@argos/schemas/project-token";
 import type { TeamAuthMethod } from "@argos/schemas/team-auth-method";
 import { assertNever } from "@argos/util/assertNever";
 
+import type { RequestClient } from "@/agent/request";
 import type { Account, Project, User } from "@/database/models";
 
 export const AUTH_PROJECT_SOURCES = [
@@ -73,6 +74,8 @@ export type AuthPATPayload = {
   restrictedScope: RestrictedScopeEntry[];
   /** Id of the `user_access_tokens` row backing this request. */
   tokenId: string;
+  /** The client the request came through, set once the API authenticated it. */
+  client?: RequestClient;
 };
 
 export type AuthOAuthPayload = {
@@ -96,6 +99,8 @@ export type AuthOAuthPayload = {
   knownAppId: string | null;
   /** Id of the `oauth_grants` row backing this token. */
   grantId: string;
+  /** The client the request came through, set once the API authenticated it. */
+  client?: RequestClient;
 };
 
 /**
@@ -106,7 +111,7 @@ export type AuthViewer =
   | Pick<AuthSessionPayload, "type" | "user" | "authMethod" | "samlTeamId">
   | Pick<
       AuthPATPayload | AuthOAuthPayload,
-      "type" | "user" | "teamAuthMethods"
+      "type" | "user" | "teamAuthMethods" | "client"
     >;
 
 /**

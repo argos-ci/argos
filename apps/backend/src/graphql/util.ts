@@ -31,6 +31,14 @@ export function unauthenticated(message: string = "Unauthenticated") {
   });
 }
 
+/** The request's viewer, or an `UNAUTHENTICATED` error. */
+export function assertAuth<T>(auth: T | null): T {
+  if (!auth) {
+    throw unauthenticated();
+  }
+  return auth;
+}
+
 export function badUserInput(
   message: string,
   options?: { field?: string | string[]; code?: ErrorCode },

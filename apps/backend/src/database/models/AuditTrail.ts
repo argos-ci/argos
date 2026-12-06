@@ -1,68 +1,23 @@
+import {
+  AuditLogAuthTypeSchema,
+  type AuditLogAuthType,
+} from "@argos/schemas/audit-log";
 import { Model, type JSONSchema } from "objection";
 import { z } from "zod";
 
+import type { RequestSource } from "@/agent/request";
+import {
+  AUDIT_TRAIL_DATA,
+  AuditTrailActionSchema,
+  type AuditTrailAction,
+  type AuditTrailData,
+} from "@/audit-log/data";
+
+import { Account } from "./Account";
 import { Build } from "./Build";
 import { Project } from "./Project";
 import { Test } from "./Test";
 import { User } from "./User";
-
-const ActionSchema = z.enum([
-  "files.ignored",
-  "files.unignored",
-  "project.deleted",
-  "media_version.deleted",
-  "test.resolved",
-  "test.unresolved",
-  "test.regressed",
-]);
-
-export type AuditTrailAction = z.infer<typeof ActionSchema>;
-
-const TestChangeRateSchema = z.object({
-  /** Reference builds that captured a change on the test since its fix. */
-  changes: z.int().min(0),
-  /** Reference builds that captured the test since its fix. */
-  builds: z.int().min(0),
-  /** The same, in the 30 days before it was resolved. */
-  previousChanges: z.int().min(0),
-  previousBuilds: z.int().min(0),
-});
-
-export type TestChangeRate = z.infer<typeof TestChangeRateSchema>;
-
-/** Null when the test regressed on a recurring change. */
-const TestRegressedDataSchema = z
-  .object({
-    /** It kept changing as often as before its fix: since the fix and before. */
-    changeRate: TestChangeRateSchema,
-  })
-  .nullable();
-
-const TestResolvedDataSchema = z.object({
-  /** The commit carrying the fix, when one was given. */
-  commit: z.string().nullable(),
-  /** The pull request whose description resolved the test. */
-  pullRequest: z.object({ number: z.int(), url: z.string() }).nullable(),
-});
-
-/** What each action keeps in `data`. */
-export type AuditTrailData = {
-  "files.ignored": null;
-  "files.unignored": null;
-  "project.deleted": { projectName: string };
-  /**
-   * A deleted media version still counts in the usage of the period it was
-   * uploaded in.
-   */
-  "media_version.deleted": {
-    mediaVersionId: string;
-    uploadedAt: string;
-    billedUnits: number;
-  };
-  "test.resolved": z.infer<typeof TestResolvedDataSchema>;
-  "test.unresolved": null;
-  "test.regressed": z.infer<typeof TestRegressedDataSchema>;
-};
 
 export class AuditTrail extends Model {
   static override tableName = "audit_trails";
@@ -70,15 +25,24 @@ export class AuditTrail extends Model {
   static override get jsonSchema() {
     return {
       type: "object",
-      required: ["date", "projectId", "action"],
+      required: ["date", "accountId", "action"],
       properties: {
         id: { type: "string" },
         date: { type: "string" },
-        projectId: { type: "string" },
+        accountId: { type: "string" },
+        projectId: { type: ["string", "null"] },
         testId: { type: ["string", "null"] },
         userId: { type: ["string", "null"] },
+        authType: {
+          anyOf: [
+            z.toJSONSchema(AuditLogAuthTypeSchema) as JSONSchema,
+            { type: "null" },
+          ],
+        },
+        source: { type: ["string", "null"], enum: ["cli", "mcp", null] },
+        agent: { type: ["string", "null"] },
         fingerprint: { type: ["string", "null"] },
-        action: z.toJSONSchema(ActionSchema) as JSONSchema,
+        action: z.toJSONSchema(AuditTrailActionSchema) as JSONSchema,
         data: { type: ["object", "null"] },
         buildId: { type: ["string", "null"] },
       },
@@ -87,9 +51,17 @@ export class AuditTrail extends Model {
 
   id!: string;
   date!: string;
-  projectId!: string;
+  /**
+   * Always written. The column stays nullable until no process from before the
+   * audit log can insert a row without it.
+   */
+  accountId!: string;
+  projectId!: string | null;
   testId!: string | null;
   userId!: string | null;
+  authType!: AuditLogAuthType | null;
+  source!: RequestSource | null;
+  agent!: string | null;
   action!: AuditTrailAction;
   fingerprint!: string | null;
   data!: AuditTrailData[AuditTrailAction];
@@ -99,18 +71,26 @@ export class AuditTrail extends Model {
   /** What a `test.resolved` entry keeps in `data`, null for another action. */
   $getTestResolvedData(): AuditTrailData["test.resolved"] | null {
     return this.action === "test.resolved"
-      ? TestResolvedDataSchema.parse(this.data)
+      ? AUDIT_TRAIL_DATA["test.resolved"].parse(this.data)
       : null;
   }
 
   /** What a `test.regressed` entry keeps in `data`, null for another action. */
   $getTestRegressedData(): AuditTrailData["test.regressed"] {
     return this.action === "test.regressed"
-      ? TestRegressedDataSchema.parse(this.data)
+      ? AUDIT_TRAIL_DATA["test.regressed"].parse(this.data)
       : null;
   }
 
   static override relationMappings = {
+    account: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: Account,
+      join: {
+        from: "audit_trails.accountId",
+        to: "accounts.id",
+      },
+    },
     project: {
       relation: Model.BelongsToOneRelation,
       modelClass: Project,
@@ -145,7 +125,8 @@ export class AuditTrail extends Model {
     },
   };
 
-  project?: Project;
+  account?: Account | null;
+  project?: Project | null;
   test?: Test | null;
   user?: User | null;
   build?: Build | null;

@@ -13,6 +13,7 @@ import { invariant } from "@argos/util/invariant";
 import type { QueryBuilder } from "objection";
 
 import { getAccountAvatar, getAvatarColor } from "@/account/avatar";
+import { recordAuditTrail, recordAuditTrails } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import config from "@/config";
 import { sendEmailTemplate } from "@/email/send-email-template";
@@ -23,6 +24,7 @@ import type { RequestLocation } from "@/util/request-location";
 import type { Account } from "../models/Account";
 import { TeamInvite } from "../models/TeamInvite";
 import { UserEmail } from "../models/UserEmail";
+import { transaction } from "../transaction";
 import { assertTeamAdmin, type TeamUserLevel } from "./team-member";
 
 /** How long an invite stays valid. */
@@ -122,10 +124,22 @@ export async function inviteTeamMembers(args: {
     );
   }
 
-  const invites = await TeamInvite.query()
-    .insertAndFetch(data)
-    .onConflict(["email", "teamId"])
-    .merge();
+  const invites = await transaction(async (trx) => {
+    const invites = await TeamInvite.query(trx)
+      .insertAndFetch(data)
+      .onConflict(["email", "teamId"])
+      .merge();
+    await recordAuditTrails({
+      trx,
+      actor: auth,
+      entries: invites.map((invite) => ({
+        action: "member.invited" as const,
+        accountId: teamAccount.id,
+        data: { email: invite.email, level: invite.userLevel },
+      })),
+    });
+    return invites;
+  });
 
   await Promise.all(
     invites.map(async (invite) => {
@@ -208,8 +222,23 @@ export async function cancelTeamInvite(args: {
     throw boom(404, "Team invite not found.");
   }
 
-  const deleted = await TeamInvite.query().findOne(parsedId).delete();
-  if (deleted === 0) {
+  const deleted = await transaction(async (trx) => {
+    const [deleted] = await TeamInvite.query(trx)
+      .where(parsedId)
+      .delete()
+      .returning("email");
+    if (deleted) {
+      await recordAuditTrail({
+        trx,
+        actor: args.auth,
+        action: "invite.cancelled",
+        accountId: args.account.id,
+        data: { email: deleted.email },
+      });
+    }
+    return deleted;
+  });
+  if (!deleted) {
     throw boom(404, "Team invite not found.");
   }
 }

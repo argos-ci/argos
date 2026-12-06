@@ -3,6 +3,7 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import type { TransactionOrKnex, WithGraphModel } from "objection";
 
+import { recordAuditTrail, type AuditActor } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import {
   Account,
@@ -35,6 +36,7 @@ import type { AccountPermission } from "@/database/models/Account";
 import type { ClosedAccountReason } from "@/database/models/ClosedAccount";
 import { resolveAccountSlug } from "@/database/services/account";
 import { getClosedAccountRecord } from "@/database/services/closed-account";
+import { recordMembershipsEnded } from "@/database/services/team-member";
 import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 import { boltApp } from "@/slack/app";
@@ -147,12 +149,12 @@ export async function deleteAccount(args: {
   await unsafe_deleteAccount({
     account,
     reason: "requested",
-    userId: args.auth.user.id,
+    actor: args.auth,
   });
 }
 
 /**
- * Delete an account, by `userId` or by Argos, keeping the identity record the
+ * Delete an account, by `actor` or by Argos, keeping the identity record the
  * law requires. Checks no permission.
  *
  * What grants access or reaches out goes at once: memberships, tokens,
@@ -163,7 +165,7 @@ export async function deleteAccount(args: {
 export async function unsafe_deleteAccount(args: {
   account: Account;
   reason: ClosedAccountReason;
-  userId: string | null;
+  actor: AuditActor;
 }): Promise<void> {
   const account = await args.account.$fetchGraph(
     "[projects,slackInstallation,githubAccount,user.[emails,gitlabUser,googleUser]]",
@@ -196,7 +198,7 @@ export async function unsafe_deleteAccount(args: {
     for (const project of account.projects) {
       const domains = await stampProjectDeleted({
         project,
-        userId: args.userId,
+        actor: args.actor,
         trx,
       });
       if (domains) {
@@ -223,10 +225,16 @@ export async function unsafe_deleteAccount(args: {
       case "team": {
         invariant(account.teamId, "A team account has no team");
         await closeTeam(account.teamId, trx);
+        await recordAuditTrail({
+          trx,
+          actor: args.actor,
+          action: "team.deleted",
+          accountId: account.id,
+        });
         break;
       }
       case "user": {
-        await closeUser(account, trx);
+        await closeUser(account, args.actor, trx);
         break;
       }
       default:
@@ -307,13 +315,22 @@ async function closeUser(
     Account,
     "[githubAccount,user.[gitlabUser,googleUser]]"
   >,
+  actor: AuditActor,
   trx: TransactionOrKnex,
 ) {
   const { user } = account;
   invariant(user, "A user account has no user");
   const userId = user.id;
 
-  await TeamUser.query(trx).where("userId", userId).delete();
+  const memberships = await TeamUser.query(trx)
+    .where("userId", userId)
+    .delete()
+    .returning("teamId");
+  await recordMembershipsEnded({
+    trx,
+    actor,
+    memberships: memberships.map(({ teamId }) => ({ teamId, userId })),
+  });
 
   // Unlink the user from the teams that provisioned it through SCIM, or
   // reactivating it there would add the deleted user back.

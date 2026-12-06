@@ -55,6 +55,7 @@ describe("buildMcpTools", () => {
         "getTestComment",
         "getWebhookDelivery",
         "ignoreChange",
+        "listAccountAuditLog",
         "listAccountInvites",
         "listAccountMembers",
         "listAccountProjectTokens",

@@ -2,7 +2,7 @@ import { invariant } from "@argos/util/invariant";
 import { describe, expect, test } from "vitest";
 
 import { TeamDomain, User } from "@/database/models";
-import { factory, setupDatabase } from "@/database/testing";
+import { factory, sessionViewer, setupDatabase } from "@/database/testing";
 
 import {
   enableTeamDomainAutoJoin,
@@ -14,6 +14,10 @@ async function listDomains(teamId: string): Promise<string[]> {
     .where({ teamId })
     .orderBy("domain", "asc");
   return teamDomains.map((teamDomain) => teamDomain.domain);
+}
+
+async function viewer(userId: string) {
+  return sessionViewer(await User.query().findById(userId).throwIfNotFound());
 }
 
 const withUserAndTeam = test.extend<{
@@ -127,9 +131,9 @@ describe("enableTeamDomainAutoJoin", () => {
         verified: true,
       });
 
-      expect(await enableTeamDomainAutoJoin({ userId, teamId })).toBe(
-        "acme.com",
-      );
+      expect(
+        await enableTeamDomainAutoJoin({ auth: await viewer(userId), teamId }),
+      ).toBe("acme.com");
       await expect(listDomains(teamId)).resolves.toEqual(["acme.com"]);
     },
   );
@@ -141,8 +145,8 @@ describe("enableTeamDomainAutoJoin", () => {
       verified: true,
     });
 
-    await enableTeamDomainAutoJoin({ userId, teamId });
-    await enableTeamDomainAutoJoin({ userId, teamId });
+    await enableTeamDomainAutoJoin({ auth: await viewer(userId), teamId });
+    await enableTeamDomainAutoJoin({ auth: await viewer(userId), teamId });
 
     await expect(listDomains(teamId)).resolves.toEqual(["acme.com"]);
   });
@@ -156,7 +160,9 @@ describe("enableTeamDomainAutoJoin", () => {
         verified: true,
       });
 
-      expect(await enableTeamDomainAutoJoin({ userId, teamId })).toBeNull();
+      expect(
+        await enableTeamDomainAutoJoin({ auth: await viewer(userId), teamId }),
+      ).toBeNull();
       await expect(listDomains(teamId)).resolves.toEqual([]);
     },
   );

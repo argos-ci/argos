@@ -515,7 +515,7 @@ export const resolvers: IResolvers = {
       await transaction(async (trx) => {
         if (autoJoinTeamId) {
           const domain = await enableTeamDomainAutoJoin({
-            userId: auth.user.id,
+            auth,
             teamId: autoJoinTeamId,
             expectedDomain: autoJoinDomain,
             trx,

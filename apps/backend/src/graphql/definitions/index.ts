@@ -3,6 +3,7 @@ import type { DocumentNode } from "graphql";
 import * as Account from "./Account";
 import * as AccountSubscription from "./AccountSubscription";
 import * as Agent from "./Agent";
+import * as AuditLog from "./AuditLog";
 import * as AutomationRule from "./AutomationRule";
 import * as Build from "./Build";
 import * as BuildNotificationSubscription from "./BuildNotificationSubscription";
@@ -70,6 +71,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   Account,
   AccountSubscription,
   Agent,
+  AuditLog,
   AutomationRule,
   Build,
   BuildNotificationSubscription,

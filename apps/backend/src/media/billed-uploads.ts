@@ -2,8 +2,9 @@ import { invariant } from "@argos/util/invariant";
 import type { Knex } from "knex";
 import type { TransactionOrKnex } from "objection";
 
+import { ARGOS_ACTOR, recordAuditTrails } from "@/audit-log/record";
 import { knex } from "@/database/knex";
-import { AuditTrail, Media, type MediaVersion } from "@/database/models";
+import { Media, Project, type MediaVersion } from "@/database/models";
 
 /**
  * The media uploads billed to the projects `projectIds` selects (`projectId`,
@@ -57,24 +58,35 @@ export async function recordDeletedMediaUploads(
   const media = await Media.query(trx)
     .select("id", "projectId")
     .whereIn("id", [...new Set(uploaded.map((version) => version.mediaId))]);
+  const projects = await Project.query(trx)
+    .select("id", "accountId")
+    .whereIn("id", [...new Set(media.map((item) => item.projectId))]);
   const projectIdByMediaId = new Map(
     media.map((item) => [item.id, item.projectId]),
   );
-  const date = new Date().toISOString();
-  await AuditTrail.query(trx).insert(
-    uploaded.map((version) => {
+  const accountIdByProjectId = new Map(
+    projects.map((project) => [project.id, project.accountId]),
+  );
+  await recordAuditTrails({
+    trx,
+    actor: ARGOS_ACTOR,
+    entries: uploaded.map((version) => {
       const projectId = projectIdByMediaId.get(version.mediaId);
       invariant(projectId, "A media version was deleted without its media");
+      const accountId = accountIdByProjectId.get(projectId);
+      invariant(accountId, "A media version was deleted without its project");
       return {
-        date,
+        accountId,
         projectId,
         action: "media_version.deleted" as const,
         data: {
           mediaVersionId: version.id,
-          uploadedAt: version.uploadedAt,
+          // A `Date` at runtime whatever the model types: what the column
+          // used to store when it serialized the object itself.
+          uploadedAt: new Date(version.uploadedAt).toISOString(),
           billedUnits: version.billedUnits,
         },
       };
     }),
-  );
+  });
 }

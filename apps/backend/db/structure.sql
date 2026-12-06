@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9qdtm5jRshc13ooOVWBaSxT9taWXDztVJPXJzPsNeyERLc9vVpec3Zp5bJZPlqX
+\restrict CkChX2R4v84YqmlBFKpwFhKfvrvvpO2HYMxlgUEaF9bFVZkuGw0ghkV6b6nHNai
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -170,13 +170,17 @@ ALTER SEQUENCE public.accounts_id_seq OWNED BY public.accounts.id;
 CREATE TABLE public.audit_trails (
     id bigint NOT NULL,
     date timestamp with time zone NOT NULL,
-    "projectId" bigint NOT NULL,
+    "projectId" bigint,
     "testId" bigint,
     "userId" bigint,
     action character varying(255) NOT NULL,
     fingerprint character varying(80),
     data jsonb,
-    "buildId" bigint
+    "buildId" bigint,
+    "accountId" bigint,
+    "authType" character varying(32),
+    source character varying(32),
+    agent character varying(255)
 );
 
 
@@ -186,7 +190,7 @@ ALTER TABLE public.audit_trails OWNER TO postgres;
 -- Name: COLUMN audit_trails."projectId"; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails."projectId" IS 'Project related to the action';
+COMMENT ON COLUMN public.audit_trails."projectId" IS 'Project related to the action, for an action on a project';
 
 
 --
@@ -215,6 +219,34 @@ COMMENT ON COLUMN public.audit_trails.action IS 'Action performed, e.g., ''files
 --
 
 COMMENT ON COLUMN public.audit_trails.data IS 'What the action needs to be read back';
+
+
+--
+-- Name: COLUMN audit_trails."accountId"; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails."accountId" IS 'Account the action happened in';
+
+
+--
+-- Name: COLUMN audit_trails."authType"; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails."authType" IS 'How the user signed in (session, pat, oauth), or scim for the Identity Provider. Null when Argos acted';
+
+
+--
+-- Name: COLUMN audit_trails.source; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails.source IS 'Client the request came through (cli, mcp), null for the web app or a direct API call';
+
+
+--
+-- Name: COLUMN audit_trails.agent; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails.agent IS 'Coding agent that acted on the user''s behalf, an id from src/agent/registry.ts';
 
 
 --
@@ -5657,6 +5689,13 @@ CREATE INDEX accounts_userid_index ON public.accounts USING btree ("userId");
 
 
 --
+-- Name: audit_trails_accountid_date_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_accountid_date_index ON public.audit_trails USING btree ("accountId", date DESC, id DESC) INCLUDE (action, "userId");
+
+
+--
 -- Name: audit_trails_buildid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6935,6 +6974,14 @@ ALTER TABLE ONLY public.accounts
 
 
 --
+-- Name: audit_trails audit_trails_accountid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.audit_trails
+    ADD CONSTRAINT audit_trails_accountid_foreign FOREIGN KEY ("accountId") REFERENCES public.accounts(id);
+
+
+--
 -- Name: audit_trails audit_trails_buildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8154,7 +8201,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9qdtm5jRshc13ooOVWBaSxT9taWXDztVJPXJzPsNeyERLc9vVpec3Zp5bJZPlqX
+\unrestrict CkChX2R4v84YqmlBFKpwFhKfvrvvpO2HYMxlgUEaF9bFVZkuGw0ghkV6b6nHNai
 
 -- Knex migrations
 
@@ -8467,3 +8514,6 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205192916_test-resolutions.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206125936_test-resolution-change-rate.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206150000_deployment-storybook-manifest.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170000_audit-log.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170001_audit-log-backfill.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170002_audit-log-index.js', 1, NOW());

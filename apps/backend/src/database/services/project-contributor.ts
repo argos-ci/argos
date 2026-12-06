@@ -12,12 +12,14 @@
  */
 import type { QueryBuilder } from "objection";
 
+import { recordAuditTrail, toAuditAccountRef } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { boom } from "@/util/error";
 
 import { Account } from "../models/Account";
 import type { Project } from "../models/Project";
 import { ProjectUser } from "../models/ProjectUser";
+import { transaction } from "../transaction";
 import { isValidPgBigInt } from "../util/biginteger";
 import type { UserLevel } from "../util/user-level";
 import { assertProjectAdmin } from "./project";
@@ -48,7 +50,9 @@ export function queryProjectContributors(args: {
 /**
  * Resolve the user behind a public account id, or throw `404`.
  */
-async function getUserIdFromAccountId(userAccountId: string): Promise<string> {
+async function getUserAccount(
+  userAccountId: string,
+): Promise<{ userId: string; account: Account }> {
   if (!isValidPgBigInt(userAccountId)) {
     throw boom(400, "Invalid user account ID.");
   }
@@ -56,7 +60,7 @@ async function getUserIdFromAccountId(userAccountId: string): Promise<string> {
   if (!account?.userId) {
     throw boom(404, "User not found.");
   }
-  return account.userId;
+  return { userId: account.userId, account };
 }
 
 /**
@@ -70,24 +74,51 @@ export async function addOrUpdateProjectContributor(args: {
   level: ProjectUserLevel;
 }): Promise<ProjectUser> {
   await assertProjectAdmin(args);
-  const userId = await getUserIdFromAccountId(args.userAccountId);
+  const { project, auth, level } = args;
+  const { userId, account } = await getUserAccount(args.userAccountId);
+  const member = toAuditAccountRef(account);
 
   const projectUser = await ProjectUser.query().findOne({
-    projectId: args.project.id,
+    projectId: project.id,
     userId,
   });
 
   if (projectUser) {
-    if (projectUser.userLevel === args.level) {
+    if (projectUser.userLevel === level) {
       return projectUser;
     }
-    return projectUser.$query().patchAndFetch({ userLevel: args.level });
+    const from = projectUser.userLevel;
+    return transaction(async (trx) => {
+      const updated = await projectUser
+        .$query(trx)
+        .patchAndFetch({ userLevel: level });
+      await recordAuditTrail({
+        trx,
+        actor: auth,
+        action: "project.contributor_level_changed",
+        accountId: project.accountId,
+        projectId: project.id,
+        data: { member, from, to: level },
+      });
+      return updated;
+    });
   }
 
-  return ProjectUser.query().insertAndFetch({
-    projectId: args.project.id,
-    userId,
-    userLevel: args.level,
+  return transaction(async (trx) => {
+    const inserted = await ProjectUser.query(trx).insertAndFetch({
+      projectId: project.id,
+      userId,
+      userLevel: level,
+    });
+    await recordAuditTrail({
+      trx,
+      actor: auth,
+      action: "project.contributor_added",
+      accountId: project.accountId,
+      projectId: project.id,
+      data: { member, level },
+    });
+    return inserted;
   });
 }
 
@@ -103,7 +134,7 @@ export async function removeProjectContributor(args: {
   /** Public account id of the contributor to remove. */
   userAccountId: string;
 }): Promise<{ projectContributorId: string }> {
-  const userId = await getUserIdFromAccountId(args.userAccountId);
+  const { userId, account } = await getUserAccount(args.userAccountId);
 
   if (userId !== args.auth.user.id) {
     await assertProjectAdmin(args);
@@ -117,7 +148,17 @@ export async function removeProjectContributor(args: {
     throw boom(404, "This user is not a contributor on the project.");
   }
 
-  await projectUser.$query().delete();
+  await transaction(async (trx) => {
+    await projectUser.$query(trx).delete();
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "project.contributor_removed",
+      accountId: args.project.accountId,
+      projectId: args.project.id,
+      data: { member: toAuditAccountRef(account) },
+    });
+  });
 
   return { projectContributorId: projectUser.id };
 }

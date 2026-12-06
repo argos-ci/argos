@@ -1,7 +1,10 @@
+import { invariant } from "@argos/util/invariant";
+import type { TransactionOrKnex } from "objection";
+
+import { recordAuditTrail, type AuditActor } from "@/audit-log/record";
 import { transaction } from "@/database";
-import { AuditTrail, TestResolution, type Test } from "@/database/models";
+import { Project, TestResolution, type Test } from "@/database/models";
 import { autoSubscribeUserToTest } from "@/database/services/test-notification-subscription";
-import { getArgosBotUserId } from "@/util/argos-bot";
 
 export type TestResolutionPullRequest = { number: number; url: string };
 
@@ -15,14 +18,14 @@ export async function resolveTest(input: {
   test: Pick<Test, "id" | "projectId">;
   /** Null when a pull request resolved it and its author has no Argos account. */
   userId: string | null;
+  actor: AuditActor;
   /** The commit carrying the fix. Null resolves it from now on. */
   commit: string | null;
   pullRequest: TestResolutionPullRequest | null;
 }): Promise<TestResolution> {
-  const { test, userId, commit, pullRequest } = input;
+  const { test, userId, actor, commit, pullRequest } = input;
 
   const now = new Date().toISOString();
-  const trailUserId = userId ?? (await getArgosBotUserId());
   const resolution = await transaction(async (trx) => {
     const [written] = await TestResolution.query(trx)
       .insert([
@@ -74,13 +77,13 @@ export async function resolveTest(input: {
         .findOne({ testId: test.id })
         .throwIfNotFound();
     }
-    await AuditTrail.query(trx).insert({
-      date: now,
+    await recordAuditTrail({
+      trx,
+      actor,
+      action: "test.resolved",
+      accountId: await getProjectAccountId(test.projectId, trx),
       projectId: test.projectId,
       testId: test.id,
-      userId: trailUserId,
-      fingerprint: null,
-      action: "test.resolved",
       data: { commit, pullRequest },
     });
     return written;
@@ -99,9 +102,9 @@ export async function resolveTest(input: {
  */
 export async function unresolveTest(input: {
   test: Pick<Test, "id" | "projectId">;
-  userId: string;
+  actor: AuditActor;
 }): Promise<void> {
-  const { test, userId } = input;
+  const { test, actor } = input;
   await transaction(async (trx) => {
     const deleted = await TestResolution.query(trx)
       .where({ testId: test.id })
@@ -109,13 +112,24 @@ export async function unresolveTest(input: {
     if (deleted === 0) {
       return;
     }
-    await AuditTrail.query(trx).insert({
-      date: new Date().toISOString(),
+    await recordAuditTrail({
+      trx,
+      actor,
+      action: "test.unresolved",
+      accountId: await getProjectAccountId(test.projectId, trx),
       projectId: test.projectId,
       testId: test.id,
-      userId,
-      fingerprint: null,
-      action: "test.unresolved",
     });
   });
+}
+
+async function getProjectAccountId(
+  projectId: string,
+  trx: TransactionOrKnex,
+): Promise<string> {
+  const project = await Project.query(trx)
+    .select("accountId")
+    .findById(projectId);
+  invariant(project, "A test was resolved in a missing project");
+  return project.accountId;
 }

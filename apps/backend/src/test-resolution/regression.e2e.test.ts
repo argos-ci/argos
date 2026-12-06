@@ -163,6 +163,7 @@ async function resolveDaysAgo(input: {
   const resolution = await resolveTest({
     test: input.test,
     userId: input.user.id,
+    actor: { type: "session", user: input.user },
     commit: input.commit ?? null,
     pullRequest: null,
   });
@@ -187,6 +188,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: null,
       pullRequest: null,
     });
@@ -232,6 +234,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: null,
       pullRequest: null,
     });
@@ -258,6 +261,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: null,
       pullRequest: null,
     });
@@ -282,6 +286,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: null,
       pullRequest: null,
     });
@@ -299,6 +304,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: null,
       pullRequest: null,
     });
@@ -322,6 +328,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: FIX_COMMIT,
       pullRequest: null,
     });
@@ -346,6 +353,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: FIX_COMMIT,
       pullRequest: null,
     });
@@ -373,6 +381,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: null,
       pullRequest: null,
     });
@@ -396,6 +405,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: FIX_COMMIT,
       pullRequest: null,
     });
@@ -419,6 +429,7 @@ describe("detectTestRegressions", () => {
     await resolveTest({
       test,
       userId: user.id,
+      actor: { type: "session", user },
       commit: FIX_COMMIT,
       pullRequest: null,
     });

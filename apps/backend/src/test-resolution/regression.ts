@@ -3,10 +3,11 @@ import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
 import type { WithGraphModel } from "objection";
 
+import type { TestChangeRate } from "@/audit-log/data";
+import { recordAuditTrail } from "@/audit-log/record";
 import { gitProviders } from "@/build/strategy/strategies/ci/base";
 import { knex, transaction } from "@/database";
 import {
-  AuditTrail,
   Build,
   getTestUrl,
   ScreenshotDiff,
@@ -14,7 +15,6 @@ import {
   TestResolution,
   type NotificationWorkflow,
   type Project,
-  type TestChangeRate,
 } from "@/database/models";
 import { getTestSubscribedUserIds } from "@/database/services/test-notification-subscription";
 import { createJob, UnretryableError } from "@/job-core";
@@ -343,10 +343,12 @@ async function getRegressionNotification(input: {
 async function markRegressed(input: {
   resolution: TestResolution;
   build: Build;
+  /** The account of the build's project, whose audit log keeps the entry. */
+  accountId: string;
   changeRate: TestChangeRate | null;
   notification: NotificationInput<"test_regressed"> | null;
 }): Promise<{ workflow: NotificationWorkflow | null } | null> {
-  const { resolution, build, changeRate, notification } = input;
+  const { resolution, build, accountId, changeRate, notification } = input;
   const now = new Date().toISOString();
   const botUserId = await getArgosBotUserId();
   return transaction(async (trx) => {
@@ -366,13 +368,13 @@ async function markRegressed(input: {
     }
     const [workflow] = await Promise.all([
       notification ? createNotificationWorkflow(notification, trx) : null,
-      AuditTrail.query(trx).insert({
-        date: now,
+      recordAuditTrail({
+        trx,
+        actor: { type: "argos", user: { id: botUserId } },
+        action: "test.regressed",
+        accountId,
         projectId: resolution.projectId,
         testId: resolution.testId,
-        userId: botUserId,
-        fingerprint: null,
-        action: "test.regressed",
         buildId: build.id,
         data: changeRate ? { changeRate } : null,
       }),
@@ -438,6 +440,7 @@ export async function detectTestRegressions(buildId: string): Promise<void> {
     const regression = await markRegressed({
       resolution,
       build,
+      accountId: build.project.accountId,
       changeRate,
       notification,
     });

@@ -17,6 +17,12 @@ import {
   checkIsDomainAvatarPending,
   teamAvatarJob,
 } from "@/account/domain-avatar";
+import {
+  getAuditChanges,
+  recordAuditTrail,
+  recordAuditTrails,
+  type AuditActor,
+} from "@/audit-log/record";
 import { startSession } from "@/auth/login";
 import { getAuthMethodForTeam, type AuthViewer } from "@/auth/payload";
 import {
@@ -74,6 +80,7 @@ import {
   deleteTeamMembership,
   loadAccountById,
   queryTeamMembers,
+  recordMembersJoined,
   removeTeamMember,
   resetTeamInviteLink,
   setTeamDefaultUserLevel,
@@ -1132,7 +1139,7 @@ export const resolvers: IResolvers = {
       if (args.input.autoJoinDomain) {
         invariant(teamAccount.teamId, "team account has no teamId");
         const domain = await enableTeamDomainAutoJoin({
-          userId: auth.user.id,
+          auth,
           teamId: teamAccount.teamId,
           expectedDomain: args.input.autoJoinDomain,
         });
@@ -1291,6 +1298,7 @@ export const resolvers: IResolvers = {
         await deleteTeamMembership({
           teamId: account.teamId,
           teamUserId: teamUser.id,
+          actor: ctx.auth,
         });
       } catch (error) {
         throw toGraphQLError(error);
@@ -1353,6 +1361,18 @@ export const resolvers: IResolvers = {
                 .where("verified", true),
             ),
         ]);
+        await recordMembersJoined({
+          trx,
+          actor: auth,
+          memberships: [
+            {
+              teamId: team.id,
+              userId: auth.user.id,
+              level: team.defaultUserLevel,
+            },
+          ],
+          method: "invite_link",
+        });
       });
 
       return team.account;
@@ -1379,7 +1399,7 @@ export const resolvers: IResolvers = {
 
         // Add user to the team and delete the invite in a transaction.
         await transaction(async (trx) => {
-          await Promise.all([
+          const [inserted] = await Promise.all([
             // Add the user to the team.
             TeamUser.query(trx)
               .insert({
@@ -1388,10 +1408,26 @@ export const resolvers: IResolvers = {
                 userLevel: teamInvite.userLevel,
               })
               .onConflict()
-              .ignore(),
+              .ignore()
+              .returning("id"),
             // Delete the invite.
             teamInvite.$query(trx).delete(),
           ]);
+          // An ignored conflict hands back the input, without an id.
+          if (inserted.id) {
+            await recordMembersJoined({
+              trx,
+              actor: { type: "session", user },
+              memberships: [
+                {
+                  teamId: team.id,
+                  userId: user.id,
+                  level: teamInvite.userLevel,
+                },
+              ],
+              method: "invite",
+            });
+          }
         });
 
         invariant(ctx.req && ctx.res, "Login is only available over HTTP");
@@ -1405,7 +1441,7 @@ export const resolvers: IResolvers = {
       }
 
       await transaction(async (trx) => {
-        await Promise.all([
+        const [inserted] = await Promise.all([
           TeamUser.query(trx)
             .insert({
               userId: auth.user.id,
@@ -1413,9 +1449,24 @@ export const resolvers: IResolvers = {
               userLevel: teamInvite.userLevel,
             })
             .onConflict()
-            .ignore(),
+            .ignore()
+            .returning("id"),
           teamInvite.$query(trx).delete(),
         ]);
+        if (inserted.id) {
+          await recordMembersJoined({
+            trx,
+            actor: auth,
+            memberships: [
+              {
+                teamId: team.id,
+                userId: auth.user.id,
+                level: teamInvite.userLevel,
+              },
+            ],
+            method: "invite",
+          });
+        }
       });
 
       return { team: teamAccount };
@@ -1463,26 +1514,28 @@ export const resolvers: IResolvers = {
       const userLevel = teamInvite?.userLevel ?? team.defaultUserLevel;
 
       await transaction(async (trx) => {
-        const mutations: Array<PromiseLike<unknown>> = [
+        const [inserted] = await Promise.all([
           // Add the user to the team.
           TeamUser.query(trx)
             .insert({
               userId: auth.user.id,
-              teamId: teamId,
+              teamId,
               userLevel,
             })
             .onConflict()
-            .ignore(),
-        ];
-
-        if (teamInvite) {
-          mutations.push(
-            // Delete the invite.
-            teamInvite.$query(trx).delete(),
-          );
+            .ignore()
+            .returning("id"),
+          // Delete the invite.
+          teamInvite ? teamInvite.$query(trx).delete() : null,
+        ]);
+        if (inserted.id) {
+          await recordMembersJoined({
+            trx,
+            actor: auth,
+            memberships: [{ teamId, userId: auth.user.id, level: userLevel }],
+            method: teamInvite ? "invite" : "email_domain",
+          });
         }
-
-        await Promise.all(mutations);
       });
 
       return {
@@ -1515,7 +1568,8 @@ export const resolvers: IResolvers = {
       return true;
     },
     enableGitHubSSOOnTeam: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
@@ -1526,12 +1580,12 @@ export const resolvers: IResolvers = {
             .where("deleted", false)
             .throwIfNotFound(),
           checkUserHasAccessToInstallation(
-            ctx.auth.account,
+            auth.account,
             args.input.ghInstallationId,
           ),
           getAdminAccount({
             id: args.input.teamAccountId,
-            auth: ctx.auth,
+            auth,
           }).then((account) => account.$fetchGraph("githubLightInstallation")),
         ]);
 
@@ -1614,18 +1668,36 @@ export const resolvers: IResolvers = {
             ? TeamUser.query(trx).insert(newTeamUserInputs)
             : null,
         ]);
+        await recordMembersJoined({
+          trx,
+          actor: auth,
+          memberships: newTeamUserInputs.map((input) => ({
+            teamId: input.teamId,
+            userId: input.userId,
+            level: input.userLevel,
+          })),
+          method: "sso",
+        });
+        await recordAuditTrail({
+          trx,
+          actor: auth,
+          action: "github_sso.enabled",
+          accountId: teamAccount.id,
+          data: { organization: ghOrg.login },
+        });
       });
 
       return teamAccount;
     },
     disableGitHubSSOOnTeam: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.input.teamAccountId,
-        auth: ctx.auth,
+        auth,
       });
 
       invariant(teamAccount.teamId, "Account teamId is undefined");
@@ -1640,20 +1712,26 @@ export const resolvers: IResolvers = {
         });
       }
 
-      await Team.query().findById(teamAccount.teamId).patch({
-        ssoGithubAccountId: null,
+      const { teamId } = teamAccount;
+      await updateTeam({
+        teamId,
+        accountId: teamAccount.id,
+        actor: auth,
+        patch: { ssoGithubAccountId: null },
+        action: "github_sso.disabled",
       });
 
       return teamAccount;
     },
     enableSAMLSSOOnTeam: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.input.teamAccountId,
-        auth: ctx.auth,
+        auth,
       });
 
       const { teamId } = teamAccount;
@@ -1690,21 +1768,25 @@ export const resolvers: IResolvers = {
           productId: config.get("stripe.samlSSOProductId"),
         });
       }
-
-      await Team.query().findById(teamId).patch({
-        samlPurchased: true,
+      await updateTeam({
+        teamId,
+        accountId: teamAccount.id,
+        actor: auth,
+        patch: { samlPurchased: true },
+        action: "saml_addon.enabled",
       });
 
       return teamAccount;
     },
     disableSAMLSSOOnTeam: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.input.teamAccountId,
-        auth: ctx.auth,
+        auth,
       });
 
       invariant(teamAccount.teamId, "Account teamId is undefined");
@@ -1722,24 +1804,37 @@ export const resolvers: IResolvers = {
         });
       }
 
-      await Team.query().findById(teamAccount.teamId).patch({
-        samlPurchased: false,
+      const { teamId } = teamAccount;
+      await transaction(async (trx) => {
+        await updateTeam({
+          trx,
+          teamId,
+          accountId: teamAccount.id,
+          actor: auth,
+          patch: { samlPurchased: false },
+          action: "saml_addon.disabled",
+        });
+        if (!plan?.samlIncluded) {
+          await clearEnforcedSaml({
+            trx,
+            teamId,
+            accountId: teamAccount.id,
+            actor: auth,
+          });
+        }
       });
-
-      if (!plan?.samlIncluded) {
-        await clearEnforcedSaml(teamAccount.teamId);
-      }
 
       return teamAccount;
     },
     enableStaticIpOnTeam: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.input.teamAccountId,
-        auth: ctx.auth,
+        auth,
       });
 
       const { teamId } = teamAccount;
@@ -1774,19 +1869,25 @@ export const resolvers: IResolvers = {
           productId: config.get("stripe.staticIpProductId"),
         });
       }
-
-      await Team.query().findById(teamId).patch({ staticIpEnabled: true });
+      await updateTeam({
+        teamId,
+        accountId: teamAccount.id,
+        actor: auth,
+        patch: { staticIpEnabled: true },
+        action: "static_ip.enabled",
+      });
 
       return teamAccount;
     },
     disableStaticIpOnTeam: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.input.teamAccountId,
-        auth: ctx.auth,
+        auth,
       });
 
       const { teamId } = teamAccount;
@@ -1802,8 +1903,13 @@ export const resolvers: IResolvers = {
           productId: config.get("stripe.staticIpProductId"),
         });
       }
-
-      await Team.query().findById(teamId).patch({ staticIpEnabled: false });
+      await updateTeam({
+        teamId,
+        accountId: teamAccount.id,
+        actor: auth,
+        patch: { staticIpEnabled: false },
+        action: "static_ip.disabled",
+      });
 
       return teamAccount;
     },
@@ -1943,13 +2049,14 @@ export const resolvers: IResolvers = {
       return removeAccountAvatar(teamAccount);
     },
     configureTeamSaml: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.input.teamAccountId,
-        auth: ctx.auth,
+        auth,
       });
 
       if (!(await checkHasAccessToSAML(teamAccount))) {
@@ -1990,44 +2097,96 @@ export const resolvers: IResolvers = {
         }
       }
 
-      if (existing) {
-        return existing.$query().patchAndFetch(patchData);
-      }
-
-      return TeamSamlConfig.query().insertAndFetch({
-        accountId: teamAccount.id,
-        ...patchData,
+      const changes = getAuditChanges(existing ?? {}, patchData, {
+        secrets: ["signingCertificate"],
+      });
+      // Turning SAML on or off is what members notice, so it is an action of
+      // its own rather than one more setting.
+      const toggled = changes.find((change) => change.field === "enabled");
+      const settings = changes.filter(
+        (change) =>
+          change.field !== "enabled" && change.field !== "expirationCheckAt",
+      );
+      const accountId = teamAccount.id;
+      return transaction(async (trx) => {
+        const config = existing
+          ? await existing.$query(trx).patchAndFetch(patchData)
+          : await TeamSamlConfig.query(trx).insertAndFetch({
+              accountId,
+              ...patchData,
+            });
+        await recordAuditTrails({
+          trx,
+          actor: auth,
+          entries: [
+            ...(settings.length > 0
+              ? [
+                  {
+                    action: "saml.configured" as const,
+                    accountId,
+                    data: { changes: settings },
+                  },
+                ]
+              : []),
+            ...(toggled
+              ? [
+                  {
+                    action: toggled.to
+                      ? ("saml.enabled" as const)
+                      : ("saml.disabled" as const),
+                    accountId,
+                  },
+                ]
+              : []),
+          ],
+        });
+        return config;
       });
     },
     removeTeamSaml: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.teamAccountId,
-        auth: ctx.auth,
+        auth,
       });
 
       const { teamId } = teamAccount;
       invariant(teamId, "not a team account");
       await transaction(async (trx) => {
-        await TeamSamlConfig.query(trx)
+        const deleted = await TeamSamlConfig.query(trx)
           .where({ accountId: teamAccount.id })
           .delete();
-        await clearEnforcedSaml(teamId, trx);
+        await clearEnforcedSaml({
+          trx,
+          teamId,
+          accountId: teamAccount.id,
+          actor: auth,
+        });
+        if (deleted > 0) {
+          await recordAuditTrail({
+            trx,
+            actor: auth,
+            action: "saml.removed",
+            accountId: teamAccount.id,
+          });
+        }
       });
 
       return teamAccount.$query();
     },
     setTeamEnforcedAuthMethod: async (_root, args, ctx) => {
-      if (!ctx.auth) {
+      const { auth } = ctx;
+      if (!auth) {
         throw unauthenticated();
       }
 
       const teamAccount = await getAdminAccount({
         id: args.input.teamAccountId,
-        auth: ctx.auth,
+        auth,
       }).then((account) => account.$fetchGraph("team"));
       const { team } = teamAccount;
       invariant(team, "not a team account");
@@ -2040,13 +2199,13 @@ export const resolvers: IResolvers = {
         }
         // Requiring a sign-in the admin does not meet would lock them out of
         // the team on their next request.
-        if (getAuthMethodForTeam(ctx.auth, team.id) !== authMethod) {
+        if (getAuthMethodForTeam(auth, team.id) !== authMethod) {
           throw forbidden(messages.notSignedIn);
         }
         if (
           !(await checkAccountBelongsToTeam({
             teamId: team.id,
-            userId: ctx.auth.user.id,
+            userId: auth.user.id,
             authMethod,
           }))
         ) {
@@ -2054,9 +2213,22 @@ export const resolvers: IResolvers = {
         }
       }
 
-      await Team.query()
-        .findById(team.id)
-        .patch({ enforcedAuthMethod: authMethod ?? null });
+      const from = team.enforcedAuthMethod;
+      const to = authMethod ?? null;
+      if (from !== to) {
+        await transaction(async (trx) => {
+          await Team.query(trx)
+            .findById(team.id)
+            .patch({ enforcedAuthMethod: to });
+          await recordAuditTrail({
+            trx,
+            actor: auth,
+            action: "auth_method.enforced",
+            accountId: teamAccount.id,
+            data: { from, to },
+          });
+        });
+      }
       ctx.loaders.Team.clear(team.id);
 
       return teamAccount;
@@ -2134,11 +2306,50 @@ export const resolvers: IResolvers = {
  * Stop requiring SAML from the team's members, when it does: once SAML is gone
  * they could not satisfy it.
  */
-async function clearEnforcedSaml(teamId: string, trx?: TransactionOrKnex) {
-  await Team.query(trx)
+/** Patch a team and record the change, in one transaction. */
+async function updateTeam(args: {
+  teamId: string;
+  accountId: string;
+  actor: AuditActor;
+  patch: Partial<
+    Pick<Team, "ssoGithubAccountId" | "samlPurchased" | "staticIpEnabled">
+  >;
+  action:
+    | "github_sso.disabled"
+    | "saml_addon.enabled"
+    | "saml_addon.disabled"
+    | "static_ip.enabled"
+    | "static_ip.disabled";
+  trx?: TransactionOrKnex;
+}) {
+  const { teamId, accountId, actor, patch, action } = args;
+  await transaction(args.trx, async (trx) => {
+    await Team.query(trx).findById(teamId).patch(patch);
+    await recordAuditTrail({ trx, actor, action, accountId });
+  });
+}
+
+/** Stop requiring SAML from members, once the team can no longer use it. */
+async function clearEnforcedSaml(args: {
+  teamId: string;
+  accountId: string;
+  actor: AuditActor;
+  trx: TransactionOrKnex;
+}) {
+  const { teamId, accountId, actor, trx } = args;
+  const cleared = await Team.query(trx)
     .findById(teamId)
     .where("enforcedAuthMethod", "saml")
     .patch({ enforcedAuthMethod: null });
+  if (cleared > 0) {
+    await recordAuditTrail({
+      trx,
+      actor,
+      action: "auth_method.enforced",
+      accountId,
+      data: { from: "saml", to: null },
+    });
+  }
 }
 
 const GRAPHQL_TEAM_AUTH_METHODS: Record<TeamAuthMethod, ITeamAuthMethod> = {

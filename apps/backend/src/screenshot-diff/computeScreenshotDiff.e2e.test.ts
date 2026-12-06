@@ -256,6 +256,7 @@ describe("#computeScreenshotDiff", () => {
 
       await AuditTrail.query().insert({
         date: new Date().toISOString(),
+        accountId: fixture.project.accountId,
         projectId: fixture.project.id,
         testId: screenshotTest.id,
         userId: user.id,

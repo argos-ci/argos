@@ -13,6 +13,7 @@ import {
 import { getAccountForAuth } from "../auth/project";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug } from "../schema/primitives/project";
+import { commaSeparatedEnum } from "../schema/primitives/query";
 import {
   serializeTeamMember,
   TeamMemberSchema,
@@ -27,33 +28,10 @@ import {
 import { patOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
 
-/**
- * Comma-separated levels, so the filter stays a single query parameter rather
- * than a repeated one — easier for an agent to build and for a human to read.
- */
-const LevelsParam = z
-  .string()
-  .optional()
-  .transform((value, ctx) => {
-    if (!value) {
-      return undefined;
-    }
-    const parsed = z
-      .array(TeamUserLevelSchema)
-      .safeParse(value.split(",").map((entry) => entry.trim()));
-    if (!parsed.success) {
-      ctx.addIssue({
-        code: "custom",
-        message: `Invalid levels. Expected a comma-separated list of: ${TeamUserLevelSchema.options.join(", ")}.`,
-      });
-      return z.NEVER;
-    }
-    return parsed.data;
-  })
-  .meta({
-    description:
-      "Restrict to the given roles, comma-separated (e.g. `owner,member`).",
-  });
+const LevelsParam = commaSeparatedEnum(TeamUserLevelSchema, "levels").meta({
+  description:
+    "Restrict to the given roles, comma-separated (e.g. `owner,member`).",
+});
 
 const OrderByParam = z.enum(["date", "name-asc", "name-desc"]).optional().meta({
   description:

@@ -4,6 +4,7 @@ import { knex } from "@/database";
 import {
   AuditTrail,
   IgnoredChange,
+  Project,
   ScreenshotDiff,
   type Test,
   type User,
@@ -21,6 +22,7 @@ import {
 describe("ignored-change service", () => {
   let test: Test;
   let user: User;
+  let project: Project;
   const fingerprint = "fingerprint-1";
 
   beforeEach(async () => {
@@ -29,13 +31,16 @@ describe("ignored-change service", () => {
       factory.Test.create(),
       factory.User.create(),
     ]);
+    project = await Project.query().findById(test.projectId).throwIfNotFound();
   });
 
+  const actor = () => ({ type: "session" as const, user });
+
   const identity = () => ({
-    projectId: test.projectId,
+    project,
     testId: test.id,
     fingerprint,
-    userId: user.id,
+    actor: actor(),
   });
 
   describe("isChangeIgnored", () => {
@@ -165,10 +170,10 @@ describe("ignored-change service", () => {
       });
       await ignoreChange(identity());
       await ignoreChange({
-        projectId: test.projectId,
+        project,
         testId: otherTest.id,
         fingerprint: "fingerprint-2",
-        userId: user.id,
+        actor: actor(),
       });
       // Re-ignoring moves the first change back to the top: the order comes
       // from the latest `files.ignored` entry, not from the insert order.
@@ -210,10 +215,12 @@ describe("ignored-change service", () => {
       const otherTest = await factory.Test.create();
       await ignoreChange(identity());
       await ignoreChange({
-        projectId: otherTest.projectId,
+        project: await Project.query()
+          .findById(otherTest.projectId)
+          .throwIfNotFound(),
         testId: otherTest.id,
         fingerprint,
-        userId: user.id,
+        actor: actor(),
       });
       await unignoreChange(identity());
 
@@ -229,10 +236,10 @@ describe("ignored-change service", () => {
       ]);
       for (const [index, currentTest] of tests.entries()) {
         await ignoreChange({
-          projectId: test.projectId,
+          project,
           testId: currentTest.id,
           fingerprint: `fingerprint-${index}`,
-          userId: user.id,
+          actor: actor(),
         });
       }
 
@@ -267,6 +274,7 @@ describe("ignored-change service", () => {
           }),
           AuditTrail.query().insert({
             date,
+            accountId: project.accountId,
             projectId: test.projectId,
             testId: test.id,
             userId: user.id,

@@ -17,6 +17,7 @@ import { boom } from "@/util/error";
 import {
   assertAccountAdmin,
   createWebhook,
+  deleteWebhook,
   findAccountWebhook,
   findWebhookDelivery,
   getProjectsByWebhookId,
@@ -337,6 +338,7 @@ export const createAccountWebhookHandler: CreateAPIHandler = ({ post }) => {
       : null;
     const { webhook, secret } = await createWebhook({
       account,
+      actor: auth,
       url,
       events,
       projects,
@@ -391,11 +393,9 @@ export const deleteAccountWebhookHandler: CreateAPIHandler = ({
   delete: del,
 }) => {
   del("/accounts/{accountSlug}/webhooks/{webhookId}", async (req, res) => {
-    const webhook = await loadWebhookForRequest(
-      await req.ctx.auth(),
-      req.ctx.params,
-    );
-    await webhook.$query().delete();
+    const auth = await req.ctx.auth();
+    const webhook = await loadWebhookForRequest(auth, req.ctx.params);
+    await deleteWebhook({ webhook, actor: auth });
     res.status(204).send();
   });
 };
