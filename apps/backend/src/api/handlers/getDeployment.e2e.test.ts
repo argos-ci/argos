@@ -77,6 +77,7 @@ describe("getDeployment", () => {
           commitSha: "a".repeat(40),
           url: "https://web-preview-acme.dev.argos-ci.live/",
           createdAt: new Date(deployment.createdAt).toISOString(),
+          storybookMcpUrl: null,
         });
       });
   });

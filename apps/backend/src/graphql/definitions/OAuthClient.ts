@@ -6,7 +6,8 @@ import { transaction } from "@/database/transaction";
 import { createAuthorizationCode } from "@/oauth/authorization-code";
 import { getClientByClientId, validateRedirectUri } from "@/oauth/clients";
 import { getClientKnownApp } from "@/oauth/known-apps";
-import { checkIsKnownResource, normalizeResource } from "@/oauth/metadata";
+import { checkIsKnownResource } from "@/oauth/known-resource";
+import { normalizeResource } from "@/oauth/metadata";
 import {
   isOAuthScope,
   OAUTH_SCOPES,

@@ -1,3 +1,7 @@
+// Before the handlers: loaded first, they close an import cycle that leaves
+// the models' relations undefined, here and in the files run after this one
+// in the worker.
+import "@/database/models";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { invariant } from "@argos/util/invariant";
@@ -17,6 +21,7 @@ import { getAuthPayloadFromOAuthAccessToken } from "@/auth/oauth-access-token";
 import config from "@/config";
 import {
   Deployment,
+  DeploymentAlias,
   OAuthClient,
   OAuthGrant,
   OAuthGrantAccount,
@@ -24,8 +29,8 @@ import {
   type Project,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import { checkIsKnownResource } from "@/oauth/known-resource";
 import {
-  checkIsKnownResource,
   getApiResourceUrl,
   getMcpResourceUrl,
   getStorybookMcpResourceUrl,
@@ -114,12 +119,24 @@ async function deploy(files: Record<string, string>): Promise<string> {
     invariant(entry, "Argos asked for a file the deployment does not have");
     await uploadFileWithPostUrl(upload, entry.bytes, entry.contentType);
   }
-  await request(deployApp)
+  const finalized = await request(deployApp)
     .post(`/deployments/${deploymentId}/finalize`)
     .set("Authorization", "Bearer the-storybook-token")
     .expect(200);
-  const deployment = await Deployment.query().findById(deploymentId);
+  const [deployment, branchAlias] = await Promise.all([
+    Deployment.query().findById(deploymentId),
+    DeploymentAlias.query().findOne({ deploymentId, type: "branch" }),
+  ]);
   invariant(deployment?.slug, "A deployment served by Argos has a slug");
+  invariant(branchAlias, "Finalize gives a deployment its branch alias");
+  // What the CLI prints: the branch URL, which follows the next deployments.
+  expect(finalized.body.storybookMcpUrl).toBe(
+    "manifests/components.json" in files
+      ? getStorybookMcpResourceUrl(
+          `${branchAlias.alias}.${config.get("deployments.baseDomain")}`,
+        )
+      : null,
+  );
   return `${deployment.slug}.${config.get("deployments.baseDomain")}`;
 }
 

@@ -13,8 +13,8 @@ import {
   VIEW_PROJECT_ACCESS,
 } from "../auth/project";
 import {
-  DeploymentSchema,
-  serializeDeployment,
+  DeploymentDetailsSchema,
+  serializeDeploymentDetails,
 } from "../schema/primitives/deployment";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
@@ -52,7 +52,9 @@ export const listProjectDeploymentsOperation = {
   responses: {
     "200": {
       description: "List of deployments",
-      content: { "application/json": { schema: paginated(DeploymentSchema) } },
+      content: {
+        "application/json": { schema: paginated(DeploymentDetailsSchema) },
+      },
     },
     "400": invalidParameters,
     "401": unauthorized,
@@ -73,6 +75,7 @@ export const listProjectDeployments: CreateAPIHandler = ({ get }) => {
 
     // Shared ordering with the GraphQL API (`Project.deployments`).
     const query = Deployment.query()
+      .withGraphFetched("aliases")
       .where("projectId", project.id)
       .orderBy([
         { column: "createdAt", order: "desc" },
@@ -89,7 +92,9 @@ export const listProjectDeployments: CreateAPIHandler = ({ get }) => {
     );
 
     res.send({
-      results: deployments.results.map(serializeDeployment),
+      results: deployments.results.map((deployment) =>
+        serializeDeploymentDetails(deployment, deployment.aliases),
+      ),
       pageInfo: { total: deployments.total, page, perPage },
     });
   });
