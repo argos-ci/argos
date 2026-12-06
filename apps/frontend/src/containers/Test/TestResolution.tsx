@@ -55,6 +55,12 @@ const _TestResolutionTrailFragment = graphql(`
       id
       number
     }
+    changeRate {
+      changes
+      builds
+      previousChanges
+      previousBuilds
+    }
     user {
       ...Test_AuditTrailUser
       ...UserCard_user
@@ -70,13 +76,17 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
+function formatRate(changes: number, builds: number): string {
+  return `${Math.round((changes / builds) * 100)}%`;
+}
+
 /** Whether the test was marked as fixed and held, or flaked again. */
 export function TestResolutionChip(props: { status: TestResolutionStatus }) {
   const { status } = props;
   switch (status) {
     case TestResolutionStatus.Resolved:
       return (
-        <Tooltip content="Marked as fixed. Argos tells its followers if a build containing the fix captures a recurring change again.">
+        <Tooltip content="Marked as fixed. Argos tells its followers if a build containing the fix shows it flaking again.">
           <Chip color="success" scale="xs" icon={CircleCheckIcon}>
             Resolved
           </Chip>
@@ -84,7 +94,7 @@ export function TestResolutionChip(props: { status: TestResolutionStatus }) {
       );
     case TestResolutionStatus.Regressed:
       return (
-        <Tooltip content="A build containing the fix captured one of its recurring changes again.">
+        <Tooltip content="A build containing the fix showed it flaking again.">
           <Chip color="danger" scale="xs" icon={TriangleAlertIcon}>
             Regressed
           </Chip>
@@ -296,27 +306,36 @@ export function TestResolutionActivityItem(props: {
         };
       case "test.unresolved":
         return { icon: avatar, label: "Unresolved" };
-      case "test.regressed":
+      case "test.regressed": {
+        const { changeRate } = trail;
         return {
           icon: <TriangleAlertIcon className="text-danger-low size-3.5" />,
-          label: trail.build ? (
+          label: (
             <>
-              Regressed in{" "}
-              <Link
-                href={getBuildURL({
-                  accountSlug,
-                  projectName,
-                  buildNumber: trail.build.number,
-                  diffId: null,
-                })}
-              >
-                build #{trail.build.number}
-              </Link>
+              {trail.build ? (
+                <>
+                  Regressed in{" "}
+                  <Link
+                    href={getBuildURL({
+                      accountSlug,
+                      projectName,
+                      buildNumber: trail.build.number,
+                      diffId: null,
+                    })}
+                  >
+                    build #{trail.build.number}
+                  </Link>
+                </>
+              ) : (
+                "Regressed"
+              )}
+              {changeRate
+                ? `: changed in ${changeRate.changes} of ${changeRate.builds} builds since the fix (${formatRate(changeRate.changes, changeRate.builds)}, ${formatRate(changeRate.previousChanges, changeRate.previousBuilds)} before)`
+                : null}
             </>
-          ) : (
-            "Regressed"
           ),
         };
+      }
       default:
         throw new Error(`Unknown resolution action: ${trail.action}`);
     }

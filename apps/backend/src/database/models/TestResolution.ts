@@ -46,6 +46,7 @@ export class TestResolution extends Model {
           },
           pullRequestNumber: { type: ["integer", "null"] },
           pullRequestUrl: { type: ["string", "null"] },
+          landedAt: { type: ["string", "null"] },
           regressedAt: { type: ["string", "null"] },
           regressedBuildId: { type: ["string", "null"] },
         },
@@ -70,6 +71,12 @@ export class TestResolution extends Model {
   /** The pull request whose description resolved the test, set with its URL. */
   pullRequestNumber!: number | null;
   pullRequestUrl!: string | null;
+  /**
+   * When the fix reached the reference branch: `resolvedAt` without a commit,
+   * otherwise the first reference build containing it, null until then. The
+   * change rate since the fix counts from there.
+   */
+  landedAt!: string | null;
   regressedAt!: string | null;
   /** The build that saw it flake again, null once that build is deleted. */
   regressedBuildId!: string | null;

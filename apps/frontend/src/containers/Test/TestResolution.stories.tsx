@@ -54,6 +54,7 @@ const resolved = {
   commit: null,
   pullRequest: null,
   build: null,
+  changeRate: null,
   user: jane,
 } satisfies Trail;
 
@@ -89,12 +90,28 @@ const trails: { title: string; trail: Trail }[] = [
   },
   { title: "Unresolved", trail: { ...resolved, action: "test.unresolved" } },
   {
-    title: "Regressed",
+    title: "Regressed on a recurring change",
     trail: {
       ...resolved,
       action: "test.regressed",
       user: argos,
       build: { __typename: "Build", id: "42", number: 42 },
+    },
+  },
+  {
+    title: "Regressed on its change rate",
+    trail: {
+      ...resolved,
+      action: "test.regressed",
+      user: argos,
+      build: { __typename: "Build", id: "42", number: 42 },
+      changeRate: {
+        __typename: "TestChangeRate",
+        changes: 4,
+        builds: 11,
+        previousChanges: 9,
+        previousBuilds: 30,
+      },
     },
   },
 ];

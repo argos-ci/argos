@@ -17,6 +17,10 @@ function getResolutionLabel(props: {
   return null;
 }
 
+function formatRate(changes: number, builds: number): string {
+  return `${Math.round((changes / builds) * 100)}%`;
+}
+
 export const handler = defineNotificationHandler({
   type: "test_regressed",
   category: "test",
@@ -29,6 +33,15 @@ export const handler = defineNotificationHandler({
     buildName: z.string().nullish(),
     commit: z.string().nullish(),
     pullRequestNumber: z.number().nullish(),
+    /** Set when it regressed on how often it changed, not a recurring change. */
+    changeRate: z
+      .object({
+        changes: z.number(),
+        builds: z.number(),
+        previousChanges: z.number(),
+        previousBuilds: z.number(),
+      })
+      .nullish(),
   }),
   previewData: {
     accountSlug: "argos",
@@ -48,6 +61,7 @@ export const handler = defineNotificationHandler({
       testUrl,
       buildNumber,
       buildName,
+      changeRate,
       ctx,
     } = props;
     const buildLabel = buildName
@@ -63,12 +77,28 @@ export const handler = defineNotificationHandler({
         >
           <H1>Test regressed</H1>
           <Hi name={ctx.user.name} />
-          <Paragraph>
-            <strong>{testName}</strong> was resolved
-            {resolution ? ` ${resolution}` : ""}, but build {buildLabel} of{" "}
-            {accountSlug}/{projectName} captured one of its recurring changes
-            again.
-          </Paragraph>
+          {changeRate ? (
+            <Paragraph>
+              <strong>{testName}</strong> was resolved
+              {resolution ? ` ${resolution}` : ""}, but it keeps changing:{" "}
+              {changeRate.changes} of the {changeRate.builds} auto-approved
+              builds of {accountSlug}/{projectName} since the fix captured a
+              change ({formatRate(changeRate.changes, changeRate.builds)}),
+              against{" "}
+              {formatRate(
+                changeRate.previousChanges,
+                changeRate.previousBuilds,
+              )}{" "}
+              before it was resolved. The latest is build {buildLabel}.
+            </Paragraph>
+          ) : (
+            <Paragraph>
+              <strong>{testName}</strong> was resolved
+              {resolution ? ` ${resolution}` : ""}, but build {buildLabel} of{" "}
+              {accountSlug}/{projectName} captured one of its recurring changes
+              again.
+            </Paragraph>
+          )}
           <Paragraph>
             Argos marked it as regressed. Resolve it again once it is fixed.
           </Paragraph>
