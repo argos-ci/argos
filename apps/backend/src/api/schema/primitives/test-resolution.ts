@@ -1,3 +1,4 @@
+import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 
 import {
@@ -70,21 +71,29 @@ const UNRESOLVED: z.infer<typeof TestResolutionSchema> = {
 };
 
 /**
- * Serialize a test's resolution, `null` meaning the test has none.
+ * Serialize a test's resolution, `null` meaning the test has none. Pass the
+ * build it regressed in when you already hold it, to spare reading it again.
  */
 export async function serializeTestResolution(
   resolution: TestResolution | null,
+  heldBuild?: Build,
 ): Promise<z.infer<typeof TestResolutionSchema>> {
   if (!resolution) {
     return UNRESOLVED;
   }
+  const { regressedBuildId } = resolution;
+  invariant(
+    !heldBuild || heldBuild.id === regressedBuildId,
+    "A resolution was serialized with a build it did not regress in",
+  );
   const [accountByUserId, regressedBuild] = await Promise.all([
     getUserAccountsByUserId([resolution.resolvedById]),
-    resolution.regressedBuildId
-      ? Build.query()
-          .findById(resolution.regressedBuildId)
-          .withGraphFetched("project.account")
-      : null,
+    heldBuild ??
+      (regressedBuildId
+        ? Build.query()
+            .findById(regressedBuildId)
+            .withGraphFetched("project.account")
+        : null),
   ]);
   const resolvedBy = resolution.resolvedById
     ? accountByUserId.get(resolution.resolvedById)

@@ -232,12 +232,12 @@ describe("detectTestRegressions", () => {
     });
     expect(recipients.map((recipient) => recipient.userId)).toEqual([user.id]);
 
-    // Webhooks and the events feed hear about it too.
     const event = await ProjectEvent.query().findOne({
       projectId: project.id,
       name: "test.regressed",
     });
-    expect(event?.data).toMatchObject({
+    invariant(event);
+    expect(event.data).toMatchObject({
       test: {
         id: formatTestId({ projectName: "web", testId: test.id }),
         name: "Header",
@@ -249,7 +249,6 @@ describe("detectTestRegressions", () => {
       build: { id: build.id, number: build.number },
       changeRate: null,
     });
-    invariant(event);
     const deliveries = await WebhookDelivery.query().where({
       eventId: event.id,
     });

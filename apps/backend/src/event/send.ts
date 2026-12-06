@@ -1,5 +1,6 @@
 import type { ProjectEventName } from "@argos/schemas/project-event";
 import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
 import type { WithGraphModel } from "objection";
 
@@ -35,7 +36,8 @@ async function getEventProject(
 ): Promise<WithGraphModel<Project, "account">> {
   switch (message.name) {
     case "build.completed":
-    case "build.reviewed": {
+    case "build.reviewed":
+    case "test.regressed": {
       const { project } = await message.build.$fetchGraph("project.account", {
         skipFetched: true,
       });
@@ -43,7 +45,6 @@ async function getEventProject(
     }
     case "deployment.created":
     case "deployment.ready":
-    case "test.regressed":
       return message.project;
     default:
       return assertNever(message);
@@ -74,13 +75,13 @@ function querySubscribedWebhooks(project: Project, name: ProjectEventName) {
 
 /**
  * An event read and serialized ahead of the transaction that records it, so
- * the event lock is held for its inserts only.
+ * that transaction does no reads on its behalf.
  */
 export type PreparedProjectEvent = {
   projectId: string;
   name: ProjectEventName;
   data: ProjectEvent["data"];
-  webhooks: Webhook[];
+  webhookIds: string[];
 };
 
 export async function prepareProjectEvent(
@@ -91,12 +92,20 @@ export async function prepareProjectEvent(
     serializeEventData(message, project),
     querySubscribedWebhooks(project, message.name),
   ]);
-  return { projectId: project.id, name: message.name, data, webhooks };
+  return {
+    projectId: project.id,
+    name: message.name,
+    data,
+    webhookIds: webhooks.map((webhook) => webhook.id),
+  };
 }
 
 /**
  * Record an event in the project's feed with its webhook deliveries, in the
  * caller's transaction: an event about a change commits with that change.
+ * Call it last: the event lock it takes is held until that transaction
+ * commits, and every event insert across Argos waits on it.
+ *
  * Push the deliveries once the transaction commits. A push that never happens
  * leaves them pending, for `webhookDeliveryJob.requeueStalled`.
  */
@@ -104,6 +113,10 @@ export async function insertProjectEvent(
   prepared: PreparedProjectEvent,
   trx: TransactionOrKnex,
 ): Promise<{ event: ProjectEvent; deliveries: WebhookDelivery[] }> {
+  invariant(
+    trx.isTransaction,
+    "An event was recorded outside a transaction, which releases its lock before it commits",
+  );
   await trx.raw("select pg_advisory_xact_lock(?)", [EVENT_INSERT_LOCK]);
   const event = await ProjectEvent.query(trx).insert({
     projectId: prepared.projectId,
@@ -111,10 +124,10 @@ export async function insertProjectEvent(
     data: prepared.data,
   });
   const deliveries =
-    prepared.webhooks.length > 0
+    prepared.webhookIds.length > 0
       ? await WebhookDelivery.query(trx).insert(
-          prepared.webhooks.map((webhook) => ({
-            webhookId: webhook.id,
+          prepared.webhookIds.map((webhookId) => ({
+            webhookId,
             eventId: event.id,
             jobStatus: "pending" as const,
           })),

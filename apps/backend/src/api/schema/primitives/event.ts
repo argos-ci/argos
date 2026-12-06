@@ -6,7 +6,7 @@ import { assertNever } from "@argos/util/assertNever";
 import type { WithGraphModel } from "objection";
 import { z } from "zod";
 
-import type { TestChangeRate } from "@/audit-log/data";
+import { TestChangeRateSchema, type TestChangeRate } from "@/audit-log/data";
 import {
   getTestUrl,
   type Build,
@@ -23,6 +23,7 @@ import { BuildSchema, serializeBuild } from "./build";
 import { BuildReviewSchema, serializeBuildReview } from "./buildReview";
 import { DeploymentSchema, serializeDeployment } from "./deployment";
 import { AccountSchema } from "./project";
+import { TestDetailsSchema } from "./test";
 import {
   serializeTestResolution,
   TestResolutionSchema,
@@ -56,42 +57,12 @@ const DeploymentEventDataSchema = z.object({
   deployment: DeploymentSchema,
 });
 
-const EventTestSchema = z
-  .object({
-    id: z.string().meta({
-      description: "The test identifier, as returned in a diff's `test.id`.",
-    }),
-    name: z.string().meta({ description: "Name of the test." }),
-    buildName: z.string().meta({
-      description: "Name of the build the test belongs to.",
-    }),
-    url: z.url().meta({ description: "The URL of the test page in Argos." }),
-  })
-  .meta({ id: "EventTest", description: "The test the event is about." });
-
-const TestChangeRateSchema = z
-  .object({
-    changes: z.int().min(0).meta({
-      description:
-        "Reference builds that captured a change on the test since its fix.",
-    }),
-    builds: z.int().min(0).meta({
-      description: "Reference builds that captured the test since its fix.",
-    }),
-    previousChanges: z.int().min(0).meta({
-      description:
-        "Reference builds that captured a change on the test in the 30 days before it was resolved.",
-    }),
-    previousBuilds: z.int().min(0).meta({
-      description:
-        "Reference builds that captured the test in the 30 days before it was resolved.",
-    }),
-  })
-  .meta({
-    id: "TestChangeRate",
-    description:
-      "How often a test changed since its fix, and in the 30 days before it was resolved.",
-  });
+const EventTestSchema = TestDetailsSchema.pick({
+  id: true,
+  name: true,
+  buildName: true,
+  url: true,
+}).meta({ id: "EventTest", description: "The test the event is about." });
 
 const TestRegressedEventDataSchema = z.object({
   project: EventProjectSchema,
@@ -178,7 +149,6 @@ export type EventMessage =
     }
   | {
       name: "test.regressed";
-      project: WithGraphModel<Project, "account">;
       test: Test;
       /** The resolution as it is once regressed. */
       resolution: TestResolution;
@@ -234,7 +204,7 @@ export async function serializeEventData(
     case "test.regressed": {
       const { test } = message;
       const [resolution, build] = await Promise.all([
-        serializeTestResolution(message.resolution),
+        serializeTestResolution(message.resolution, message.build),
         serializeBuild(message.build),
       ]);
       return {
@@ -278,14 +248,17 @@ export function serializeEvent(
 }
 
 /**
- * The event as a project token may read it. A project token is a CI
- * credential: it reaches builds, deployments and tests, never the users who
- * review the builds or resolve the tests.
+ * The event as a project token reads it from the feed: a project token is a CI
+ * credential, and the events it reads name no user.
  */
 export function omitEventUsers(
   event: z.infer<typeof EventSchema>,
 ): z.infer<typeof EventSchema> {
   switch (event.type) {
+    case "build.completed":
+    case "deployment.created":
+    case "deployment.ready":
+      return event;
     case "build.reviewed":
       return {
         ...event,
@@ -303,6 +276,6 @@ export function omitEventUsers(
         },
       };
     default:
-      return event;
+      return assertNever(event);
   }
 }
