@@ -11,9 +11,16 @@ authenticated user is already allowed to do.
 
 ## Endpoints
 
-The AS lives on the app origin (`config.server.url`). There are two RSs: the
-REST API (`config.api.baseUrl` + `/v2`) and the MCP server (`config.mcp.baseUrl`,
-see `src/mcp/README.md`), each serving its own Protected Resource Metadata.
+The AS lives on the app origin (`config.server.url`). There are three RSs: the
+REST API (`config.api.baseUrl` + `/v2`), the MCP server (`config.mcp.baseUrl`,
+see `src/mcp/README.md`), and the Storybook MCP of each deployment
+(`https://<deployment host>/mcp`, see `src/storybook-mcp/router.ts`), each
+serving its own Protected Resource Metadata.
+
+A Storybook MCP advertises only `deployments:read`, and the REST API and the
+Argos MCP leave that scope out of theirs. A token issued for the Storybook MCP
+of one deployment works on every deployment its user can view, and on nothing
+else: the resource servers check the audience.
 
 | Endpoint                                          | Purpose                                                            |
 | ------------------------------------------------- | ------------------------------------------------------------------ |
@@ -32,9 +39,10 @@ tokens rotate and reuse of a rotated token revokes the whole grant.
 ## Scopes
 
 See `scopes.ts`. Medium-grained `resource:action`: `profile`, `projects:read`,
-`projects:write`, `builds:write`, `reviews:write`, `comments:read`,
-`comments:write`, `media:read`, `media:write`, `account:admin`. Consent also
-binds the token to the specific organizations the user selects.
+`projects:write`, `deployments:read`, `builds:write`, `reviews:write`,
+`comments:read`, `comments:write`, `media:read`, `media:write`,
+`account:admin`. Consent also binds the token to the specific organizations the
+user selects.
 
 Each scope has a level — `read`, `write` or `admin` — and the consent screen
 offers one preset per level ("Read only", "Read and write", "Admin"), each

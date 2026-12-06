@@ -11,11 +11,13 @@ import {
   getAuthorizationServerMetadata,
   getMcpProtectedResourceMetadataUrl,
   getMcpResourceUrl,
+  checkIsKnownResource,
   getProtectedResourceMetadata,
-  isKnownResource,
   normalizeResource,
+  parseStorybookMcpResource,
 } from "./metadata";
 import {
+  API_SCOPE_LIST,
   isOAuthScope,
   OAUTH_SCOPE_LIST,
   parseScopeString,
@@ -225,7 +227,8 @@ describe("metadata", () => {
     const as = getAuthorizationServerMetadata();
     expect(prm.resource).toMatch(/\/v2$/);
     expect(prm.authorization_servers).toEqual([as.issuer]);
-    expect(prm.scopes_supported).toEqual(OAUTH_SCOPE_LIST);
+    expect(prm.scopes_supported).toEqual(API_SCOPE_LIST);
+    expect(prm.scopes_supported).not.toContain("deployments:read");
   });
 
   it("exposes the MCP server as its own protected resource", () => {
@@ -239,16 +242,33 @@ describe("metadata", () => {
     );
   });
 
-  it("recognizes only the resources we actually serve", () => {
-    expect(isKnownResource(getApiResourceUrl())).toBe(true);
-    expect(isKnownResource(getMcpResourceUrl())).toBe(true);
-    expect(isKnownResource("https://evil.example")).toBe(false);
-    expect(isKnownResource("")).toBe(false);
+  it("recognizes only the resources we actually serve", async () => {
+    expect(await checkIsKnownResource(getApiResourceUrl())).toBe(true);
+    expect(await checkIsKnownResource(getMcpResourceUrl())).toBe(true);
+    expect(await checkIsKnownResource("https://evil.example")).toBe(false);
+    expect(await checkIsKnownResource("")).toBe(false);
   });
 
-  it("normalizes canonicalized resource URLs (trailing slash)", () => {
+  it.each([
+    ["https://storybook.argos-ci.live/mcp", "storybook.argos-ci.live"],
+    ["https://storybook.argos-ci.live/mcp/", "storybook.argos-ci.live"],
+    ["https://Storybook.Example.com/mcp", "storybook.example.com"],
+    ["http://storybook.argos-ci.live/mcp", null],
+    ["https://storybook.argos-ci.live:8443/mcp", null],
+    ["https://storybook.argos-ci.live/", null],
+    ["https://storybook.argos-ci.live/mcp/x", null],
+    ["https://storybook.argos-ci.live/mcp?x=1", null],
+    ["https://user@storybook.argos-ci.live/mcp", null],
+    ["https://storybook-main/mcp", null],
+    ["https://api.argos-ci.dev:4001/v2", null],
+    ["not a url", null],
+  ])("parses %s as a Storybook MCP resource of %s", (resource, host) => {
+    expect(parseStorybookMcpResource(resource)).toBe(host);
+  });
+
+  it("normalizes canonicalized resource URLs (trailing slash)", async () => {
     // MCP clients canonicalize the server URL: `new URL(origin)` appends "/".
-    expect(isKnownResource(`${getMcpResourceUrl()}/`)).toBe(true);
+    expect(await checkIsKnownResource(`${getMcpResourceUrl()}/`)).toBe(true);
     expect(normalizeResource(`${getMcpResourceUrl()}/`)).toBe(
       getMcpResourceUrl(),
     );

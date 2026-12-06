@@ -37,10 +37,11 @@ export function getDeploymentAliasCandidates(domain: string): string[] {
   return Array.from(candidates);
 }
 
-type ResolvedDeploymentResult = {
+export type ResolvedDeployment = {
   id: string;
   projectId: string;
   environment: Deployment["environment"];
+  storybookManifest: Deployment["storybookManifest"];
   type: DeploymentAlias["type"] | "slug";
   project: Pick<Project, "deploymentAuth">;
 };
@@ -49,6 +50,7 @@ type ResolvedDeploymentRow = {
   id: string;
   projectId: string;
   environment: Deployment["environment"];
+  storybookManifest: Deployment["storybookManifest"];
   type: DeploymentAlias["type"];
   deploymentAuth: Project["deploymentAuth"];
 };
@@ -57,11 +59,12 @@ function serializeResolvedDeploymentRow(
   result: Omit<ResolvedDeploymentRow, "type"> & {
     type: DeploymentAlias["type"] | "slug";
   },
-): ResolvedDeploymentResult {
+): ResolvedDeployment {
   return {
     id: result.id,
     projectId: result.projectId,
     environment: result.environment,
+    storybookManifest: result.storybookManifest,
     type: result.type,
     project: {
       deploymentAuth: result.deploymentAuth,
@@ -75,7 +78,7 @@ function serializeResolvedDeploymentRow(
  */
 export async function resolveDeploymentByDomain(
   domain: string,
-): Promise<ResolvedDeploymentResult | null> {
+): Promise<ResolvedDeployment | null> {
   const aliases = getDeploymentAliasCandidates(domain);
   if (aliases.length === 0) {
     return null;
@@ -90,6 +93,7 @@ export async function resolveDeploymentByDomain(
       "deployments.id",
       "deployments.projectId",
       "deployments.environment",
+      "deployments.storybookManifest",
       "deployment_aliases.type",
       "projects.deploymentAuth",
     )
@@ -113,6 +117,7 @@ export async function resolveDeploymentByDomain(
       "deployments.id",
       "deployments.projectId",
       "deployments.environment",
+      "deployments.storybookManifest",
       "projects.deploymentAuth",
     )
     .join("projects", "projects.id", "deployments.projectId")

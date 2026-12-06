@@ -18,6 +18,7 @@ import { invalidateDeploymentCache } from "@/deployment/invalidate";
 import { trySendProjectEvent } from "@/event/send";
 import { githubDeploymentJob } from "@/github-deployment/job";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
+import { STORYBOOK_COMPONENTS_MANIFEST_PATH } from "@/storybook-mcp/manifest";
 import { boom } from "@/util/error";
 
 import { assertAuthCanDeploy } from "../auth/deployment";
@@ -220,9 +221,11 @@ export const finalizeDeployment: CreateAPIHandler = ({ post }) => {
     await registerDeploymentContent({ deployment, files });
 
     const [readyDeployment, projectWithAccount] = await Promise.all([
-      // Update deployment status to ready
       deployment.$query().patchAndFetch({
         status: "ready",
+        storybookManifest: files.some(
+          (file) => file.path === STORYBOOK_COMPONENTS_MANIFEST_PATH,
+        ),
       }),
       project.$fetchGraph("account"),
     ]);

@@ -8,7 +8,7 @@ import {
 import { hashToken } from "@/database/services/crypto";
 import { transaction } from "@/database/transaction";
 
-import { isKnownResource, normalizeResource } from "./metadata";
+import { checkIsKnownResource, normalizeResource } from "./metadata";
 import { isOAuthScope, type OAuthScope } from "./scopes";
 
 const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -135,8 +135,13 @@ export async function rotateRefreshToken(params: {
     scopes = params.requestedScopes;
   }
 
-  // RFC 8707: only issue tokens for resources we actually serve.
-  if (params.resource && !isKnownResource(params.resource)) {
+  // RFC 8707: only issue tokens for resources we actually serve. The resource
+  // of the refresh token was checked when it was authorized.
+  if (
+    params.resource &&
+    normalizeResource(params.resource) !== existing.resource &&
+    !(await checkIsKnownResource(params.resource))
+  ) {
     return { ok: false, error: "invalid_target" };
   }
   const resource = params.resource

@@ -37,6 +37,7 @@ import { ProjectBranchLink, ProjectCommitLink } from "./ProjectGitLink";
 import { useProjectOutletContext } from "./ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "./ProjectParams";
 import { ProjectTitle } from "./ProjectTitle";
+import { StorybookMcpButton } from "./StorybookMcpButton";
 
 const ProjectDeploymentsQuery = graphql(`
   query ProjectDeployments_project_Deployments(
@@ -79,6 +80,7 @@ const ProjectDeploymentsQuery = graphql(`
             id
             number
           }
+          storybookMcpUrl
         }
       }
     }
@@ -228,6 +230,9 @@ function DeploymentRow(props: {
             <CurrentDeploymentBadge createdAt={deployment.createdAt} />
           ) : null}
         </div>
+        {deployment.storybookMcpUrl ? (
+          <StorybookMcpButton url={deployment.storybookMcpUrl} />
+        ) : null}
       </div>
       <div className="text-low flex w-28 shrink-0 items-center gap-2 max-md:w-auto">
         <div

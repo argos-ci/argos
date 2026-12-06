@@ -49,6 +49,7 @@ export class Deployment extends Model {
             ],
           },
           githubDeploymentId: { type: ["string", "null"] },
+          storybookManifest: { type: "boolean" },
         },
       },
     ],
@@ -107,6 +108,8 @@ export class Deployment extends Model {
   /** `null` for the deployments created before it was recorded. */
   authSource!: AuthProjectSource | null;
   githubDeploymentId!: string | null;
+  /** Whether the deployment holds a Storybook components manifest. */
+  storybookManifest!: boolean;
 
   project?: Project;
   aliases?: DeploymentAlias[];

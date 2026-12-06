@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { OAuthScopeLevel } from "@/gql/graphql";
 
 import {
+  checkCanCustomizeConsent,
   getConsentPresets,
+  getConsentToRemember,
   getGrantedScopes,
   getInitialConsentValues,
 } from "./oauth-consent";
@@ -113,6 +115,16 @@ describe("getInitialConsentValues", () => {
       access: Write,
     },
     {
+      name: "falls back when custom has a single scope to toggle",
+      scopes: [{ scope: "deployments:read", level: Read }],
+      remembered: {
+        access: "custom" as const,
+        scopes: ["profile", "projects:read"],
+        accountIds: "all" as const,
+      },
+      access: Read,
+    },
+    {
       name: "falls back when custom has nothing to toggle",
       scopes: pick("profile"),
       remembered: {
@@ -179,5 +191,75 @@ describe("getGrantedScopes", () => {
         customScopes: ["media:write", "comments:read"],
       }),
     ).toEqual(["profile", "comments:read", "media:write"]);
+  });
+});
+
+describe("checkCanCustomizeConsent", () => {
+  it.each([
+    {
+      name: "a scope beside a required one",
+      scopes: pick("profile", "projects:read"),
+      expected: true,
+    },
+    {
+      name: "two scopes",
+      scopes: pick("projects:read", "comments:read"),
+      expected: true,
+    },
+    {
+      name: "a required scope alone",
+      scopes: pick("profile"),
+      expected: false,
+    },
+    {
+      name: "a single scope",
+      scopes: [{ scope: "deployments:read", level: Read }],
+      expected: false,
+    },
+  ])("$name: $expected", ({ scopes, expected }) => {
+    expect(checkCanCustomizeConsent(scopes)).toBe(expected);
+  });
+});
+
+describe("getConsentToRemember", () => {
+  const STORYBOOK_MCP_SCOPES = [{ scope: "deployments:read", level: Read }];
+
+  it.each([
+    {
+      name: "remembers the access chosen",
+      scopes: ALL_SCOPES,
+      remembered: null,
+      expected: { access: Read, scopes: READ_SCOPES },
+    },
+    {
+      name: "keeps the access remembered when there was no choice",
+      scopes: STORYBOOK_MCP_SCOPES,
+      remembered: {
+        access: "custom" as const,
+        scopes: ["profile", "projects:read"],
+        accountIds: "all" as const,
+      },
+      expected: { access: "custom", scopes: ["profile", "projects:read"] },
+    },
+    {
+      name: "remembers the default access when there was no choice",
+      scopes: STORYBOOK_MCP_SCOPES,
+      remembered: null,
+      expected: { access: Write, scopes: [] },
+    },
+  ])("$name", ({ scopes, remembered, expected }) => {
+    expect(
+      getConsentToRemember({
+        scopes,
+        access: Read,
+        grantedScopes: getGrantedScopes({
+          scopes,
+          access: Read,
+          customScopes: [],
+        }),
+        accountIds: ["acme"],
+        remembered,
+      }),
+    ).toEqual({ ...expected, accountIds: ["acme"] });
   });
 });

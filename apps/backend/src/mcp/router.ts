@@ -22,51 +22,32 @@ import {
   ProtocolError,
   type McpServerFactory,
 } from "@modelcontextprotocol/server";
-import cors from "cors";
 import express, {
   Router,
   type Request,
   type RequestHandler,
   type Response,
 } from "express";
-import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 import { getAuthPayloadFromExpressReq } from "@/api/auth/project";
 import { markAcceptedOAuthResources } from "@/auth/oauth-access-token";
-import config from "@/config";
 import logger from "@/logger";
 import {
-  getApiResourceUrl,
+  acceptsArgosMcpResource,
   getAuthorizationServerMetadata,
   getMcpProtectedResourceMetadataUrl,
   getMcpResourceUrl,
   getProtectedResourceMetadata,
 } from "@/oauth/metadata";
-import { createRedisStore } from "@/util/rate-limit";
 
 import { asyncHandler } from "../web/util";
+import { createMcpRateLimiter, getMcpRateLimitKey, mcpCors } from "./http";
 import { createMcpServer } from "./server";
 import { getServerCard, MCP_DOCS_URL } from "./server-card";
 
 const router: Router = Router();
 
-// Permissive CORS is intentional: the MCP endpoint is a public API consumed
-// by arbitrary MCP clients, authenticated with bearer tokens and no cookies —
-// the same policy as the /oauth/* endpoints.
-router.use(
-  cors({
-    origin: "*",
-    exposedHeaders: ["WWW-Authenticate"],
-    allowedHeaders: [
-      "Content-Type",
-      "Authorization",
-      "Mcp-Session-Id",
-      "Mcp-Protocol-Version",
-      "Mcp-Method",
-      "Mcp-Name",
-    ],
-  }),
-);
+router.use(mcpCors);
 
 // RFC 9728 Protected Resource Metadata for the MCP server.
 router.get("/.well-known/oauth-protected-resource", (_req, res) => {
@@ -107,7 +88,7 @@ type Caller =
 const callers = new WeakMap<Request, Caller>();
 
 async function resolveCaller(req: Request): Promise<Caller> {
-  markAcceptedOAuthResources(req, [getMcpResourceUrl(), getApiResourceUrl()]);
+  markAcceptedOAuthResources(req, acceptsArgosMcpResource);
   try {
     const auth = await getAuthPayloadFromExpressReq(req);
     if (auth.type === "project") {
@@ -117,13 +98,7 @@ async function resolveCaller(req: Request): Promise<Caller> {
           "The MCP server requires a personal access token or an OAuth access token; project tokens are not accepted.",
       };
     }
-    return {
-      authenticated: true,
-      rateLimitKey:
-        auth.type === "oauth"
-          ? `oauth-grant:${auth.grantId}`
-          : `pat:${auth.tokenId}`,
-    };
+    return { authenticated: true, rateLimitKey: getMcpRateLimitKey(auth) };
   } catch (error) {
     return {
       authenticated: false,
@@ -138,34 +113,16 @@ function getCaller(req: Request): Caller {
   return caller;
 }
 
-/**
- * Authenticate before rate-limiting, because the limiter needs to know who is
- * calling: hosted connectors (claude.ai, ChatGPT, Grok Build) serve all their
- * users from a handful of egress IPs, and a budget per IP would be shared by
- * every one of those users. Tool calls re-authenticate inside the API layer.
- */
 const identifyCaller = asyncHandler(async (req, _res, next) => {
   callers.set(req, await resolveCaller(req));
   next();
 });
 
-/**
- * An authenticated caller gets a budget per credential. Anything else is
- * budgeted by IP, which is what bounds a client retrying a dead token.
- */
-const limiter = rateLimit({
-  windowMs: config.get("api.rateLimit.window"),
-  limit: config.get("api.rateLimit.limit"),
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  store: createRedisStore("mcp"),
-  keyGenerator: (req) => {
+const limiter = createMcpRateLimiter({
+  name: "mcp",
+  getKey: (req) => {
     const caller = getCaller(req);
-    if (caller.authenticated) {
-      return caller.rateLimitKey;
-    }
-    invariant(req.ip, "MCP request without a remote address");
-    return ipKeyGenerator(req.ip);
+    return caller.authenticated ? caller.rateLimitKey : null;
   },
 });
 

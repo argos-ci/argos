@@ -120,6 +120,52 @@ export type ConsentValues = {
 };
 
 /**
+ * Whether the user may pick the scopes one by one: not when the request holds
+ * a single scope, which unticked would leave nothing to grant.
+ */
+export function checkCanCustomizeConsent(
+  scopes: readonly RequestedScope[],
+): boolean {
+  return (
+    scopes.length > 1 &&
+    scopes.some((scope) => !REQUIRED_SCOPES.has(scope.scope))
+  );
+}
+
+/** Whether the consent screen lets the user choose the access to grant. */
+export function checkHasAccessChoice(
+  scopes: readonly RequestedScope[],
+): boolean {
+  return (
+    getConsentPresets(scopes).length > 1 || checkCanCustomizeConsent(scopes)
+  );
+}
+
+/**
+ * What to remember of a consent. A request that offered no choice of access,
+ * such as the single scope of a Storybook MCP, says nothing of the access the
+ * user gives the application elsewhere, so the access remembered before
+ * stays, or the default one.
+ */
+export function getConsentToRemember(input: {
+  scopes: readonly RequestedScope[];
+  access: ConsentAccess;
+  grantedScopes: string[];
+  accountIds: ConsentSettings["accountIds"];
+  remembered: ConsentSettings | null;
+}): ConsentSettings {
+  const { scopes, access, grantedScopes, accountIds, remembered } = input;
+  if (checkHasAccessChoice(scopes)) {
+    return { access, scopes: grantedScopes, accountIds };
+  }
+  return {
+    access: remembered?.access ?? DEFAULT_LEVEL,
+    scopes: remembered?.scopes ?? [],
+    accountIds,
+  };
+}
+
+/**
  * What the consent screen starts with: the choices remembered for the
  * application, fitted to what it requests and to the accounts the user has
  * today — or the defaults.
@@ -143,7 +189,8 @@ export function getInitialConsentValues(input: {
     }
     return resolvePreset(presets, remembered.access) ?? defaultPreset;
   })();
-  const custom = remembered?.access === "custom" && toggleable.length > 0;
+  const custom =
+    remembered?.access === "custom" && checkCanCustomizeConsent(scopes);
 
   const rememberedAccountIds = remembered?.accountIds ?? "all";
   const keptAccountIds =
