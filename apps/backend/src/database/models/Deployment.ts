@@ -92,7 +92,7 @@ export class Deployment extends Model {
     };
   }
 
-  static override virtualAttributes = ["url"];
+  static override virtualAttributes = ["url", "external"];
 
   projectId!: string;
   status!: DeploymentStatus;
@@ -116,8 +116,12 @@ export class Deployment extends Model {
   notifications?: DeploymentNotification[];
   pullRequest?: GithubPullRequest | null;
 
+  get external() {
+    return this.externalUrl !== null;
+  }
+
   get url() {
-    if (this.externalUrl) {
+    if (this.externalUrl !== null) {
       return this.externalUrl;
     }
     invariant(this.slug, "A deployment served by Argos has a slug");

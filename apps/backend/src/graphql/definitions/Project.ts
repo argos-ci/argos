@@ -10,7 +10,6 @@ import {
   Account,
   AutomationRule,
   Build,
-  Deployment,
   GithubInstallation,
   GitlabProject,
   OriginRepository,
@@ -52,6 +51,7 @@ import {
   removeCustomDomain,
 } from "@/deployment/custom-domain";
 import { invalidateDeploymentCache } from "@/deployment/invalidate";
+import { queryDeployments } from "@/deployment/query";
 import { getInstallationOctokit } from "@/github/client";
 import {
   checkInstallationUsesProxy,
@@ -201,6 +201,15 @@ export const typeDefs = gql`
     search: String
   }
 
+  input DeploymentsFilterInput {
+    environment: DeploymentEnvironment
+    status: DeploymentStatus
+    "Keep the deployments hosted outside Argos (true) or by Argos (false)"
+    external: Boolean
+    "Search in branch and commit"
+    search: String
+  }
+
   type GithubIpAllowListBlock {
     "Whether GitHub refused calls that already left from Argos's static IP addresses"
     staticIp: Boolean!
@@ -307,7 +316,11 @@ export const typeDefs = gql`
       filters: TestsFilterInput
     ): TestConnection!
     "Deployments associated to the project"
-    deployments(after: Int = 0, first: Int = 30): DeploymentConnection!
+    deployments(
+      after: Int = 0
+      first: Int = 30
+      filters: DeploymentsFilterInput
+    ): DeploymentConnection!
     "Production deployment domain"
     domain: String
     "Custom domains serving the project's production deployments"
@@ -952,13 +965,11 @@ export const resolvers: IResolvers = {
       });
       return paginateResult({ result, first, after });
     },
-    deployments: async (project, { first, after }) => {
-      const query = Deployment.query()
-        .where("projectId", project.id)
-        .orderBy([
-          { column: "createdAt", order: "desc" },
-          { column: "id", order: "desc" },
-        ]);
+    deployments: async (project, { first, after, filters }) => {
+      const query = queryDeployments({
+        projectId: project.id,
+        filters: filters ?? {},
+      });
       // Argos no longer serves the deployments it hosts.
       if (!project.deploymentEnabled) {
         query.whereNotNull("externalUrl");

@@ -14,7 +14,7 @@ import {
 import { invariant } from "@argos/util/invariant";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { clsx } from "clsx";
-import { BoxesIcon, MessageSquareIcon, SearchIcon } from "lucide-react";
+import { BoxesIcon, MessageSquareIcon } from "lucide-react";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useResolvedPath } from "react-router";
 
@@ -41,7 +41,7 @@ import {
   PageHeaderHeadline,
 } from "@/ui/Layout";
 import { List, ListRowLink, ListRowLoader } from "@/ui/List";
-import { TextInput, TextInputGroup, TextInputIcon } from "@/ui/TextInput";
+import { SearchInput } from "@/ui/SearchInput";
 import { Time } from "@/ui/Time";
 import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
@@ -487,20 +487,11 @@ function PageContent(props: {
               onChange={(name) => setFilters({ name })}
             />
           )}
-          <TextInputGroup className="w-64 max-md:w-full">
-            <TextInputIcon>
-              <SearchIcon />
-            </TextInputIcon>
-            <TextInput
-              type="search"
-              placeholder="Search branch, commit…"
-              scale="sm"
-              value={filters.search ?? ""}
-              onChange={(event) =>
-                setFilters({ search: event.target.value || null })
-              }
-            />
-          </TextInputGroup>
+          <SearchInput
+            placeholder="Search branch, commit…"
+            value={filters.search}
+            onChange={(search) => setFilters({ search })}
+          />
         </PageHeaderActions>
       </PageHeader>
       {/* On a phone the header above takes half the screen: the table keeps

@@ -14,6 +14,7 @@ import {
 } from "@/database/services/automation-rule";
 
 import { ADMIN_PROJECT_ACCESS, getProjectForAuth } from "../auth/project";
+import { BooleanQueryParamSchema } from "../schema/primitives/boolean";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
 import {
@@ -116,16 +117,10 @@ export const listAutomationRulesOperation = {
   requestParams: {
     path: ProjectPathSchema,
     query: PageParamsSchema.extend({
-      active: z
-        .enum(["true", "false"])
-        .optional()
-        .transform((value) =>
-          value === undefined ? undefined : value === "true",
-        )
-        .meta({
-          description:
-            "Restrict to rules that still fire (`true`) or to deactivated ones (`false`). Omit for both.",
-        }),
+      active: BooleanQueryParamSchema.meta({
+        description:
+          "Restrict to rules that still fire (`true`) or to deactivated ones (`false`). Omit for both.",
+      }),
     }),
   },
   responses: {
