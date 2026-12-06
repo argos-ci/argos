@@ -15,8 +15,15 @@ import {
   TestResolution,
   type NotificationWorkflow,
   type Project,
+  type WebhookDelivery,
 } from "@/database/models";
 import { getTestSubscribedUserIds } from "@/database/services/test-notification-subscription";
+import {
+  insertProjectEvent,
+  prepareProjectEvent,
+  pushWebhookDeliveries,
+  type PreparedProjectEvent,
+} from "@/event/send";
 import { createJob, UnretryableError } from "@/job-core";
 import logger from "@/logger";
 import { getTestAllMetrics } from "@/metrics/test";
@@ -295,16 +302,14 @@ function createFixChecker(
  * them can receive it.
  */
 async function getRegressionNotification(input: {
+  test: Test;
   resolution: TestResolution;
   build: RegressionBuild;
   changeRate: TestChangeRate | null;
 }): Promise<NotificationInput<"test_regressed"> | null> {
-  const { resolution, build, changeRate } = input;
+  const { test, resolution, build, changeRate } = input;
   const { project } = build;
-  const [test, subscribedUserIds] = await Promise.all([
-    Test.query().findById(resolution.testId).throwIfNotFound(),
-    getTestSubscribedUserIds(resolution.testId),
-  ]);
+  const subscribedUserIds = await getTestSubscribedUserIds(test.id);
   const recipients = await getProjectNotificationRecipients({
     project,
     userIds: subscribedUserIds,
@@ -335,27 +340,40 @@ async function getRegressionNotification(input: {
 
 /**
  * Mark a resolution as regressed, unless it changed since it was read (resolved
- * again, unresolved, or regressed by a concurrent build). The email is written
- * in the same transaction: a retry finds the test already regressed and skips
- * it, so an email written after would be lost with the attempt that failed.
- * Returns null when the resolution changed, else the email to send.
+ * again, unresolved, or regressed by a concurrent build). The email and the
+ * `test.regressed` event are written in the same transaction: a retry finds the
+ * test already regressed and skips it, so anything written after would be lost
+ * with the attempt that failed. Returns null when the resolution changed, else
+ * what to send.
  */
 async function markRegressed(input: {
   resolution: TestResolution;
   build: Build;
   /** The account of the build's project, whose audit log keeps the entry. */
   accountId: string;
+  regressedAt: string;
   changeRate: TestChangeRate | null;
   notification: NotificationInput<"test_regressed"> | null;
-}): Promise<{ workflow: NotificationWorkflow | null } | null> {
-  const { resolution, build, accountId, changeRate, notification } = input;
-  const now = new Date().toISOString();
+  event: PreparedProjectEvent;
+}): Promise<{
+  workflow: NotificationWorkflow | null;
+  deliveries: WebhookDelivery[];
+} | null> {
+  const {
+    resolution,
+    build,
+    accountId,
+    regressedAt,
+    changeRate,
+    notification,
+    event,
+  } = input;
   const botUserId = await getArgosBotUserId();
   return transaction(async (trx) => {
     const updated = await TestResolution.query(trx)
       .patch({
         status: "regressed",
-        regressedAt: now,
+        regressedAt,
         regressedBuildId: build.id,
       })
       .where({
@@ -366,8 +384,9 @@ async function markRegressed(input: {
     if (updated === 0) {
       return null;
     }
-    const [workflow] = await Promise.all([
+    const [workflow, { deliveries }] = await Promise.all([
       notification ? createNotificationWorkflow(notification, trx) : null,
+      insertProjectEvent(event, trx),
       recordAuditTrail({
         trx,
         actor: { type: "argos", user: { id: botUserId } },
@@ -379,7 +398,7 @@ async function markRegressed(input: {
         data: changeRate ? { changeRate } : null,
       }),
     ]);
-    return { workflow };
+    return { workflow, deliveries };
   });
 }
 
@@ -432,17 +451,33 @@ export async function detectTestRegressions(buildId: string): Promise<void> {
       continue;
     }
 
-    const notification = await getRegressionNotification({
-      resolution,
-      build,
-      changeRate,
-    });
+    const regressedAt = new Date().toISOString();
+    const test = await Test.query()
+      .findById(resolution.testId)
+      .throwIfNotFound();
+    const [notification, event] = await Promise.all([
+      getRegressionNotification({ test, resolution, build, changeRate }),
+      prepareProjectEvent({
+        name: "test.regressed",
+        project: build.project,
+        test,
+        resolution: resolution.$clone().$set({
+          status: "regressed",
+          regressedAt,
+          regressedBuildId: build.id,
+        }),
+        build,
+        changeRate,
+      }),
+    ]);
     const regression = await markRegressed({
       resolution,
       build,
       accountId: build.project.accountId,
+      regressedAt,
       changeRate,
       notification,
+      event,
     });
     if (!regression) {
       continue;
@@ -455,9 +490,12 @@ export async function detectTestRegressions(buildId: string): Promise<void> {
       },
       "Test regressed",
     );
-    if (regression.workflow) {
-      await notificationWorkflowJob.push(regression.workflow.id);
-    }
+    await Promise.all([
+      regression.workflow
+        ? notificationWorkflowJob.push(regression.workflow.id)
+        : null,
+      pushWebhookDeliveries(regression.deliveries),
+    ]);
   }
 }
 

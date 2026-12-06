@@ -627,6 +627,7 @@ describe.for([
         "build.reviewed",
         "deployment.created",
         "deployment.ready",
+        "test.regressed",
       ]);
       expect(
         list.events.every((event) => event.delivery.join() === "poll"),

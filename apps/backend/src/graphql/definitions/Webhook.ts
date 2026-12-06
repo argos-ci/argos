@@ -38,6 +38,7 @@ export const typeDefs = gql`
     build_reviewed
     deployment_created
     deployment_ready
+    test_regressed
   }
 
   enum WebhookDeliveryStatus {
@@ -163,6 +164,7 @@ const EVENT_TO_GRAPHQL = {
   "build.reviewed": IWebhookEvent.BuildReviewed,
   "deployment.created": IWebhookEvent.DeploymentCreated,
   "deployment.ready": IWebhookEvent.DeploymentReady,
+  "test.regressed": IWebhookEvent.TestRegressed,
 } satisfies Record<ProjectEventName, IWebhookEvent>;
 
 const EVENT_FROM_GRAPHQL = {
@@ -170,6 +172,7 @@ const EVENT_FROM_GRAPHQL = {
   [IWebhookEvent.BuildReviewed]: "build.reviewed",
   [IWebhookEvent.DeploymentCreated]: "deployment.created",
   [IWebhookEvent.DeploymentReady]: "deployment.ready",
+  [IWebhookEvent.TestRegressed]: "test.regressed",
 } satisfies Record<IWebhookEvent, ProjectEventName>;
 
 /**

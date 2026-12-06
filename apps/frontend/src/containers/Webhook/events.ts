@@ -11,6 +11,7 @@ const GRAPHQL_EVENTS = {
   "build.reviewed": WebhookEvent.BuildReviewed,
   "deployment.created": WebhookEvent.DeploymentCreated,
   "deployment.ready": WebhookEvent.DeploymentReady,
+  "test.regressed": WebhookEvent.TestRegressed,
 } satisfies Record<ProjectEventName, WebhookEvent>;
 
 export const WEBHOOK_EVENTS = PROJECT_EVENTS.map((name) => ({

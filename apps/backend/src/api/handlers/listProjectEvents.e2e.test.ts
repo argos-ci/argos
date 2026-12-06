@@ -218,6 +218,30 @@ describe("GET /projects/{owner}/{project}/events", () => {
     });
   });
 
+  test("hides who resolved a regressed test from project tokens", async ({
+    project,
+    read,
+  }) => {
+    const start = await read({});
+    await factory.ProjectEvent.create({
+      projectId: project.id,
+      name: "test.regressed",
+      data: {
+        test: { id: "WEB-XF23D" },
+        resolution: {
+          status: "regressed",
+          resolvedBy: { id: "7", slug: "ada", name: "Ada" },
+        },
+      },
+    });
+
+    const res = await read({ cursor: start.body.cursor });
+    expect(res.body.events[0].data.resolution).toEqual({
+      status: "regressed",
+      resolvedBy: null,
+    });
+  });
+
   test("rejects a cursor it did not give", async ({ read }) => {
     const res = await read({ cursor: "not-a-cursor" });
     expect(res.status).toBe(400);

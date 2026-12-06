@@ -7,7 +7,7 @@ import {
   serializeEventData,
   type EventMessage,
 } from "@/api/schema/primitives/event";
-import { transaction } from "@/database";
+import { transaction, type TransactionOrKnex } from "@/database";
 import {
   ProjectEvent,
   Webhook,
@@ -43,6 +43,7 @@ async function getEventProject(
     }
     case "deployment.created":
     case "deployment.ready":
+    case "test.regressed":
       return message.project;
     default:
       return assertNever(message);
@@ -72,43 +73,76 @@ function querySubscribedWebhooks(project: Project, name: ProjectEventName) {
 }
 
 /**
+ * An event read and serialized ahead of the transaction that records it, so
+ * the event lock is held for its inserts only.
+ */
+export type PreparedProjectEvent = {
+  projectId: string;
+  name: ProjectEventName;
+  data: ProjectEvent["data"];
+  webhooks: Webhook[];
+};
+
+export async function prepareProjectEvent(
+  message: EventMessage,
+): Promise<PreparedProjectEvent> {
+  const project = await getEventProject(message);
+  const [data, webhooks] = await Promise.all([
+    serializeEventData(message, project),
+    querySubscribedWebhooks(project, message.name),
+  ]);
+  return { projectId: project.id, name: message.name, data, webhooks };
+}
+
+/**
+ * Record an event in the project's feed with its webhook deliveries, in the
+ * caller's transaction: an event about a change commits with that change.
+ * Push the deliveries once the transaction commits. A push that never happens
+ * leaves them pending, for `webhookDeliveryJob.requeueStalled`.
+ */
+export async function insertProjectEvent(
+  prepared: PreparedProjectEvent,
+  trx: TransactionOrKnex,
+): Promise<{ event: ProjectEvent; deliveries: WebhookDelivery[] }> {
+  await trx.raw("select pg_advisory_xact_lock(?)", [EVENT_INSERT_LOCK]);
+  const event = await ProjectEvent.query(trx).insert({
+    projectId: prepared.projectId,
+    name: prepared.name,
+    data: prepared.data,
+  });
+  const deliveries =
+    prepared.webhooks.length > 0
+      ? await WebhookDelivery.query(trx).insert(
+          prepared.webhooks.map((webhook) => ({
+            webhookId: webhook.id,
+            eventId: event.id,
+            jobStatus: "pending" as const,
+          })),
+        )
+      : [];
+  return { event, deliveries };
+}
+
+export async function pushWebhookDeliveries(
+  deliveries: WebhookDelivery[],
+): Promise<void> {
+  if (deliveries.length > 0) {
+    await webhookDeliveryJob.push(...deliveries.map((delivery) => delivery.id));
+  }
+}
+
+/**
  * Record an event in the project's feed and send it to the webhooks
  * subscribed to it.
  */
 export async function sendProjectEvent(
   message: EventMessage,
 ): Promise<ProjectEvent> {
-  const project = await getEventProject(message);
-  const [data, webhooks] = await Promise.all([
-    serializeEventData(message, project),
-    querySubscribedWebhooks(project, message.name),
-  ]);
-  // The deliveries commit with their event: a push that fails after the
-  // commit leaves them pending, for `webhookDeliveryJob.requeueStalled`.
-  const { event, deliveries } = await transaction(async (trx) => {
-    await trx.raw("select pg_advisory_xact_lock(?)", [EVENT_INSERT_LOCK]);
-    const event = await ProjectEvent.query(trx).insert({
-      projectId: project.id,
-      name: message.name,
-      data,
-    });
-    const deliveries =
-      webhooks.length > 0
-        ? await WebhookDelivery.query(trx).insert(
-            webhooks.map((webhook) => ({
-              webhookId: webhook.id,
-              eventId: event.id,
-              jobStatus: "pending" as const,
-            })),
-          )
-        : [];
-    return { event, deliveries };
-  });
-
-  if (deliveries.length > 0) {
-    await webhookDeliveryJob.push(...deliveries.map((delivery) => delivery.id));
-  }
-
+  const prepared = await prepareProjectEvent(message);
+  const { event, deliveries } = await transaction((trx) =>
+    insertProjectEvent(prepared, trx),
+  );
+  await pushWebhookDeliveries(deliveries);
   return event;
 }
 
