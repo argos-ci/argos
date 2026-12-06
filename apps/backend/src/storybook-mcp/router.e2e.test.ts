@@ -342,14 +342,11 @@ describe("Storybook MCP", () => {
       .get(`/storybook-mcp/${host}/mcp`)
       .set("Accept", "text/html")
       .expect(302)
-      .expect("Location", `https://${host}/mcp/`);
+      .expect("Location", "/mcp/");
     await request(app)
       .get(`/storybook-mcp/${host}/.well-known/oauth-protected-resource`)
       .expect(302)
-      .expect(
-        "Location",
-        `https://${host}/.well-known/oauth-protected-resource/`,
-      );
+      .expect("Location", "/.well-known/oauth-protected-resource/");
 
     const token = await createOAuthAccessToken({
       userAccount,

@@ -93,56 +93,68 @@ const resolveTarget = asyncHandler(async (req, res, next) => {
 });
 
 /**
- * A deployment that is not a Storybook keeps what it serves at the paths the
- * CDN sends here: it serves `<path>/` from the same `<path>/index.html`.
+ * A deployment that is not a Storybook keeps what it serves at a path the CDN
+ * sends here: it serves `<path>/` from the same `<path>/index.html`.
+ *
+ * Relative, to the host the viewer asked: the host comes from the request,
+ * and a custom domain's DNS can point anywhere, so an absolute URL would make
+ * the API an open redirect.
  */
-const leaveToFilesWithoutManifest: RequestHandler = (req, res, next) => {
-  const { host, deployment } = getTarget(req);
-  if (deployment.storybookManifest) {
-    next();
-    return;
-  }
-  res.redirect(302, `https://${host}${req.path}/`);
-};
+function leaveToFilesWithoutManifest(path: string): RequestHandler {
+  return (req, res, next) => {
+    if (getTarget(req).deployment.storybookManifest) {
+      next();
+      return;
+    }
+    res.redirect(302, `${path}/`);
+  };
+}
 
 // RFC 9728 Protected Resource Metadata, at the URL derived from the resource
 // and at the root, which clients predating that derivation look up.
-router.get(
-  [
-    "/.well-known/oauth-protected-resource",
-    "/.well-known/oauth-protected-resource/mcp",
-  ],
-  resolveTarget,
-  leaveToFilesWithoutManifest,
-  (req, res) => {
-    const { host } = getTarget(req);
-    res.json(
-      getProtectedResourceMetadata(getStorybookMcpResourceUrl(host), [
-        DEPLOYMENTS_READ_SCOPE,
-      ]),
-    );
-  },
-);
+for (const path of [
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp",
+]) {
+  router.get(
+    path,
+    resolveTarget,
+    leaveToFilesWithoutManifest(path),
+    (req, res) => {
+      const { host } = getTarget(req);
+      res.json(
+        getProtectedResourceMetadata(getStorybookMcpResourceUrl(host), [
+          DEPLOYMENTS_READ_SCOPE,
+        ]),
+      );
+    },
+  );
+}
 
 // RFC 8414 Authorization Server Metadata, for MCP clients on the
 // pre-2025-06-18 authorization spec, which look it up on the MCP origin.
 router.get(
   "/.well-known/oauth-authorization-server",
   resolveTarget,
-  leaveToFilesWithoutManifest,
+  leaveToFilesWithoutManifest("/.well-known/oauth-authorization-server"),
   (_req, res) => {
     res.json(getAuthorizationServerMetadata());
   },
 );
 
-router.get("/mcp", resolveTarget, leaveToFilesWithoutManifest, (req, res) => {
-  if (req.accepts(["text/event-stream", "html"]) === "text/event-stream") {
-    // An MCP client probing for the standalone SSE stream, which no tool uses.
-    res.set("Allow", "POST, DELETE").sendStatus(405);
-    return;
-  }
-  res.redirect(302, STORYBOOK_MCP_DOCS_URL);
-});
+router.get(
+  "/mcp",
+  resolveTarget,
+  leaveToFilesWithoutManifest("/mcp"),
+  (req, res) => {
+    if (req.accepts(["text/event-stream", "html"]) === "text/event-stream") {
+      // An MCP client probing for the standalone SSE stream, which no tool uses.
+      res.set("Allow", "POST, DELETE").sendStatus(405);
+      return;
+    }
+    res.redirect(302, STORYBOOK_MCP_DOCS_URL);
+  },
+);
 
 /** A token without the scope, which the client can ask the user for. */
 class InsufficientScopeError extends HTTPError {
