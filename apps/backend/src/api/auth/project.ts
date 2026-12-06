@@ -209,7 +209,7 @@ export async function getAuthPayloadFromExpressReq(
   const trackUsage = !getSkipUsageTracking(request);
   const auth = OAuthAccessToken.isOAuthAccessToken(bearer)
     ? await getAuthPayloadFromOAuthAccessToken(bearer, {
-        acceptedResources: getAcceptedOAuthResources(request),
+        acceptsResource: getAcceptedOAuthResources(request),
         trackUsage,
       })
     : UserAccessToken.isValidUserAccessToken(bearer)

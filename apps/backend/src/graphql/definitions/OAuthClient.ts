@@ -6,7 +6,7 @@ import { transaction } from "@/database/transaction";
 import { createAuthorizationCode } from "@/oauth/authorization-code";
 import { getClientByClientId, validateRedirectUri } from "@/oauth/clients";
 import { getClientKnownApp } from "@/oauth/known-apps";
-import { isKnownResource, normalizeResource } from "@/oauth/metadata";
+import { checkIsKnownResource, normalizeResource } from "@/oauth/metadata";
 import {
   isOAuthScope,
   OAUTH_SCOPES,
@@ -188,7 +188,7 @@ export const resolvers: IResolvers = {
       // that day, then request the current list once Argos adds a scope.
 
       // RFC 8707: only issue tokens for resources we actually serve.
-      if (resource && !isKnownResource(resource)) {
+      if (resource && !(await checkIsKnownResource(resource))) {
         throw badUserInput("Unknown resource");
       }
 

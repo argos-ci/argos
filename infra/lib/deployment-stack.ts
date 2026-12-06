@@ -428,6 +428,45 @@ export class ArgosDeploymentStack extends cdk.Stack {
       },
     );
 
+    // The Storybook MCP and its OAuth discovery documents, on every
+    // deployment host, go to the API (`apps/backend/src/storybook-mcp/`), which
+    // checks access itself: no cookie redirect, no caching. Exact paths: the
+    // API sends a deployment that is not a Storybook to `<path>/`, which the
+    // default behavior serves from the same `<path>/index.html`.
+    const storybookMcpViewerRequestFn = new cloudfront.Function(
+      this,
+      "StorybookMcpViewerRequestCfFn",
+      {
+        code: cloudfront.FunctionCode.fromFile({
+          filePath: path.join(
+            __dirname,
+            "../cloudfront-functions/storybook-mcp-viewer-request.js",
+          ),
+        }),
+        runtime: cloudfront.FunctionRuntime.JS_2_0,
+        comment: "Route the Storybook MCP of a deployment host to the API",
+      },
+    );
+
+    const storybookMcpBehavior = {
+      origin: new origins.HttpOrigin(new URL(apiBaseUrl).hostname, {
+        protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+      }),
+      viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+      allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+      cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+      // `Authorization` and the `Mcp-*` headers. The API answers on its own
+      // host, so not the viewer's.
+      originRequestPolicy:
+        cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      functionAssociations: [
+        {
+          eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+          function: storybookMcpViewerRequestFn,
+        },
+      ],
+    } satisfies cloudfront.BehaviorOptions;
+
     // Shared by the two distributions viewers reach, so that neither can serve
     // deployments differently from the other.
     const viewerDistributionProps = {
@@ -450,6 +489,12 @@ export class ArgosDeploymentStack extends cdk.Stack {
         ],
         cachePolicy,
         responseHeadersPolicy: viewerResponseHeadersPolicy,
+      },
+      additionalBehaviors: {
+        "/mcp": storybookMcpBehavior,
+        "/.well-known/oauth-protected-resource": storybookMcpBehavior,
+        "/.well-known/oauth-protected-resource/mcp": storybookMcpBehavior,
+        "/.well-known/oauth-authorization-server": storybookMcpBehavior,
       },
       certificate,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,

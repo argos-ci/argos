@@ -3,6 +3,7 @@ import { Application, Router } from "express";
 
 import { getProtectedResourceMetadata } from "@/oauth/metadata";
 import scim from "@/scim/router";
+import { storybookMcpRouter } from "@/storybook-mcp/router";
 
 import { apiMiddleware as githubApiMiddleware } from "../middlewares/github";
 import { apiMiddleware as originApiMiddleware } from "../middlewares/origin";
@@ -32,6 +33,7 @@ export const installApiRouter = (app: Application) => {
       res.json(getProtectedResourceMetadata());
     },
   );
+  router.use("/storybook-mcp/:host", storybookMcpRouter);
   router.use("/v2", v2);
   router.use("/scim/v2", scim);
   router.use(builds);

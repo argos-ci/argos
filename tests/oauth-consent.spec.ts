@@ -55,6 +55,7 @@ consentTest("oauth consent screen", async ({ page, authorizeUrl }) => {
     "Comments",
     "Media",
     "Organization",
+    "Deployments",
   ]) {
     await expect(page.getByText(label, { exact: true })).toBeVisible();
   }
@@ -78,6 +79,7 @@ consentTest(
     expect(grant.scopes).toEqual([
       "profile",
       "projects:read",
+      "deployments:read",
       "comments:read",
       "media:read",
     ]);

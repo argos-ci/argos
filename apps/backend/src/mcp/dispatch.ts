@@ -19,7 +19,7 @@ import {
   markAcceptedOAuthResources,
   markSkipUsageTracking,
 } from "@/auth/oauth-access-token";
-import { getApiResourceUrl, getMcpResourceUrl } from "@/oauth/metadata";
+import { acceptsArgosMcpResource } from "@/oauth/metadata";
 
 import type { McpToolDefinition } from "./tools";
 
@@ -30,7 +30,7 @@ function createInternalApp(): express.Express {
   app.use((req, _res, next) => {
     // Tool calls come from the MCP server, so tokens bound to either the MCP
     // resource or the REST API resource are acceptable.
-    markAcceptedOAuthResources(req, [getMcpResourceUrl(), getApiResourceUrl()]);
+    markAcceptedOAuthResources(req, acceptsArgosMcpResource);
     // The outer MCP request already authenticated the same bearer and recorded
     // its usage, so skip the redundant `lastUsedAt` writes on this re-auth.
     markSkipUsageTracking(req);

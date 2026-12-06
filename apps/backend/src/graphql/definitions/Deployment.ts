@@ -1,6 +1,7 @@
 import gqlTag from "graphql-tag";
 
 import { getDeploymentAliasUrl } from "@/deployment/url";
+import { getStorybookMcpResourceUrl } from "@/oauth/metadata";
 
 import {
   IDeploymentAliasType,
@@ -46,6 +47,11 @@ export const typeDefs = gql`
     aliases: [DeploymentAlias!]!
     pullRequest: PullRequest
     build: Build
+    """
+    The URL of the Storybook MCP the deployment serves, on its most stable
+    host. Null when it holds no Storybook components manifest.
+    """
+    storybookMcpUrl: String
   }
 
   type DeploymentConnection implements Connection {
@@ -76,6 +82,21 @@ export const resolvers: IResolvers = {
         projectId: deployment.projectId,
         commitSha: deployment.commitSha,
       });
+    },
+    storybookMcpUrl: async (deployment, _args, ctx) => {
+      if (!deployment.storybookManifest) {
+        return null;
+      }
+      // The aliases serving this deployment, the custom domain first, then
+      // the internal domain, then the branch: an agent keeps using the URL
+      // as production or the branch moves on.
+      const [alias] = await ctx.loaders.DeploymentAliasesByDeploymentId.load(
+        deployment.id,
+      );
+      const { hostname } = new URL(
+        alias ? getDeploymentAliasUrl(alias) : deployment.url,
+      );
+      return getStorybookMcpResourceUrl(hostname);
     },
     pullRequest: async (deployment, _args, ctx) => {
       if (!deployment.githubPullRequestId) {

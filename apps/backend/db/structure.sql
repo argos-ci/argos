@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 9R8fmvTRLhyhnPOiTrqXkgs0C2njYvIgccdqXu8rMQTSfG0gT7ZN07lpQrFdMxz
+\restrict liYyRBqduxJT11epFfOTXxzEqGNJdzqsBYBIq18wLR0pDBEWFajHCt1KwOKa2dS
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -936,6 +936,7 @@ CREATE TABLE public.deployments (
     "authSource" text,
     "githubDeploymentId" bigint,
     "externalUrl" text,
+    "storybookManifest" boolean DEFAULT false NOT NULL,
     CONSTRAINT "deployments_authSource_check" CHECK (("authSource" = ANY (ARRAY['project-token'::text, 'github-actions-oidc'::text, 'github-actions-tokenless'::text]))),
     CONSTRAINT deployments_environment_check CHECK ((environment = ANY (ARRAY['preview'::text, 'production'::text]))),
     CONSTRAINT "deployments_slug_externalUrl_check" CHECK (((slug IS NULL) <> ("externalUrl" IS NULL))),
@@ -8019,7 +8020,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 9R8fmvTRLhyhnPOiTrqXkgs0C2njYvIgccdqXu8rMQTSfG0gT7ZN07lpQrFdMxz
+\unrestrict liYyRBqduxJT11epFfOTXxzEqGNJdzqsBYBIq18wLR0pDBEWFajHCt1KwOKa2dS
 
 -- Knex migrations
 
@@ -8329,3 +8330,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150000_project-purge.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150001_project-purge-indexes.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205120000_signup-attribution.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206150000_deployment-storybook-manifest.js', 1, NOW());

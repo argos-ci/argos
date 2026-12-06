@@ -16,5 +16,8 @@ const config: StorybookConfig = {
     getAbsolutePath("@storybook/addon-vitest"),
   ],
   framework: getAbsolutePath("@storybook/react-vite"),
+  // Writes the components manifest, which the deployment on Argos serves as
+  // the Storybook MCP.
+  features: { componentsManifest: true },
 };
 export default config;
