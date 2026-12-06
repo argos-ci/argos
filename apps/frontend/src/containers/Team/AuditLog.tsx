@@ -366,7 +366,6 @@ export function AuditLogCard(props: {
           {filters.period === "custom" ? (
             <DateRangePicker
               aria-label="Custom range"
-              className="w-60"
               value={{
                 from: filters.from ?? defaultRange.from,
                 to: filters.to ?? defaultRange.to,
