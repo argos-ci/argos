@@ -14,6 +14,11 @@ import { GlobeIcon, RocketIcon } from "lucide-react";
 import { useQueryStates } from "nuqs";
 import { useDebounce } from "use-debounce";
 
+import {
+  CurrentDeploymentBadge,
+  DeploymentStatusDot,
+  ExternalDeploymentBadge,
+} from "@/containers/DeploymentBadges";
 import { PullRequestButton } from "@/containers/PullRequestButton";
 import { DocumentType, graphql } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
@@ -44,11 +49,6 @@ import { checkAreDefaultValues } from "@/util/search-params";
 
 import { getBuildURL } from "../Build/BuildParams";
 import { NotFound } from "../NotFound";
-import {
-  CurrentDeploymentBadge,
-  DeploymentStatusDot,
-  ExternalDeploymentBadge,
-} from "./DeploymentBadges";
 import {
   DeploymentFilters,
   deploymentFiltersSchema,

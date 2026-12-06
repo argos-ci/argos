@@ -1,8 +1,10 @@
+import { ExternalDeploymentBadge } from "@/containers/DeploymentBadges";
 import { DocumentType, graphql } from "@/gql";
 import { DeploymentStatus } from "@/gql/graphql";
 import { Chip } from "@/ui/Chip";
 import { Link } from "@/ui/Link";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
+import { deploymentEnvironmentLabels } from "@/util/deployment";
 
 const _BuildFragment = graphql(`
   fragment DeploymentSection_Build on Build {
@@ -11,6 +13,7 @@ const _BuildFragment = graphql(`
       url
       status
       environment
+      external
     }
   }
 `);
@@ -48,10 +51,11 @@ export function DeploymentSection(props: { build: Build }) {
                 {deploymentStatusChips[deployment.status].label}
               </Chip>
               <span className="text-low">
-                {deployment.environment === "production"
-                  ? "Production"
-                  : "Preview"}
+                {deploymentEnvironmentLabels[deployment.environment]}
               </span>
+              {deployment.external ? (
+                <ExternalDeploymentBadge url={deployment.url} />
+              ) : null}
             </div>
             <div className="max-w-full min-w-0 truncate">
               <Link href={deployment.url} external target="_blank">

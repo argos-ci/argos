@@ -9,7 +9,7 @@ import {
 } from "./DeploymentBadges";
 
 const meta = {
-  title: "Pages/Project/DeploymentBadges",
+  title: "Containers/DeploymentBadges",
 } satisfies Meta;
 
 export default meta;

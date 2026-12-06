@@ -7,6 +7,7 @@ import {
   type Values,
 } from "nuqs";
 
+import { DeploymentStatusDot } from "@/containers/DeploymentBadges";
 import { DeploymentEnvironment, DeploymentStatus } from "@/gql/graphql";
 import { BrandShield } from "@/ui/BrandShield";
 import { ListBox, ListBoxItem } from "@/ui/ListBox";
@@ -21,8 +22,6 @@ import {
   deploymentEnvironmentLabels,
   deploymentStatusDescriptors,
 } from "@/util/deployment";
-
-import { DeploymentStatusDot } from "./DeploymentBadges";
 
 const DeploymentEnvironments = [
   DeploymentEnvironment.Preview,
