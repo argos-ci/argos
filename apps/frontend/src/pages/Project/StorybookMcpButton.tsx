@@ -6,7 +6,7 @@ import { Link } from "@/ui/Link";
 import { Popover } from "@/ui/Popover";
 import { Pre } from "@/ui/Pre";
 
-const STORYBOOK_MCP_DOCS_URL = "https://argos-ci.com/docs/storybook-mcp";
+const STORYBOOK_MCP_DOCS_URL = "https://argos-ci.com/docs/agents/storybook-mcp";
 
 /**
  * Opens the URL of the Storybook MCP a deployment serves, and the command

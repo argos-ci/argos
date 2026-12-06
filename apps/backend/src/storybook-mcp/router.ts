@@ -46,7 +46,7 @@ import { asyncHandler } from "@/web/util";
 
 import { createManifestProvider } from "./manifest";
 
-const STORYBOOK_MCP_DOCS_URL = "https://argos-ci.com/docs/storybook-mcp";
+const STORYBOOK_MCP_DOCS_URL = "https://argos-ci.com/docs/agents/storybook-mcp";
 
 const router: Router = Router({ mergeParams: true });
 
