@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict QKJmtt0QbLZirbPeY3mnoaPqI23AxPklRpEVOzzF6R5RbzT0dN5etpbhRaIshbv
+\restrict 8jynXAgTD68VCOud0cbPGvVdxHN01idXE7avzRSrTntzUKZEQsrRbUFvFKg19Go
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3304,6 +3304,8 @@ CREATE TABLE public.test_resolutions (
     "pullRequestUrl" text,
     "regressedAt" timestamp with time zone,
     "regressedBuildId" bigint,
+    "landedAt" timestamp with time zone,
+    CONSTRAINT test_resolutions_landed_at CHECK (((commit IS NOT NULL) OR ("landedAt" IS NOT NULL))),
     CONSTRAINT test_resolutions_pull_request CHECK ((("pullRequestNumber" IS NULL) = ("pullRequestUrl" IS NULL))),
     CONSTRAINT test_resolutions_regressed_at CHECK (((status = 'regressed'::text) = ("regressedAt" IS NOT NULL))),
     CONSTRAINT test_resolutions_status_check CHECK ((status = ANY (ARRAY['resolved'::text, 'regressed'::text])))
@@ -8151,7 +8153,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict QKJmtt0QbLZirbPeY3mnoaPqI23AxPklRpEVOzzF6R5RbzT0dN5etpbhRaIshbv
+\unrestrict 8jynXAgTD68VCOud0cbPGvVdxHN01idXE7avzRSrTntzUKZEQsrRbUFvFKg19Go
 
 -- Knex migrations
 
@@ -8462,3 +8464,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150001_project-purge-indexes.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205120000_signup-attribution.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205192916_test-resolutions.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206125936_test-resolution-change-rate.js', 1, NOW());

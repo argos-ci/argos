@@ -48,7 +48,7 @@ export const resolveTestOperation = {
   operationId: "resolveTest",
   summary: "Resolve a test",
   description:
-    "Mark a flaky test as fixed. When a later reference build containing the fix captures one of its recurring changes again, Argos marks the test as regressed and notifies the users following it. You start following it. Pass the commit carrying the fix so builds that don't contain it yet can't regress the test; without one, any reference build from now on can. Resolving again replaces the previous resolution. A merged pull request whose description says `Fixes <test id>` resolves the test in its merge commit.",
+    "Mark a flaky test as fixed. When a later reference build containing the fix captures one of its recurring changes again, or the test keeps changing as often as before the fix, Argos marks the test as regressed and notifies the users following it. You start following it. Pass the commit carrying the fix so builds that don't contain it yet can't regress the test; without one, any reference build from now on can. Resolving again replaces the previous resolution. A merged pull request whose description says `Fixes <test id>` resolves the test in its merge commit.",
   tags: ["Tests"],
   security: patOrOAuthAuth(["reviews:write"]),
   requestParams: { path: TestPathSchema },

@@ -1,3 +1,4 @@
+import { addDays, startOfDay } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { pMemoizeClear } from "p-memoize";
 import { test as base, describe, expect } from "vitest";
@@ -124,6 +125,52 @@ async function createChangedBuild(
     value: input.occurrences,
   });
   return build;
+}
+
+/**
+ * What the reference builds of a day `daysAgo` saw of `test`: `builds` captured
+ * it, `changes` of them with a change, each with a diff of its own.
+ */
+async function seedDailyStats(input: {
+  test: Test;
+  daysAgo: number;
+  builds: number;
+  changes: number;
+}) {
+  const date = startOfDay(addDays(new Date(), -input.daysAgo));
+  await knex("test_stats_builds").insert({
+    testId: input.test.id,
+    date,
+    value: input.builds,
+  });
+  for (let i = 0; i < input.changes; i++) {
+    await knex("test_stats_fingerprints").insert({
+      testId: input.test.id,
+      fingerprint: `one-off-${input.daysAgo}-${i}`,
+      date,
+      value: 1,
+    });
+  }
+}
+
+/** Resolve `test` as if it was `daysAgo`. */
+async function resolveDaysAgo(input: {
+  test: Test;
+  user: User;
+  daysAgo: number;
+  commit?: string;
+}) {
+  const resolution = await resolveTest({
+    test: input.test,
+    userId: input.user.id,
+    commit: input.commit ?? null,
+    pullRequest: null,
+  });
+  const resolvedAt = addDays(new Date(), -input.daysAgo).toISOString();
+  await resolution.$query().patch({
+    resolvedAt,
+    landedAt: input.commit ? null : resolvedAt,
+  });
 }
 
 async function getStatus(test: Test) {
@@ -385,5 +432,97 @@ describe("detectTestRegressions", () => {
     await detectTestRegressions(build.id);
 
     expect(await getStatus(test)).toBe("resolved");
+  });
+
+  describe("on a test whose diffs differ every time", () => {
+    test("regresses it when it changes as often as before its fix", async ({
+      user,
+      project,
+      test,
+    }) => {
+      await resolveDaysAgo({ test, user, daysAgo: 10 });
+      await seedDailyStats({ test, daysAgo: 20, builds: 10, changes: 3 });
+      await seedDailyStats({ test, daysAgo: 5, builds: 5, changes: 2 });
+      await seedDailyStats({ test, daysAgo: 0, builds: 1, changes: 0 });
+      const build = await createChangedBuild({ project, test, occurrences: 1 });
+
+      await detectTestRegressions(build.id);
+
+      expect(await getStatus(test)).toBe("regressed");
+      const changeRate = {
+        changes: 3,
+        builds: 6,
+        previousChanges: 3,
+        previousBuilds: 10,
+      };
+      const trail = await AuditTrail.query().findOne({
+        testId: test.id,
+        action: "test.regressed",
+      });
+      expect(trail?.data).toEqual({ changeRate });
+      const workflow = await NotificationWorkflow.query().findOne({
+        type: "test_regressed",
+      });
+      expect(workflow?.data).toMatchObject({ changeRate });
+    });
+
+    test("keeps it resolved when it changes less often since its fix", async ({
+      user,
+      project,
+      test,
+    }) => {
+      await resolveDaysAgo({ test, user, daysAgo: 10 });
+      await seedDailyStats({ test, daysAgo: 20, builds: 10, changes: 5 });
+      await seedDailyStats({ test, daysAgo: 5, builds: 20, changes: 2 });
+      await seedDailyStats({ test, daysAgo: 0, builds: 1, changes: 0 });
+      const build = await createChangedBuild({ project, test, occurrences: 1 });
+
+      await detectTestRegressions(build.id);
+
+      expect(await getStatus(test)).toBe("resolved");
+    });
+
+    test("needs three changes since its fix", async ({
+      user,
+      project,
+      test,
+    }) => {
+      await resolveDaysAgo({ test, user, daysAgo: 10 });
+      await seedDailyStats({ test, daysAgo: 20, builds: 10, changes: 3 });
+      await seedDailyStats({ test, daysAgo: 5, builds: 1, changes: 1 });
+      await seedDailyStats({ test, daysAgo: 0, builds: 1, changes: 0 });
+      const build = await createChangedBuild({ project, test, occurrences: 1 });
+
+      await detectTestRegressions(build.id);
+
+      expect(await getStatus(test)).toBe("resolved");
+    });
+
+    test("counts from the day after the fix reached the branch", async ({
+      user,
+      project,
+      test,
+    }) => {
+      await resolveDaysAgo({ test, user, daysAgo: 10, commit: FIX_COMMIT });
+      await seedDailyStats({ test, daysAgo: 20, builds: 10, changes: 3 });
+      // The builds still running without the fix.
+      await seedDailyStats({ test, daysAgo: 8, builds: 4, changes: 4 });
+      await seedDailyStats({ test, daysAgo: 0, builds: 1, changes: 0 });
+      const build = await createChangedBuild({
+        project,
+        test,
+        occurrences: 1,
+        commit: FIX_COMMIT,
+      });
+
+      await detectTestRegressions(build.id);
+
+      const resolution = await TestResolution.query().findOne({
+        testId: test.id,
+      });
+      invariant(resolution?.landedAt);
+      expect(resolution.status).toBe("resolved");
+      expect(new Date(resolution.landedAt)).toEqual(new Date(build.createdAt));
+    });
   });
 });

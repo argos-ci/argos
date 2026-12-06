@@ -12,7 +12,7 @@ export const TestResolutionStatusSchema = z
   .enum(["unresolved", "resolved", "regressed"])
   .meta({
     description:
-      "`unresolved` when nobody marked the test as fixed. `resolved` when someone did and no reference build containing the fix saw one of its recurring changes since. `regressed` when one did.",
+      "`unresolved` when nobody marked the test as fixed. `resolved` when someone did and it has not flaked since. `regressed` when a reference build containing the fix captured one of its recurring changes again, or the test kept changing as often as before the fix.",
     id: "TestResolutionStatus",
   });
 
@@ -41,7 +41,7 @@ export const TestResolutionSchema = z
           "The pull request whose description resolved the test, with a keyword such as `Fixes WEB-XF23D`.",
       }),
     regressedAt: z.iso.datetime().nullable().meta({
-      description: "When a build saw one of its recurring changes again.",
+      description: "When a build saw the test flake again.",
     }),
     regressedBuild: z
       .object({

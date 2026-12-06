@@ -17,7 +17,7 @@ export const typeDefs = gql`
   enum TestResolutionStatus {
     "Marked as fixed, and no build containing the fix saw it flake since"
     RESOLVED
-    "A build containing the fix saw one of its recurring changes again"
+    "A build containing the fix saw it flake again: one of its recurring changes, or changes as often as before the fix"
     REGRESSED
   }
 

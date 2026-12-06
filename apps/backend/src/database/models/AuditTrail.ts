@@ -18,6 +18,26 @@ const ActionSchema = z.enum([
 
 export type AuditTrailAction = z.infer<typeof ActionSchema>;
 
+const TestChangeRateSchema = z.object({
+  /** Reference builds that captured a change on the test since its fix. */
+  changes: z.int().min(0),
+  /** Reference builds that captured the test since its fix. */
+  builds: z.int().min(0),
+  /** The same, in the 30 days before it was resolved. */
+  previousChanges: z.int().min(0),
+  previousBuilds: z.int().min(0),
+});
+
+export type TestChangeRate = z.infer<typeof TestChangeRateSchema>;
+
+/** Null when the test regressed on a recurring change. */
+const TestRegressedDataSchema = z
+  .object({
+    /** It kept changing as often as before its fix: since the fix and before. */
+    changeRate: TestChangeRateSchema,
+  })
+  .nullable();
+
 const TestResolvedDataSchema = z.object({
   /** The commit carrying the fix, when one was given. */
   commit: z.string().nullable(),
@@ -41,7 +61,7 @@ export type AuditTrailData = {
   };
   "test.resolved": z.infer<typeof TestResolvedDataSchema>;
   "test.unresolved": null;
-  "test.regressed": null;
+  "test.regressed": z.infer<typeof TestRegressedDataSchema>;
 };
 
 export class AuditTrail extends Model {
@@ -80,6 +100,13 @@ export class AuditTrail extends Model {
   $getTestResolvedData(): AuditTrailData["test.resolved"] | null {
     return this.action === "test.resolved"
       ? TestResolvedDataSchema.parse(this.data)
+      : null;
+  }
+
+  /** What a `test.regressed` entry keeps in `data`, null for another action. */
+  $getTestRegressedData(): AuditTrailData["test.regressed"] {
+    return this.action === "test.regressed"
+      ? TestRegressedDataSchema.parse(this.data)
       : null;
   }
 

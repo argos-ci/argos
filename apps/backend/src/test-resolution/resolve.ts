@@ -35,6 +35,8 @@ export async function resolveTest(input: {
           commit,
           pullRequestNumber: pullRequest?.number ?? null,
           pullRequestUrl: pullRequest?.url ?? null,
+          // A commit lands with the first reference build containing it.
+          landedAt: commit ? null : now,
           regressedAt: null,
           regressedBuildId: null,
         },
@@ -48,6 +50,7 @@ export async function resolveTest(input: {
         "commit",
         "pullRequestNumber",
         "pullRequestUrl",
+        "landedAt",
         "regressedAt",
         "regressedBuildId",
       ])
