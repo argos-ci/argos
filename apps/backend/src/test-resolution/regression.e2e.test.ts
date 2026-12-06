@@ -8,13 +8,16 @@ import {
   AuditTrail,
   NotificationWorkflow,
   NotificationWorkflowRecipient,
+  ProjectEvent,
   TestResolution,
+  WebhookDelivery,
   type Project,
   type Test,
   type User,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { getArgosBotUserId } from "@/util/argos-bot";
+import { formatTestId } from "@/util/test-id";
 
 import { detectTestRegressions } from "./regression";
 import { resolveTest } from "./resolve";
@@ -185,6 +188,10 @@ describe("detectTestRegressions", () => {
     project,
     test,
   }) => {
+    const webhook = await factory.Webhook.create({
+      accountId: project.accountId,
+      events: ["test.regressed"],
+    });
     await resolveTest({
       test,
       userId: user.id,
@@ -224,6 +231,30 @@ describe("detectTestRegressions", () => {
       workflowId: workflow.id,
     });
     expect(recipients.map((recipient) => recipient.userId)).toEqual([user.id]);
+
+    const event = await ProjectEvent.query().findOne({
+      projectId: project.id,
+      name: "test.regressed",
+    });
+    invariant(event);
+    expect(event.data).toMatchObject({
+      test: {
+        id: formatTestId({ projectName: "web", testId: test.id }),
+        name: "Header",
+      },
+      resolution: {
+        status: "regressed",
+        regressedBuild: { number: build.number },
+      },
+      build: { id: build.id, number: build.number },
+      changeRate: null,
+    });
+    const deliveries = await WebhookDelivery.query().where({
+      eventId: event.id,
+    });
+    expect(deliveries.map((delivery) => delivery.webhookId)).toEqual([
+      webhook.id,
+    ]);
   });
 
   test("regresses once when two builds see the same change", async ({
@@ -250,6 +281,9 @@ describe("detectTestRegressions", () => {
       NotificationWorkflow.query()
         .where({ type: "test_regressed" })
         .resultSize(),
+    ).resolves.toBe(1);
+    await expect(
+      ProjectEvent.query().where({ name: "test.regressed" }).resultSize(),
     ).resolves.toBe(1);
   });
 
@@ -475,6 +509,10 @@ describe("detectTestRegressions", () => {
         type: "test_regressed",
       });
       expect(workflow?.data).toMatchObject({ changeRate });
+      const event = await ProjectEvent.query().findOne({
+        name: "test.regressed",
+      });
+      expect(event?.data).toMatchObject({ changeRate });
     });
 
     test("keeps it resolved when it changes less often since its fix", async ({

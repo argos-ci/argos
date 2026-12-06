@@ -6,18 +6,28 @@ import { assertNever } from "@argos/util/assertNever";
 import type { WithGraphModel } from "objection";
 import { z } from "zod";
 
-import type {
-  Build,
-  BuildReview,
-  Deployment,
-  Project,
-  ProjectEvent,
+import { TestChangeRateSchema, type TestChangeRate } from "@/audit-log/data";
+import {
+  getTestUrl,
+  type Build,
+  type BuildReview,
+  type Deployment,
+  type Project,
+  type ProjectEvent,
+  type Test,
+  type TestResolution,
 } from "@/database/models";
+import { formatTestId } from "@/util/test-id";
 
 import { BuildSchema, serializeBuild } from "./build";
 import { BuildReviewSchema, serializeBuildReview } from "./buildReview";
 import { DeploymentSchema, serializeDeployment } from "./deployment";
 import { AccountSchema } from "./project";
+import { TestDetailsSchema } from "./test";
+import {
+  serializeTestResolution,
+  TestResolutionSchema,
+} from "./test-resolution";
 
 const EventProjectSchema = z
   .object({
@@ -45,6 +55,24 @@ const BuildReviewedEventDataSchema = z.object({
 const DeploymentEventDataSchema = z.object({
   project: EventProjectSchema,
   deployment: DeploymentSchema,
+});
+
+const EventTestSchema = TestDetailsSchema.pick({
+  id: true,
+  name: true,
+  buildName: true,
+  url: true,
+}).meta({ id: "EventTest", description: "The test the event is about." });
+
+const TestRegressedEventDataSchema = z.object({
+  project: EventProjectSchema,
+  test: EventTestSchema,
+  resolution: TestResolutionSchema,
+  build: BuildSchema,
+  changeRate: TestChangeRateSchema.nullable().meta({
+    description:
+      "Set when the test kept changing as often as before its fix. Null when the build captured one of its recurring changes.",
+  }),
 });
 
 function createEventSchema<
@@ -91,6 +119,11 @@ export const EVENT_SCHEMAS = {
     DeploymentEventDataSchema,
     "DeploymentReadyEvent",
   ),
+  "test.regressed": createEventSchema(
+    "test.regressed",
+    TestRegressedEventDataSchema,
+    "TestRegressedEvent",
+  ),
 } satisfies { [N in ProjectEventName]: z.ZodObject };
 
 export const EventSchema = z
@@ -99,6 +132,7 @@ export const EventSchema = z
     EVENT_SCHEMAS["build.reviewed"],
     EVENT_SCHEMAS["deployment.created"],
     EVENT_SCHEMAS["deployment.ready"],
+    EVENT_SCHEMAS["test.regressed"],
   ])
   .meta({
     id: "Event",
@@ -112,6 +146,14 @@ export type EventMessage =
       name: "deployment.created" | "deployment.ready";
       deployment: Deployment;
       project: WithGraphModel<Project, "account">;
+    }
+  | {
+      name: "test.regressed";
+      test: Test;
+      /** The resolution as it is once regressed. */
+      resolution: TestResolution;
+      build: Build;
+      changeRate: TestChangeRate | null;
     };
 
 async function serializeEventProject(
@@ -159,6 +201,29 @@ export async function serializeEventData(
         project: projectData,
         deployment: serializeDeployment(message.deployment),
       } satisfies z.infer<typeof DeploymentEventDataSchema>;
+    case "test.regressed": {
+      const { test } = message;
+      const [resolution, build] = await Promise.all([
+        serializeTestResolution(message.resolution, message.build),
+        serializeBuild(message.build),
+      ]);
+      return {
+        project: projectData,
+        test: {
+          id: formatTestId({ projectName: project.name, testId: test.id }),
+          name: test.name,
+          buildName: test.buildName,
+          url: getTestUrl({
+            accountSlug: project.account.slug,
+            projectName: project.name,
+            testId: test.id,
+          }),
+        },
+        resolution,
+        build,
+        changeRate: message.changeRate,
+      } satisfies z.infer<typeof TestRegressedEventDataSchema>;
+    }
     default:
       return assertNever(message);
   }
@@ -183,21 +248,34 @@ export function serializeEvent(
 }
 
 /**
- * The event as a project token may read it. A project token is a CI
- * credential: it reaches builds and deployments, never the users who review
- * them.
+ * The event as a project token reads it from the feed: a project token is a CI
+ * credential, and the events it reads name no user.
  */
 export function omitEventUsers(
   event: z.infer<typeof EventSchema>,
 ): z.infer<typeof EventSchema> {
-  if (event.type !== "build.reviewed") {
-    return event;
+  switch (event.type) {
+    case "build.completed":
+    case "deployment.created":
+    case "deployment.ready":
+      return event;
+    case "build.reviewed":
+      return {
+        ...event,
+        data: {
+          ...event.data,
+          review: { ...event.data.review, user: null, dismissedBy: null },
+        },
+      };
+    case "test.regressed":
+      return {
+        ...event,
+        data: {
+          ...event.data,
+          resolution: { ...event.data.resolution, resolvedBy: null },
+        },
+      };
+    default:
+      return assertNever(event);
   }
-  return {
-    ...event,
-    data: {
-      ...event.data,
-      review: { ...event.data.review, user: null, dismissedBy: null },
-    },
-  };
 }
