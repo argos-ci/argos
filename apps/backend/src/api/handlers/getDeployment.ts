@@ -7,8 +7,8 @@ import { boom } from "@/util/error";
 
 import { findAuthProject } from "../auth/project";
 import {
-  DeploymentSchema,
-  serializeDeployment,
+  DeploymentDetailsSchema,
+  serializeDeploymentDetails,
 } from "../schema/primitives/deployment";
 import {
   forbidden,
@@ -36,7 +36,7 @@ export const getDeploymentOperation = {
       description: "Deployment details",
       content: {
         "application/json": {
-          schema: DeploymentSchema,
+          schema: DeploymentDetailsSchema,
         },
       },
     },
@@ -54,7 +54,7 @@ export const getDeployment: CreateAPIHandler = ({ get }) => {
     const [auth, deployment] = await Promise.all([
       req.ctx.auth(),
       isValidPgBigInt(deploymentId)
-        ? Deployment.query().findById(deploymentId)
+        ? Deployment.query().findById(deploymentId).withGraphFetched("aliases")
         : null,
     ]);
     if (!deployment) {
@@ -65,6 +65,6 @@ export const getDeployment: CreateAPIHandler = ({ get }) => {
       throw boom(401, "Unauthorized");
     }
 
-    res.send(serializeDeployment(deployment));
+    res.send(serializeDeploymentDetails(deployment, deployment.aliases));
   });
 };

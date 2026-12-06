@@ -6,12 +6,12 @@ import {
   resolveClientVerification,
 } from "./clients";
 import { getClientKnownApp, resolveKnownApp } from "./known-apps";
+import { checkIsKnownResource } from "./known-resource";
 import {
   getApiResourceUrl,
   getAuthorizationServerMetadata,
   getMcpProtectedResourceMetadataUrl,
   getMcpResourceUrl,
-  checkIsKnownResource,
   getProtectedResourceMetadata,
   normalizeResource,
   parseStorybookMcpResource,
