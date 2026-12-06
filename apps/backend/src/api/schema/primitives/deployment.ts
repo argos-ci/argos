@@ -15,6 +15,9 @@ export const DeploymentSchema = z.object({
   branch: GitBranchSchema,
   commitSha: GitCommitShaSchema,
   url: z.url(),
+  external: z.boolean().meta({
+    description: "Whether the deployment is hosted outside Argos.",
+  }),
   createdAt: z.string(),
 });
 
@@ -28,6 +31,7 @@ export function serializeDeployment(
     createdAt: deployment.createdAt,
     environment: deployment.environment,
     url: deployment.url,
+    external: deployment.external,
     status: deployment.status,
   };
 }

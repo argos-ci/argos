@@ -2611,6 +2611,7 @@ export async function createDeploymentScenario(input: {
   const readyProductionTs = "2026-04-18T12:00:00.000Z";
   const pendingPreviewTs = "2026-04-19T08:00:00.000Z";
   const errorPreviewTs = "2026-04-19T07:00:00.000Z";
+  const externalPreviewTs = "2026-04-19T09:00:00.000Z";
 
   const productionDomain = await ProjectDomain.query().insertAndFetch({
     projectId,
@@ -2668,6 +2669,18 @@ export async function createDeploymentScenario(input: {
       slug: `${projectName}-${accountSlug}-list-item-text-inset-prop-error`,
       createdAt: errorPreviewTs,
       updatedAt: errorPreviewTs,
+      githubPullRequestId: null,
+    },
+    {
+      projectId,
+      status: "ready",
+      environment: "preview",
+      branch: "checkout-redesign",
+      commitSha: "c0ffee5b85e8a63424252768d21b62381f1b44e0",
+      slug: null,
+      externalUrl: "https://web-git-checkout-redesign.vercel.app/",
+      createdAt: externalPreviewTs,
+      updatedAt: externalPreviewTs,
       githubPullRequestId: null,
     },
   ]);

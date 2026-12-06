@@ -1,21 +1,27 @@
+import {
+  DeploymentEnvironmentSchema,
+  DeploymentStatusSchema,
+} from "@argos/schemas/deployment";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
-import { Deployment } from "@/database/models";
 import {
   getProductionInternalProjectDomain,
   upsertProductionInternalProjectDomain,
 } from "@/database/services/project-domain";
+import { queryDeployments } from "@/deployment/query";
 
 import {
   ADMIN_PROJECT_ACCESS,
   getProjectForAuth,
   VIEW_PROJECT_ACCESS,
 } from "../auth/project";
+import { BooleanQueryParamSchema } from "../schema/primitives/boolean";
 import {
   DeploymentSchema,
   serializeDeployment,
 } from "../schema/primitives/deployment";
+import { GitBranchSchema, GitCommitShaSchema } from "../schema/primitives/git";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
 import {
@@ -37,16 +43,28 @@ export const listProjectDeploymentsOperation = {
   operationId: "listProjectDeployments",
   summary: "List a project's deployments",
   description:
-    'List a project\'s deployments, most recent first. Use `environment` to keep only the production ones: the deployments that answer "what is live right now?".',
+    'List a project\'s deployments, most recent first. Use `environment` to keep only the production ones: the deployments that answer "what is live right now?". Use `branch` or `commitSha` to find the deployment of a branch or a commit, and `external` to tell the deployments hosted elsewhere from the ones Argos hosts.',
   tags: ["Deployments"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
     path: ProjectPathSchema,
     query: PageParamsSchema.extend({
-      environment: z
-        .enum(["preview", "production"])
-        .optional()
-        .meta({ description: "Restrict to one environment." }),
+      environment: DeploymentEnvironmentSchema.optional().meta({
+        description: "Restrict to one environment.",
+      }),
+      status: DeploymentStatusSchema.optional().meta({
+        description: "Restrict to one status.",
+      }),
+      external: BooleanQueryParamSchema.meta({
+        description:
+          "Restrict to the deployments hosted elsewhere (`true`) or to the ones Argos hosts (`false`). Omit for both.",
+      }),
+      branch: GitBranchSchema.optional().meta({
+        description: "Restrict to one branch.",
+      }),
+      commitSha: GitCommitShaSchema.optional().meta({
+        description: "Restrict to one commit.",
+      }),
     }),
   },
   responses: {
@@ -64,29 +82,17 @@ export const listProjectDeploymentsOperation = {
 
 export const listProjectDeployments: CreateAPIHandler = ({ get }) => {
   get("/projects/{owner}/{project}/deployments", async (req, res) => {
-    const { page, perPage, environment } = req.ctx.query;
+    const { page, perPage, ...filters } = req.ctx.query;
     const project = await getProjectForAuth(
       req.ctx.auth(),
       req.ctx.params,
       VIEW_PROJECT_ACCESS,
     );
 
-    // Shared ordering with the GraphQL API (`Project.deployments`).
-    const query = Deployment.query()
-      .where("projectId", project.id)
-      .orderBy([
-        { column: "createdAt", order: "desc" },
-        { column: "id", order: "desc" },
-      ]);
-
-    if (environment) {
-      query.where("environment", environment);
-    }
-
-    const deployments = await query.range(
-      (page - 1) * perPage,
-      page * perPage - 1,
-    );
+    const deployments = await queryDeployments({
+      projectId: project.id,
+      filters,
+    }).range((page - 1) * perPage, page * perPage - 1);
 
     res.send({
       results: deployments.results.map(serializeDeployment),

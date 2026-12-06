@@ -8,6 +8,7 @@ import {
   ScreenshotBucket,
 } from "@/database/models";
 import { escapeLikePattern } from "@/database/util/like";
+import { getCommitShaPrefix } from "@/util/validation";
 
 export type BuildsFilters = {
   /**
@@ -122,8 +123,7 @@ export async function resolveBuildsFilters(input: {
   }
 
   const projectIds = toProjectIds(input.projectId);
-  // If the search looks like a commit SHA, also match commits by prefix.
-  const sha = /^[0-9a-f]{7,64}$/i.test(search) ? search.toLowerCase() : null;
+  const sha = getCommitShaPrefix(search);
   const pattern = `%${escapeLikePattern(search)}%`;
   const [matchingNames, bucketIds] = await Promise.all([
     findDistinctBuildNames({

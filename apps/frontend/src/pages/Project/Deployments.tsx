@@ -1,37 +1,58 @@
-import { useEffect, useRef, useTransition } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useTransition,
+} from "react";
 import { useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { GitBranchIcon, GitCommitIcon } from "@primer/octicons-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
-import { CircleArrowUpIcon, GlobeIcon } from "lucide-react";
+import { GlobeIcon, RocketIcon } from "lucide-react";
+import { useQueryStates } from "nuqs";
+import { useDebounce } from "use-debounce";
 
 import { PullRequestButton } from "@/containers/PullRequestButton";
 import { DocumentType, graphql } from "@/gql";
-import {
-  ProjectPermission,
-  type DeploymentEnvironment,
-  type DeploymentStatus,
-} from "@/gql/graphql";
-import { Chip } from "@/ui/Chip";
+import { ProjectPermission } from "@/gql/graphql";
+import { Button } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
 import {
+  EmptyState,
+  EmptyStateActions,
+  EmptyStateDescription,
+  EmptyStateIcon,
   Page,
   PageContainer,
   PageHeader,
+  PageHeaderActions,
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
 import { Link } from "@/ui/Link";
 import { List, ListRow, ListRowLoader } from "@/ui/List";
 import { Time } from "@/ui/Time";
-import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
 import { useEventCallback } from "@/ui/useEventCallback";
-import { bgSolidColorClassNames, type UIColor } from "@/util/colors";
+import {
+  deploymentEnvironmentLabels,
+  deploymentStatusDescriptors,
+} from "@/util/deployment";
+import { checkAreDefaultValues } from "@/util/search-params";
 
 import { getBuildURL } from "../Build/BuildParams";
 import { NotFound } from "../NotFound";
+import {
+  CurrentDeploymentBadge,
+  DeploymentStatusDot,
+  ExternalDeploymentBadge,
+} from "./DeploymentBadges";
+import {
+  DeploymentFilters,
+  deploymentFiltersSchema,
+} from "./DeploymentFilters";
 import { DeploymentsEmptyState } from "./DeploymentsEmptyState";
 import { ProjectBranchLink, ProjectCommitLink } from "./ProjectGitLink";
 import { useProjectOutletContext } from "./ProjectOutletContext";
@@ -44,6 +65,7 @@ const ProjectDeploymentsQuery = graphql(`
     $projectName: String!
     $after: Int!
     $first: Int!
+    $filters: DeploymentsFilterInput
   ) {
     project(accountSlug: $accountSlug, projectName: $projectName) {
       id
@@ -53,7 +75,7 @@ const ProjectDeploymentsQuery = graphql(`
         id
         url
       }
-      deployments(first: $first, after: $after) {
+      deployments(first: $first, after: $after, filters: $filters) {
         pageInfo {
           totalCount
           hasNextPage
@@ -66,6 +88,7 @@ const ProjectDeploymentsQuery = graphql(`
           branch
           commitSha
           url
+          external
           aliases {
             id
             type
@@ -89,17 +112,6 @@ type ProjectDeploymentsDocument = DocumentType<typeof ProjectDeploymentsQuery>;
 type Project = NonNullable<ProjectDeploymentsDocument["project"]>;
 type Deployments = Project["deployments"];
 type Deployment = Deployments["edges"][0];
-
-const EnvironmentLabel: Record<DeploymentEnvironment, string> = {
-  preview: "Preview",
-  production: "Production",
-};
-
-const StatusDef: Record<DeploymentStatus, { label: string; color: UIColor }> = {
-  error: { label: "Error", color: "danger" },
-  pending: { label: "Pending", color: "pending" },
-  ready: { label: "Ready", color: "success" },
-};
 
 function DeploymentTargetLink(props: {
   href: string;
@@ -171,33 +183,6 @@ function DeploymentUrlList(props: { deployment: Deployment }) {
   );
 }
 
-function CurrentDeploymentBadge(props: { createdAt: string }) {
-  return (
-    <Tooltip
-      content={
-        <div className="flex flex-col items-center gap-1 px-0.5 py-1 text-center">
-          <div>
-            Promoted <Time date={props.createdAt} tooltip="none" /> to serve
-            production traffic
-          </div>
-          <div className="text-low">
-            <Time date={props.createdAt} format="precise" tooltip="none" />
-          </div>
-        </div>
-      }
-    >
-      <Chip
-        color="primary"
-        scale="xs"
-        icon={CircleArrowUpIcon}
-        className="shrink-0"
-      >
-        Current
-      </Chip>
-    </Tooltip>
-  );
-}
-
 function DeploymentRow(props: {
   deployment: Deployment;
   project: Project;
@@ -207,7 +192,6 @@ function DeploymentRow(props: {
   const { deployment, project, index, measureElement } = props;
   const params = useProjectParams();
   invariant(params, "it is a project route");
-  const statusDef = StatusDef[deployment.status];
   const domainAlias = deployment.aliases.find((alias) => {
     return alias.type === "domain";
   });
@@ -223,20 +207,18 @@ function DeploymentRow(props: {
       <div className="flex w-40 shrink-0 flex-col items-start gap-1 max-md:w-auto max-md:min-w-0 max-md:flex-1">
         <div className="font-medium">{deployment.id}</div>
         <div className="text-low flex max-w-full flex-wrap items-center gap-1">
-          <span>{EnvironmentLabel[deployment.environment]}</span>
+          <span>{deploymentEnvironmentLabels[deployment.environment]}</span>
           {domainAlias ? (
             <CurrentDeploymentBadge createdAt={deployment.createdAt} />
+          ) : null}
+          {deployment.external ? (
+            <ExternalDeploymentBadge url={deployment.url} />
           ) : null}
         </div>
       </div>
       <div className="text-low flex w-28 shrink-0 items-center gap-2 max-md:w-auto">
-        <div
-          className={clsx(
-            "size-2.5 rounded-full",
-            bgSolidColorClassNames[statusDef.color],
-          )}
-        />
-        {statusDef.label}
+        <DeploymentStatusDot status={deployment.status} />
+        {deploymentStatusDescriptors[deployment.status].label}
       </div>
       <div className="w-28 shrink-0 max-md:w-auto">
         {deployment.build ? (
@@ -308,9 +290,11 @@ function DeploymentsList(props: {
   deployments: Deployments;
   project: Project;
   isFetchingMore: boolean;
+  isUpdating: boolean;
   fetchNextPage: () => void;
 }) {
-  const { deployments, project, isFetchingMore, fetchNextPage } = props;
+  const { deployments, project, isFetchingMore, isUpdating, fetchNextPage } =
+    props;
   const parentRef = useRef<HTMLDivElement>(null);
   const { hasNextPage } = deployments.pageInfo;
   const displayCount = deployments.edges.length;
@@ -334,16 +318,29 @@ function DeploymentsList(props: {
       lastItem &&
       lastItem.index === displayCount &&
       !isFetchingMore &&
-      hasNextPage
+      hasNextPage &&
+      // The rendered list still belongs to the previous filters: its length is
+      // the wrong offset for the next page of the new ones.
+      !isUpdating
     ) {
       fetchNextPage();
     }
-  }, [lastItem, displayCount, isFetchingMore, hasNextPage, fetchNextPage]);
+  }, [
+    lastItem,
+    displayCount,
+    isFetchingMore,
+    hasNextPage,
+    isUpdating,
+    fetchNextPage,
+  ]);
 
   return (
     <List
       ref={parentRef}
-      className="absolute max-h-full w-full"
+      className={clsx(
+        "absolute max-h-full w-full",
+        isUpdating && "animate-pulse",
+      )}
       style={{ display: "block" }}
     >
       <div
@@ -388,11 +385,27 @@ function PageContent() {
   const params = useProjectParams();
   invariant(params, "it is a project route");
   const { permissions } = useProjectOutletContext();
+  const [filters, setFilters] = useQueryStates(deploymentFiltersSchema);
+  const [search] = useDebounce(filters.search, 300);
+  const { environment, status, external } = filters;
+  const queryFilters = useMemo(
+    () => ({ environment, status, external, search }),
+    [environment, status, external, search],
+  );
+  const deferredFilters = useDeferredValue(queryFilters);
+  const isUpdating = queryFilters !== deferredFilters;
+  // Read off the filters the list was fetched with: right after a reset, the
+  // list is still the filtered one.
+  const hasFilters = !checkAreDefaultValues(
+    deploymentFiltersSchema,
+    deferredFilters,
+  );
 
   const { fetchMore, data } = useSuspenseQuery(ProjectDeploymentsQuery, {
     variables: {
       accountSlug: params.accountSlug,
       projectName: params.projectName,
+      filters: deferredFilters,
       after: 0,
       first: 20,
     },
@@ -440,7 +453,7 @@ function PageContent() {
     return <NotFound />;
   }
 
-  if (deployments.pageInfo.totalCount === 0) {
+  if (deployments.pageInfo.totalCount === 0 && !hasFilters) {
     return (
       <PageContainer>
         <DeploymentsEmptyState
@@ -464,16 +477,39 @@ function PageContent() {
             View all the deployments associated with this project.
           </PageHeaderHeadline>
         </PageHeaderContent>
+        <PageHeaderActions>
+          <DeploymentFilters
+            value={filters}
+            onChange={setFilters}
+            showHosting={project.deploymentEnabled}
+          />
+        </PageHeaderActions>
       </PageHeader>
       {/* On a phone the header above takes half the screen: the table keeps
           three quarters of the visible height, and the page scrolls to it. */}
       <div className="relative flex-1 max-md:min-h-[75dvh]">
-        <DeploymentsList
-          project={project}
-          deployments={deployments}
-          fetchNextPage={fetchNextPage}
-          isFetchingMore={isFetchingMore}
-        />
+        {deployments.pageInfo.totalCount === 0 ? (
+          <EmptyState>
+            <EmptyStateIcon>
+              <RocketIcon strokeWidth={1} />
+            </EmptyStateIcon>
+            <Heading>No deployments</Heading>
+            <EmptyStateDescription>
+              No deployments match the filters.
+            </EmptyStateDescription>
+            <EmptyStateActions>
+              <Button onClick={() => setFilters(null)}>Reset filters</Button>
+            </EmptyStateActions>
+          </EmptyState>
+        ) : (
+          <DeploymentsList
+            project={project}
+            deployments={deployments}
+            fetchNextPage={fetchNextPage}
+            isFetchingMore={isFetchingMore}
+            isUpdating={isUpdating}
+          />
+        )}
       </div>
     </PageContainer>
   );

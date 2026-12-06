@@ -4,3 +4,8 @@
  */
 export const GIT_COMMIT_SHA_REGEX = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 export const SHA256_REGEX = /^[A-Fa-f0-9]{64}$/;
+
+/** The commit SHA prefix a search means, or `null` when it can't be one. */
+export function getCommitShaPrefix(search: string): string | null {
+  return /^[0-9a-f]{7,64}$/i.test(search) ? search.toLowerCase() : null;
+}

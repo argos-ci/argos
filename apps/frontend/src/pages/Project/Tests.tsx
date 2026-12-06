@@ -19,7 +19,6 @@ import {
   CameraIcon,
   FileImageIcon,
   GitCompareArrowsIcon,
-  SearchIcon,
 } from "lucide-react";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useResolvedPath } from "react-router";
@@ -54,7 +53,7 @@ import {
   PageHeaderHeadline,
 } from "@/ui/Layout";
 import { List, ListHeaderRow, ListRowLink, ListRowLoader } from "@/ui/List";
-import { TextInput, TextInputGroup, TextInputIcon } from "@/ui/TextInput";
+import { SearchInput } from "@/ui/SearchInput";
 import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
 import { useEventCallback } from "@/ui/useEventCallback";
@@ -272,20 +271,11 @@ function PageContent(props: {
               onChange={(name) => setFilters({ name })}
             />
           )}
-          <TextInputGroup className="w-64 max-md:w-full">
-            <TextInputIcon>
-              <SearchIcon />
-            </TextInputIcon>
-            <TextInput
-              type="search"
-              placeholder="Search tests…"
-              scale="sm"
-              value={filters.search ?? ""}
-              onChange={(event) =>
-                setFilters({ search: event.target.value || null })
-              }
-            />
-          </TextInputGroup>
+          <SearchInput
+            placeholder="Search tests…"
+            value={filters.search}
+            onChange={(search) => setFilters({ search })}
+          />
         </PageHeaderActions>
       </PageHeader>
       {/* On a phone the table keeps a minimum size. Its width: it scrolls
