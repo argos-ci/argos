@@ -4,10 +4,7 @@ import gqlTag from "graphql-tag";
 import type { ScreenshotDiff } from "@/database/models";
 import { getStartDateFromPeriod } from "@/metrics/test";
 import { getDiffConfigOrigin } from "@/screenshot-diff/diff/config";
-import {
-  getLayoutShiftAlignment,
-  getLayoutShiftRegions,
-} from "@/screenshot-diff/layout-shift";
+import { getLayoutShiftRegions } from "@/screenshot-diff/layout-shift";
 import { getCdnUrl, getPublicFileUrl } from "@/storage";
 
 import {
@@ -60,8 +57,6 @@ export const typeDefs = gql`
     contentType: String!
     "Content that moved rather than changed, when it explains part of the mask"
     layoutShift: LayoutShift
-    "Where each screenshot's rows go for moved content to sit side by side, when content moved up or down across the screenshot"
-    layoutShiftAlignment: LayoutShiftAlignment
   }
 
   "A rectangle in the pixel space of a diff mask"
@@ -94,6 +89,8 @@ export const typeDefs = gql`
     hidden: [Rect!]!
     "Blocks that moved, top to bottom, drawn in place of the hidden areas"
     moves: [LayoutShiftMove!]!
+    "The two screenshots lined up, when cutting them across their whole width puts everything that moved side by side"
+    alignment: LayoutShiftAlignment
   }
 
   "Consecutive rows of a screenshot, placed in the aligned view"
@@ -111,8 +108,8 @@ export const typeDefs = gql`
     height: Int!
     base: [LayoutShiftRows!]!
     head: [LayoutShiftRows!]!
-    "The blocks the view lines up, where they are in the changes: areas of the mask to leave out of the aligned view, on top of LayoutShift.hidden"
-    blocks: [Rect!]!
+    "The mask of the rows as they are lined up, as wide as the diff's and as tall as the aligned view. Rows facing a blank differ entirely, and what only moved is left out."
+    maskUrl: String!
   }
 
   type ScreenshotDiffConnection implements Connection {
@@ -120,11 +117,6 @@ export const typeDefs = gql`
     edges: [ScreenshotDiff!]!
   }
 `;
-
-async function loadScreenshotFile(screenshotId: string, ctx: Context) {
-  const screenshot = await ctx.loaders.Screenshot.load(screenshotId);
-  return screenshot?.fileId ? ctx.loaders.File.load(screenshot.fileId) : null;
-}
 
 const nameResolver: IScreenshotDiffResolvers["name"] = async (
   screenshotDiff,
@@ -181,6 +173,13 @@ async function loadDiffConfigOrigin(
 }
 
 export const resolvers: IResolvers = {
+  LayoutShiftAlignment: {
+    maskUrl: async (alignment, _args, ctx) => {
+      const file = await ctx.loaders.File.load(alignment.maskFileId);
+      invariant(file, "The mask of an aligned view has no file");
+      return getPublicFileUrl(file);
+    },
+  },
   ScreenshotDiff: {
     change: async (screenshotDiff, _args, ctx) => {
       if (!screenshotDiff.fingerprint || !screenshotDiff.testId) {
@@ -272,31 +271,6 @@ export const resolvers: IResolvers = {
       // Hiding pixels with no outline to draw in their place would take them
       // off the screen with nothing to say so: show the mask whole instead.
       return regions.moves.length > 0 ? regions : null;
-    },
-    layoutShiftAlignment: async (screenshotDiff, _args, ctx) => {
-      const { layoutShift, fileId, baseScreenshotId, compareScreenshotId } =
-        screenshotDiff;
-      if (
-        !layoutShift ||
-        !fileId ||
-        !baseScreenshotId ||
-        !compareScreenshotId
-      ) {
-        return null;
-      }
-      const [mask, base, head] = await Promise.all([
-        ctx.loaders.File.load(fileId),
-        loadScreenshotFile(baseScreenshotId, ctx),
-        loadScreenshotFile(compareScreenshotId, ctx),
-      ]);
-      if (!mask?.width || !base?.height || !head?.height) {
-        return null;
-      }
-      return getLayoutShiftAlignment(layoutShift, {
-        width: mask.width,
-        baseHeight: base.height,
-        headHeight: head.height,
-      });
     },
     diffConfig: async (screenshotDiff, _args, ctx) => {
       const origin = await loadDiffConfigOrigin(screenshotDiff, ctx);

@@ -27,7 +27,7 @@ import {
 } from "./diff/config";
 import { diffImages } from "./diff/image";
 import { diffTexts } from "./diff/text";
-import type { DiffResult } from "./diff/types";
+import type { DiffMaskFile, DiffResult } from "./diff/types";
 
 type ComputeDiffContext = {
   s3: S3Client;
@@ -105,9 +105,29 @@ export async function computeScreenshotDiff(
     : null;
 
   const resultFile = result?.file;
-  const diffFile = resultFile
-    ? await processDiffResultFile(resultFile, context)
-    : null;
+  const [diffFile, alignedMaskFile] = await Promise.all([
+    resultFile ? processDiffResultFile(resultFile, context) : null,
+    // The mask of the aligned view is a diff file like the other, stored
+    // under its own hash.
+    result?.alignment
+      ? getOrCreateDiffFile({ resultFile: result.alignment.file, context })
+      : null,
+  ]);
+  const layoutShift =
+    diffFile && result?.layoutShift
+      ? {
+          ...result.layoutShift,
+          alignment:
+            result.alignment && alignedMaskFile
+              ? {
+                  height: result.alignment.height,
+                  base: result.alignment.base,
+                  head: result.alignment.head,
+                  maskFileId: alignedMaskFile.file.id,
+                }
+              : undefined,
+        }
+      : null;
 
   // Resolve the project's ignore configuration. When the ignore feature is
   // disabled, new builds ignore nothing: existing ignored changes are not
@@ -172,7 +192,7 @@ export async function computeScreenshotDiff(
       s3Id: diffFile ? diffFile.file.key : null,
       fileId: diffFile ? diffFile.file.id : null,
       fingerprint: diffFile ? diffFile.fingerprint : null,
-      layoutShift: (diffFile && result?.layoutShift) || null,
+      layoutShift,
       diffConfig: result ? getDiffSettingsConfig(settings) : null,
     });
 
@@ -307,7 +327,7 @@ async function diffFiles(
   // If we are comparing images.
   if (headImage) {
     invariant(baseImage, "baseImage should exist");
-    return diffImages(baseImage, headImage, settings);
+    return diffImages(baseImage, headImage, settings, { alignment: true });
   }
 
   // Else we compare files as text.
@@ -465,7 +485,8 @@ async function lockAndUploadDiffFile(args: {
   contentType: string;
   width: number | undefined;
   height: number | undefined;
-  fingerprint: string;
+  /** Absent for the mask of an aligned view, which is never matched. */
+  fingerprint: string | undefined;
 }) {
   return Sentry.startSpan(
     {
@@ -494,7 +515,7 @@ async function lockAndUploadDiffFile(args: {
             height: args.height ?? null,
             contentType: args.contentType,
             type: "screenshotDiff",
-            fingerprint: args.fingerprint,
+            fingerprint: args.fingerprint ?? null,
           })
           .returning("*");
       }),
@@ -506,7 +527,7 @@ async function lockAndUploadDiffFile(args: {
  * If not, uploads the new diff using a lock to avoid concurrency issues.
  */
 async function getOrCreateDiffFile(args: {
-  resultFile: NonNullable<DiffResult["file"]>;
+  resultFile: DiffMaskFile & { fingerprint?: string };
   context: ComputeDiffContext;
 }): Promise<{ isCreated: boolean; file: File }> {
   const { resultFile, context } = args;
@@ -540,7 +561,7 @@ async function getOrCreateDiffFile(args: {
           return { file, isCreated: true };
         }
 
-        if (!existing.fingerprint) {
+        if (!existing.fingerprint && resultFile.fingerprint) {
           await File.query()
             .findById(existing.id)
             .patch({ fingerprint: resultFile.fingerprint });

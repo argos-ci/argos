@@ -8,7 +8,6 @@ import { useEventCallback } from "@/ui/useEventCallback";
 import { useColoredRects } from "@/util/color-detection/hook";
 import type { Rect } from "@/util/color-detection/types";
 
-import { alignRect, getBlankRows, type AlignedRows } from "./alignedRows";
 import {
   Highlighter,
   useBuildDiffHighlighterContext,
@@ -152,10 +151,10 @@ export function ChangesHighlights(props: {
   /** Areas of the mask that are not changes, in its own pixel space. */
   exclude?: ReadonlyArray<Rect> | undefined;
   /**
-   * Where the mask's rows are drawn in the box, when it is cut (a layout
-   * shift): `layoutSize` is then the size of the aligned view.
+   * Changed areas the mask does not hold, in its own pixel space: the rows a
+   * screenshot is left blank for in an aligned view.
    */
-  rows?: AlignedRows | null | undefined;
+  others?: ReadonlyArray<Rect> | undefined;
 }) {
   const {
     url,
@@ -164,7 +163,7 @@ export function ChangesHighlights(props: {
     layoutSize = imgSize,
     verticalAlign,
     exclude,
-    rows,
+    others,
   } = props;
   const color = useAtomValue(overlayColorAtom);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -175,7 +174,7 @@ export function ChangesHighlights(props: {
     blockSize: 24,
     exclude,
   });
-  const rects = useAlignedRects(maskRects, rows, layoutSize);
+  const rects = useChangedRects(maskRects, others);
   const [imgScale] = useScaleContext();
   const realScale = imgScale ? imgScale * transform.scale : null;
   // Convert image coordinates to pane coordinates.
@@ -305,29 +304,20 @@ export function ChangesHighlights(props: {
 }
 
 /**
- * The changed areas to point at once the mask is cut: those found in it,
- * where they are drawn, and the blanks, top to bottom. A blank in the changes
- * is where rows of the baseline are gone, which the mask no longer shows.
+ * The changed areas to point at: those found in the mask, and those it does
+ * not hold, top to bottom.
  */
-export function useAlignedRects(
+export function useChangedRects(
   rects: Rect[] | null,
-  rows: AlignedRows | null | undefined,
-  /** The size of the aligned view. */
-  layoutSize: Dimensions,
+  others: ReadonlyArray<Rect> | undefined,
 ): Rect[] | null {
-  return useMemo(() => {
-    if (!rects || !rows) {
-      return rects;
-    }
-    const blanks = getBlankRows(rows, layoutSize.height).map((blank) => ({
-      ...blank,
-      x: 0,
-      width: layoutSize.width,
-    }));
-    return [...rects.map((rect) => alignRect(rows, rect)), ...blanks].sort(
-      (a, b) => a.y - b.y,
-    );
-  }, [rects, rows, layoutSize.width, layoutSize.height]);
+  return useMemo(
+    () =>
+      rects && others?.length
+        ? [...rects, ...others].sort((a, b) => a.y - b.y)
+        : rects,
+    [rects, others],
+  );
 }
 
 /**

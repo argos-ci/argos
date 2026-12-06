@@ -1,3 +1,4 @@
+import { unlink } from "node:fs/promises";
 import { diff, type Shift } from "@argos-ci/iris";
 import { DEFAULT_DIFF_PRESET } from "@argos/schemas/diff";
 import { invariant } from "@argos/util/invariant";
@@ -50,6 +51,14 @@ export async function diffImages(
   base: ImageHandle,
   head: ImageHandle,
   settings: DiffSettings = { config: DEFAULT_DIFF_PRESET },
+  options: {
+    /**
+     * Line up the two images of a layout shift: iris scans the rows that
+     * moved a second time and writes a second mask, so only where it is
+     * shown.
+     */
+    alignment?: boolean;
+  } = {},
 ): Promise<DiffResult> {
   return Sentry.startSpan(
     {
@@ -79,15 +88,19 @@ export async function diffImages(
         return { score: 1 };
       }
 
-      const [basePath, headPath, output] = await Promise.all([
+      const { alignment = false } = options;
+      const [basePath, headPath, output, alignedOutput] = await Promise.all([
         base.getFilepath(),
         head.getFilepath(),
         tmpName({ postfix: ".png" }),
+        alignment ? tmpName({ postfix: ".png" }) : undefined,
       ]);
       const result = await diff(basePath, headPath, {
         ...getIrisDiffOptions(settings),
         output,
         exactScore: true,
+        alignment,
+        ...(alignedOutput ? { alignedOutput } : {}),
       });
       span.setAttributes({
         "argos.diff.score": result.score,
@@ -107,6 +120,15 @@ export async function diffImages(
         result.mask && result.fingerprint,
         "a difference comes with its mask",
       );
+      const { alignment: aligned, ...shift } = result.shift ?? {
+        alignment: undefined,
+      };
+      const layoutShift =
+        "segments" in shift && checkIsLayoutShift(shift) ? shift : undefined;
+      if (aligned && alignedOutput && !layoutShift) {
+        // Written by iris, and nothing will show it.
+        await unlink(alignedOutput);
+      }
       return {
         score: result.score,
         file: {
@@ -117,9 +139,21 @@ export async function diffImages(
           sha256: result.mask.sha256,
           fingerprint: result.fingerprint,
         },
-        layoutShift:
-          result.shift && checkIsLayoutShift(result.shift)
-            ? result.shift
+        layoutShift,
+        alignment:
+          aligned && layoutShift && alignedOutput
+            ? {
+                height: aligned.height,
+                base: aligned.base,
+                head: aligned.head,
+                file: {
+                  path: alignedOutput,
+                  contentType: "image/png",
+                  width: result.width,
+                  height: aligned.height,
+                  sha256: aligned.mask.sha256,
+                },
+              }
             : undefined,
       };
     },
@@ -131,7 +165,7 @@ export async function diffImages(
  * report that explains no pixel of it would only outline content that
  * changed.
  */
-function checkIsLayoutShift(shift: Shift): boolean {
+function checkIsLayoutShift(shift: Omit<Shift, "alignment">): boolean {
   const parts = shift.segments.length + shift.hidden.length;
   return shift.shiftedPixels > 0 && parts <= MAX_LAYOUT_SHIFT_PARTS;
 }

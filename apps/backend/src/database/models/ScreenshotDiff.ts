@@ -23,6 +23,13 @@ const PixelRectSchema = z.object({
   height: z.number().int().min(0),
 });
 
+/** Consecutive rows of a screenshot, and where they start in the aligned view. */
+const AlignedRowsSchema = z.object({
+  sourceY: z.number().int().min(0),
+  y: z.number().int().min(0),
+  height: z.number().int().min(0),
+});
+
 /**
  * Content that moved rather than changed between the two screenshots, stored
  * as iris reports it. Coordinates are in the pixel space of the diff mask.
@@ -48,6 +55,23 @@ const LayoutShiftSchema = z.object({
    */
   hidden: z.array(PixelRectSchema).optional(),
   shiftedPixels: z.number().int().min(0),
+  /**
+   * The two screenshots lined up, as iris reports them, when cutting them
+   * across their whole width puts everything that moved side by side.
+   */
+  alignment: z
+    .object({
+      /** Rows of the aligned view. */
+      height: z.number().int().min(0),
+      base: z.array(AlignedRowsSchema),
+      head: z.array(AlignedRowsSchema),
+      /**
+       * The mask of the rows as they are paired: a file of its own next to
+       * the diff's mask, as wide and `height` rows tall.
+       */
+      maskFileId: z.string(),
+    })
+    .optional(),
 });
 
 export type ScreenshotDiffLayoutShift = z.infer<typeof LayoutShiftSchema>;

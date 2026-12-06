@@ -51,7 +51,7 @@ import type { Rect } from "@/util/color-detection/types";
 import { checkIsImageContentType } from "@/util/content-type";
 import { useTextContent } from "@/util/text";
 
-import type { AlignedRows } from "./alignedRows";
+import { getBlankRows, type AlignedRows } from "./alignedRows";
 import { OnionOpacityControl, SwipeDivider } from "./BlendControls";
 import { buildDiffFitContainedAtom } from "./BuildDiffFit";
 import { getDiffGroupDefinition, SKIPPED_DIFF_GROUP } from "./BuildDiffGroup";
@@ -74,7 +74,7 @@ import {
   ChangesHighlights,
   ChangesMask,
   getChangesDetectionUrl,
-  useAlignedRects,
+  useChangedRects,
 } from "./ChangesOverlay";
 import { Editor, getLanguageFromContentType } from "./DiffEditor";
 import {
@@ -151,9 +151,9 @@ const _DiffFragment = graphql(`
     group
     layoutShift {
       ...LayoutShift_LayoutShift
-    }
-    layoutShiftAlignment {
-      ...LayoutShift_LayoutShiftAlignment
+      alignment {
+        ...LayoutShift_LayoutShiftAlignment
+      }
     }
     baseScreenshot {
       id
@@ -946,7 +946,11 @@ function useAlignedView(
       layoutSize,
       sizerUrl: getBlankImageUrl(layoutSize),
       moves: getSidewaysMoves(layoutShift.moves),
-      hidden: [...layoutShift.hidden, ...alignment.blocks],
+      // What a screenshot is left blank for is a change the mask of the
+      // aligned view does not hold: the other one has rows it lacks.
+      blanks: [alignment.base, alignment.head]
+        .flatMap((rows) => getBlankRows(rows, alignment.height))
+        .map((blank) => ({ ...blank, x: 0, width: dimensions.width })),
     };
   }, [alignment, layoutShift, dimensions]);
 }
@@ -1229,9 +1233,13 @@ function CompareScreenshotChanged(props: {
   const aligned = useAlignedView(diff, dimensions);
   const layoutSize = aligned?.layoutSize ?? dimensions;
   const headRows = aligned?.alignment.head;
-  const hidden = aligned?.hidden ?? layoutShift?.hidden;
-  const clipUrl = useLayoutShiftClipUrl({ ...diff, hidden });
+  const clipUrl = useLayoutShiftClipUrl(diff);
   invariant(url);
+  // Lined up, the changes are those of the rows as they are paired: a mask
+  // of its own, as large as the aligned view, with nothing to leave out.
+  const mask = aligned
+    ? { url: aligned.alignment.maskUrl, size: aligned.layoutSize }
+    : { url, size: dimensions, exclude: layoutShift?.hidden };
   const [paneSize, setPaneSize] = useState<{
     width: number;
     height: number;
@@ -1244,7 +1252,8 @@ function CompareScreenshotChanged(props: {
       });
     });
   });
-  const jpgUrl = useMemo(() => getChangesDetectionUrl(url), [url]);
+  const jpgUrl = useMemo(() => getChangesDetectionUrl(mask.url), [mask.url]);
+  const imageRendering = useImageRendering();
   const maskStyle = {
     opacity: diffVisible ? undefined : 0,
     // In swipe view, the overlay only applies to the changes side of the
@@ -1333,7 +1342,7 @@ function CompareScreenshotChanged(props: {
           }
         >
           <ScreenshotContainer dimensions={layoutSize} contained={contained}>
-            {aligned && dimensions ? (
+            {aligned ? (
               <>
                 <ScreenshotPicture
                   className={clsx(
@@ -1358,12 +1367,10 @@ function CompareScreenshotChanged(props: {
                     screenshot={diff.compareScreenshot}
                     rows={aligned.alignment.head}
                   />
-                  <AlignedChangesMask
-                    url={url}
-                    clipUrl={clipUrl}
-                    style={maskStyle}
-                    rows={aligned.alignment.head}
-                    maskSize={dimensions}
+                  <ChangesMask
+                    url={aligned.alignment.maskUrl}
+                    className="absolute inset-0"
+                    style={{ imageRendering, ...maskStyle }}
                   />
                 </AlignedLayer>
               </>
@@ -1400,15 +1407,15 @@ function CompareScreenshotChanged(props: {
             )}
           </ScreenshotContainer>
         </ZoomPane>
-        {dimensions && layoutSize && paneSize && (
+        {mask.size && layoutSize && paneSize && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm">
             <ChangesHighlights
-              url={url}
+              url={mask.url}
               paneSize={paneSize}
-              imgSize={dimensions}
+              imgSize={mask.size}
               layoutSize={layoutSize}
-              exclude={hidden}
-              rows={headRows}
+              exclude={mask.exclude}
+              others={aligned?.blanks}
             />
           </div>
         )}
@@ -1418,8 +1425,8 @@ function CompareScreenshotChanged(props: {
         <DiffIndicator
           url={jpgUrl}
           imgSize={layoutSize}
-          exclude={hidden}
-          rows={headRows}
+          exclude={mask.exclude}
+          others={aligned?.blanks}
         />
       )}
     </>
@@ -1475,41 +1482,6 @@ function ChangesScreenshotPicture(
 }
 
 /**
- * The mask of the changes, cut like the changes screenshot it is laid on, in
- * an `AlignedLayer`.
- */
-function AlignedChangesMask(props: {
-  url: string;
-  clipUrl: string | undefined;
-  style: React.CSSProperties;
-  rows: AlignedRows;
-  maskSize: { width: number; height: number };
-}) {
-  const { url, clipUrl, style, rows, maskSize } = props;
-  const imageRendering = useImageRendering();
-  return rows.map((run) => {
-    const box = getAlignedRunBox(run, maskSize.height);
-    return (
-      <ChangesMask
-        key={run.y}
-        url={url}
-        clipUrl={clipUrl}
-        className="absolute left-0"
-        style={{
-          imageRendering,
-          ...style,
-          top: box.top,
-          width: maskSize.width,
-          height: box.height,
-          maskSize: "100% auto",
-          maskPosition: box.position,
-        }}
-      />
-    );
-  });
-}
-
-/**
  * A screenshot cut into the runs of rows the aligned view spaces out, in an
  * `AlignedLayer`.
  */
@@ -1561,13 +1533,10 @@ const DiffIndicator = memo(function DiffIndicator(props: {
   imgSize: { width: number; height: number };
   /** Areas of the mask that are not changes. */
   exclude?: ReadonlyArray<Rect> | undefined;
-  /**
-   * Where the mask's rows are drawn, when it is cut (a layout shift):
-   * `imgSize` is then the size of the aligned view.
-   */
-  rows?: AlignedRows | undefined;
+  /** Changed areas the mask does not hold. */
+  others?: ReadonlyArray<Rect> | undefined;
 }) {
-  const { imgSize, url, exclude, rows } = props;
+  const { imgSize, url, exclude, others } = props;
   const isPhone = useIsPhoneLayout();
   const [imgScale] = useScaleContext();
   const { rects: maskRects, loading } = useColoredRects({
@@ -1575,7 +1544,7 @@ const DiffIndicator = memo(function DiffIndicator(props: {
     blockSize: 5,
     exclude,
   });
-  const rects = useAlignedRects(maskRects, rows, imgSize);
+  const rects = useChangedRects(maskRects, others);
   const color = useAtomValue(overlayColorAtom);
   const transform = useZoomTransform();
   const [containerSize, setContainerSize] = useState<{

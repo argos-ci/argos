@@ -40,12 +40,7 @@ const _LayoutShiftAlignmentFragment = graphql(`
       y
       height
     }
-    blocks {
-      x
-      y
-      width
-      height
-    }
+    maskUrl
   }
 `);
 
@@ -66,39 +61,38 @@ export function checkDiffHasLayoutShift(diff: {
 
 /**
  * An image as large as the mask, opaque everywhere but in `holes`, to
- * intersect the mask with. Holes may overlap.
+ * intersect the mask with. The holes never overlap — strips are disjoint and
+ * so are the rows cut from each — so even-odd filling punches each one out.
  */
 export function getMaskHolesImageUrl(
   holes: ReadonlyArray<Rect>,
   size: { width: number; height: number },
 ): string {
   const { width, height } = size;
-  const rects = holes
-    .map(
+  const path = [
+    `M0 0H${width}V${height}H0Z`,
+    ...holes.map(
       (hole) =>
-        `<rect x="${hole.x}" y="${hole.y}" width="${hole.width}" height="${hole.height}"/>`,
-    )
-    .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges"><mask id="m"><rect width="${width}" height="${height}" fill="#fff"/>${rects}</mask><rect width="${width}" height="${height}" mask="url(#m)"/></svg>`;
+        `M${hole.x} ${hole.y}h${hole.width}v${hole.height}h${-hole.width}Z`,
+    ),
+  ].join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges"><path fill-rule="evenodd" d="${path}"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/**
- * The image that leaves `hidden` out of a diff's mask: what only moved, and
- * in the aligned view the blocks it lines up.
- */
+/** The image that leaves what only moved out of a diff's mask. */
 export function useLayoutShiftClipUrl(diff: {
-  hidden: ReadonlyArray<Rect> | undefined;
+  layoutShift?: LayoutShift | null;
   width?: number | null;
   height?: number | null;
 }): string | undefined {
-  const { hidden, width, height } = diff;
+  const { layoutShift, width, height } = diff;
   return useMemo(
     () =>
-      hidden && width && height
-        ? getMaskHolesImageUrl(hidden, { width, height })
+      layoutShift && width && height
+        ? getMaskHolesImageUrl(layoutShift.hidden, { width, height })
         : undefined,
-    [hidden, width, height],
+    [layoutShift, width, height],
   );
 }
 
@@ -108,15 +102,12 @@ export function useLayoutShiftClipUrl(diff: {
  * reviewer turned layout shifts off.
  */
 export function useLayoutShiftAlignment(diff: {
-  layoutShift?: LayoutShift | null;
-  layoutShiftAlignment?: LayoutShiftAlignment | null;
+  layoutShift?:
+    | (LayoutShift & { alignment?: LayoutShiftAlignment | null })
+    | null;
 }): LayoutShiftAlignment | null {
   const visible = useAtomValue(layoutShiftVisibleAtom);
-  // Only with the toggle in the toolbar, to go back to the captures.
-  return (
-    (visible && checkDiffHasLayoutShift(diff) && diff.layoutShiftAlignment) ||
-    null
-  );
+  return (visible && diff.layoutShift?.alignment) || null;
 }
 
 /**

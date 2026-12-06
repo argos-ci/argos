@@ -85,6 +85,8 @@ const config: CodegenConfig = {
           OAuthClient: "../../database/models/index.js#OAuthClient",
           Plan: "../../database/models/index.js#Plan",
           ProjectContributor: "../../database/models/index.js#ProjectUser",
+          LayoutShiftAlignment:
+            "../../screenshot-diff/layout-shift.js#LayoutShiftAlignment",
           Screenshot: "../../database/models/index.js#Screenshot",
           ScreenshotBucket: "../../database/models/index.js#ScreenshotBucket",
           ScreenshotDiff: "../../database/models/index.js#ScreenshotDiff",

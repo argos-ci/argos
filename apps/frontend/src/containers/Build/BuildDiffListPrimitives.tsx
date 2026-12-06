@@ -48,10 +48,7 @@ interface DiffImageProps {
 export const DiffImage = memo(function DiffImage(props: DiffImageProps) {
   const { diff, config } = props;
   const dimensions = getDiffDimensions(diff, config);
-  const clipUrl = useLayoutShiftClipUrl({
-    ...diff,
-    hidden: diff.layoutShift?.hidden,
-  });
+  const clipUrl = useLayoutShiftClipUrl(diff);
 
   switch (diff.status) {
     case ScreenshotDiffStatus.Added:
