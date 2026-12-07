@@ -27,9 +27,7 @@ export type AutomationConditionGroup = z.output<
 >;
 
 const AutomationTriggerSchema = z.object({
-  events: z
-    .array(AutomationEventSchema)
-    .min(1, { error: "Select at least one event" }),
+  events: z.array(AutomationEventSchema),
   when: AutomationConditionGroupSchema,
 });
 
@@ -82,7 +80,6 @@ function checkAutomationGraph<TAction>(
 ) {
   const ids = new Set<string>();
   let stepCount = 0;
-  let actionCount = 0;
 
   function checkId(id: string, path: PropertyKey[]) {
     if (ids.has(id)) {
@@ -102,7 +99,6 @@ function checkAutomationGraph<TAction>(
       checkId(step.id, [...stepPath, "id"]);
       switch (step.type) {
         case "action": {
-          actionCount++;
           return;
         }
         case "branch": {
@@ -147,18 +143,12 @@ function checkAutomationGraph<TAction>(
       path: ["steps"],
     });
   }
-
-  if (actionCount === 0) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Add at least one action",
-      path: ["steps"],
-    });
-  }
 }
 
 /**
- * The schema of a graph whose actions follow `actionSchema`.
+ * The schema of a graph whose actions follow `actionSchema`. A graph without
+ * events or actions is valid, since a rule from before graphs can be one: the
+ * places that take rules as input require them.
  */
 export function createAutomationGraphSchema<TAction>(
   actionSchema: z.ZodType<TAction>,
@@ -252,4 +242,25 @@ export function getLinearAutomationRule<TAction>(
     conditions: graph.trigger.when.conditions,
     actions,
   };
+}
+
+/**
+ * Every action of a graph, on all its paths, in order.
+ */
+export function getAutomationGraphActions<TAction>(
+  graph: AutomationGraph<TAction>,
+): TAction[] {
+  const actions: TAction[] = [];
+  function visit(steps: AutomationStep<TAction>[]) {
+    for (const step of steps) {
+      if (step.type === "action") {
+        actions.push(step.action);
+      } else {
+        step.paths.forEach((path) => visit(path.steps));
+        visit(step.otherwise.steps);
+      }
+    }
+  }
+  visit(graph.steps);
+  return actions;
 }

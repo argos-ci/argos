@@ -3,7 +3,7 @@ import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
-import { requireLinearAutomationRule } from "@/automation/graph";
+import { getFlatAutomationRule } from "@/automation/graph";
 import type { AutomationRule } from "@/database/models";
 import {
   AutomationActionInputSchema,
@@ -89,9 +89,7 @@ const AutomationRuleSchema = z
 function serializeAutomationRule(
   rule: AutomationRule,
 ): z.infer<typeof AutomationRuleSchema> {
-  const { events, conditions, actions } = requireLinearAutomationRule(
-    rule.graph,
-  );
+  const { events, conditions, actions } = getFlatAutomationRule(rule.graph);
   return {
     id: rule.id,
     name: rule.name,

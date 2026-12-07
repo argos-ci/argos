@@ -1,4 +1,5 @@
 import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
+import { invariant } from "@argos/util/invariant";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
@@ -120,6 +121,50 @@ describe("AutomationRule", () => {
         },
         { on: [], if: { all: [] }, then: [] },
       ]);
+    });
+
+    it("rebuilds the graph from what the previous release writes", async () => {
+      const slack = (channelId: string) => ({
+        action: "sendSlackMessage",
+        actionPayload: { channelId },
+      });
+      const [inserted] = await knex("automation_rules")
+        .insert({
+          active: true,
+          name: "Written by the previous release",
+          projectId: project.id,
+          on: JSON.stringify(["build.completed"]),
+          if: JSON.stringify({ all: [] }),
+          then: JSON.stringify([slack("C1")]),
+        })
+        .returning("id");
+      invariant(inserted, "The rule was inserted");
+      const getGraph = async () =>
+        (await AutomationRule.query().findById(inserted.id).throwIfNotFound())
+          .graph;
+      expect(await getGraph()).toEqual(
+        createLinearAutomationGraph({
+          events: ["build.completed"],
+          conditions: [],
+          actions: [slack("C1")],
+        }),
+      );
+
+      await knex("automation_rules")
+        .where({ id: inserted.id })
+        .update({ then: JSON.stringify([slack("C2")]) });
+      expect(await getGraph()).toEqual(
+        createLinearAutomationGraph({
+          events: ["build.completed"],
+          conditions: [],
+          actions: [slack("C2")],
+        }),
+      );
+
+      // A write through the model sets the graph, which the trigger keeps.
+      const { graph } = getBaseData(project, slackChannel);
+      await AutomationRule.query().findById(inserted.id).patch({ graph });
+      expect(await getGraph()).toEqual(graph);
     });
   });
 });

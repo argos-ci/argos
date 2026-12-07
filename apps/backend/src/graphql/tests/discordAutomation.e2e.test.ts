@@ -3,7 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { requireLinearAutomationRule } from "@/automation/graph";
+import { getFlatAutomationRule } from "@/automation/graph";
 import { AutomationRule, DiscordWebhook } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
@@ -116,7 +116,7 @@ describe("GraphQL Discord automation", () => {
       .findById(res.body.data.createAutomationRule.id)
       .throwIfNotFound();
 
-    expect(requireLinearAutomationRule(rule.graph).actions).toEqual([
+    expect(getFlatAutomationRule(rule.graph).actions).toEqual([
       {
         action: "sendMsTeamsMessage",
         actionPayload: { webhookId: msTeamsWebhook.id },

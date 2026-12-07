@@ -8,7 +8,7 @@ import { testAutomation } from "@/automation";
 import { payloadSchema as discordPayloadSchema } from "@/automation/actions/sendDiscordMessage/payload";
 import { payloadSchema as msTeamsPayloadSchema } from "@/automation/actions/sendMsTeamsMessage/payload";
 import { payloadSchema as slackPayloadSchema } from "@/automation/actions/sendSlackMessage/payload";
-import { requireLinearAutomationRule } from "@/automation/graph";
+import { getFlatAutomationRule } from "@/automation/graph";
 import {
   AutomationActionRun,
   BuildReview,
@@ -262,10 +262,10 @@ export const resolvers: IResolvers = {
   AutomationRule: {
     on: (automationRule) => automationRule.graph.trigger.events,
     if: (automationRule) => ({
-      all: requireLinearAutomationRule(automationRule.graph).conditions,
+      all: getFlatAutomationRule(automationRule.graph).conditions,
     }),
     then: (automationRule) =>
-      requireLinearAutomationRule(automationRule.graph).actions,
+      getFlatAutomationRule(automationRule.graph).actions,
     lastAutomationRun: async (automationRule, _args, ctx) => {
       return ctx.loaders.LatestAutomationRun.load(automationRule.id);
     },

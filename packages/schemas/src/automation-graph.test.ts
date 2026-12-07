@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   createAutomationGraphSchema,
   createLinearAutomationGraph,
+  getAutomationGraphActions,
   getLinearAutomationRule,
   MAX_AUTOMATION_BRANCH_DEPTH,
   MAX_AUTOMATION_STEPS,
@@ -68,17 +69,13 @@ describe("createAutomationGraphSchema", () => {
     ],
     ["actions before a branch", [action("a"), branch("b", [[action("c")]])]],
     ["branches nested to the limit", nestBranches(MAX_AUTOMATION_BRANCH_DEPTH)],
+    ["no step, as a rule from before graphs can have", []],
+    ["a branch without any action", [branch("b", [[]])]],
   ])("accepts %s", (_name, steps) => {
     expect(getIssues(steps)).toEqual([]);
   });
 
   it.each([
-    ["no step", [], [{ message: "Add at least one action", path: "steps" }]],
-    [
-      "a branch without any action",
-      [branch("b", [[]])],
-      [{ message: "Add at least one action", path: "steps" }],
-    ],
     [
       "a step after a branch",
       [branch("b", [[action("a")]]), action("c")],
@@ -187,5 +184,26 @@ describe("getLinearAutomationRule", () => {
     ],
   ])("has none for %s", (_name, graph) => {
     expect(getLinearAutomationRule(graph)).toBeNull();
+  });
+});
+
+describe("getAutomationGraphActions", () => {
+  it("lists the actions of every path in order", () => {
+    expect(
+      getAutomationGraphActions({
+        version: 1,
+        trigger,
+        steps: [
+          action("a"),
+          branch(
+            "b",
+            [[action("c")], [action("d"), branch("e", [[action("f")]])]],
+            {
+              otherwise: [action("g")],
+            },
+          ),
+        ],
+      }),
+    ).toEqual(["a", "c", "d", "f", "g"]);
   });
 });

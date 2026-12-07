@@ -2,10 +2,9 @@
 // must not reach the handlers.
 import {
   createAutomationGraphSchema,
-  getLinearAutomationRule,
+  getAutomationGraphActions,
   type AutomationGraph,
 } from "@argos/schemas/automation-graph";
-import { invariant } from "@argos/util/invariant";
 
 import {
   AutomationActionSchema,
@@ -22,14 +21,14 @@ export const AutomationRuleGraphSchema = createAutomationGraphSchema(
 export type AutomationRuleGraph = AutomationGraph<AutomationActionTypeDef>;
 
 /**
- * A graph in the flat shape the APIs still describe rules with. They create
- * linear graphs only.
+ * A graph in the flat shape the APIs still describe rules with. Exact for a
+ * linear graph, the only kind they create. For one that branches, it lists the
+ * actions of every path, and the trigger's conditions without what they match.
  */
-export function requireLinearAutomationRule(graph: AutomationRuleGraph) {
-  const rule = getLinearAutomationRule(graph);
-  invariant(
-    rule,
-    "An automation rule with branches or matching any condition has no flat shape",
-  );
-  return rule;
+export function getFlatAutomationRule(graph: AutomationRuleGraph) {
+  return {
+    events: graph.trigger.events,
+    conditions: graph.trigger.when.conditions,
+    actions: getAutomationGraphActions(graph),
+  };
 }
