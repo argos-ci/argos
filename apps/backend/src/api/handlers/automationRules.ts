@@ -1,5 +1,9 @@
 import { AutomationConditionSchema } from "@argos/schemas/automation-condition";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
+import {
+  createLinearAutomationGraph,
+  getLinearAutomationRule,
+} from "@argos/schemas/automation-graph";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
@@ -13,12 +17,14 @@ import {
   queryAutomationRules,
   updateAutomationRule as updateRule,
 } from "@/database/services/automation-rule";
+import { boom } from "@/util/error";
 
 import { ADMIN_PROJECT_ACCESS, getProjectForAuth } from "../auth/project";
 import { BooleanQueryParamSchema } from "../schema/primitives/boolean";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
 import {
+  conflict,
   forbidden,
   invalidParameters,
   notFound,
@@ -108,6 +114,17 @@ const RuleBodySchema = z.object({
   conditions: z.array(AutomationCondition).default([]),
   actions: z.array(AutomationActionInput).min(1),
 });
+
+function getRuleInput(body: z.infer<typeof RuleBodySchema>) {
+  return {
+    name: body.name,
+    graph: createLinearAutomationGraph({
+      events: body.events,
+      conditions: body.conditions,
+      actions: body.actions,
+    }),
+  };
+}
 
 export const listAutomationRulesOperation = {
   operationId: "listAutomationRules",
@@ -240,7 +257,7 @@ export const createAutomationRule: CreateAPIHandler = ({ post }) => {
     const rule = await createRule({
       projectId: project.id,
       auth,
-      input: req.ctx.body,
+      input: getRuleInput(req.ctx.body),
     });
 
     res.status(201).send(serializeAutomationRule(rule));
@@ -251,7 +268,7 @@ export const updateAutomationRuleOperation = {
   operationId: "updateAutomationRule",
   summary: "Update an automation rule",
   description:
-    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced, so send the events, conditions and actions you want the rule to end up with.",
+    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced, so send the events, conditions and actions you want the rule to end up with. A rule with branches is edited in Argos.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: { path: RulePathSchema },
@@ -268,6 +285,7 @@ export const updateAutomationRuleOperation = {
     "401": unauthorized,
     "403": forbidden,
     "404": notFound,
+    "409": conflict,
     "500": serverError,
   },
 } satisfies ZodOpenApiOperationObject;
@@ -281,11 +299,22 @@ export const updateAutomationRule: CreateAPIHandler = ({ put }) => {
         req.ctx.auth(),
       ]);
 
+      // This API describes a rule as one path, so replacing a rule with
+      // branches through it would drop them.
+      const current = await getAutomationRuleForAdmin({
+        id: req.ctx.params.ruleId,
+        auth,
+        projectId: project.id,
+      });
+      if (!getLinearAutomationRule(current.graph)) {
+        throw boom(409, "This automation rule has branches. Edit it in Argos.");
+      }
+
       const rule = await updateRule({
         id: req.ctx.params.ruleId,
         auth,
         projectId: project.id,
-        input: req.ctx.body,
+        input: getRuleInput(req.ctx.body),
       });
 
       res.send(serializeAutomationRule(rule));

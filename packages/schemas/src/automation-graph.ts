@@ -17,61 +17,74 @@ const AutomationNodeIdSchema = z
   .string()
   .regex(/^[\w-]{1,64}$/, { error: "Invalid id" });
 
-const AutomationConditionGroupSchema = z.object({
+export const AutomationConditionGroupSchema = z.object({
   match: z.enum(["all", "any"]),
   conditions: z.array(AutomationConditionSchema),
 });
 
-export type AutomationConditionGroup = z.output<
-  typeof AutomationConditionGroupSchema
->;
+/**
+ * `TCondition` is a condition as stored, or as a form holds it while its
+ * value is still empty.
+ */
+export type AutomationConditionGroup<TCondition = AutomationCondition> = {
+  match: "all" | "any";
+  conditions: TCondition[];
+};
 
 const AutomationTriggerSchema = z.object({
   events: z.array(AutomationEventSchema),
   when: AutomationConditionGroupSchema,
 });
 
-type AutomationActionStep<TAction> = {
+export type AutomationTrigger<TCondition = AutomationCondition> = {
+  events: AutomationEvent[];
+  when: AutomationConditionGroup<TCondition>;
+};
+
+export type AutomationActionStep<TAction> = {
   id: string;
   type: "action";
   action: TAction;
 };
 
-type AutomationBranchPath<TAction> = {
+export type AutomationBranchPath<TAction, TCondition = AutomationCondition> = {
   id: string;
   name: string;
-  when: AutomationConditionGroup;
-  steps: AutomationStep<TAction>[];
+  when: AutomationConditionGroup<TCondition>;
+  steps: AutomationStep<TAction, TCondition>[];
 };
 
-type AutomationOtherwisePath<TAction> = {
+export type AutomationOtherwisePath<
+  TAction,
+  TCondition = AutomationCondition,
+> = {
   id: string;
-  steps: AutomationStep<TAction>[];
+  steps: AutomationStep<TAction, TCondition>[];
 };
 
 /**
  * The first path whose conditions match is taken, otherwise `otherwise`.
  * Paths never merge back: the steps after a branch live in its paths.
  */
-type AutomationBranchStep<TAction> = {
+export type AutomationBranchStep<TAction, TCondition = AutomationCondition> = {
   id: string;
   type: "branch";
-  paths: AutomationBranchPath<TAction>[];
-  otherwise: AutomationOtherwisePath<TAction>;
+  paths: AutomationBranchPath<TAction, TCondition>[];
+  otherwise: AutomationOtherwisePath<TAction, TCondition>;
 };
 
-export type AutomationStep<TAction> =
+export type AutomationStep<TAction, TCondition = AutomationCondition> =
   | AutomationActionStep<TAction>
-  | AutomationBranchStep<TAction>;
+  | AutomationBranchStep<TAction, TCondition>;
 
 /**
  * A rule as a tree: a trigger, then steps run in order. `TAction` is the
  * action as stored (its target resolved) or as a client sends it.
  */
-export type AutomationGraph<TAction> = {
+export type AutomationGraph<TAction, TCondition = AutomationCondition> = {
   version: 1;
-  trigger: z.output<typeof AutomationTriggerSchema>;
-  steps: AutomationStep<TAction>[];
+  trigger: AutomationTrigger<TCondition>;
+  steps: AutomationStep<TAction, TCondition>[];
 };
 
 function checkAutomationGraph<TAction>(
@@ -193,6 +206,31 @@ export function createAutomationGraphSchema<TAction>(
 }
 
 /**
+ * The schema of a graph a person submits: on top of what a stored graph
+ * checks, it needs an event and an action.
+ */
+export function createAutomationGraphInputSchema<TAction>(
+  actionSchema: z.ZodType<TAction>,
+) {
+  return createAutomationGraphSchema(actionSchema).superRefine((graph, ctx) => {
+    if (graph.trigger.events.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Select at least one event",
+        path: ["trigger", "events"],
+      });
+    }
+    if (getAutomationGraphActions(graph).length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Add at least one action",
+        path: ["steps"],
+      });
+    }
+  });
+}
+
+/**
  * A rule from before graphs: `actions` run one after the other when `events`
  * happen and every condition matches.
  */
@@ -263,4 +301,39 @@ export function getAutomationGraphActions<TAction>(
   }
   visit(graph.steps);
   return actions;
+}
+
+/**
+ * The same graph with each action replaced by what `fn` returns. Actions are
+ * mapped one at a time, in order.
+ */
+export async function mapAutomationGraphActions<TFrom, TTo>(
+  graph: AutomationGraph<TFrom>,
+  fn: (action: TFrom) => Promise<TTo>,
+): Promise<AutomationGraph<TTo>> {
+  async function mapSteps(
+    steps: AutomationStep<TFrom>[],
+  ): Promise<AutomationStep<TTo>[]> {
+    const mapped: AutomationStep<TTo>[] = [];
+    for (const step of steps) {
+      if (step.type === "action") {
+        mapped.push({ ...step, action: await fn(step.action) });
+        continue;
+      }
+      const paths: AutomationBranchPath<TTo>[] = [];
+      for (const path of step.paths) {
+        paths.push({ ...path, steps: await mapSteps(path.steps) });
+      }
+      mapped.push({
+        ...step,
+        paths,
+        otherwise: {
+          ...step.otherwise,
+          steps: await mapSteps(step.otherwise.steps),
+        },
+      });
+    }
+    return mapped;
+  }
+  return { ...graph, steps: await mapSteps(graph.steps) };
 }

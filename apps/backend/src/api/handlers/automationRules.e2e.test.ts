@@ -322,6 +322,58 @@ describe("updateAutomationRule", () => {
   });
 });
 
+describe("updateAutomationRule with branches", () => {
+  test("refuses to replace a rule with branches", async ({
+    project,
+    webhook,
+    token,
+  }) => {
+    const discord = {
+      action: "sendDiscordMessage" as const,
+      actionPayload: { webhookId: webhook.id },
+    };
+    const rule = await factory.AutomationRule.create({
+      projectId: project.id,
+      graph: {
+        version: 1,
+        trigger: {
+          events: ["build.completed"],
+          when: { match: "all", conditions: [] },
+        },
+        steps: [
+          {
+            id: "branch",
+            type: "branch",
+            paths: [
+              {
+                id: "changes",
+                name: "Changes",
+                when: {
+                  match: "all",
+                  conditions: [
+                    { type: "build-conclusion", value: "changes-detected" },
+                  ],
+                },
+                steps: [{ id: "discord", type: "action", action: discord }],
+              },
+            ],
+            otherwise: { id: "otherwise", steps: [] },
+          },
+        ],
+      },
+    });
+
+    await request(app)
+      .put(`/projects/acme/web/automation-rules/${rule.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(ruleBody(webhook))
+      .expect(409);
+
+    const stored = await rule.$query();
+    expect(stored.graph).toEqual(rule.graph);
+  });
+});
+
 describe("deactivateAutomationRule", () => {
   test("deactivates without deleting", async ({ webhook, token }) => {
     const created = await request(app)

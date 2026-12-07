@@ -11,9 +11,12 @@
  * by id or name, a webhook by id — and this module resolves it to what the
  * runner needs, refusing anything belonging to another account.
  */
-import type { AutomationCondition } from "@argos/schemas/automation-condition";
-import type { AutomationEvent } from "@argos/schemas/automation-event";
-import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
+import {
+  createAutomationGraphInputSchema,
+  mapAutomationGraphActions,
+} from "@argos/schemas/automation-graph";
+import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 import type { QueryBuilder } from "objection";
 import { z } from "zod";
 
@@ -137,17 +140,12 @@ async function getOrCreateSlackChannelBySlackId(input: {
 }
 
 /**
- * Resolve the action inputs into the payloads the runner executes.
+ * A function resolving an action input into the payload the runner executes.
  *
  * Every lookup is scoped to the project's account, so a rule can never be
  * pointed at another account's webhook or Slack workspace.
  */
-export async function resolveAutomationActions(args: {
-  project: Project;
-  input: AutomationActionInput[];
-}): Promise<AutomationActionTypeDef[]> {
-  const { project } = args;
-
+function createAutomationActionResolver(project: Project) {
   // Resolved on first use: most rules use a single action kind.
   let slackInstallation: SlackInstallation | null | undefined;
 
@@ -164,11 +162,9 @@ export async function resolveAutomationActions(args: {
     return slackInstallation;
   }
 
-  const actions: AutomationActionTypeDef[] = [];
-
-  // Iterate in input order: `then` is replayed into the form as-is, so
-  // grouping by action type here would silently reorder the user's actions.
-  for (const action of args.input) {
+  return async (
+    action: AutomationActionInput,
+  ): Promise<AutomationActionTypeDef> => {
     switch (action.type) {
       case "sendMsTeamsMessage": {
         const webhook = await MsTeamsWebhook.query().findOne({
@@ -183,11 +179,10 @@ export async function resolveAutomationActions(args: {
           );
         }
 
-        actions.push({
+        return {
           action: "sendMsTeamsMessage",
           actionPayload: { webhookId: webhook.id },
-        });
-        break;
+        };
       }
       case "sendDiscordMessage": {
         const webhook = await DiscordWebhook.query().findOne({
@@ -199,11 +194,10 @@ export async function resolveAutomationActions(args: {
           throw boom(400, "Discord webhook not found for the project account.");
         }
 
-        actions.push({
+        return {
           action: "sendDiscordMessage",
           actionPayload: { webhookId: webhook.id },
-        });
-        break;
+        };
       }
       case "sendSlackMessage": {
         const installation = await getSlackInstallation();
@@ -226,25 +220,77 @@ export async function resolveAutomationActions(args: {
           );
         }
 
-        actions.push({
+        return {
           action: "sendSlackMessage",
           actionPayload: { channelId: slackChannel.slackId },
-        });
-        break;
+        };
       }
+      default:
+        assertNever(action);
     }
-  }
+  };
+}
 
+/**
+ * Resolve the action inputs into the payloads the runner executes, in order.
+ */
+export async function resolveAutomationActions(args: {
+  project: Project;
+  input: AutomationActionInput[];
+}): Promise<AutomationActionTypeDef[]> {
+  const resolve = createAutomationActionResolver(args.project);
+  const actions: AutomationActionTypeDef[] = [];
+  for (const action of args.input) {
+    actions.push(await resolve(action));
+  }
   return actions;
 }
+
+/**
+ * An action as stored, named the way its input names it, so a client can edit
+ * it and send it back. A deleted target keeps its id: the input schemas
+ * require one, and blanking it would leave the rule unrepairable.
+ */
+export async function getAutomationActionInput(
+  action: AutomationActionTypeDef,
+): Promise<AutomationActionInput> {
+  switch (action.action) {
+    case "sendSlackMessage": {
+      const slackChannel = await SlackChannel.query().findOne({
+        slackId: action.actionPayload.channelId,
+      });
+      return {
+        type: "sendSlackMessage",
+        payload: slackChannel
+          ? { slackId: slackChannel.slackId, name: slackChannel.name }
+          : { slackId: "", name: "deleted" },
+      };
+    }
+    case "sendMsTeamsMessage":
+    case "sendDiscordMessage":
+      return { type: action.action, payload: action.actionPayload };
+    default:
+      assertNever(action);
+  }
+}
+
+const AutomationRuleGraphInputSchema = createAutomationGraphInputSchema(
+  AutomationActionInputSchema,
+);
 
 /** The definition of a rule, as a caller supplies it. */
 export type AutomationRuleInput = {
   name: string;
-  events: AutomationEvent[];
-  conditions: AutomationCondition[];
-  actions: AutomationActionInput[];
+  /** Checked against the graph input schema here, for every API. */
+  graph: unknown;
 };
+
+function getValidationError(error: z.ZodError, fieldPrefix: string[] = []) {
+  const [issue] = error.issues;
+  invariant(issue, "An automation rule failed validation without an issue");
+  const field = [...fieldPrefix, ...issue.path.map(String)].join(".");
+  return boom(400, issue.message, field ? { field } : undefined);
+}
 
 /**
  * Turn a rule definition into the row to persist, resolving its actions and
@@ -256,39 +302,23 @@ async function buildAutomationRuleData(args: {
 }) {
   const { project, input } = args;
 
-  if (input.events.length === 0) {
-    throw boom(400, "At least one event must be selected.", {
-      field: "events",
-    });
+  const graph = AutomationRuleGraphInputSchema.safeParse(input.graph);
+  if (!graph.success) {
+    throw getValidationError(graph.error, ["graph"]);
   }
-
-  if (input.actions.length === 0) {
-    throw boom(400, "At least one action must be specified.", {
-      field: "actions",
-    });
-  }
-
-  const actions = await resolveAutomationActions({
-    project,
-    input: input.actions,
-  });
 
   const parsed = AutomationRule.schema.safeParse({
     active: true,
     name: input.name,
     projectId: project.id,
-    graph: createLinearAutomationGraph({
-      events: input.events,
-      conditions: input.conditions,
-      actions,
-    }),
+    graph: await mapAutomationGraphActions(
+      graph.data,
+      createAutomationActionResolver(project),
+    ),
   });
 
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    throw boom(400, issue?.message ?? "Invalid automation rule.", {
-      field: issue?.path.join("."),
-    });
+    throw getValidationError(parsed.error);
   }
 
   return parsed.data;

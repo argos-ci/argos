@@ -1,11 +1,14 @@
 import { useEffect, useId, useMemo, type ReactNode } from "react";
 import type { AutomationInputCondition } from "@argos/schemas/automation-condition";
+import type { AutomationConditionGroupSchema } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
-import { GitPullRequestIcon, TowerControlIcon } from "lucide-react";
-import { useFieldArray } from "react-hook-form";
+import { GitPullRequestIcon, TowerControlIcon, Trash2Icon } from "lucide-react";
+import { useFieldArray, type UseFormReturn } from "react-hook-form";
+import type { z } from "zod/v4";
 
 import { BuildMode, BuildStatus, BuildType } from "@/gql/graphql";
+import { Button, type ButtonProps } from "@/ui/Button";
 import { FieldError } from "@/ui/FieldError";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { ListBox, ListBoxItem, ListBoxItemLabel } from "@/ui/ListBox";
@@ -16,6 +19,7 @@ import {
   SelectValue,
   SelectValueLabel,
 } from "@/ui/Select";
+import { Tooltip } from "@/ui/Tooltip";
 import {
   checkIsGlobCondition,
   checkIsNotCondition,
@@ -24,13 +28,35 @@ import {
 import { buildStatusDescriptors, buildTypeDescriptors } from "@/util/build";
 import { lowTextColorClassNames } from "@/util/colors";
 
-import {
-  ActionBadge,
-  RemoveButton,
-  StepTitle,
-  Task,
-  type AutomationForm,
-} from "./AutomationForm";
+export type ConditionGroupForm = UseFormReturn<
+  z.input<typeof AutomationConditionGroupSchema>,
+  unknown,
+  z.output<typeof AutomationConditionGroupSchema>
+>;
+
+function Task(props: { children: React.ReactNode }) {
+  const { children } = props;
+  return (
+    <div className="bg-subtle grid grid-cols-[1fr_auto] items-center gap-4 rounded border px-3 py-1.5 text-sm">
+      {children}
+    </div>
+  );
+}
+
+function RemoveButton(props: { onClick: ButtonProps["onClick"] }) {
+  return (
+    <Tooltip content="Remove">
+      <Button
+        variant="secondary"
+        iconOnly
+        onClick={props.onClick}
+        aria-label="Remove"
+      >
+        <Trash2Icon />
+      </Button>
+    </Tooltip>
+  );
+}
 
 type ConditionValueName =
   | `conditions.${number}.value`
@@ -67,7 +93,7 @@ const buildConclusionOptions: IconOption[] = [
 const buildConclusionLabels = getValueLabels(buildConclusionOptions);
 
 function BuildConclusionCondition(props: {
-  form: AutomationForm;
+  form: ConditionGroupForm;
   name: ConditionValueName;
 }) {
   const { form, name } = props;
@@ -108,7 +134,7 @@ function BuildConclusionCondition(props: {
 }
 
 function BuildBranchCondition(props: {
-  form: AutomationForm;
+  form: ConditionGroupForm;
   conditionName: `conditions.${number}`;
   name: ConditionValueName;
 }) {
@@ -139,7 +165,7 @@ function BuildBranchCondition(props: {
 
 function BuildNameCondition(props: {
   projectBuildNames: string[];
-  form: AutomationForm;
+  form: ConditionGroupForm;
   name: ConditionValueName;
 }) {
   const { projectBuildNames, name, form } = props;
@@ -198,7 +224,7 @@ const buildModeOptions: IconOption[] = [
 const buildModeLabels = getValueLabels(buildModeOptions);
 
 function BuildModeCondition(props: {
-  form: AutomationForm;
+  form: ConditionGroupForm;
   conditionName: `conditions.${number}`;
   name: ConditionValueName;
 }) {
@@ -270,7 +296,7 @@ const buildTypeOptions: IconOption[] = Object.values(BuildType).map((type) => {
 const buildTypeLabels = getValueLabels(buildTypeOptions);
 
 function BuildTypeCondition(props: {
-  form: AutomationForm;
+  form: ConditionGroupForm;
   name: ConditionValueName;
 }) {
   const { form, name } = props;
@@ -312,7 +338,7 @@ function BuildTypeCondition(props: {
 
 function ConditionDetail(props: {
   projectBuildNames: string[];
-  form: AutomationForm;
+  form: ConditionGroupForm;
   name: `conditions.${number}`;
 }) {
   const { projectBuildNames, form, name } = props;
@@ -370,7 +396,7 @@ function getConditionValueName(
 }
 
 function OperatorSelector(props: {
-  form: AutomationForm;
+  form: ConditionGroupForm;
   name: ConditionValueName;
   labels?: { eq: string; neq: string };
 }) {
@@ -433,7 +459,7 @@ function getBranchOperator(
 }
 
 function BranchOperatorSelector(props: {
-  form: AutomationForm;
+  form: ConditionGroupForm;
   name: `conditions.${number}`;
 }) {
   const { form, name } = props;
@@ -502,8 +528,17 @@ const CONDITIONS = [
   { type: "build-branch" as const, label: "Build branch" },
 ];
 
-export function AutomationConditionsStep(props: {
-  form: AutomationForm;
+const matchLabels = {
+  all: "Match all conditions",
+  any: "Match any condition",
+};
+
+/**
+ * The conditions of a trigger or a branch path, and whether all or any of
+ * them must match.
+ */
+export function ConditionGroupFields(props: {
+  form: ConditionGroupForm;
   projectBuildNames: string[];
 }) {
   const { form, projectBuildNames } = props;
@@ -513,67 +548,77 @@ export function AutomationConditionsStep(props: {
     name,
   });
   const conditions = CONDITIONS.filter((condition) => {
-    if (condition.type === "build-name" && projectBuildNames.length === 0) {
-      return false; // Skip build name condition if no builds are available
-    }
-    return true;
+    // Without a build, there is no build name to pick.
+    return condition.type !== "build-name" || projectBuildNames.length > 0;
   });
 
   return (
-    <div>
-      <StepTitle>
-        <ActionBadge>If</ActionBadge> the following conditions are{" "}
-        <strong>all</strong> met
-      </StepTitle>
-
-      <div className="flex flex-col gap-2">
-        {fields.map((_condition, index) => (
-          <Task key={index}>
-            <ConditionDetail
-              projectBuildNames={projectBuildNames}
-              form={form}
-              name={`${name}.${index}`}
-            />
-            <RemoveButton onClick={() => remove(index)} />
-          </Task>
-        ))}
-
-        <Select<string>
-          aria-label="Condition Types"
-          value={null}
-          onValueChange={(key) => {
-            switch (key) {
-              case "build-conclusion":
-              case "build-mode":
-              case "build-type": {
-                append({ type: key, value: null });
-                return;
-              }
-              case "build-branch":
-              case "build-name": {
-                append({ type: key, value: "" });
-                return;
-              }
-              default:
-                throw new Error(`Unknown condition type: ${key}`);
-            }
-          }}
-          disabled={conditions.length === 0}
-          placeholder="Add optional condition…"
+    <div className="flex flex-col gap-2">
+      {fields.length > 1 && (
+        <SelectField
+          control={form.control}
+          name="match"
+          aria-label="Match"
+          items={matchLabels}
         >
-          <SelectButton className="w-full">
+          <SelectButton className="w-full text-sm">
             <SelectValue />
           </SelectButton>
-          <FieldError />
           <ListBox>
-            {conditions.map((condition) => (
-              <ListBoxItem key={condition.type} value={condition.type}>
-                {condition.label}
+            {Object.entries(matchLabels).map(([value, label]) => (
+              <ListBoxItem key={value} value={value} className="text-sm">
+                {label}
               </ListBoxItem>
             ))}
           </ListBox>
-        </Select>
-      </div>
+        </SelectField>
+      )}
+      {fields.map((field, index) => (
+        <Task key={field.id}>
+          <ConditionDetail
+            projectBuildNames={projectBuildNames}
+            form={form}
+            name={`${name}.${index}`}
+          />
+          <RemoveButton onClick={() => remove(index)} />
+        </Task>
+      ))}
+
+      <Select<string>
+        aria-label="Condition Types"
+        value={null}
+        onValueChange={(key) => {
+          switch (key) {
+            case "build-conclusion":
+            case "build-mode":
+            case "build-type": {
+              append({ type: key, value: null });
+              return;
+            }
+            case "build-branch":
+            case "build-name": {
+              append({ type: key, value: "" });
+              return;
+            }
+            default:
+              throw new Error(`Unknown condition type: ${key}`);
+          }
+        }}
+        disabled={conditions.length === 0}
+        placeholder="Add condition…"
+      >
+        <SelectButton className="w-full">
+          <SelectValue />
+        </SelectButton>
+        <FieldError />
+        <ListBox>
+          {conditions.map((condition) => (
+            <ListBoxItem key={condition.type} value={condition.type}>
+              {condition.label}
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Select>
     </div>
   );
 }

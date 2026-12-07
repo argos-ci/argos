@@ -28,10 +28,10 @@ import { AutomationRunStatus, ProjectPermission } from "../../gql/graphql";
 import { Popover } from "../../ui/Popover";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { useProjectParams } from "../Project/ProjectParams";
-import { ACTIONS } from "./AutomationFormActionsStep";
 import { getAutomationURL } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { AutomationActionRunStatusIcon } from "./EditAutomation";
+import { ACTIONS } from "./editor/actions";
 
 const AutomationRunStatusIcon = ({
   status,

@@ -85,7 +85,6 @@
     "react-helmet": "^6.1.0",
     "react-hook-form": "^7.92.0",
     "react-router": "catalog:",
-    "react-twc": "^1.5.1",
     "recharts": "^3.11.3",
     "rxjs": "^7.8.2",
     "shiki": "^4.6.0",

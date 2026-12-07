@@ -52,7 +52,7 @@ const AutomationSlackActionSchema = z.object({
   type: AutomationSlackActionTypeSchema,
   payload: z.object({
     slackId: z.string().max(256, { message: "Must be 256 characters or less" }),
-    name: z.string().min(1, { message: "Required" }).max(256, {
+    name: z.string().min(1, { message: "Enter a channel" }).max(256, {
       message: "Must be 256 characters or less",
     }),
   }),
@@ -61,14 +61,14 @@ const AutomationSlackActionSchema = z.object({
 const AutomationMsTeamsActionSchema = z.object({
   type: AutomationMsTeamsActionTypeSchema,
   payload: z.object({
-    webhookId: z.string().min(1, { message: "Please select a channel" }),
+    webhookId: z.string().min(1, { message: "Choose a channel" }),
   }),
 });
 
 const AutomationDiscordActionSchema = z.object({
   type: AutomationDiscordActionTypeSchema,
   payload: z.object({
-    webhookId: z.string().min(1, { message: "Please select a channel" }),
+    webhookId: z.string().min(1, { message: "Choose a channel" }),
   }),
 });
 
@@ -77,6 +77,8 @@ export const AutomationActionSchema = z.discriminatedUnion("type", [
   AutomationMsTeamsActionSchema,
   AutomationDiscordActionSchema,
 ]);
+
+export type AutomationAction = z.output<typeof AutomationActionSchema>;
 
 /**
  * Get the label for an automation event.

@@ -1,0 +1,333 @@
+import type { AutomationInputCondition } from "@argos/schemas/automation-condition";
+import {
+  createAutomationGraphInputSchema,
+  createAutomationGraphSchema,
+  type AutomationBranchPath,
+  type AutomationBranchStep,
+  type AutomationGraph,
+  type AutomationStep,
+} from "@argos/schemas/automation-graph";
+import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
+
+import {
+  AutomationActionSchema,
+  type AutomationAction,
+} from "@/util/automation";
+
+// Conditions as a form holds them: a value can still be empty.
+export type EditorGraph = AutomationGraph<
+  AutomationAction,
+  AutomationInputCondition
+>;
+export type EditorStep = AutomationStep<
+  AutomationAction,
+  AutomationInputCondition
+>;
+export type EditorBranchStep = AutomationBranchStep<
+  AutomationAction,
+  AutomationInputCondition
+>;
+export type EditorPath = AutomationBranchPath<
+  AutomationAction,
+  AutomationInputCondition
+>;
+
+/** The id the trigger is selected by: it has none in the graph. */
+export const TRIGGER_ID = "trigger";
+
+/** The id of the step list under the trigger. Paths are lists by their id. */
+export const ROOT_LIST_ID = "root";
+
+/** Where a new step goes: a position in a list of steps. */
+export type StepSlot = { listId: string; index: number };
+
+export type StepKind = AutomationAction["type"] | "branch";
+
+const EditorGraphSchema = createAutomationGraphInputSchema(
+  AutomationActionSchema,
+);
+
+const StoredGraphSchema = createAutomationGraphSchema(AutomationActionSchema);
+
+/**
+ * A rule's graph as the API returns it. A stored graph may lack an event or
+ * an action, which saving it again asks for.
+ */
+export function parseEditorGraph(value: unknown): EditorGraph {
+  return StoredGraphSchema.parse(value);
+}
+
+function createNodeId() {
+  return crypto.randomUUID();
+}
+
+export function createEmptyGraph(): EditorGraph {
+  return {
+    version: 1,
+    trigger: {
+      events: ["build.completed"],
+      when: { match: "all", conditions: [] },
+    },
+    steps: [],
+  };
+}
+
+function createPath(name: string): EditorPath {
+  return {
+    id: createNodeId(),
+    name,
+    when: { match: "all", conditions: [] },
+    steps: [],
+  };
+}
+
+export function createStep(kind: StepKind): EditorStep {
+  const id = createNodeId();
+  switch (kind) {
+    case "sendSlackMessage":
+      return {
+        id,
+        type: "action",
+        action: { type: kind, payload: { name: "", slackId: "" } },
+      };
+    case "sendMsTeamsMessage":
+    case "sendDiscordMessage":
+      return {
+        id,
+        type: "action",
+        action: { type: kind, payload: { webhookId: "" } },
+      };
+    case "branch":
+      return {
+        id,
+        type: "branch",
+        paths: [createPath("Path 1")],
+        otherwise: { id: createNodeId(), steps: [] },
+      };
+    default:
+      assertNever(kind);
+  }
+}
+
+function mapStepLists(
+  steps: EditorStep[],
+  listId: string,
+  fn: (listId: string, steps: EditorStep[]) => EditorStep[],
+): EditorStep[] {
+  const mapped = steps.map((step): EditorStep => {
+    if (step.type === "action") {
+      return step;
+    }
+    return {
+      ...step,
+      paths: step.paths.map((path) => ({
+        ...path,
+        steps: mapStepLists(path.steps, path.id, fn),
+      })),
+      otherwise: {
+        ...step.otherwise,
+        steps: mapStepLists(step.otherwise.steps, step.otherwise.id, fn),
+      },
+    };
+  });
+  return fn(listId, mapped);
+}
+
+/**
+ * The graph with `fn` applied to each of its step lists, the deepest first.
+ */
+function updateStepLists(
+  graph: EditorGraph,
+  fn: (listId: string, steps: EditorStep[]) => EditorStep[],
+): EditorGraph {
+  return { ...graph, steps: mapStepLists(graph.steps, ROOT_LIST_ID, fn) };
+}
+
+/**
+ * Insert a step. Nothing can follow a branch, so the steps after a branch
+ * inserted mid-list move into its first path.
+ */
+export function insertStep(
+  graph: EditorGraph,
+  slot: StepSlot,
+  step: EditorStep,
+): EditorGraph {
+  return updateStepLists(graph, (listId, steps) => {
+    if (listId !== slot.listId) {
+      return steps;
+    }
+    const before = steps.slice(0, slot.index);
+    const after = steps.slice(slot.index);
+    if (step.type === "action" || after.length === 0) {
+      return [...before, step, ...after];
+    }
+    const [first, ...rest] = step.paths;
+    invariant(first, "A branch was inserted without a path");
+    return [
+      ...before,
+      { ...step, paths: [{ ...first, steps: after }, ...rest] },
+    ];
+  });
+}
+
+/** Remove a step, with every step under it when it is a branch. */
+export function removeStep(graph: EditorGraph, stepId: string): EditorGraph {
+  return updateStepLists(graph, (_listId, steps) =>
+    steps.filter((step) => step.id !== stepId),
+  );
+}
+
+export function updateStep(
+  graph: EditorGraph,
+  stepId: string,
+  fn: (step: EditorStep) => EditorStep,
+): EditorGraph {
+  return updateStepLists(graph, (_listId, steps) =>
+    steps.map((step) => (step.id === stepId ? fn(step) : step)),
+  );
+}
+
+function updateBranchPaths(
+  graph: EditorGraph,
+  fn: (paths: EditorPath[]) => EditorPath[],
+): EditorGraph {
+  return updateStepLists(graph, (_listId, steps) =>
+    steps.map((step) =>
+      step.type === "branch" ? { ...step, paths: fn(step.paths) } : step,
+    ),
+  );
+}
+
+export function updatePath(
+  graph: EditorGraph,
+  pathId: string,
+  fn: (path: EditorPath) => EditorPath,
+): EditorGraph {
+  return updateBranchPaths(graph, (paths) =>
+    paths.map((path) => (path.id === pathId ? fn(path) : path)),
+  );
+}
+
+/** Add a path at the end of a branch, before Otherwise. */
+export function addPath(
+  graph: EditorGraph,
+  branch: EditorBranchStep,
+): { graph: EditorGraph; path: EditorPath } {
+  const path = createPath(`Path ${branch.paths.length + 1}`);
+  return {
+    graph: updateStep(graph, branch.id, (step) =>
+      step.type === "branch" ? { ...step, paths: [...step.paths, path] } : step,
+    ),
+    path,
+  };
+}
+
+/** Remove a path from its branch, unless it is the branch's only one. */
+export function removePath(graph: EditorGraph, pathId: string): EditorGraph {
+  return updateBranchPaths(graph, (paths) =>
+    paths.length > 1 ? paths.filter((path) => path.id !== pathId) : paths,
+  );
+}
+
+export type EditorNode =
+  | { kind: "trigger" }
+  | { kind: "step"; step: EditorStep }
+  | { kind: "path"; path: EditorPath; branch: EditorBranchStep };
+
+/** The trigger, step or branch path an id selects, if it still exists. */
+export function findNode(graph: EditorGraph, id: string): EditorNode | null {
+  if (id === TRIGGER_ID) {
+    return { kind: "trigger" };
+  }
+  function search(steps: EditorStep[]): EditorNode | null {
+    for (const step of steps) {
+      if (step.id === id) {
+        return { kind: "step", step };
+      }
+      if (step.type === "action") {
+        continue;
+      }
+      for (const path of step.paths) {
+        if (path.id === id) {
+          return { kind: "path", path, branch: step };
+        }
+        const found = search(path.steps);
+        if (found) {
+          return found;
+        }
+      }
+      const found = search(step.otherwise.steps);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  }
+  return search(graph.steps);
+}
+
+function getChild(value: unknown, key: PropertyKey): unknown {
+  if (Array.isArray(value) && typeof key === "number") {
+    return value[key];
+  }
+  if (typeof value === "object" && value !== null && typeof key === "string") {
+    return Reflect.get(value, key);
+  }
+  return undefined;
+}
+
+/** The trigger, step or path an issue is about: the deepest one on its path. */
+function getIssueNodeId(
+  graph: EditorGraph,
+  path: readonly PropertyKey[],
+): string | null {
+  if (path[0] === "trigger") {
+    return TRIGGER_ID;
+  }
+  let value: unknown = graph;
+  let nodeId: string | null = null;
+  for (const key of path) {
+    value = getChild(value, key);
+    const id = getChild(value, "id");
+    if (typeof id === "string") {
+      nodeId = id;
+    }
+  }
+  return nodeId;
+}
+
+export type GraphProblems = {
+  /** The first problem of each node, by node id. */
+  nodes: Map<string, string>;
+  /** A problem about the graph as a whole, such as having no action. */
+  graph: string | null;
+};
+
+/**
+ * What stops the graph from being saved, where the person can fix it: the
+ * same checks the API runs.
+ */
+export function getGraphProblems(graph: EditorGraph): GraphProblems {
+  const result = EditorGraphSchema.safeParse(graph);
+  const problems: GraphProblems = { nodes: new Map(), graph: null };
+  if (result.success) {
+    return problems;
+  }
+  for (const issue of result.error.issues) {
+    const nodeId = getIssueNodeId(graph, issue.path);
+    if (!nodeId) {
+      problems.graph ??= issue.message;
+      continue;
+    }
+    if (!problems.nodes.has(nodeId)) {
+      problems.nodes.set(
+        nodeId,
+        issue.path.includes("conditions")
+          ? "Complete the conditions"
+          : issue.message,
+      );
+    }
+  }
+  return problems;
+}

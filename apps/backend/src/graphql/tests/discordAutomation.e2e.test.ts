@@ -15,10 +15,7 @@ const CreateAutomationRuleMutation = `
   mutation CreateAutomationRule($input: CreateAutomationRuleInput!) {
     createAutomationRule(input: $input) {
       id
-      then {
-        action
-        actionPayload
-      }
+      graph
     }
   }
 `;
@@ -27,10 +24,7 @@ const AutomationRuleQuery = `
   query AutomationRule($id: String!) {
     automationRule(id: $id) {
       id
-      then {
-        action
-        actionPayload
-      }
+      graph
     }
   }
 `;
@@ -89,23 +83,24 @@ describe("GraphQL Discord automation", () => {
           input: {
             projectId: project.id,
             name: "mixed order",
-            events: ["build.completed"],
-            conditions: [],
-            // Discord is deliberately sandwiched between the other two.
-            actions: [
-              {
-                type: "sendMsTeamsMessage",
-                payload: { webhookId: msTeamsWebhook.id },
-              },
-              {
-                type: "sendDiscordMessage",
-                payload: { webhookId: discordWebhook.id },
-              },
-              {
-                type: "sendSlackMessage",
-                payload: { slackId: slackChannel.slackId, name: "whatever" },
-              },
-            ],
+            graph: createLinearAutomationGraph({
+              events: ["build.completed"],
+              conditions: [], // Discord is deliberately sandwiched between the other two.
+              actions: [
+                {
+                  type: "sendMsTeamsMessage",
+                  payload: { webhookId: msTeamsWebhook.id },
+                },
+                {
+                  type: "sendDiscordMessage",
+                  payload: { webhookId: discordWebhook.id },
+                },
+                {
+                  type: "sendSlackMessage",
+                  payload: { slackId: slackChannel.slackId, name: "whatever" },
+                },
+              ],
+            }),
           },
         },
       });
@@ -167,11 +162,11 @@ describe("GraphQL Discord automation", () => {
 
     expectNoGraphQLError(res);
 
-    // Blanking `webhookId` here would fail the frontend form schema
-    // (`min(1)`) and make the edit page throw, leaving the rule unrepairable.
-    expect(res.body.data.automationRule.then[0].actionPayload).toEqual({
-      webhookId: webhook.id,
-      name: "deleted",
+    // Blanking `webhookId` here would fail the editor's action schema
+    // (`min(1)`), leaving the rule unrepairable from the UI.
+    expect(res.body.data.automationRule.graph.steps[0].action).toEqual({
+      type: "sendDiscordMessage",
+      payload: { webhookId: webhook.id },
     });
   });
 
@@ -197,14 +192,16 @@ describe("GraphQL Discord automation", () => {
           input: {
             projectId: project.id,
             name: "foreign webhook",
-            events: ["build.completed"],
-            conditions: [],
-            actions: [
-              {
-                type: "sendDiscordMessage",
-                payload: { webhookId: foreignWebhook.id },
-              },
-            ],
+            graph: createLinearAutomationGraph({
+              events: ["build.completed"],
+              conditions: [],
+              actions: [
+                {
+                  type: "sendDiscordMessage",
+                  payload: { webhookId: foreignWebhook.id },
+                },
+              ],
+            }),
           },
         },
       });
