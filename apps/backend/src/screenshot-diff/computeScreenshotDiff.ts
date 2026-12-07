@@ -115,19 +115,30 @@ export async function computeScreenshotDiff(
       ? getOrCreateDiffFile({ resultFile: result.alignment.file, context })
       : null,
   ]);
+  // The alignment and its mask go together: one is of no use without the
+  // other.
+  const alignment =
+    diffFile && result?.layoutShift && result.alignment && alignedMaskFile
+      ? {
+          height: result.alignment.height,
+          base: result.alignment.base,
+          head: result.alignment.head,
+          fileId: alignedMaskFile.file.id,
+        }
+      : null;
   const layoutShift =
     diffFile && result?.layoutShift
       ? {
           ...result.layoutShift,
-          alignment:
-            result.alignment && alignedMaskFile
-              ? {
-                  height: result.alignment.height,
-                  base: result.alignment.base,
-                  head: result.alignment.head,
-                  maskFileId: alignedMaskFile.file.id,
-                }
-              : undefined,
+          ...(alignment
+            ? {
+                alignment: {
+                  height: alignment.height,
+                  base: alignment.base,
+                  head: alignment.head,
+                },
+              }
+            : {}),
         }
       : null;
 
@@ -193,6 +204,7 @@ export async function computeScreenshotDiff(
       ignored,
       s3Id: diffFile ? diffFile.file.key : null,
       fileId: diffFile ? diffFile.file.id : null,
+      alignedFileId: alignment ? alignment.fileId : null,
       fingerprint: diffFile ? diffFile.fingerprint : null,
       layoutShift,
       diffConfig: result ? getDiffSettingsConfig(settings) : null,

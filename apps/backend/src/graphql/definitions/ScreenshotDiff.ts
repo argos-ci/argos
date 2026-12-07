@@ -267,7 +267,10 @@ export const resolvers: IResolvers = {
       if (!screenshotDiff.layoutShift) {
         return null;
       }
-      const regions = getLayoutShiftRegions(screenshotDiff.layoutShift);
+      const regions = getLayoutShiftRegions(
+        screenshotDiff.layoutShift,
+        screenshotDiff.alignedFileId,
+      );
       // Hiding pixels with no outline to draw in their place would take them
       // off the screen with nothing to say so: show the mask whole instead.
       return regions.moves.length > 0 ? regions : null;

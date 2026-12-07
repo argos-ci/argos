@@ -65,11 +65,6 @@ const LayoutShiftSchema = z.object({
       height: z.number().int().min(0),
       base: z.array(AlignedRowsSchema),
       head: z.array(AlignedRowsSchema),
-      /**
-       * The mask of the rows as they are paired: a file of its own next to
-       * the diff's mask, as wide and `height` rows tall.
-       */
-      maskFileId: z.string(),
     })
     .optional(),
 });
@@ -100,6 +95,7 @@ export class ScreenshotDiff extends Model {
           compareScreenshotId: { type: ["string", "null"] },
           s3Id: { type: ["string", "null"] },
           fileId: { type: ["string", "null"] },
+          alignedFileId: { type: ["string", "null"] },
           fingerprint: { type: ["string", "null"] },
           score: { type: ["number", "null"], minimum: 0, maximum: 1 },
           testId: { type: ["string", "null"] },
@@ -117,6 +113,11 @@ export class ScreenshotDiff extends Model {
   compareScreenshotId!: string | null;
   s3Id!: string | null;
   fileId!: string | null;
+  /**
+   * The mask of the aligned view of a layout shift: the rows of the two
+   * screenshots as `layoutShift.alignment` pairs them. Only filled with it.
+   */
+  alignedFileId!: string | null;
   /**
    * Fingerprint of the diff mask, like a "blurred" hash.
    * Only filled if a "fileId" is present.
@@ -169,6 +170,14 @@ export class ScreenshotDiff extends Model {
         modelClass: File,
         join: {
           from: "screenshot_diffs.fileId",
+          to: "files.id",
+        },
+      },
+      alignedFile: {
+        relation: Model.BelongsToOneRelation,
+        modelClass: File,
+        join: {
+          from: "screenshot_diffs.alignedFileId",
           to: "files.id",
         },
       },

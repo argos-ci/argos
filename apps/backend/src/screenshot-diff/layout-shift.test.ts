@@ -31,11 +31,11 @@ function band(x: number, y: number, width: number, height: number) {
 type Shift = Omit<ScreenshotDiffLayoutShift, "shiftedPixels">;
 
 function hidden(shift: Shift) {
-  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }).hidden;
+  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }, null).hidden;
 }
 
 function moves(shift: Shift) {
-  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }).moves;
+  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }, null).moves;
 }
 
 // A 30 px banner pushed in at y = 90 of a 200 px wide strip: what was below
@@ -170,5 +170,33 @@ describe("moves", () => {
     ],
   ])("%s", (_name, shift, expected) => {
     expect(moves(shift)).toEqual(expected);
+  });
+});
+
+describe("alignment", () => {
+  const shift = {
+    segments: [segment(0, 200, 90, 120, 270)],
+    inserted: [band(0, 90, 200, 30)],
+    removed: [],
+    shiftedPixels: 1,
+    alignment: {
+      height: 390,
+      base: [
+        { sourceY: 0, y: 0, height: 90 },
+        { sourceY: 90, y: 120, height: 270 },
+      ],
+      head: [{ sourceY: 0, y: 0, height: 390 }],
+    },
+  };
+
+  test("comes with the file of its mask", () => {
+    expect(getLayoutShiftRegions(shift, "12").alignment).toEqual({
+      ...shift.alignment,
+      maskFileId: "12",
+    });
+  });
+
+  test("is left out without a mask to draw over it", () => {
+    expect(getLayoutShiftRegions(shift, null).alignment).toBeNull();
   });
 });

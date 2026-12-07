@@ -1400,10 +1400,10 @@ export async function createLayoutShiftScenario(input: {
           { sourceY: 416, y: 720, height: 304 },
         ],
         head: [{ sourceY: 0, y: 0, height: 1024 }],
-        // Stands in for the mask of the aligned view: as large as it.
-        maskFileId: diffFile.id,
       },
     },
+    // Stands in for the mask of the aligned view: as large as it.
+    alignedFileId: diffFile.id,
     createdAt: seededAt,
     updatedAt: seededAt,
   });

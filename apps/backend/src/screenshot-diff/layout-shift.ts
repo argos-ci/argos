@@ -142,17 +142,23 @@ function getMoves(shift: ScreenshotDiffLayoutShift): Move[] {
     .sort((a, b) => a.headY - b.headY || a.x - b.x);
 }
 
-/** The two screenshots of a shift lined up, as iris reports them. */
+/**
+ * The two screenshots of a shift lined up, as iris reports them, with the
+ * file that holds the mask of the rows as they are paired.
+ */
 export type LayoutShiftAlignment = NonNullable<
   ScreenshotDiffLayoutShift["alignment"]
->;
+> & { maskFileId: string };
 
 /**
  * What a layout shift changes in how a diff reads: the areas left out of its
  * mask, the moves to draw in their place, and the two screenshots lined up
  * when they can be.
  */
-export function getLayoutShiftRegions(shift: ScreenshotDiffLayoutShift): {
+export function getLayoutShiftRegions(
+  shift: ScreenshotDiffLayoutShift,
+  alignedFileId: string | null,
+): {
   hidden: Rect[];
   moves: Move[];
   alignment: LayoutShiftAlignment | null;
@@ -160,6 +166,10 @@ export function getLayoutShiftRegions(shift: ScreenshotDiffLayoutShift): {
   return {
     hidden: shift.hidden ?? getHiddenRectsFromBands(shift),
     moves: getMoves(shift),
-    alignment: shift.alignment ?? null,
+    // Lined up without its mask, the view would show no change at all.
+    alignment:
+      shift.alignment && alignedFileId
+        ? { ...shift.alignment, maskFileId: alignedFileId }
+        : null,
   };
 }
