@@ -4,7 +4,6 @@ import { invariant } from "@argos/util/invariant";
 import { useAtom, useAtomValue } from "jotai/react";
 
 import { useAuth } from "@/containers/Auth";
-import type { AlignedRows } from "@/containers/Build/alignedRows";
 import { CommentsEnabledContext } from "@/containers/Build/CommentsContext";
 import {
   commentsVisibleAtom,
@@ -78,10 +77,8 @@ export function ScreenshotCommentLayer(props: {
   screenshotDiffId: string;
   imgSize: { width: number; height: number };
   paneSize: PaneSize | null;
-  /** Where the screenshot's rows are drawn, when it is cut (a layout shift). */
-  rows?: AlignedRows | null | undefined;
 }) {
-  const { build, screenshotDiffId, imgSize, paneSize, rows } = props;
+  const { build, screenshotDiffId, imgSize, paneSize } = props;
   const commentsEnabled = use(CommentsEnabledContext);
   const mode = useAtomValue(commentToolModeAtom);
   const visible = useAtomValue(commentsVisibleAtom);
@@ -194,7 +191,6 @@ export function ScreenshotCommentLayer(props: {
       <ImageCommentLayer
         paneSize={paneSize}
         imgSize={imgSize}
-        rows={rows}
         threads={threads}
         placing={mode === "comment" && canComment}
         draftAvatar={currentAvatar}
