@@ -125,6 +125,29 @@ describe("layout shift", () => {
       .toFile(headPath);
 
     const result = await diffImages(imageAt(basePath), imageAt(headPath));
+    // The screenshots are lined up only where the result is shown.
+    expect(result.alignment).toBeUndefined();
+    const aligned = await diffImages(
+      imageAt(basePath),
+      imageAt(headPath),
+      undefined,
+      { alignment: true },
+    );
+    // The base is left blank for the band, and its mask is a file of its own.
+    invariant(aligned.alignment, "the screenshots are lined up");
+    expect(aligned.alignment).toMatchObject({
+      height: height + 40,
+      base: [
+        { sourceY: 0, y: 0, height: 300 },
+        { sourceY: 300, y: 340, height: height - 300 },
+      ],
+      head: [{ sourceY: 0, y: 0, height: height + 40 }],
+      file: { width, height: height + 40, contentType: "image/png" },
+    });
+    expect(aligned.alignment.file.sha256).not.toBe(aligned.file?.sha256);
+    const mask = await sharp(aligned.alignment.file.path).metadata();
+    expect(mask.height).toBe(height + 40);
+    await rm(aligned.alignment.file.path);
     await rm(directory, { recursive: true, force: true });
 
     invariant(result.layoutShift, "a layout shift is reported");

@@ -31,11 +31,11 @@ function band(x: number, y: number, width: number, height: number) {
 type Shift = Omit<ScreenshotDiffLayoutShift, "shiftedPixels">;
 
 function hidden(shift: Shift) {
-  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }).hidden;
+  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }, null).hidden;
 }
 
 function moves(shift: Shift) {
-  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }).moves;
+  return getLayoutShiftRegions({ ...shift, shiftedPixels: 1 }, null).moves;
 }
 
 // A 30 px banner pushed in at y = 90 of a 200 px wide strip: what was below
@@ -104,14 +104,29 @@ describe("moves", () => {
       [],
     ],
     [
-      "cuts removed rows out of a block, and drops what is too thin",
+      "starts a block after the removed rows it sits over, and drops what is too thin",
       {
-        segments: [segment(0, 100, 0, 50, 100)],
+        segments: [segment(0, 100, 0, 50, 100), segment(0, 100, 200, 300, 12)],
         inserted: [band(0, 0, 100, 50)],
-        // Leaves 50-60, a 2 px sliver at 80-82, and 90-150.
-        removed: [band(0, 60, 100, 20), band(0, 82, 100, 8)],
+        // Leaves 60-150 of the first block, and a 2 px sliver of the second.
+        removed: [band(0, 50, 100, 10), band(0, 302, 100, 10)],
       },
-      [segment(0, 100, 0, 50, 10), segment(0, 100, 40, 90, 60)],
+      [segment(0, 100, 10, 60, 90)],
+    ],
+    [
+      "joins parts that moved together across the rows between them",
+      {
+        // A page pushed down 30 px, found in three pieces a row apart, one of
+        // them over a removed row.
+        segments: [
+          segment(0, 100, 90, 120, 100),
+          segment(0, 100, 191, 221, 50),
+          segment(0, 100, 242, 272, 60),
+        ],
+        inserted: [band(0, 90, 100, 30), band(0, 220, 100, 1)],
+        removed: [band(0, 300, 100, 1)],
+      },
+      [segment(0, 100, 90, 120, 212)],
     ],
     [
       "joins touching parts that moved together, not the others",
@@ -155,5 +170,33 @@ describe("moves", () => {
     ],
   ])("%s", (_name, shift, expected) => {
     expect(moves(shift)).toEqual(expected);
+  });
+});
+
+describe("alignment", () => {
+  const shift = {
+    segments: [segment(0, 200, 90, 120, 270)],
+    inserted: [band(0, 90, 200, 30)],
+    removed: [],
+    shiftedPixels: 1,
+    alignment: {
+      height: 390,
+      base: [
+        { sourceY: 0, y: 0, height: 90 },
+        { sourceY: 90, y: 120, height: 270 },
+      ],
+      head: [{ sourceY: 0, y: 0, height: 390 }],
+    },
+  };
+
+  test("comes with the file of its mask", () => {
+    expect(getLayoutShiftRegions(shift, "12").alignment).toEqual({
+      ...shift.alignment,
+      maskFileId: "12",
+    });
+  });
+
+  test("is left out without a mask to draw over it", () => {
+    expect(getLayoutShiftRegions(shift, null).alignment).toBeNull();
   });
 });

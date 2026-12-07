@@ -10,6 +10,7 @@ import {
 import { Badge } from "@/ui/Badge";
 import { formatList } from "@/util/intl";
 
+import type { AlignedRows } from "./alignedRows";
 import type { LayoutShiftMove } from "./layoutShift";
 import {
   layoutShiftVisibleAtom,
@@ -48,12 +49,18 @@ export const LayoutShiftMoves = memo(function LayoutShiftMoves(props: {
   paneSize: PaneSize | null;
   /** The mask's pixel space, which the moves are expressed in. */
   imgSize: { width: number; height: number };
+  /** Where that screenshot's rows are drawn, when it is cut to align it. */
+  rows?: AlignedRows | undefined;
 }) {
-  const { moves, side, paneSize, imgSize } = props;
+  const { moves, side, paneSize, imgSize, rows } = props;
   const overlayVisible = useAtomValue(overlayVisibleAtom);
   const visible = useAtomValue(layoutShiftVisibleAtom);
   const color = useAtomValue(overlayColorAtom);
-  const { toScreenRect, ready } = useImageProjection({ paneSize, imgSize });
+  const { toScreenRect, ready } = useImageProjection({
+    paneSize,
+    imgSize,
+    rows,
+  });
   if (!overlayVisible || !visible || !ready) {
     return null;
   }

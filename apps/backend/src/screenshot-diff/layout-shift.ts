@@ -96,9 +96,13 @@ function getHiddenRectsFromBands(shift: ScreenshotDiffLayoutShift): Rect[] {
 
 /**
  * The parts of the moved blocks that are hidden from the mask, to be drawn
- * instead, top to bottom. A block's rows that sit over removed rows of the
- * base are real changes, so they stay in the mask and out of the moves.
- * Touching parts of a strip that moved by the same amount are one move.
+ * instead, top to bottom. Parts of a strip that follow one another and moved
+ * by the same amount are one move, whatever lies between them: a page pushed
+ * down as a whole comes in pieces a row apart, and one outline says it better
+ * than eight. A block's rows that sit over removed rows of the base are real
+ * changes and stay in the mask: they trim the ends of a move, and are inside
+ * its outline when they fall between two of its parts. A block that only
+ * sits over such rows is no move.
  */
 function getMoves(shift: ScreenshotDiffLayoutShift): Move[] {
   const pieces = shift.segments
@@ -126,10 +130,9 @@ function getMoves(shift: ScreenshotDiffLayoutShift): Move[] {
       last &&
       getStripKey(last) === getStripKey(piece) &&
       last.dy === piece.dy &&
-      last.dx === piece.dx &&
-      last.headY + last.height === piece.headY
+      last.dx === piece.dx
     ) {
-      last.height += piece.height;
+      last.height = piece.headY + piece.height - last.headY;
     } else {
       moves.push(piece);
     }
@@ -140,15 +143,33 @@ function getMoves(shift: ScreenshotDiffLayoutShift): Move[] {
 }
 
 /**
- * What a layout shift changes in how a diff reads: the areas left out of its
- * mask, and the moves to draw in their place.
+ * The two screenshots of a shift lined up, as iris reports them, with the
+ * file that holds the mask of the rows as they are paired.
  */
-export function getLayoutShiftRegions(shift: ScreenshotDiffLayoutShift): {
+export type LayoutShiftAlignment = NonNullable<
+  ScreenshotDiffLayoutShift["alignment"]
+> & { maskFileId: string };
+
+/**
+ * What a layout shift changes in how a diff reads: the areas left out of its
+ * mask, the moves to draw in their place, and the two screenshots lined up
+ * when they can be.
+ */
+export function getLayoutShiftRegions(
+  shift: ScreenshotDiffLayoutShift,
+  alignedFileId: string | null,
+): {
   hidden: Rect[];
   moves: Move[];
+  alignment: LayoutShiftAlignment | null;
 } {
   return {
     hidden: shift.hidden ?? getHiddenRectsFromBands(shift),
     moves: getMoves(shift),
+    // Lined up without its mask, the view would show no change at all.
+    alignment:
+      shift.alignment && alignedFileId
+        ? { ...shift.alignment, maskFileId: alignedFileId }
+        : null,
   };
 }

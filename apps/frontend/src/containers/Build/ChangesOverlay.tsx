@@ -150,6 +150,11 @@ export function ChangesHighlights(props: {
   verticalAlign?: "top" | "center";
   /** Areas of the mask that are not changes, in its own pixel space. */
   exclude?: ReadonlyArray<Rect> | undefined;
+  /**
+   * Changed areas the mask does not hold, in its own pixel space: the rows a
+   * screenshot is left blank for in an aligned view.
+   */
+  others?: ReadonlyArray<Rect> | undefined;
 }) {
   const {
     url,
@@ -158,16 +163,18 @@ export function ChangesHighlights(props: {
     layoutSize = imgSize,
     verticalAlign,
     exclude,
+    others,
   } = props;
   const color = useAtomValue(overlayColorAtom);
   const containerRef = useRef<HTMLDivElement>(null);
   const transform = useZoomTransform();
   const jpgUrl = useMemo(() => getChangesDetectionUrl(url), [url]);
-  const { rects, loading } = useColoredRects({
+  const { rects: maskRects, loading } = useColoredRects({
     url: jpgUrl,
     blockSize: 24,
     exclude,
   });
+  const rects = useChangedRects(maskRects, others);
   const [imgScale] = useScaleContext();
   const realScale = imgScale ? imgScale * transform.scale : null;
   // Convert image coordinates to pane coordinates.
@@ -293,6 +300,23 @@ export function ChangesHighlights(props: {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * The changed areas to point at: those found in the mask, and those it does
+ * not hold, top to bottom.
+ */
+export function useChangedRects(
+  rects: Rect[] | null,
+  others: ReadonlyArray<Rect> | undefined,
+): Rect[] | null {
+  return useMemo(
+    () =>
+      rects && others?.length
+        ? [...rects, ...others].sort((a, b) => a.y - b.y)
+        : rects,
+    [rects, others],
   );
 }
 

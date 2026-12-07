@@ -23,6 +23,13 @@ const PixelRectSchema = z.object({
   height: z.number().int().min(0),
 });
 
+/** Consecutive rows of a screenshot, and where they start in the aligned view. */
+const AlignedRowsSchema = z.object({
+  sourceY: z.number().int().min(0),
+  y: z.number().int().min(0),
+  height: z.number().int().min(0),
+});
+
 /**
  * Content that moved rather than changed between the two screenshots, stored
  * as iris reports it. Coordinates are in the pixel space of the diff mask.
@@ -48,6 +55,18 @@ const LayoutShiftSchema = z.object({
    */
   hidden: z.array(PixelRectSchema).optional(),
   shiftedPixels: z.number().int().min(0),
+  /**
+   * The two screenshots lined up, as iris reports them, when cutting them
+   * across their whole width puts everything that moved side by side.
+   */
+  alignment: z
+    .object({
+      /** Rows of the aligned view. */
+      height: z.number().int().min(0),
+      base: z.array(AlignedRowsSchema),
+      head: z.array(AlignedRowsSchema),
+    })
+    .optional(),
 });
 
 export type ScreenshotDiffLayoutShift = z.infer<typeof LayoutShiftSchema>;
@@ -76,6 +95,7 @@ export class ScreenshotDiff extends Model {
           compareScreenshotId: { type: ["string", "null"] },
           s3Id: { type: ["string", "null"] },
           fileId: { type: ["string", "null"] },
+          alignedFileId: { type: ["string", "null"] },
           fingerprint: { type: ["string", "null"] },
           score: { type: ["number", "null"], minimum: 0, maximum: 1 },
           testId: { type: ["string", "null"] },
@@ -93,6 +113,11 @@ export class ScreenshotDiff extends Model {
   compareScreenshotId!: string | null;
   s3Id!: string | null;
   fileId!: string | null;
+  /**
+   * The mask of the aligned view of a layout shift: the rows of the two
+   * screenshots as `layoutShift.alignment` pairs them. Only filled with it.
+   */
+  alignedFileId!: string | null;
   /**
    * Fingerprint of the diff mask, like a "blurred" hash.
    * Only filled if a "fileId" is present.

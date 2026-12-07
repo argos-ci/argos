@@ -1393,7 +1393,17 @@ export async function createLayoutShiftScenario(input: {
       ],
       removed: [{ x: 0, y: 346, width: 375, height: 31 }],
       shiftedPixels: 113753,
+      alignment: {
+        height: 1024,
+        base: [
+          { sourceY: 0, y: 0, height: 416 },
+          { sourceY: 416, y: 720, height: 304 },
+        ],
+        head: [{ sourceY: 0, y: 0, height: 1024 }],
+      },
     },
+    // Stands in for the mask of the aligned view: as large as it.
+    alignedFileId: diffFile.id,
     createdAt: seededAt,
     updatedAt: seededAt,
   });

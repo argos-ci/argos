@@ -89,6 +89,27 @@ export const typeDefs = gql`
     hidden: [Rect!]!
     "Blocks that moved, top to bottom, drawn in place of the hidden areas"
     moves: [LayoutShiftMove!]!
+    "The two screenshots lined up, when cutting them across their whole width puts everything that moved side by side"
+    alignment: LayoutShiftAlignment
+  }
+
+  "Consecutive rows of a screenshot, placed in the aligned view"
+  type LayoutShiftRows {
+    "First of the rows in the screenshot"
+    sourceY: Int!
+    "First of the rows in the aligned view"
+    y: Int!
+    height: Int!
+  }
+
+  "The two screenshots of a diff cut into rows and spaced so that moved content lines up. Rows of the aligned view that a screenshot does not fill are blank."
+  type LayoutShiftAlignment {
+    "Height of the aligned view in pixels"
+    height: Int!
+    base: [LayoutShiftRows!]!
+    head: [LayoutShiftRows!]!
+    "The mask of the rows as they are lined up, as wide as the diff's and as tall as the aligned view. Rows facing a blank differ entirely, and what only moved is left out."
+    maskUrl: String!
   }
 
   type ScreenshotDiffConnection implements Connection {
@@ -152,6 +173,13 @@ async function loadDiffConfigOrigin(
 }
 
 export const resolvers: IResolvers = {
+  LayoutShiftAlignment: {
+    maskUrl: async (alignment, _args, ctx) => {
+      const file = await ctx.loaders.File.load(alignment.maskFileId);
+      invariant(file, "The mask of an aligned view has no file");
+      return getPublicFileUrl(file);
+    },
+  },
   ScreenshotDiff: {
     change: async (screenshotDiff, _args, ctx) => {
       if (!screenshotDiff.fingerprint || !screenshotDiff.testId) {
@@ -239,7 +267,10 @@ export const resolvers: IResolvers = {
       if (!screenshotDiff.layoutShift) {
         return null;
       }
-      const regions = getLayoutShiftRegions(screenshotDiff.layoutShift);
+      const regions = getLayoutShiftRegions(
+        screenshotDiff.layoutShift,
+        screenshotDiff.alignedFileId,
+      );
       // Hiding pixels with no outline to draw in their place would take them
       // off the screen with nothing to say so: show the mask whole instead.
       return regions.moves.length > 0 ? regions : null;

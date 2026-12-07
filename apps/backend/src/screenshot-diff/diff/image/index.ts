@@ -1,3 +1,4 @@
+import { unlink } from "node:fs/promises";
 import { diff, type Shift } from "@argos-ci/iris";
 import { DEFAULT_DIFF_PRESET } from "@argos/schemas/diff";
 import { invariant } from "@argos/util/invariant";
@@ -57,6 +58,14 @@ export async function diffImages(
   base: ImageHandle,
   head: ImageHandle,
   settings: DiffSettings = { config: DEFAULT_DIFF_PRESET },
+  options: {
+    /**
+     * Line up the two images of a layout shift: iris scans the rows that
+     * moved a second time and writes a second mask, so only where it is
+     * shown.
+     */
+    alignment?: boolean;
+  } = {},
 ): Promise<DiffResult> {
   return Sentry.startSpan(
     {
@@ -86,16 +95,20 @@ export async function diffImages(
         return { score: 1 };
       }
 
-      const [basePath, headPath, output] = await Promise.all([
+      const { alignment = false } = options;
+      const [basePath, headPath, output, alignedOutput] = await Promise.all([
         base.getFilepath(),
         head.getFilepath(),
         tmpName({ postfix: ".png" }),
+        alignment ? tmpName({ postfix: ".png" }) : undefined,
       ]);
       const result = await comparisonMemory.run(bytes, () =>
         diff(basePath, headPath, {
           ...getIrisDiffOptions(settings),
           output,
           exactScore: true,
+          // Asking for the aligned mask asks for the alignment.
+          ...(alignedOutput ? { alignedOutput } : {}),
         }),
       );
       span.setAttributes({
@@ -116,19 +129,42 @@ export async function diffImages(
         result.mask && result.fingerprint,
         "a difference comes with its mask",
       );
+      const file = {
+        path: output,
+        contentType: "image/png",
+        width: result.width,
+        height: result.height,
+        sha256: result.mask.sha256,
+        fingerprint: result.fingerprint,
+      };
+      const shift =
+        result.shift && checkIsLayoutShift(result.shift) ? result.shift : null;
+      if (!shift) {
+        if (result.shift?.alignment && alignedOutput) {
+          // Written by iris, and nothing will show it.
+          await unlink(alignedOutput);
+        }
+        return { score: result.score, file };
+      }
+      const { alignment: aligned, ...layoutShift } = shift;
       return {
         score: result.score,
-        file: {
-          path: output,
-          contentType: "image/png",
-          width: result.width,
-          height: result.height,
-          sha256: result.mask.sha256,
-          fingerprint: result.fingerprint,
-        },
-        layoutShift:
-          result.shift && checkIsLayoutShift(result.shift)
-            ? result.shift
+        file,
+        layoutShift,
+        alignment:
+          aligned && alignedOutput
+            ? {
+                height: aligned.height,
+                base: aligned.base,
+                head: aligned.head,
+                file: {
+                  path: alignedOutput,
+                  contentType: "image/png",
+                  width: result.width,
+                  height: aligned.height,
+                  sha256: aligned.mask.sha256,
+                },
+              }
             : undefined,
       };
     },

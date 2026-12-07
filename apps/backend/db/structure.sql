@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1X38yhxeDvCu1HkyBKRofCF50Uam0RPKZYntcWGCvX7rRjndWIjJPubCQ12UnDb
+\restrict 6ycRIsCPwBtqaaHuikjGlOpeeUCuW3IZjFgPtMVUOf3PQkOUtVVd6QX1e3TsfJB
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.4 (Homebrew)
+-- Dumped by pg_dump version 18.6 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2667,7 +2667,8 @@ CREATE TABLE public.screenshot_diffs (
     ignored boolean DEFAULT false NOT NULL,
     fingerprint character varying(80),
     "layoutShift" jsonb,
-    "diffConfig" jsonb
+    "diffConfig" jsonb,
+    "alignedFileId" bigint
 );
 
 
@@ -6568,6 +6569,13 @@ CREATE INDEX screenshot_diff_reviews_screenshotdiffid_index ON public.screenshot
 
 
 --
+-- Name: screenshot_diffs_alignedfileid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshot_diffs_alignedfileid_index ON public.screenshot_diffs USING btree ("alignedFileId") WHERE ("alignedFileId" IS NOT NULL);
+
+
+--
 -- Name: screenshot_diffs_basescreenshotid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7766,6 +7774,14 @@ ALTER TABLE ONLY public.screenshot_diff_reviews
 
 
 --
+-- Name: screenshot_diffs screenshot_diffs_alignedfileid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.screenshot_diffs
+    ADD CONSTRAINT screenshot_diffs_alignedfileid_foreign FOREIGN KEY ("alignedFileId") REFERENCES public.files(id);
+
+
+--
 -- Name: screenshot_diffs screenshot_diffs_basescreenshotid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8201,7 +8217,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1X38yhxeDvCu1HkyBKRofCF50Uam0RPKZYntcWGCvX7rRjndWIjJPubCQ12UnDb
+\unrestrict 6ycRIsCPwBtqaaHuikjGlOpeeUCuW3IZjFgPtMVUOf3PQkOUtVVd6QX1e3TsfJB
 
 -- Knex migrations
 
@@ -8518,3 +8534,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170001_audit-log-backfill.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170002_audit-log-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206180000_audit-log-account-not-null.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207120000_screenshot-diff-aligned-file.js', 1, NOW());
