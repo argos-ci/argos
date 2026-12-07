@@ -107,7 +107,10 @@ export function useLayoutShiftAlignment(diff: {
     | null;
 }): LayoutShiftAlignment | null {
   const visible = useAtomValue(layoutShiftVisibleAtom);
-  return (visible && diff.layoutShift?.alignment) || null;
+  return (
+    (visible && checkDiffHasLayoutShift(diff) && diff.layoutShift?.alignment) ||
+    null
+  );
 }
 
 /**

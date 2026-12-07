@@ -1,10 +1,21 @@
 import { memo, useMemo } from "react";
+import { invariant } from "@argos/util/invariant";
+import { clsx } from "clsx";
 
 import { Badge } from "@/ui/Badge";
 
 import { getBlankRows, type AlignedRows } from "./alignedRows";
+import {
+  getBlankImageUrl,
+  getSidewaysMoves,
+  useLayoutShiftAlignment,
+} from "./layoutShift";
 import { useImageProjection } from "./projection";
 import { useScaleContext } from "./ScaleContext";
+import {
+  ScreenshotPicture,
+  type ScreenshotPictureProps,
+} from "./ScreenshotPicture";
 import type { PaneSize } from "./Zoomer";
 
 type Size = { width: number; height: number };
@@ -44,7 +55,7 @@ export function AlignedLayer(props: {
  * top. `position` is that slide as CSS reads it, for `object-position` (with
  * `object-fit: cover`) or `mask-position` (with a `100% auto` size).
  */
-export function getAlignedRunBox(
+function getAlignedRunBox(
   run: AlignedRows[number],
   /** Rows of the image. */
   sourceHeight: number,
@@ -126,3 +137,76 @@ export const AlignedBlanks = memo(function AlignedBlanks(props: {
     />
   ));
 });
+
+/**
+ * What the two panes of a diff need to draw it aligned, or null to draw the
+ * screenshots as captured.
+ */
+export function useAlignedView(
+  diff: Parameters<typeof useLayoutShiftAlignment>[0],
+  dimensions: { width: number; height: number } | undefined,
+) {
+  const alignment = useLayoutShiftAlignment(diff);
+  const { layoutShift } = diff;
+  return useMemo(() => {
+    if (!alignment || !layoutShift || !dimensions) {
+      return null;
+    }
+    const layoutSize = { width: dimensions.width, height: alignment.height };
+    return {
+      alignment,
+      layoutSize,
+      sizerUrl: getBlankImageUrl(layoutSize),
+      moves: getSidewaysMoves(layoutShift.moves),
+      // What a screenshot is left blank for is a change the mask of the
+      // aligned view does not hold: the other one has rows it lacks.
+      blanks: [alignment.base, alignment.head]
+        .flatMap((rows) => getBlankRows(rows, alignment.height))
+        .map((blank) => ({ ...blank, x: 0, width: dimensions.width })),
+    };
+  }, [alignment, layoutShift, dimensions]);
+}
+
+/**
+ * A screenshot cut into the runs of rows the aligned view spaces out, in an
+ * `AlignedLayer`.
+ */
+export function AlignedScreenshotPicture(
+  props: Pick<ScreenshotPictureProps, "className" | "alt" | "style"> & {
+    screenshot: {
+      url: string;
+      width?: number | null | undefined;
+      height?: number | null | undefined;
+    };
+    rows: AlignedRows;
+  },
+) {
+  const { screenshot, rows, className, style, alt } = props;
+  const { url, width, height } = screenshot;
+  invariant(
+    width && height,
+    "A screenshot of unknown size was aligned on a layout shift",
+  );
+  return rows.map((run, index) => {
+    const box = getAlignedRunBox(run, height);
+    return (
+      <ScreenshotPicture
+        key={run.y}
+        // `max-w-none`: the image is as wide as its screenshot, which can be
+        // wider than the view when the other one is narrower.
+        className={clsx("absolute left-0 max-w-none", className)}
+        // One screenshot, however many runs it is cut into.
+        alt={index === 0 ? alt : ""}
+        src={url}
+        style={{
+          ...style,
+          top: box.top,
+          width,
+          height: box.height,
+          objectFit: "cover",
+          objectPosition: box.position,
+        }}
+      />
+    );
+  });
+}

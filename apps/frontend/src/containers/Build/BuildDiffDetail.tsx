@@ -2,11 +2,8 @@ import {
   memo,
   startTransition,
   Suspense,
-  useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -40,7 +37,6 @@ import { DiffCommentLayer } from "@/pages/Build/diffComments/DiffCommentLayer";
 import { BranchLink, CommitLink } from "@/pages/Build/GitLink";
 import { ScreenshotCommentLayer } from "@/pages/Build/screenshotComments/ScreenshotCommentLayer";
 import { useProjectParams } from "@/pages/Project/ProjectParams";
-import { CdnPicture } from "@/ui/CdnPicture";
 import { Link } from "@/ui/Link";
 import { MenuItem, MenuSeparator } from "@/ui/menu-kit";
 import { Tooltip } from "@/ui/Tooltip";
@@ -51,7 +47,6 @@ import type { Rect } from "@/util/color-detection/types";
 import { checkIsImageContentType } from "@/util/content-type";
 import { useTextContent } from "@/util/text";
 
-import { getBlankRows, type AlignedRows } from "./alignedRows";
 import { OnionOpacityControl, SwipeDivider } from "./BlendControls";
 import { buildDiffFitContainedAtom } from "./BuildDiffFit";
 import { getDiffGroupDefinition, SKIPPED_DIFF_GROUP } from "./BuildDiffGroup";
@@ -77,16 +72,12 @@ import {
   useChangedRects,
 } from "./ChangesOverlay";
 import { Editor, getLanguageFromContentType } from "./DiffEditor";
-import {
-  getBlankImageUrl,
-  getSidewaysMoves,
-  useLayoutShiftAlignment,
-  useLayoutShiftClipUrl,
-} from "./layoutShift";
+import { useLayoutShiftClipUrl } from "./layoutShift";
 import {
   AlignedBlanks,
   AlignedLayer,
-  getAlignedRunBox,
+  AlignedScreenshotPicture,
+  useAlignedView,
 } from "./LayoutShiftAligned";
 import { LayoutShiftMoves } from "./LayoutShiftMoves";
 import {
@@ -95,8 +86,13 @@ import {
   overlayVisibleAtom,
 } from "./OverlayStyle";
 import { useIsPhoneLayout } from "./PhoneLayout";
-import { getImageScale } from "./projection";
 import { ScaleProvider, useScaleContext } from "./ScaleContext";
+import {
+  getAspectRatio,
+  ScreenshotPicture,
+  useImageRendering,
+  type ScreenshotPictureProps,
+} from "./ScreenshotPicture";
 import { SnapshotLoader } from "./SnapshotLoader";
 import { useZoomTransform, ZoomPane } from "./Zoomer";
 
@@ -572,10 +568,6 @@ const MissingScreenshotInfo = memo(
   },
 );
 
-function getAspectRatio(dimensions: { width: number; height: number }) {
-  return `${dimensions.width}/${dimensions.height}`;
-}
-
 function getScreenshotPictureProps(screenshot: {
   url: string;
   width?: number | null | undefined;
@@ -586,76 +578,6 @@ function getScreenshotPictureProps(screenshot: {
     width: screenshot.width,
     height: screenshot.height,
   };
-}
-
-type ScreenshotPictureProps = Omit<
-  React.ComponentProps<typeof CdnPicture>,
-  "width" | "height"
-> & {
-  src: string;
-  width?: number | null | undefined;
-  height?: number | null | undefined;
-};
-
-function useImageRendering() {
-  const transform = useZoomTransform();
-  const [imgScale] = useScaleContext();
-  return transform.scale * imgScale > 1.99 ? "pixelated" : undefined;
-}
-
-function ScreenshotPicture(props: ScreenshotPictureProps) {
-  const { src, style, width, height, ...attrs } = props;
-  const imageRef = useRef<HTMLImageElement>(null);
-  const [, setImgScale] = useScaleContext();
-  const imageRendering = useImageRendering();
-  // Absolute images do not affect the scale context.
-  const canAffectScale = !props.className?.includes("absolute");
-
-  const updateScale = useCallback(() => {
-    if (canAffectScale) {
-      const img = imageRef.current;
-      if (img && img.complete) {
-        const imgScale = getImageScale(img);
-        if (imgScale !== null) {
-          startTransition(() => {
-            setImgScale(imgScale);
-          });
-        }
-      }
-    }
-  }, [setImgScale, canAffectScale]);
-
-  const ref = useResizeObserver(() => updateScale(), imageRef);
-
-  // Update scale when image is loaded.
-  useEffect(() => {
-    updateScale();
-  }, [updateScale]);
-
-  // Reset scale when component is unmounted.
-  useEffect(() => {
-    if (!canAffectScale) {
-      return undefined;
-    }
-    return () => setImgScale(1);
-  }, [canAffectScale, setImgScale]);
-
-  return (
-    <CdnPicture
-      key={src}
-      ref={ref}
-      src={src}
-      original
-      style={{
-        ...style,
-        aspectRatio:
-          width && height ? getAspectRatio({ width, height }) : undefined,
-        imageRendering,
-      }}
-      onLoad={() => updateScale()}
-      {...attrs}
-    />
-  );
 }
 
 function ScreenshotContainer(props: {
@@ -924,35 +846,6 @@ function BaseScreenshotChanged(props: {
       </ScreenshotContainer>
     </ZoomPane>
   );
-}
-
-/**
- * What the two panes of a diff need to draw it aligned, or null to draw the
- * screenshots as captured.
- */
-function useAlignedView(
-  diff: BuildDiffDetailDocument,
-  dimensions: { width: number; height: number } | undefined,
-) {
-  const alignment = useLayoutShiftAlignment(diff);
-  const { layoutShift } = diff;
-  return useMemo(() => {
-    if (!alignment || !layoutShift || !dimensions) {
-      return null;
-    }
-    const layoutSize = { width: dimensions.width, height: alignment.height };
-    return {
-      alignment,
-      layoutSize,
-      sizerUrl: getBlankImageUrl(layoutSize),
-      moves: getSidewaysMoves(layoutShift.moves),
-      // What a screenshot is left blank for is a change the mask of the
-      // aligned view does not hold: the other one has rows it lacks.
-      blanks: [alignment.base, alignment.head]
-        .flatMap((rows) => getBlankRows(rows, alignment.height))
-        .map((blank) => ({ ...blank, x: 0, width: dimensions.width })),
-    };
-  }, [alignment, layoutShift, dimensions]);
 }
 
 function CompareScreenshotActionsMenu({
@@ -1479,50 +1372,6 @@ function ChangesScreenshotPicture(
       />
     </ChangesMask>
   );
-}
-
-/**
- * A screenshot cut into the runs of rows the aligned view spaces out, in an
- * `AlignedLayer`.
- */
-function AlignedScreenshotPicture(
-  props: Pick<ScreenshotPictureProps, "className" | "alt" | "style"> & {
-    screenshot: {
-      url: string;
-      width?: number | null | undefined;
-      height?: number | null | undefined;
-    };
-    rows: AlignedRows;
-  },
-) {
-  const { screenshot, rows, className, style, alt } = props;
-  const { url, width, height } = screenshot;
-  invariant(
-    width && height,
-    "A screenshot of unknown size was aligned on a layout shift",
-  );
-  return rows.map((run, index) => {
-    const box = getAlignedRunBox(run, height);
-    return (
-      <ScreenshotPicture
-        key={run.y}
-        // `max-w-none`: the image is as wide as its screenshot, which can be
-        // wider than the view when the other one is narrower.
-        className={clsx("absolute left-0 max-w-none", className)}
-        // One screenshot, however many runs it is cut into.
-        alt={index === 0 ? alt : ""}
-        src={url}
-        style={{
-          ...style,
-          top: box.top,
-          width,
-          height: box.height,
-          objectFit: "cover",
-          objectPosition: box.position,
-        }}
-      />
-    );
-  });
 }
 
 /**

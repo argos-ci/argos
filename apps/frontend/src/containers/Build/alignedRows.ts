@@ -1,16 +1,16 @@
+import { invariant } from "@argos/util/invariant";
+
+import type { LayoutShiftAlignment } from "./layoutShift";
+
 /**
  * Consecutive rows of a screenshot and where they start in the aligned view,
  * top to bottom: a layout shift is shown by cutting each screenshot where the
  * other has rows it lacks, so that what moved sits side by side. Between two
  * runs the screenshot is left blank.
  */
-export type AlignedRows = ReadonlyArray<{
-  /** First of the rows in the screenshot. */
-  sourceY: number;
-  /** First of the rows in the aligned view. */
-  y: number;
-  height: number;
-}>;
+export type AlignedRows = ReadonlyArray<
+  Omit<LayoutShiftAlignment["base"][number], "__typename">
+>;
 
 /**
  * Where a row of a screenshot is in the aligned view. A row the screenshot
@@ -18,10 +18,8 @@ export type AlignedRows = ReadonlyArray<{
  * last one.
  */
 export function alignY(rows: AlignedRows, sourceY: number): number {
-  const run = rows.findLast((run) => run.sourceY <= sourceY) ?? rows[0];
-  if (!run) {
-    return sourceY;
-  }
+  const run = rows.findLast((run) => run.sourceY <= sourceY);
+  invariant(run, "An aligned screenshot has no run from its first row");
   return run.y + sourceY - run.sourceY;
 }
 
@@ -31,9 +29,7 @@ export function alignY(rows: AlignedRows, sourceY: number): number {
  */
 export function unalignY(rows: AlignedRows, y: number): number {
   const next = rows.find((run) => run.y + run.height > y) ?? rows.at(-1);
-  if (!next) {
-    return y;
-  }
+  invariant(next, "An aligned screenshot has no rows");
   return next.sourceY + Math.max(0, y - next.y);
 }
 

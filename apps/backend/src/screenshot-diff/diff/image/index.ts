@@ -129,28 +129,30 @@ export async function diffImages(
         result.mask && result.fingerprint,
         "a difference comes with its mask",
       );
-      const { alignment: aligned, ...shift } = result.shift ?? {
-        alignment: undefined,
+      const file = {
+        path: output,
+        contentType: "image/png",
+        width: result.width,
+        height: result.height,
+        sha256: result.mask.sha256,
+        fingerprint: result.fingerprint,
       };
-      const layoutShift =
-        "segments" in shift && checkIsLayoutShift(shift) ? shift : undefined;
-      if (aligned && alignedOutput && !layoutShift) {
-        // Written by iris, and nothing will show it.
-        await unlink(alignedOutput);
+      const shift =
+        result.shift && checkIsLayoutShift(result.shift) ? result.shift : null;
+      if (!shift) {
+        if (result.shift?.alignment && alignedOutput) {
+          // Written by iris, and nothing will show it.
+          await unlink(alignedOutput);
+        }
+        return { score: result.score, file };
       }
+      const { alignment: aligned, ...layoutShift } = shift;
       return {
         score: result.score,
-        file: {
-          path: output,
-          contentType: "image/png",
-          width: result.width,
-          height: result.height,
-          sha256: result.mask.sha256,
-          fingerprint: result.fingerprint,
-        },
+        file,
         layoutShift,
         alignment:
-          aligned && layoutShift && alignedOutput
+          aligned && alignedOutput
             ? {
                 height: aligned.height,
                 base: aligned.base,
@@ -174,7 +176,7 @@ export async function diffImages(
  * report that explains no pixel of it would only outline content that
  * changed.
  */
-function checkIsLayoutShift(shift: Omit<Shift, "alignment">): boolean {
+function checkIsLayoutShift(shift: Shift): boolean {
   const parts = shift.segments.length + shift.hidden.length;
   return shift.shiftedPixels > 0 && parts <= MAX_LAYOUT_SHIFT_PARTS;
 }

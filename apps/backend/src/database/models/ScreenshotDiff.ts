@@ -173,14 +173,6 @@ export class ScreenshotDiff extends Model {
           to: "files.id",
         },
       },
-      alignedFile: {
-        relation: Model.BelongsToOneRelation,
-        modelClass: File,
-        join: {
-          from: "screenshot_diffs.alignedFileId",
-          to: "files.id",
-        },
-      },
       test: {
         relation: Model.BelongsToOneRelation,
         modelClass: Test,
