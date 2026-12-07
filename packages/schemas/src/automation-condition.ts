@@ -100,7 +100,3 @@ export type AutomationCondition = z.output<typeof AutomationConditionSchema>;
 export type AutomationInputCondition = z.input<
   typeof AutomationConditionSchema
 >;
-
-export type AllAutomationCondition = {
-  all: AutomationCondition[];
-};

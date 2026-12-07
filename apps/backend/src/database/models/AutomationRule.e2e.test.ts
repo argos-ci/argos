@@ -1,5 +1,8 @@
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import type { AutomationActionTypeDef } from "@/automation/actions/schema";
+import { knex } from "@/database";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { AutomationRule } from "./AutomationRule";
@@ -11,23 +14,16 @@ function getBaseData(project: Project, slackChannel: SlackChannel) {
     active: true,
     name: "Slack notification on build changes",
     projectId: project.id,
-    on: ["build.completed"],
-    if: {
-      all: [
+    graph: createLinearAutomationGraph<AutomationActionTypeDef>({
+      events: ["build.completed"],
+      conditions: [{ type: "build-conclusion", value: "changes-detected" }],
+      actions: [
         {
-          type: "build-conclusion",
-          value: "changes-detected",
+          action: "sendSlackMessage",
+          actionPayload: { channelId: slackChannel.slackId },
         },
       ],
-    },
-    then: [
-      {
-        action: "sendSlackMessage",
-        actionPayload: {
-          channelId: slackChannel.slackId,
-        },
-      },
-    ],
+    }),
   };
 }
 
@@ -48,35 +44,82 @@ describe("AutomationRule", () => {
   describe("create", () => {
     it("should inserts with correct data", async () => {
       const baseData = getBaseData(project, slackChannel);
-      const rule = await AutomationRule.query().insert(baseData as any);
+      const rule = await AutomationRule.query().insert(baseData);
       expect(rule).toMatchObject({
         active: true,
         name: "Slack notification on build changes",
-        on: baseData.on,
-        if: baseData.if,
-        then: baseData.then,
+        graph: baseData.graph,
         projectId: project.id,
       });
     });
 
-    it("should reject unknown action", async () => {
+    it("should reject an unknown action in the graph", async () => {
+      const { graph } = getBaseData(project, slackChannel);
       await expect(
         factory.AutomationRule.create({
           projectId: project.id,
-          then: [
-            {
-              // @ts-expect-error the action is deliberately unknown
-              action: "unknownAction",
-              actionPayload: {
-                channelId: slackChannel.slackId,
+          graph: {
+            ...graph,
+            steps: [
+              {
+                id: "action-1",
+                type: "action",
+                action: {
+                  // @ts-expect-error the action is deliberately unknown
+                  action: "unknownAction",
+                  actionPayload: { channelId: slackChannel.slackId },
+                },
               },
+            ],
+          },
+        }),
+      ).rejects.toThrow(/^graph\.steps\.0\.action\.action: /);
+    });
+
+    it("writes the columns the previous release reads", async () => {
+      const baseData = getBaseData(project, slackChannel);
+      const linear = await AutomationRule.query().insert(baseData);
+      const branched = await AutomationRule.query().insert({
+        ...baseData,
+        graph: {
+          ...baseData.graph,
+          steps: [
+            {
+              id: "branch",
+              type: "branch",
+              paths: [
+                {
+                  id: "path",
+                  name: "Main",
+                  when: { match: "all", conditions: [] },
+                  steps: baseData.graph.steps,
+                },
+              ],
+              otherwise: { id: "otherwise", steps: [] },
             },
           ],
-        }),
-        // Matched loosely: AJV enumerates one "must be equal to constant" per
-        // registered action, so pinning the full message would break every time
-        // an action is added.
-      ).rejects.toThrow(/then\.0: must match exactly one schema in oneOf/);
+        },
+      });
+
+      const legacyColumns = await knex("automation_rules")
+        .whereIn("id", [linear.id, branched.id])
+        .orderBy("id")
+        .select("on", "if", "then");
+      expect(legacyColumns).toEqual([
+        {
+          on: ["build.completed"],
+          if: {
+            all: [{ type: "build-conclusion", value: "changes-detected" }],
+          },
+          then: [
+            {
+              action: "sendSlackMessage",
+              actionPayload: { channelId: slackChannel.slackId },
+            },
+          ],
+        },
+        { on: [], if: { all: [] }, then: [] },
+      ]);
     });
   });
 });

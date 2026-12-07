@@ -1,5 +1,7 @@
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AutomationActionTypeDef } from "@/automation/actions/schema";
 import { processAutomationActionRun } from "@/automation/job";
 import {
   AutomationActionRun,
@@ -33,13 +35,16 @@ describe("automation/job", () => {
   it("should complete AutomationActionRun with success if action succeeds", async () => {
     const automationRule = await factory.AutomationRule.create({
       projectId: project.id,
-      on: ["build.completed"],
-      then: [
-        {
-          action: "sendSlackMessage",
-          actionPayload: { channelId: slackChannel.slackId },
-        },
-      ],
+      graph: createLinearAutomationGraph({
+        events: ["build.completed"],
+        conditions: [],
+        actions: [
+          {
+            action: "sendSlackMessage",
+            actionPayload: { channelId: slackChannel.slackId },
+          },
+        ],
+      }),
     });
     const automationRun = await factory.AutomationRun.create({
       automationRuleId: automationRule.id,
@@ -64,13 +69,16 @@ describe("automation/job", () => {
     // Use a non-existent slack channel to force failure
     const automationRule = await factory.AutomationRule.create({
       projectId: project.id,
-      on: ["build.completed"],
-      then: [
-        {
-          action: "sendSlackMessage",
-          actionPayload: { channelId: "1234" },
-        },
-      ],
+      graph: createLinearAutomationGraph({
+        events: ["build.completed"],
+        conditions: [],
+        actions: [
+          {
+            action: "sendSlackMessage",
+            actionPayload: { channelId: "1234" },
+          },
+        ],
+      }),
     });
     const automationRun = await factory.AutomationRun.create({
       automationRuleId: automationRule.id,
@@ -95,15 +103,18 @@ describe("automation/job", () => {
     await expect(
       factory.AutomationRule.create({
         projectId: project.id,
-        on: ["build.completed"],
-        then: [
-          {
-            action: "sendSlackMessage",
-            // @ts-expect-error the payload is deliberately missing `channelId`
-            actionPayload: {},
-          },
-        ],
+        graph: createLinearAutomationGraph<AutomationActionTypeDef>({
+          events: ["build.completed"],
+          conditions: [],
+          actions: [
+            {
+              action: "sendSlackMessage",
+              // @ts-expect-error the payload is deliberately missing `channelId`
+              actionPayload: {},
+            },
+          ],
+        }),
       }),
-    ).rejects.toThrow(/must have required property 'channelId'/);
+    ).rejects.toThrow(/^graph\.steps\.0\.action\.actionPayload\.channelId: /);
   });
 });

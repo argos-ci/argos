@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 6ycRIsCPwBtqaaHuikjGlOpeeUCuW3IZjFgPtMVUOf3PQkOUtVVd6QX1e3TsfJB
+\restrict 0biWe8qSvM8n6gaxLXzBX4TLVr2a0gs5ZETIcjxc1OZtAVib9HbJqqsyayvXNWN
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.6 (Homebrew)
@@ -326,7 +326,8 @@ CREATE TABLE public.automation_rules (
     "projectId" bigint NOT NULL,
     "on" jsonb DEFAULT '[]'::jsonb NOT NULL,
     if jsonb NOT NULL,
-    "then" jsonb DEFAULT '[]'::jsonb NOT NULL
+    "then" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    graph jsonb NOT NULL
 );
 
 
@@ -8217,7 +8218,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 6ycRIsCPwBtqaaHuikjGlOpeeUCuW3IZjFgPtMVUOf3PQkOUtVVd6QX1e3TsfJB
+\unrestrict 0biWe8qSvM8n6gaxLXzBX4TLVr2a0gs5ZETIcjxc1OZtAVib9HbJqqsyayvXNWN
 
 -- Knex migrations
 
@@ -8535,3 +8536,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170002_audit-log-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206180000_audit-log-account-not-null.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207120000_screenshot-diff-aligned-file.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207150000_automation-graph.js', 1, NOW());

@@ -1,17 +1,18 @@
-import {
-  AutomationConditionSchema,
-  type AllAutomationCondition,
-  type AutomationBuildCondition,
-  type AutomationCondition,
-  type BuildBranchCondition,
-  type BuildConclusionCondition,
-  type BuildModeCondition,
-  type BuildNameCondition,
-  type BuildTypeCondition,
+import type {
+  AutomationBuildCondition,
+  AutomationCondition,
+  BuildBranchCondition,
+  BuildConclusionCondition,
+  BuildModeCondition,
+  BuildNameCondition,
+  BuildTypeCondition,
 } from "@argos/schemas/automation-condition";
 import { AutomationEvents } from "@argos/schemas/automation-event";
+import type {
+  AutomationConditionGroup,
+  AutomationStep,
+} from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
-import { invariant } from "@argos/util/invariant";
 import { minimatch } from "minimatch";
 
 import { transaction } from "@/database";
@@ -22,7 +23,8 @@ import {
   type BuildScreenshotBucket,
 } from "@/database/models";
 
-import { AutomationActionSchema } from "./actions/schema";
+import type { AutomationActionTypeDef } from "./actions/schema";
+import type { AutomationRuleGraph } from "./graph";
 import type { AutomationMessage } from "./types/events";
 
 function getBuildFromPayload(message: AutomationMessage) {
@@ -129,7 +131,6 @@ function evaluateCondition(
   condition: AutomationCondition,
   message: AutomationMessage,
 ): boolean {
-  AutomationConditionSchema.parse(condition);
   const { glob, negative, rawCondition } = unwrapCondition(condition);
 
   const conditionType = rawCondition.type;
@@ -166,22 +167,62 @@ function evaluateCondition(
 }
 
 /**
- * Evaluates an "all" condition (all sub-conditions must be true).
+ * A group without conditions always matches, `any` included.
  */
-function evaluateAllCondition(
-  allCondition: AllAutomationCondition,
+function evaluateConditionGroup(
+  group: AutomationConditionGroup,
   message: AutomationMessage,
 ): boolean {
-  if (!allCondition.all.length) {
+  if (group.conditions.length === 0) {
     return true;
   }
-  for (const condition of allCondition.all ?? []) {
-    const conditionMet = evaluateCondition(condition, message);
-    if (!conditionMet) {
-      return false;
+  const check = (condition: AutomationCondition) =>
+    evaluateCondition(condition, message);
+  switch (group.match) {
+    case "all":
+      return group.conditions.every(check);
+    case "any":
+      return group.conditions.some(check);
+    default:
+      assertNever(group.match);
+  }
+}
+
+/**
+ * The actions a rule runs for a message, in order, or null when its trigger
+ * does not match. Every condition is about the message, so each branch can be
+ * decided before anything runs.
+ */
+function planAutomationActions(
+  graph: AutomationRuleGraph,
+  message: AutomationMessage,
+): AutomationActionTypeDef[] | null {
+  if (!evaluateConditionGroup(graph.trigger.when, message)) {
+    return null;
+  }
+  const actions: AutomationActionTypeDef[] = [];
+  function visit(steps: AutomationStep<AutomationActionTypeDef>[]) {
+    for (const step of steps) {
+      switch (step.type) {
+        case "action": {
+          actions.push(step.action);
+          break;
+        }
+        case "branch": {
+          const path =
+            step.paths.find((path) =>
+              evaluateConditionGroup(path.when, message),
+            ) ?? step.otherwise;
+          visit(path.steps);
+          break;
+        }
+        default:
+          assertNever(step);
+      }
     }
   }
-  return true;
+  visit(graph.steps);
+  return actions;
 }
 
 export type TriggerAutomationProps = {
@@ -199,19 +240,18 @@ export async function triggerAutomation(
   const automationRules = await AutomationRule.query()
     .where("projectId", projectId)
     .where("active", true)
-    .whereRaw(`"on" @> ?::jsonb`, [JSON.stringify([message.event])]);
+    .whereRaw(`graph->'trigger'->'events' @> ?::jsonb`, [
+      JSON.stringify([message.event]),
+    ]);
 
-  const matchingAutomationRules: AutomationRule[] = [];
-  for (const automationRule of automationRules) {
-    const conditionsMet = evaluateAllCondition(automationRule.if, message);
-    if (conditionsMet) {
-      matchingAutomationRules.push(automationRule);
-    }
-  }
+  const plannedRules = automationRules.flatMap((automationRule) => {
+    const actions = planAutomationActions(automationRule.graph, message);
+    return actions ? [{ automationRule, actions }] : [];
+  });
 
   return transaction(async (trx) => {
     const automationActionRuns = await Promise.all(
-      matchingAutomationRules.map(async (automationRule) => {
+      plannedRules.map(async ({ automationRule, actions }) => {
         const automationRun = await AutomationRun.query(trx).insertAndFetch({
           automationRuleId: automationRule.id,
           event: message.event,
@@ -222,33 +262,24 @@ export async function triggerAutomation(
               : null,
         });
 
-        const actionRuns = await AutomationActionRun.query(trx).insertAndFetch(
-          automationRule.then.map((ruleAction) => {
-            const {
-              success: parsingSuccess,
-              error: parsingError,
-              data: validatedAction,
-            } = AutomationActionSchema.safeParse(ruleAction);
+        // A path can end without an action: the run still records that the
+        // rule fired.
+        if (actions.length === 0) {
+          return [];
+        }
 
-            invariant(
-              parsingSuccess,
-              `Invalid payload for action ${ruleAction.action}: ${parsingError}`,
-            );
-
-            return {
-              conclusion: null,
-              failureReason: null,
-              automationRunId: automationRun.id,
-              action: validatedAction.action,
-              actionPayload: validatedAction.actionPayload,
-              processedAt: null,
-              completedAt: null,
-              jobStatus: "pending" as const,
-            };
-          }),
+        return AutomationActionRun.query(trx).insertAndFetch(
+          actions.map((action) => ({
+            conclusion: null,
+            failureReason: null,
+            automationRunId: automationRun.id,
+            action: action.action,
+            actionPayload: action.actionPayload,
+            processedAt: null,
+            completedAt: null,
+            jobStatus: "pending" as const,
+          })),
         );
-
-        return actionRuns;
       }),
     );
 

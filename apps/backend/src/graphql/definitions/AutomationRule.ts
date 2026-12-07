@@ -1,3 +1,4 @@
+import { AutomationConditionSchema } from "@argos/schemas/automation-condition";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
 import gqlTag from "graphql-tag";
@@ -7,6 +8,7 @@ import { testAutomation } from "@/automation";
 import { payloadSchema as discordPayloadSchema } from "@/automation/actions/sendDiscordMessage/payload";
 import { payloadSchema as msTeamsPayloadSchema } from "@/automation/actions/sendMsTeamsMessage/payload";
 import { payloadSchema as slackPayloadSchema } from "@/automation/actions/sendSlackMessage/payload";
+import { requireLinearAutomationRule } from "@/automation/graph";
 import {
   AutomationActionRun,
   BuildReview,
@@ -177,10 +179,19 @@ function parseAutomationRuleInput(input: {
   if (!events.success) {
     throw badUserInput("Invalid automation event.", { field: "events" });
   }
+  const conditions = z
+    .array(AutomationConditionSchema)
+    .safeParse(input.conditions);
+  if (!conditions.success) {
+    const issue = conditions.error.issues[0];
+    throw badUserInput(issue?.message ?? "Invalid automation condition.", {
+      field: issue ? `conditions.${issue.path.join(".")}` : "conditions",
+    });
+  }
   return {
     name: input.name,
     events: events.data,
-    conditions: input.conditions,
+    conditions: conditions.data,
     actions: parseAutomationActions(input.actions),
   };
 }
@@ -249,6 +260,12 @@ export const resolvers: IResolvers = {
     },
   },
   AutomationRule: {
+    on: (automationRule) => automationRule.graph.trigger.events,
+    if: (automationRule) => ({
+      all: requireLinearAutomationRule(automationRule.graph).conditions,
+    }),
+    then: (automationRule) =>
+      requireLinearAutomationRule(automationRule.graph).actions,
     lastAutomationRun: async (automationRule, _args, ctx) => {
       return ctx.loaders.LatestAutomationRun.load(automationRule.id);
     },
