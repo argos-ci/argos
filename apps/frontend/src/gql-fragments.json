@@ -10,6 +10,7 @@
       "CommentPointAnchor"
     ],
     "Connection": [
+      "AuditLogConnection",
       "AutomationRuleConnection",
       "BuildConnection",
       "DeploymentConnection",
@@ -32,6 +33,7 @@
     ],
     "Node": [
       "AccountSubscription",
+      "AuditLogEntry",
       "AuditTrail",
       "AutoInvite",
       "AutomationActionRun",
@@ -78,6 +80,7 @@
       "TeamMember",
       "Test",
       "TestChange",
+      "TestResolution",
       "User",
       "Webhook",
       "WebhookDelivery"

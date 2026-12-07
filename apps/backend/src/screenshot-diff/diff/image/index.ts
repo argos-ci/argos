@@ -6,6 +6,7 @@ import * as Sentry from "@sentry/node";
 
 import logger from "@/logger";
 import { tmpName, type Dimensions, type ImageHandle } from "@/storage";
+import { createMemoryBudget } from "@/util/memory-budget";
 
 import { getIrisDiffOptions, type DiffSettings } from "../config";
 import type { DiffResult } from "../types";
@@ -18,11 +19,17 @@ import type { DiffResult } from "../types";
 const MAX_LAYOUT_SHIFT_PARTS = 100;
 
 /**
- * Most memory one comparison may take. It runs inside the worker, which has
- * 3 GB and runs a screenshot diff and a media diff at once: at this size both
- * fit next to Node's own heap.
+ * Most memory one comparison may take.
  */
 const MAX_COMPARISON_BYTES = 1024 ** 3;
+
+/**
+ * Memory the comparisons running at once in a worker take together. The worker
+ * has 3 GB and runs several diffs at a time: two comparisons at the cap fit
+ * next to Node's own heap, so a comparison that would go past them waits for
+ * another to finish.
+ */
+const comparisonMemory = createMemoryBudget(2 * MAX_COMPARISON_BYTES);
 
 /**
  * What a comparison holds: both decoded images, four bytes a pixel, and a
@@ -95,13 +102,15 @@ export async function diffImages(
         tmpName({ postfix: ".png" }),
         alignment ? tmpName({ postfix: ".png" }) : undefined,
       ]);
-      const result = await diff(basePath, headPath, {
-        ...getIrisDiffOptions(settings),
-        output,
-        exactScore: true,
-        alignment,
-        ...(alignedOutput ? { alignedOutput } : {}),
-      });
+      const result = await comparisonMemory.run(bytes, () =>
+        diff(basePath, headPath, {
+          ...getIrisDiffOptions(settings),
+          output,
+          exactScore: true,
+          // Asking for the aligned mask asks for the alignment.
+          ...(alignedOutput ? { alignedOutput } : {}),
+        }),
+      );
       span.setAttributes({
         "argos.diff.score": result.score,
         "argos.diff.shifted_pixels": result.shift?.shiftedPixels ?? 0,

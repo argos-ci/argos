@@ -50,7 +50,7 @@ async function getFirstId(
 
 /**
  * Read a project's events in order, after a cursor. Events commit in id order
- * (see `sendProjectEvent`), so the newest id is a position every reader can
+ * (see `insertProjectEvent`), so the newest id is a position every reader can
  * move to.
  *
  * Without a cursor, the feed starts now, or `maxAgeMs` milliseconds ago.

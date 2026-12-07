@@ -44,6 +44,7 @@ import { getMe } from "./handlers/getMe";
 import { getProject } from "./handlers/getProject";
 import { getTest } from "./handlers/getTest";
 import { ignoreChange, unignoreChange } from "./handlers/ignoreChange";
+import { listAccountAuditLog } from "./handlers/listAccountAuditLog";
 import { listAccountMembers } from "./handlers/listAccountMembers";
 import { listBuildDiffs } from "./handlers/listBuildDiffs";
 import { listBuilds } from "./handlers/listBuilds";
@@ -87,6 +88,7 @@ import {
   unresolveCommentThread,
 } from "./handlers/resolveCommentThread";
 import { resolveDeploymentDomain } from "./handlers/resolveDeploymentDomain";
+import { resolveTest, unresolveTest } from "./handlers/resolveTest";
 import {
   subscribeBuild,
   subscribeTest,
@@ -177,6 +179,8 @@ registerHandler(router, getBuild);
 registerHandler(router, listBuildDiffs);
 registerHandler(router, ignoreChange);
 registerHandler(router, unignoreChange);
+registerHandler(router, resolveTest);
+registerHandler(router, unresolveTest);
 registerHandler(router, getProject);
 registerHandler(router, getTest);
 registerHandler(router, listTestChanges);
@@ -186,6 +190,7 @@ registerHandler(router, listProjectEventsHandler);
 registerHandler(router, resolveDeploymentDomain);
 registerHandler(router, updateBuild);
 registerHandler(router, listAccountMembers);
+registerHandler(router, listAccountAuditLog);
 registerHandler(router, setAccountMemberLevel);
 registerHandler(router, removeAccountMember);
 registerHandler(router, listAccountInvites);

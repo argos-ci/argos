@@ -130,6 +130,74 @@ describe("listProjectDeployments", () => {
     expect(res.body.results[0].environment).toBe("production");
   });
 
+  test("tells the deployments hosted elsewhere from the ones Argos hosts", async ({
+    project,
+    token,
+  }) => {
+    const hosted = await createDeployment({ project, environment: "preview" });
+    const external = await factory.Deployment.create({
+      projectId: project.id,
+      slug: null,
+      externalUrl: "https://web-git-feature.vercel.app/",
+    });
+
+    const externalRes = await request(app)
+      .get("/projects/acme/web/deployments?external=true")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(externalRes.body.results).toEqual([
+      expect.objectContaining({
+        id: external.id,
+        url: "https://web-git-feature.vercel.app/",
+        external: true,
+      }),
+    ]);
+
+    const hostedRes = await request(app)
+      .get("/projects/acme/web/deployments?external=false")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(hostedRes.body.results).toEqual([
+      expect.objectContaining({ id: hosted.id, external: false }),
+    ]);
+  });
+
+  test("filters by status, branch and commit", async ({ project, token }) => {
+    const deployment = await factory.Deployment.create({
+      projectId: project.id,
+      status: "error",
+      branch: "feat/checkout",
+    });
+    await factory.Deployment.create({
+      projectId: project.id,
+      status: "ready",
+      branch: "feat/checkout",
+    });
+    await factory.Deployment.create({
+      projectId: project.id,
+      status: "error",
+      branch: "main",
+    });
+
+    const res = await request(app)
+      .get("/projects/acme/web/deployments")
+      .query({ status: "error", branch: "feat/checkout" })
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(res.body.results).toEqual([
+      expect.objectContaining({ id: deployment.id }),
+    ]);
+
+    const byCommit = await request(app)
+      .get("/projects/acme/web/deployments")
+      .query({ commitSha: deployment.commitSha })
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(byCommit.body.results).toEqual([
+      expect.objectContaining({ id: deployment.id }),
+    ]);
+  });
+
   test("400s on an unknown environment", async ({ token }) => {
     await request(app)
       .get("/projects/acme/web/deployments?environment=staging")

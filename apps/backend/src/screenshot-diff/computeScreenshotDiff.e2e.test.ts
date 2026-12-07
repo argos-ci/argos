@@ -237,11 +237,8 @@ describe("#computeScreenshotDiff", () => {
           action: "files.ignored",
         })
         .first();
-      expect(auditTrail).toBeTruthy();
-
-      const actor = auditTrail
-        ? await User.query().findById(auditTrail.userId)
-        : null;
+      invariant(auditTrail?.userId, "The auto-ignore recorded no actor");
+      const actor = await User.query().findById(auditTrail.userId);
       expect(actor?.type).toBe("bot");
     });
 
@@ -259,6 +256,7 @@ describe("#computeScreenshotDiff", () => {
 
       await AuditTrail.query().insert({
         date: new Date().toISOString(),
+        accountId: fixture.project.accountId,
         projectId: fixture.project.id,
         testId: screenshotTest.id,
         userId: user.id,

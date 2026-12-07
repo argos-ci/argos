@@ -983,6 +983,14 @@ export async function createReviewableChangeScenario(input: {
   return { build, tests };
 }
 
+async function getSeedProject(projectId: string) {
+  const project = await Project.query()
+    .select("id", "accountId")
+    .findById(projectId);
+  invariant(project, "Seeded project not found");
+  return project;
+}
+
 /**
  * A change that has been ignored and kept reappearing afterwards, so the ignore
  * ledger has a row with an author, a date and a non-zero occurrence count.
@@ -1006,8 +1014,16 @@ export async function createIgnoredChangeScenario(input: {
   const fingerprint = decodeFingerprint("v14f3a9c2e1b8d7605");
   await ScreenshotDiff.query().where("testId", test.id).patch({ fingerprint });
 
-  const userId = auto ? await getSeedArgosBotUserId() : input.userId;
-  await ignoreChange({ projectId, testId: test.id, fingerprint, userId });
+  const [project, actor] = await Promise.all([
+    getSeedProject(projectId),
+    auto
+      ? getSeedArgosBotUserId().then((id) => ({
+          type: "argos" as const,
+          user: { id },
+        }))
+      : { type: "session" as const, user: { id: input.userId } },
+  ]);
+  await ignoreChange({ project, testId: test.id, fingerprint, actor });
 
   // Occurrences are read from the daily fingerprint stats, which the diff
   // pipeline fills on reference builds — seed them directly here. They must be
@@ -1039,6 +1055,7 @@ export async function createSortableIgnoredChangesScenario(input: {
   userId: string;
 }): Promise<void> {
   const { projectId, userId } = input;
+  const project = await getSeedProject(projectId);
   const daysAgo = (days: number) =>
     new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   const changes = [
@@ -1131,7 +1148,12 @@ export async function createSortableIgnoredChangesScenario(input: {
           })),
         ),
       ]);
-      await ignoreChange({ projectId, testId: test.id, fingerprint, userId });
+      await ignoreChange({
+        project,
+        testId: test.id,
+        fingerprint,
+        actor: { type: "session", user: { id: userId } },
+      });
       // The ledger reads the ignore date from the audit trail.
       await AuditTrail.query()
         .where({ projectId, testId: test.id, fingerprint })
@@ -2621,6 +2643,7 @@ export async function createDeploymentScenario(input: {
   const readyProductionTs = "2026-04-18T12:00:00.000Z";
   const pendingPreviewTs = "2026-04-19T08:00:00.000Z";
   const errorPreviewTs = "2026-04-19T07:00:00.000Z";
+  const externalPreviewTs = "2026-04-19T09:00:00.000Z";
 
   const productionDomain = await ProjectDomain.query().insertAndFetch({
     projectId,
@@ -2678,6 +2701,18 @@ export async function createDeploymentScenario(input: {
       slug: `${projectName}-${accountSlug}-list-item-text-inset-prop-error`,
       createdAt: errorPreviewTs,
       updatedAt: errorPreviewTs,
+      githubPullRequestId: null,
+    },
+    {
+      projectId,
+      status: "ready",
+      environment: "preview",
+      branch: "checkout-redesign",
+      commitSha: "c0ffee5b85e8a63424252768d21b62381f1b44e0",
+      slug: null,
+      externalUrl: "https://web-git-checkout-redesign.vercel.app/",
+      createdAt: externalPreviewTs,
+      updatedAt: externalPreviewTs,
       githubPullRequestId: null,
     },
   ]);

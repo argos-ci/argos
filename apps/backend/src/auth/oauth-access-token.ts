@@ -11,23 +11,29 @@ import type { AuthOAuthPayload } from "./payload";
 import { resolveTokenScope } from "./token-scope";
 
 /**
- * Request-scoped marker listing the resource identifiers (RFC 8707 audiences)
- * accepted by the surface handling the request. Symbol-keyed so it can only be
- * set by our own middleware, never by external input. Absent on public REST
- * API requests, which keep the strict default audience.
+ * Whether the surface handling a request accepts tokens issued for a resource
+ * identifier (RFC 8707 audience), passed normalized.
+ */
+export type AcceptsOAuthResource = (resource: string) => boolean;
+
+/**
+ * Request-scoped marker telling which resource identifiers the surface
+ * handling the request accepts. Symbol-keyed so it can only be set by our own
+ * middleware, never by external input. Absent on public REST API requests,
+ * which keep the strict default audience.
  */
 const kAcceptedOAuthResources = Symbol("acceptedOAuthResources");
 
 export function markAcceptedOAuthResources(
   request: Request,
-  resources: readonly string[],
+  accepts: AcceptsOAuthResource,
 ): void {
-  (request as MarkedRequest)[kAcceptedOAuthResources] = resources;
+  (request as MarkedRequest)[kAcceptedOAuthResources] = accepts;
 }
 
 export function getAcceptedOAuthResources(
   request: Request,
-): readonly string[] | undefined {
+): AcceptsOAuthResource | undefined {
   return (request as MarkedRequest)[kAcceptedOAuthResources];
 }
 
@@ -47,7 +53,7 @@ export function getSkipUsageTracking(request: Request): boolean {
 }
 
 type MarkedRequest = Request & {
-  [kAcceptedOAuthResources]?: readonly string[];
+  [kAcceptedOAuthResources]?: AcceptsOAuthResource;
   [kSkipUsageTracking]?: boolean;
 };
 
@@ -61,7 +67,7 @@ type MarkedRequest = Request & {
 export async function getAuthPayloadFromOAuthAccessToken(
   token: string,
   options?: {
-    acceptedResources?: readonly string[] | undefined;
+    acceptsResource?: AcceptsOAuthResource | undefined;
     trackUsage?: boolean | undefined;
   },
 ): Promise<AuthOAuthPayload> {
@@ -86,15 +92,15 @@ export async function getAuthPayloadFromOAuthAccessToken(
   }
   // Audience binding (RFC 8707): a token issued for another resource must not
   // be accepted here. The REST API only accepts its own audience; the MCP
-  // server marks its requests as also accepting the MCP audience. Tokens with
-  // no bound resource are unscoped and accepted everywhere. Comparison is
+  // servers mark their requests with the audiences they accept. Tokens with no
+  // bound resource are unscoped and accepted everywhere. Comparison is
   // normalized: clients canonicalize resource URLs (trailing slash).
-  const acceptedResources = options?.acceptedResources ?? [getApiResourceUrl()];
+  const acceptsResource =
+    options?.acceptsResource ??
+    ((resource: string) => resource === getApiResourceUrl());
   if (
     accessToken.resource &&
-    !acceptedResources
-      .map(normalizeResource)
-      .includes(normalizeResource(accessToken.resource))
+    !acceptsResource(normalizeResource(accessToken.resource))
   ) {
     throw boom(401, "Access token was not issued for this resource");
   }

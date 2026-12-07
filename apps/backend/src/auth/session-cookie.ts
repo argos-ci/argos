@@ -67,7 +67,9 @@ export function readSessionCookie(
 }
 
 /**
- * Read a cookie from the request. Returns `null` when it is absent or empty.
+ * Read a cookie from the request. Returns `null` when it is absent, empty or
+ * not validly encoded: anything can set a cookie on a parent domain, and a
+ * garbled one must not fail the request.
  */
 export function readCookie(
   req: Pick<Request, "headers">,
@@ -84,7 +86,11 @@ export function readCookie(
       continue;
     }
     if (trimmed.slice(0, eq) === name) {
-      return decodeURIComponent(trimmed.slice(eq + 1)) || null;
+      try {
+        return decodeURIComponent(trimmed.slice(eq + 1)) || null;
+      } catch {
+        return null;
+      }
     }
   }
   return null;

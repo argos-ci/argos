@@ -14,7 +14,11 @@ import {
   NotificationPayloadSchema,
 } from "@/build-notification";
 import { getBuildCommitSha } from "@/build/commit";
-import { Build, ScreenshotBucket } from "@/database/models";
+import {
+  Build,
+  checkIsBuildScreenshotBucket,
+  ScreenshotBucket,
+} from "@/database/models";
 import { queryBuilds, resolveBuildsFilters } from "@/database/services/build";
 
 import { GitCommitShaSchema } from "./git";
@@ -191,7 +195,13 @@ export async function serializeBuilds(
   ]);
 
   const screenshotBucketsById = new Map(
-    missingScreenshotBuckets.map((bucket) => [bucket.id, bucket]),
+    missingScreenshotBuckets.map((bucket) => {
+      invariant(
+        checkIsBuildScreenshotBucket(bucket),
+        "A build's screenshot bucket was cleared",
+      );
+      return [bucket.id, bucket] as const;
+    }),
   );
 
   const notificationPayloads = await Promise.all(

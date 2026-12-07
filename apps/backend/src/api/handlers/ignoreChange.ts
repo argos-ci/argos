@@ -144,8 +144,8 @@ async function resolveChangeMutation(input: {
 
   return {
     projectName: project.name,
-    projectId: project.id,
-    userId: auth.user.id,
+    project,
+    auth,
     testId: changeIdPayload.testId,
     fingerprint: changeIdPayload.fingerprint,
   };
@@ -180,10 +180,10 @@ export const ignoreChange: CreateAPIHandler = ({ post }) => {
       });
 
       await ignoreTestChange({
-        projectId: resolved.projectId,
+        project: resolved.project,
         testId: resolved.testId,
         fingerprint: resolved.fingerprint,
-        userId: resolved.userId,
+        actor: resolved.auth,
       });
 
       res.send(
@@ -207,10 +207,10 @@ export const unignoreChange: CreateAPIHandler = ({ post }) => {
       });
 
       await unignoreTestChange({
-        projectId: resolved.projectId,
+        project: resolved.project,
         testId: resolved.testId,
         fingerprint: resolved.fingerprint,
-        userId: resolved.userId,
+        actor: resolved.auth,
       });
 
       res.send(

@@ -38,11 +38,18 @@ const config: CodegenConfig = {
           Date: "Date",
           Timestamp: "Number",
         },
+        enumValues: {
+          AcquisitionChannel: "../../attribution/channel.js#AcquisitionChannel",
+          AuditLogAuthType: "@argos/schemas/audit-log#AuditLogAuthType",
+          AuditLogSource: "../../agent/request.js#RequestSource",
+          SignupSource: "../../database/models/index.js#SignupSource",
+        },
         mappers: {
           AccountAvatar: "../../database/models/index.js#AccountAvatar",
           AccountSubscription: "../../database/models/index.js#Subscription",
           AutoInvite: "../../database/services/team-domain.js#AutoInvite",
           AuditTrail: "../../database/models/index.js#AuditTrail",
+          AuditLogEntry: "../../audit-log/list.js#AuditLogEntry",
           DiffConfig: "@argos/schemas/diff#DiffConfig",
           AuthorizedApp: "../../database/models/index.js#OAuthGrant",
           AutomationRule: "../../database/models/index.js#AutomationRule",
@@ -97,6 +104,8 @@ const config: CodegenConfig = {
           TeamStaffPeriodUsage: "../../database/models/index.js#Account",
           TeamStaffContact: "../../database/models/index.js#TeamOutreach",
           TeamStaffMember: "../../database/models/index.js#TeamUser",
+          StaffAcquisition:
+            "../../database/services/staff-acquisition.js#StaffAcquisition",
           StaffCancellation: "../../database/models/index.js#Subscription",
           StaffEnterpriseOffer: "../../database/models/index.js#Subscription",
           StaffEnterprise:
@@ -124,6 +133,7 @@ const config: CodegenConfig = {
             "../../database/models/index.js#GithubAccountMember",
           Test: "../../database/models/index.js#Test",
           TestMetrics: "../../graphql/definitions/Test.js#TestMetrics",
+          TestResolution: "../../database/models/index.js#TestResolution",
           TestChange:
             "../../graphql/definitions/TestChange.js#TestChangeObject",
           User: "../../database/models/index.js#Account",

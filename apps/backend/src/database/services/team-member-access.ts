@@ -1,3 +1,6 @@
+import { invariant } from "@argos/util/invariant";
+
+import { recordAuditTrail, toAuditAccountRef } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { revokeGrant } from "@/oauth/tokens";
 import { boom } from "@/util/error";
@@ -86,6 +89,21 @@ export async function revokeTeamMemberAccessToken(args: {
     if (deleted === 0) {
       throw boom(404, "Token not found.");
     }
+    const token = await UserAccessToken.query(trx)
+      .select("id", "name", "userId")
+      .findById(tokenId)
+      .withGraphFetched("user.account");
+    invariant(token, "A scoped access token is missing");
+    await recordAuditTrail({
+      trx,
+      actor: auth,
+      action: "member.access_token_revoked",
+      accountId: account.id,
+      data: {
+        member: toAuditAccountRef(token.user.account),
+        name: token.name,
+      },
+    });
     await UserAccessToken.query(trx)
       .findById(tokenId)
       .whereNotExists(
@@ -117,6 +135,20 @@ export async function revokeTeamMemberAuthorizedApp(args: {
     if (deleted === 0) {
       throw boom(404, "Application not found.");
     }
+    const grant = await OAuthGrant.query(trx)
+      .findById(grantId)
+      .withGraphFetched("[client, user.account]");
+    invariant(grant, "A scoped authorization is missing");
+    await recordAuditTrail({
+      trx,
+      actor: auth,
+      action: "member.app_revoked",
+      accountId: account.id,
+      data: {
+        member: toAuditAccountRef(grant.user.account),
+        name: grant.client.clientName,
+      },
+    });
     const remaining = await OAuthGrantAccount.query(trx)
       .where("oauthGrantId", grantId)
       .resultSize();

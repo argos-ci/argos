@@ -19,7 +19,7 @@ import {
   AutomationActionRun,
   AutomationRule,
   AutomationRun,
-  type ScreenshotBucket,
+  type BuildScreenshotBucket,
 } from "@/database/models";
 
 import { AutomationActionSchema } from "./actions/schema";
@@ -44,7 +44,7 @@ function getBuildFromPayload(message: AutomationMessage) {
 
 function getCompareScreenshotBucketFromPayload(
   message: AutomationMessage,
-): ScreenshotBucket {
+): BuildScreenshotBucket {
   return message.payload.compareScreenshotBucket;
 }
 

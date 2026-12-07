@@ -1,7 +1,6 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { CombinedGraphQLErrors } from "@apollo/client";
 import { useMutation, useQuery } from "@apollo/client/react";
-import { addDays, startOfDay } from "@argos/util/date";
 import clsx from "clsx";
 import {
   CircleDollarSignIcon,
@@ -13,7 +12,11 @@ import {
 import { Helmet } from "react-helmet";
 
 import { AuthGuard } from "@/containers/AuthGuard";
-import { PeriodSelect, usePeriodState } from "@/containers/PeriodSelect";
+import {
+  getLastDaysPeriods,
+  PeriodSelect,
+  usePeriodState,
+} from "@/containers/PeriodSelect";
 import type { DocumentType } from "@/gql";
 import { graphql } from "@/gql";
 import {
@@ -43,7 +46,7 @@ import { Tooltip } from "@/ui/Tooltip";
 import { getErrorMessage } from "@/util/error";
 
 import { getCancellationEmail } from "./Cancellations.email";
-import { PRO_MONTHLY_PRICE, PRO_PLAN_NAME } from "./pricing";
+import { EUR_PRICE_FORMAT, PRO_MONTHLY_PRICE, PRO_PLAN_NAME } from "./pricing";
 import { StaffAccessRestricted } from "./StaffAccessRestricted";
 import { StaffTeamCell } from "./StaffTeamCell";
 import { getMailtoUrl } from "./Trials.email";
@@ -135,29 +138,6 @@ const PERIOD_DAYS = {
   last90Days: 90,
   last365Days: 365,
 } as const;
-
-/** Built per render, like the trial pipeline's, so `from` never goes stale. */
-function getCancellationPeriods() {
-  return Object.fromEntries(
-    Object.entries(PERIOD_DAYS).map(([key, days]) => [
-      key,
-      {
-        from: startOfDay(addDays(new Date(), -days)),
-        label: `Last ${days} days`,
-      },
-    ]),
-  ) as Record<keyof typeof PERIOD_DAYS, { from: Date; label: string }>;
-}
-
-/**
- * Pinned like the revenue page's: the amounts are euros read off the invoice
- * mirror, the figures that page reports in French notation.
- */
-const EUR_PRICE_FORMAT = new Intl.NumberFormat("fr-FR", {
-  style: "currency",
-  currency: "EUR",
-  maximumFractionDigits: 0,
-});
 
 /**
  * Why a team left, as one key: the survey answer, unless the subscription
@@ -721,7 +701,7 @@ function CancellationsSummary(props: { cancellations: Cancellation[] }) {
 function StaffCancellationsList() {
   const periodState = usePeriodState({
     defaultValue: "last90Days",
-    definition: getCancellationPeriods(),
+    definition: getLastDaysPeriods(PERIOD_DAYS),
     paramName: "period",
   });
   const days = PERIOD_DAYS[periodState.value];

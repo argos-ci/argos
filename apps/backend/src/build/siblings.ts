@@ -1,5 +1,10 @@
 import type { AuthViewer } from "@/auth/payload";
-import { Build, Project, ScreenshotBucket } from "@/database/models";
+import {
+  Build,
+  Project,
+  ScreenshotBucket,
+  type BuildScreenshotBucket,
+} from "@/database/models";
 import { queryBuilds } from "@/database/services/build";
 
 import { getBuildCommitSha } from "./commit";
@@ -23,7 +28,7 @@ import { getBuildCommitSha } from "./commit";
 export async function getSiblingBuilds(input: {
   build: Build;
   /** The build's compare bucket, which carries its branch and commit. */
-  compareBucket: ScreenshotBucket;
+  compareBucket: BuildScreenshotBucket;
   auth: AuthViewer | null;
 }): Promise<Build[]> {
   const { build, compareBucket, auth } = input;

@@ -45,16 +45,20 @@ const bytesToString = (bytes: Buffer) => {
   return output;
 };
 
-export function defineFactory<C extends ModelClass<any>>(
-  modelClass: C,
-  definition: () => PartialModelObject<InstanceType<C>>,
-) {
+/**
+ * `Instance` narrows what the factory returns, for a model whose definition
+ * always sets fields the model types as nullable.
+ */
+export function defineFactory<
+  C extends ModelClass<any>,
+  Instance extends InstanceType<C> = InstanceType<C>,
+>(modelClass: C, definition: () => PartialModelObject<InstanceType<C>>) {
   return FactoryGirl.define<
     C,
     PartialModelObject<InstanceType<C>>,
     any,
     // @ts-expect-error probably a typing issue in factory
-    InstanceType<C>
+    Instance
   >(modelClass, definition);
 }
 
@@ -231,7 +235,10 @@ export const DeploymentNotification = defineFactory(
   }),
 );
 
-export const ScreenshotBucket = defineFactory(models.ScreenshotBucket, () => ({
+export const ScreenshotBucket = defineFactory<
+  typeof models.ScreenshotBucket,
+  models.BuildScreenshotBucket
+>(models.ScreenshotBucket, () => ({
   name: "default",
   commit: bytesToString(randomBytes(20)),
   branch: "master",

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaDiff } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
-const deleteObjects = vi.hoisted(() => vi.fn());
+const deleteObjects = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 
 vi.mock("@/storage/s3", () => ({
   getS3Client: () => ({ send: deleteObjects }),

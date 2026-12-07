@@ -36,7 +36,6 @@ import logger from "@/logger";
 import { sendNotification } from "@/notification";
 
 import {
-  ISignupSource,
   type IResolvers,
   type ISubscriptionUserPresenceChangedArgs,
   type ITeamUserLevel,
@@ -516,7 +515,7 @@ export const resolvers: IResolvers = {
       await transaction(async (trx) => {
         if (autoJoinTeamId) {
           const domain = await enableTeamDomainAutoJoin({
-            userId: auth.user.id,
+            auth,
             teamId: autoJoinTeamId,
             expectedDomain: autoJoinDomain,
             trx,
@@ -535,9 +534,7 @@ export const resolvers: IResolvers = {
           // The predefined sources speak for themselves, so the free-text
           // answer is only kept for `other` — and a blank one is not an answer.
           signupSourceDetail:
-            source === ISignupSource.Other
-              ? sourceDetail?.trim() || null
-              : null,
+            source === "other" ? sourceDetail?.trim() || null : null,
           signupSourceAskedAt: new Date().toISOString(),
         });
       });

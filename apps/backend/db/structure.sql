@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
+\restrict 1X38yhxeDvCu1HkyBKRofCF50Uam0RPKZYntcWGCvX7rRjndWIjJPubCQ12UnDb
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -134,6 +134,7 @@ CREATE TABLE public.accounts (
     "lastPlanLimitAlertAt" timestamp with time zone,
     "avatarKey" text,
     "inactivityWarnedAt" timestamp with time zone,
+    "deletedAt" timestamp with time zone,
     CONSTRAINT "accounts_lastPlanLimitAlertLevel_check" CHECK (("lastPlanLimitAlertLevel" = ANY (ARRAY['warning'::text, 'rejected'::text]))),
     CONSTRAINT accounts_only_one_owner CHECK ((num_nonnulls("userId", "teamId") = 1))
 );
@@ -169,11 +170,17 @@ ALTER SEQUENCE public.accounts_id_seq OWNED BY public.accounts.id;
 CREATE TABLE public.audit_trails (
     id bigint NOT NULL,
     date timestamp with time zone NOT NULL,
-    "projectId" bigint NOT NULL,
-    "testId" bigint NOT NULL,
-    "userId" bigint NOT NULL,
+    "projectId" bigint,
+    "testId" bigint,
+    "userId" bigint,
     action character varying(255) NOT NULL,
-    fingerprint character varying(80)
+    fingerprint character varying(80),
+    data jsonb,
+    "buildId" bigint,
+    "accountId" bigint NOT NULL,
+    "authType" character varying(32),
+    source character varying(32),
+    agent character varying(255)
 );
 
 
@@ -183,28 +190,63 @@ ALTER TABLE public.audit_trails OWNER TO postgres;
 -- Name: COLUMN audit_trails."projectId"; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails."projectId" IS 'Project related to the action';
+COMMENT ON COLUMN public.audit_trails."projectId" IS 'Project related to the action, for an action on a project';
 
 
 --
 -- Name: COLUMN audit_trails."testId"; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails."testId" IS 'Test related to the action';
+COMMENT ON COLUMN public.audit_trails."testId" IS 'Test related to the action, for an action on a test';
 
 
 --
 -- Name: COLUMN audit_trails."userId"; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails."userId" IS 'User who performed the action';
+COMMENT ON COLUMN public.audit_trails."userId" IS 'User who performed the action, unless Argos did';
 
 
 --
 -- Name: COLUMN audit_trails.action; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON COLUMN public.audit_trails.action IS 'Action performed, e.g., ''file.ignored'', ''file.unignored''';
+COMMENT ON COLUMN public.audit_trails.action IS 'Action performed, e.g., ''files.ignored'', ''project.deleted''';
+
+
+--
+-- Name: COLUMN audit_trails.data; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails.data IS 'What the action needs to be read back';
+
+
+--
+-- Name: COLUMN audit_trails."accountId"; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails."accountId" IS 'Account the action happened in';
+
+
+--
+-- Name: COLUMN audit_trails."authType"; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails."authType" IS 'How the user signed in (session, pat, oauth), or scim for the Identity Provider. Null when Argos acted';
+
+
+--
+-- Name: COLUMN audit_trails.source; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails.source IS 'Client the request came through (cli, mcp), null for the web app or a direct API call';
+
+
+--
+-- Name: COLUMN audit_trails.agent; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.audit_trails.agent IS 'Coding agent that acted on the user''s behalf, an id from src/agent/registry.ts';
 
 
 --
@@ -927,6 +969,7 @@ CREATE TABLE public.deployments (
     "authSource" text,
     "githubDeploymentId" bigint,
     "externalUrl" text,
+    "storybookManifest" boolean DEFAULT false NOT NULL,
     CONSTRAINT "deployments_authSource_check" CHECK (("authSource" = ANY (ARRAY['project-token'::text, 'github-actions-oidc'::text, 'github-actions-tokenless'::text]))),
     CONSTRAINT deployments_environment_check CHECK ((environment = ANY (ARRAY['preview'::text, 'production'::text]))),
     CONSTRAINT "deployments_slug_externalUrl_check" CHECK (((slug IS NULL) <> ("externalUrl" IS NULL))),
@@ -2466,6 +2509,7 @@ CREATE TABLE public.projects (
     "autoApprovalEnabled" boolean DEFAULT true NOT NULL,
     "githubDeploymentEnabled" boolean DEFAULT true NOT NULL,
     "diffConfig" jsonb,
+    "purgedAt" timestamp with time zone,
     CONSTRAINT "projects_awaitingReviewStatus_check" CHECK (("awaitingReviewStatus" = ANY (ARRAY['failure'::text, 'pending'::text]))),
     CONSTRAINT "projects_defaultUserLevel_check" CHECK (("defaultUserLevel" = ANY (ARRAY['admin'::text, 'reviewer'::text, 'viewer'::text]))),
     CONSTRAINT "projects_deploymentAuth_check" CHECK (("deploymentAuth" = ANY (ARRAY['public'::text, 'domain-private'::text, 'private'::text]))),
@@ -2502,9 +2546,9 @@ ALTER SEQUENCE public.projects_id_seq OWNED BY public.projects.id;
 
 CREATE TABLE public.screenshot_buckets (
     id bigint NOT NULL,
-    name character varying(255) NOT NULL,
-    commit character varying(255) NOT NULL,
-    branch character varying(255) NOT NULL,
+    name character varying(255),
+    commit character varying(255),
+    branch character varying(255),
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     complete boolean DEFAULT false NOT NULL,
@@ -2525,6 +2569,27 @@ WITH (autovacuum_vacuum_insert_scale_factor='0', autovacuum_vacuum_insert_thresh
 
 
 ALTER TABLE public.screenshot_buckets OWNER TO postgres;
+
+--
+-- Name: COLUMN screenshot_buckets.name; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.screenshot_buckets.name IS 'Name of the build, null once its project is purged';
+
+
+--
+-- Name: COLUMN screenshot_buckets.commit; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.screenshot_buckets.commit IS 'Commit of the build, null once its project is purged';
+
+
+--
+-- Name: COLUMN screenshot_buckets.branch; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.screenshot_buckets.branch IS 'Branch of the build, null once its project is purged';
+
 
 --
 -- Name: screenshot_buckets_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
@@ -3255,6 +3320,55 @@ CREATE TABLE public.test_notification_subscriptions (
 ALTER TABLE public.test_notification_subscriptions OWNER TO postgres;
 
 --
+-- Name: test_resolutions; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_resolutions (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "testId" bigint NOT NULL,
+    "projectId" bigint NOT NULL,
+    status text NOT NULL,
+    "resolvedAt" timestamp with time zone NOT NULL,
+    "resolvedById" bigint,
+    commit character varying(64),
+    "pullRequestNumber" integer,
+    "pullRequestUrl" text,
+    "regressedAt" timestamp with time zone,
+    "regressedBuildId" bigint,
+    "landedAt" timestamp with time zone,
+    CONSTRAINT test_resolutions_landed_at CHECK (((commit IS NOT NULL) OR ("landedAt" IS NOT NULL))),
+    CONSTRAINT test_resolutions_pull_request CHECK ((("pullRequestNumber" IS NULL) = ("pullRequestUrl" IS NULL))),
+    CONSTRAINT test_resolutions_regressed_at CHECK (((status = 'regressed'::text) = ("regressedAt" IS NOT NULL))),
+    CONSTRAINT test_resolutions_status_check CHECK ((status = ANY (ARRAY['resolved'::text, 'regressed'::text])))
+);
+
+
+ALTER TABLE public.test_resolutions OWNER TO postgres;
+
+--
+-- Name: test_resolutions_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.test_resolutions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.test_resolutions_id_seq OWNER TO postgres;
+
+--
+-- Name: test_resolutions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.test_resolutions_id_seq OWNED BY public.test_resolutions.id;
+
+
+--
 -- Name: test_stats_builds; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -3538,6 +3652,43 @@ ALTER SEQUENCE public.user_sessions_id_seq OWNER TO postgres;
 --
 
 ALTER SEQUENCE public.user_sessions_id_seq OWNED BY public.user_sessions.id;
+
+
+--
+-- Name: user_signup_attributions; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.user_signup_attributions (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "userId" bigint NOT NULL,
+    "firstTouch" jsonb,
+    "lastTouch" jsonb
+);
+
+
+ALTER TABLE public.user_signup_attributions OWNER TO postgres;
+
+--
+-- Name: user_signup_attributions_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.user_signup_attributions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.user_signup_attributions_id_seq OWNER TO postgres;
+
+--
+-- Name: user_signup_attributions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.user_signup_attributions_id_seq OWNED BY public.user_signup_attributions.id;
 
 
 --
@@ -4189,6 +4340,13 @@ ALTER TABLE ONLY public.teams ALTER COLUMN id SET DEFAULT nextval('public.teams_
 
 
 --
+-- Name: test_resolutions id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions ALTER COLUMN id SET DEFAULT nextval('public.test_resolutions_id_seq'::regclass);
+
+
+--
 -- Name: tests id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
@@ -4228,6 +4386,13 @@ ALTER TABLE ONLY public.user_passkeys ALTER COLUMN id SET DEFAULT nextval('publi
 --
 
 ALTER TABLE ONLY public.user_sessions ALTER COLUMN id SET DEFAULT nextval('public.user_sessions_id_seq'::regclass);
+
+
+--
+-- Name: user_signup_attributions id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions ALTER COLUMN id SET DEFAULT nextval('public.user_signup_attributions_id_seq'::regclass);
 
 
 --
@@ -5291,6 +5456,22 @@ ALTER TABLE ONLY public.test_notification_subscriptions
 
 
 --
+-- Name: test_resolutions test_resolutions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: test_resolutions test_resolutions_testid_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_testid_unique UNIQUE ("testId");
+
+
+--
 -- Name: test_stats_builds test_stats_builds_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -5403,6 +5584,22 @@ ALTER TABLE ONLY public.user_sessions
 
 
 --
+-- Name: user_signup_attributions user_signup_attributions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions
+    ADD CONSTRAINT user_signup_attributions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: user_signup_attributions user_signup_attributions_userid_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions
+    ADD CONSTRAINT user_signup_attributions_userid_unique UNIQUE ("userId");
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -5440,6 +5637,13 @@ ALTER TABLE ONLY public.webhook_projects
 
 ALTER TABLE ONLY public.webhooks
     ADD CONSTRAINT webhooks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: accounts_deletedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX accounts_deletedat_index ON public.accounts USING btree ("deletedAt") WHERE ("deletedAt" IS NOT NULL);
 
 
 --
@@ -5485,10 +5689,38 @@ CREATE INDEX accounts_userid_index ON public.accounts USING btree ("userId");
 
 
 --
+-- Name: audit_trails_accountid_date_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_accountid_date_index ON public.audit_trails USING btree ("accountId", date DESC, id DESC) INCLUDE (action, "userId");
+
+
+--
+-- Name: audit_trails_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_buildid_index ON public.audit_trails USING btree ("buildId") WHERE ("buildId" IS NOT NULL);
+
+
+--
+-- Name: audit_trails_deleted_media_projectid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_deleted_media_projectid_index ON public.audit_trails USING btree ("projectId") WHERE ((action)::text = 'media_version.deleted'::text);
+
+
+--
 -- Name: audit_trails_projectid_testid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
 CREATE INDEX audit_trails_projectid_testid_index ON public.audit_trails USING btree ("projectId", "testId");
+
+
+--
+-- Name: audit_trails_testid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX audit_trails_testid_index ON public.audit_trails USING btree ("testId");
 
 
 --
@@ -5510,6 +5742,20 @@ CREATE INDEX automation_action_runs_pending_createdat_index ON public.automation
 --
 
 CREATE INDEX automation_runs_automationruleid_index ON public.automation_runs USING btree ("automationRuleId");
+
+
+--
+-- Name: automation_runs_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_runs_buildid_index ON public.automation_runs USING btree ("buildId");
+
+
+--
+-- Name: automation_runs_buildreviewid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_runs_buildreviewid_index ON public.automation_runs USING btree ("buildReviewId") WHERE ("buildReviewId" IS NOT NULL);
 
 
 --
@@ -5709,6 +5955,27 @@ CREATE INDEX closed_accounts_createdat_index ON public.closed_accounts USING btr
 
 
 --
+-- Name: comment_mentions_mentionedbuildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comment_mentions_mentionedbuildid_index ON public.comment_mentions USING btree ("mentionedBuildId") WHERE ("mentionedBuildId" IS NOT NULL);
+
+
+--
+-- Name: comment_mentions_mentionedscreenshotdiffid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comment_mentions_mentionedscreenshotdiffid_index ON public.comment_mentions USING btree ("mentionedScreenshotDiffId") WHERE ("mentionedScreenshotDiffId" IS NOT NULL);
+
+
+--
+-- Name: comment_mentions_mentionedtestid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comment_mentions_mentionedtestid_index ON public.comment_mentions USING btree ("mentionedTestId") WHERE ("mentionedTestId" IS NOT NULL);
+
+
+--
 -- Name: comment_mentions_mentioneduserid_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -5737,10 +6004,24 @@ CREATE INDEX comments_buildid_createdat_index ON public.comments USING btree ("b
 
 
 --
+-- Name: comments_buildreviewid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comments_buildreviewid_index ON public.comments USING btree ("buildReviewId") WHERE ("buildReviewId" IS NOT NULL);
+
+
+--
 -- Name: comments_mediaid_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
 CREATE INDEX comments_mediaid_createdat_index ON public.comments USING btree ("mediaId", "createdAt");
+
+
+--
+-- Name: comments_mediaversionid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comments_mediaversionid_index ON public.comments USING btree ("mediaVersionId") WHERE ("mediaVersionId" IS NOT NULL);
 
 
 --
@@ -5755,6 +6036,13 @@ CREATE INDEX comments_screenshotdiffid_index ON public.comments USING btree ("sc
 --
 
 CREATE INDEX comments_testid_createdat_index ON public.comments USING btree ("testId", "createdAt");
+
+
+--
+-- Name: comments_threadid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX comments_threadid_index ON public.comments USING btree ("threadId") WHERE ("threadId" IS NOT NULL);
 
 
 --
@@ -5891,6 +6179,20 @@ CREATE INDEX github_synchronizations_pending_createdat_index ON public.github_sy
 
 
 --
+-- Name: ignored_changes_testid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX ignored_changes_testid_index ON public.ignored_changes USING btree ("testId");
+
+
+--
+-- Name: media_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX media_buildid_index ON public.media USING btree ("buildId") WHERE ("buildId" IS NOT NULL);
+
+
+--
 -- Name: media_diffs_aftermediaversionid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -5937,10 +6239,24 @@ CREATE INDEX media_projectid_createdat_index ON public.media USING btree ("proje
 
 
 --
+-- Name: media_screenshotdiffid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX media_screenshotdiffid_index ON public.media USING btree ("screenshotDiffId") WHERE ("screenshotDiffId" IS NOT NULL);
+
+
+--
 -- Name: media_versions_expiresat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
 CREATE INDEX media_versions_expiresat_index ON public.media_versions USING btree ("expiresAt");
+
+
+--
+-- Name: media_versions_key_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX media_versions_key_index ON public.media_versions USING btree (key);
 
 
 --
@@ -6133,6 +6449,13 @@ CREATE INDEX projects_accountid_index ON public.projects USING btree ("accountId
 
 
 --
+-- Name: projects_deletedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX projects_deletedat_index ON public.projects USING btree ("deletedAt") WHERE ("deletedAt" IS NOT NULL);
+
+
+--
 -- Name: projects_githubrepositoryid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6235,6 +6558,13 @@ CREATE INDEX screenshot_buckets_projectid_index ON public.screenshot_buckets USI
 --
 
 CREATE INDEX screenshot_buckets_projectid_open_uploads_index ON public.screenshot_buckets USING btree ("projectId", "lastUploadAt") INCLUDE ("uploadedScreenshotCount", "uploadedStorybookScreenshotCount") WHERE ((complete = false) AND ("lastUploadAt" IS NOT NULL));
+
+
+--
+-- Name: screenshot_diff_reviews_screenshotdiffid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshot_diff_reviews_screenshotdiffid_index ON public.screenshot_diff_reviews USING btree ("screenshotDiffId");
 
 
 --
@@ -6483,6 +6813,20 @@ CREATE INDEX test_notification_subscriptions_userid_index ON public.test_notific
 
 
 --
+-- Name: test_resolutions_projectid_status_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_resolutions_projectid_status_idx ON public.test_resolutions USING btree ("projectId", status);
+
+
+--
+-- Name: test_resolutions_regressedbuildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_resolutions_regressedbuildid_index ON public.test_resolutions USING btree ("regressedBuildId") WHERE ("regressedBuildId" IS NOT NULL);
+
+
+--
 -- Name: test_stats_fingerprints_testid_date_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6627,6 +6971,22 @@ ALTER TABLE ONLY public.accounts
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_userid_foreign FOREIGN KEY ("userId") REFERENCES public.users(id);
+
+
+--
+-- Name: audit_trails audit_trails_accountid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.audit_trails
+    ADD CONSTRAINT audit_trails_accountid_foreign FOREIGN KEY ("accountId") REFERENCES public.accounts(id);
+
+
+--
+-- Name: audit_trails audit_trails_buildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.audit_trails
+    ADD CONSTRAINT audit_trails_buildid_foreign FOREIGN KEY ("buildId") REFERENCES public.builds(id) ON DELETE SET NULL;
 
 
 --
@@ -7654,6 +8014,38 @@ ALTER TABLE ONLY public.test_notification_subscriptions
 
 
 --
+-- Name: test_resolutions test_resolutions_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: test_resolutions test_resolutions_regressedbuildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_regressedbuildid_foreign FOREIGN KEY ("regressedBuildId") REFERENCES public.builds(id) ON DELETE SET NULL;
+
+
+--
+-- Name: test_resolutions test_resolutions_resolvedbyid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_resolvedbyid_foreign FOREIGN KEY ("resolvedById") REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: test_resolutions test_resolutions_testid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_resolutions
+    ADD CONSTRAINT test_resolutions_testid_foreign FOREIGN KEY ("testId") REFERENCES public.tests(id) ON DELETE CASCADE;
+
+
+--
 -- Name: test_stats_builds test_stats_builds_testid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7742,6 +8134,14 @@ ALTER TABLE ONLY public.user_sessions
 
 
 --
+-- Name: user_signup_attributions user_signup_attributions_userid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.user_signup_attributions
+    ADD CONSTRAINT user_signup_attributions_userid_foreign FOREIGN KEY ("userId") REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: users users_gitlabuserid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7801,7 +8201,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LOtr6PGooqiqYsEpOSwl64HrmuLOeDvEq4qByFyExzvey9ZRAR68anmx3iwuImy
+\unrestrict 1X38yhxeDvCu1HkyBKRofCF50Uam0RPKZYntcWGCvX7rRjndWIjJPubCQ12UnDb
 
 -- Knex migrations
 
@@ -8108,3 +8508,13 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261202202922_commits-sha256.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203230532_closed-accounts.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261203232004_account-inactivity-warning.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150000_project-purge.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261204150001_project-purge-indexes.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205120000_signup-attribution.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261205192916_test-resolutions.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206125936_test-resolution-change-rate.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206150000_deployment-storybook-manifest.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170000_audit-log.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170001_audit-log-backfill.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170002_audit-log-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206180000_audit-log-account-not-null.js', 1, NOW());

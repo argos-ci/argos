@@ -128,7 +128,7 @@ export const subscribeTestOperation = {
   operationId: "subscribeTest",
   summary: "Subscribe to a test",
   description:
-    "Start receiving notifications about a test: new comments and the changes it produces. Clears a previous explicit unsubscription.",
+    "Start receiving notifications about a test: new comments, and a regression once it is resolved. Clears a previous explicit unsubscription.",
   tags: ["Tests"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: { path: TestPathSchema },

@@ -67,6 +67,7 @@ import {
   ignoreChangeOperation,
   unignoreChangeOperation,
 } from "./handlers/ignoreChange";
+import { listAccountAuditLogOperation } from "./handlers/listAccountAuditLog";
 import { listAccountMembersOperation } from "./handlers/listAccountMembers";
 import { listBuildDiffsOperation } from "./handlers/listBuildDiffs";
 import { listBuildsOperation } from "./handlers/listBuilds";
@@ -122,6 +123,10 @@ import {
   unresolveTestCommentThreadOperation,
 } from "./handlers/resolveCommentThread";
 import { resolveDeploymentDomainOperation } from "./handlers/resolveDeploymentDomain";
+import {
+  resolveTestOperation,
+  unresolveTestOperation,
+} from "./handlers/resolveTest";
 import {
   subscribeBuildOperation,
   subscribeTestOperation,
@@ -255,6 +260,13 @@ export const zodSchema = {
       "x-page-icon": "users",
     },
     {
+      name: "Audit log",
+      parent: "Projects & teams",
+      description:
+        "Find who did what in a team: members joining, leaving or changing role, sign-in settings, tokens, integrations, and changes to projects.",
+      "x-page-icon": "clock-rotate-left",
+    },
+    {
       name: "Analytics",
       parent: "Projects & teams",
       description:
@@ -319,6 +331,9 @@ export const zodSchema = {
     },
     "/accounts/{accountSlug}/members": {
       get: listAccountMembersOperation,
+    },
+    "/accounts/{accountSlug}/audit-log": {
+      get: listAccountAuditLogOperation,
     },
     "/accounts/{accountSlug}/members/{userId}": {
       patch: setAccountMemberLevelOperation,
@@ -561,6 +576,12 @@ export const zodSchema = {
     },
     "/projects/{owner}/{project}/tests/{testId}/changes": {
       get: listTestChangesOperation,
+    },
+    "/projects/{owner}/{project}/tests/{testId}/resolve": {
+      post: resolveTestOperation,
+    },
+    "/projects/{owner}/{project}/tests/{testId}/unresolve": {
+      post: unresolveTestOperation,
     },
     "/projects/{owner}/{project}/tests/{testId}/comments": {
       get: listTestCommentsOperation,

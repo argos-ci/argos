@@ -2,6 +2,7 @@ import { TEAM_AUTH_METHODS } from "@argos/schemas/team-auth-method";
 import { invariant } from "@argos/util/invariant";
 import type { Request } from "express";
 
+import { resolveRequestClient } from "@/agent/request";
 import {
   getAuthHeaderFromExpressReq,
   parseBearerFromHeader,
@@ -209,13 +210,16 @@ export async function getAuthPayloadFromExpressReq(
   const trackUsage = !getSkipUsageTracking(request);
   const auth = OAuthAccessToken.isOAuthAccessToken(bearer)
     ? await getAuthPayloadFromOAuthAccessToken(bearer, {
-        acceptedResources: getAcceptedOAuthResources(request),
+        acceptsResource: getAcceptedOAuthResources(request),
         trackUsage,
       })
     : UserAccessToken.isValidUserAccessToken(bearer)
       ? await getAuthPayloadFromUserAccessToken(bearer, { trackUsage })
       : await getAuthProjectPayloadFromBearerToken(bearer);
   assertAuthAttributes(auth, attributes);
+  if (auth.type !== "project") {
+    auth.client = resolveRequestClient(request, auth);
+  }
   return auth;
 }
 

@@ -6,6 +6,7 @@ import {
   CheckCheckIcon,
   CheckCircleIcon,
   FolderIcon,
+  GlobeIcon,
   ImageIcon,
   ImagesIcon,
   LockIcon,
@@ -40,7 +41,10 @@ import { Form } from "@/ui/Form";
 import { RadioOption, RadioOptionGroup } from "@/ui/RadioOption";
 import { Tooltip } from "@/ui/Tooltip";
 import {
+  checkCanCustomizeConsent,
+  checkHasAccessChoice,
   getConsentPresets,
+  getConsentToRemember,
   getConsentStorageKey,
   getGrantedScopes,
   getInitialConsentValues,
@@ -157,6 +161,7 @@ const SCOPE_GROUPS: Record<string, { label: string; icon: LucideIcon }> = {
   comments: { label: "Comments", icon: MessageSquareIcon },
   media: { label: "Media", icon: ImagesIcon },
   account: { label: "Organization", icon: Building2Icon },
+  deployments: { label: "Deployments", icon: GlobeIcon },
 };
 
 type ScopeGroup = {
@@ -305,19 +310,18 @@ function ConsentForm(props: {
   ];
   const isSingleAccount = availableAccounts.length === 1;
   const presets = getConsentPresets(consent.scopes);
-  const canCustomize = consent.scopes.some(
-    (scope) => !REQUIRED_SCOPES.has(scope.scope),
-  );
+  const canCustomize = checkCanCustomizeConsent(consent.scopes);
   const storageKey = getConsentStorageKey({
     userId: me.id,
     client: consent.client,
   });
 
+  const [remembered] = useState(() => getRememberedConsent(storageKey));
   const [defaultValues] = useState(() =>
     getInitialConsentValues({
       scopes: consent.scopes,
       accountIds: availableAccounts.map((account) => account.id),
-      remembered: getRememberedConsent(storageKey),
+      remembered,
     }),
   );
   const form = useForm<ConsentValues>({ defaultValues });
@@ -366,12 +370,17 @@ function ConsentForm(props: {
         setStatus("error");
         return;
       }
-      rememberConsent(storageKey, {
-        access: data.access,
-        scopes,
-        accountIds:
-          accountIds.length === availableAccounts.length ? "all" : accountIds,
-      });
+      rememberConsent(
+        storageKey,
+        getConsentToRemember({
+          scopes: consent.scopes,
+          access: data.access,
+          grantedScopes: scopes,
+          accountIds:
+            accountIds.length === availableAccounts.length ? "all" : accountIds,
+          remembered,
+        }),
+      );
       window.location.href = redirectUri;
     } catch {
       setStatus("error");
@@ -417,7 +426,7 @@ function ConsentForm(props: {
         <Card className="w-full">
           <CardBody className="flex flex-col gap-6">
             <div className="flex flex-col gap-4">
-              {presets.length > 1 || canCustomize ? (
+              {checkHasAccessChoice(consent.scopes) ? (
                 <AccessField
                   control={form.control}
                   presets={presets}

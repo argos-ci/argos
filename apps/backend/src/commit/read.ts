@@ -1,5 +1,5 @@
 import { getBuildCommitSha } from "@/build/commit";
-import type { Build, Commit, ScreenshotBucket } from "@/database/models";
+import type { Build, BuildScreenshotBucket, Commit } from "@/database/models";
 
 import { commitJob } from "./job";
 
@@ -19,7 +19,7 @@ export type BuildCommit = Pick<Commit, "sha" | "title" | "authorName">;
  */
 export async function getBuildCommit(args: {
   build: Build;
-  compareScreenshotBucket: ScreenshotBucket;
+  compareScreenshotBucket: BuildScreenshotBucket;
 }): Promise<BuildCommit> {
   const { build, compareScreenshotBucket } = args;
   const sha = getBuildCommitSha(build, compareScreenshotBucket);

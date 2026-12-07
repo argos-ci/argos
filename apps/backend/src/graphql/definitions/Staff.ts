@@ -24,6 +24,7 @@ import {
   getAccountBillings,
   type AccountBilling,
 } from "@/database/services/period-usage";
+import { getStaffAcquisition } from "@/database/services/staff-acquisition";
 import { getStaffCancellations } from "@/database/services/staff-cancellations";
 import { getStaffTrialSubscriber } from "@/database/services/staff-trial";
 import {
@@ -105,6 +106,9 @@ const LEVEL_ORDER: Record<TeamUser["userLevel"], number> = {
 
 /** Upper bound on the cancellations window, which reads the invoice mirror. */
 const MAX_CANCELLATIONS_DAYS = 365;
+
+/** Upper bound on the acquisition window, which reads every signup in it. */
+const MAX_ACQUISITION_DAYS = 730;
 
 /**
  * How far out staff may set a trial's end, counted from today whether the
@@ -297,6 +301,8 @@ export const typeDefs = gql`
     signupSource: SignupSource
     "Free-text answer given alongside the \`other\` source."
     signupSourceDetail: String
+    "The channel the campaign or site that first brought the owner counts under."
+    signupChannel: AcquisitionChannel!
   }
 
   "A member of a team, with what staff reads to tell who is active."
@@ -375,6 +381,88 @@ export const typeDefs = gql`
     nobody did.
     """
     staffContactedAt: DateTime
+  }
+
+  "The channel a signup counts under, read off where they came from."
+  enum AcquisitionChannel {
+    google_ads
+    chatgpt_ads
+    microsoft_ads
+    linkedin_ads
+    "Ads on any other network, told apart by their UTM source."
+    other_ads
+    "A link an AI assistant cited, outside its ads."
+    ai_assistant
+    search
+    github
+    social
+    email
+    "A link on any other site."
+    referral
+    "Tagged with UTM parameters no other channel matches."
+    other
+    "Recorded at signup with no campaign or referring site."
+    direct
+    """
+    Signed up before tracking started, or added by their team through an
+    email invite, SAML or SCIM.
+    """
+    untracked
+  }
+
+  "How many signups went on to try and pay for Argos."
+  type StaffAcquisitionFunnel {
+    signups: Int!
+    "Signups who started a trial, on any team."
+    trials: Int!
+    "Signups who started a subscription that paid at least one invoice."
+    customers: Int!
+    """
+    What the subscriptions those signups started were paid, in euros, tax
+    excluded and net of credit notes.
+    """
+    revenue: Float!
+  }
+
+  type StaffAcquisitionCampaign {
+    """
+    The source and campaign the touches were tagged with, or the site that
+    referred them. Null when there is neither, as on an ad click with no UTM
+    parameters.
+    """
+    label: String
+    funnel: StaffAcquisitionFunnel!
+  }
+
+  type StaffAcquisitionChannel {
+    channel: AcquisitionChannel!
+    funnel: StaffAcquisitionFunnel!
+    campaigns: [StaffAcquisitionCampaign!]!
+  }
+
+  type StaffAcquisitionSource {
+    """
+    What the signups answered on the welcome page. Null when they skipped the
+    question, or were never asked.
+    """
+    source: SignupSource
+    funnel: StaffAcquisitionFunnel!
+  }
+
+  type StaffAcquisition {
+    total: StaffAcquisitionFunnel!
+    """
+    By the campaign or site that first brought each signup. Only the channels
+    that brought at least one.
+    """
+    firstTouch: [StaffAcquisitionChannel!]!
+    """
+    By the last campaign or site before each signup. Only the channels that
+    brought at least one.
+    """
+    lastTouch: [StaffAcquisitionChannel!]!
+    "Only the answers given by at least one signup."
+    selfReported: [StaffAcquisitionSource!]!
   }
 
   """
@@ -963,6 +1051,13 @@ export const typeDefs = gql`
     """
     staffCancellations(days: Int! = 90): [StaffCancellation!]!
     """
+    The users who signed up within the last \`days\` days, by the channel
+    their first and last touches came through and by what they answered on
+    the welcome page, with how many went on to try and pay for Argos (staff
+    only).
+    """
+    staffAcquisition(days: Int! = 90): StaffAcquisition!
+    """
     The teams on an Enterprise plan, and the Pro teams the Billing page offers
     one to, for staff to follow and email by hand (staff only).
     """
@@ -1457,6 +1552,17 @@ export const resolvers: IResolvers = {
       }
 
       return getStaffCancellations(args.days);
+    },
+    staffAcquisition: async (_root, args, ctx) => {
+      assertStaff(ctx);
+
+      if (args.days < 1 || args.days > MAX_ACQUISITION_DAYS) {
+        throw badUserInput(
+          `\`days\` must be between 1 and ${MAX_ACQUISITION_DAYS}.`,
+        );
+      }
+
+      return getStaffAcquisition(args.days);
     },
     staffEnterprise: async (_root, _args, ctx) => {
       assertStaff(ctx);

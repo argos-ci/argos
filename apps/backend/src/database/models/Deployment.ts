@@ -49,6 +49,7 @@ export class Deployment extends Model {
             ],
           },
           githubDeploymentId: { type: ["string", "null"] },
+          storybookManifest: { type: "boolean" },
         },
       },
     ],
@@ -91,7 +92,7 @@ export class Deployment extends Model {
     };
   }
 
-  static override virtualAttributes = ["url"];
+  static override virtualAttributes = ["url", "external"];
 
   projectId!: string;
   status!: DeploymentStatus;
@@ -107,14 +108,20 @@ export class Deployment extends Model {
   /** `null` for the deployments created before it was recorded. */
   authSource!: AuthProjectSource | null;
   githubDeploymentId!: string | null;
+  /** Whether the deployment holds a Storybook components manifest. */
+  storybookManifest!: boolean;
 
   project?: Project;
   aliases?: DeploymentAlias[];
   notifications?: DeploymentNotification[];
   pullRequest?: GithubPullRequest | null;
 
+  get external() {
+    return this.externalUrl !== null;
+  }
+
   get url() {
-    if (this.externalUrl) {
+    if (this.externalUrl !== null) {
       return this.externalUrl;
     }
     invariant(this.slug, "A deployment served by Argos has a slug");

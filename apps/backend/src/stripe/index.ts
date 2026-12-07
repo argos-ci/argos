@@ -1261,8 +1261,10 @@ export async function handleStripeEvent({
 
       const stripeCustomerId = getCustomerIdFromSession(session);
 
+      // A checkout finished after its account was deleted must not revive it.
       const account = await Account.query()
         .findById(accountId)
+        .whereNull("deletedAt")
         .throwIfNotFound();
 
       if (account.stripeCustomerId !== stripeCustomerId) {

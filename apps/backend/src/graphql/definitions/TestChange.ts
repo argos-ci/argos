@@ -3,7 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 
 import type { AuthSessionPayload } from "@/auth/payload";
-import { Project, Test, type AuditTrail, type User } from "@/database/models";
+import { Project, Test, type AuditTrail } from "@/database/models";
 import {
   getChangeMutationDenial,
   ignoreChange as ignoreTestChange,
@@ -163,6 +163,7 @@ export const resolvers: IResolvers = {
       if (!trail) {
         return null;
       }
+      invariant(trail.userId, "A test audit trail has no user");
       const account = await ctx.loaders.AccountFromRelation.load({
         userId: trail.userId,
       });
@@ -192,12 +193,12 @@ export const resolvers: IResolvers = {
           accountSlug: input.accountSlug,
           auth: ctx.auth,
         },
-        async ({ changeIdPayload, project, user }) => {
+        async ({ changeIdPayload, project, auth }) => {
           await ignoreTestChange({
-            projectId: project.id,
+            project,
             testId: changeIdPayload.testId,
             fingerprint: changeIdPayload.fingerprint,
-            userId: user.id,
+            actor: auth,
           });
         },
       );
@@ -209,12 +210,12 @@ export const resolvers: IResolvers = {
           accountSlug: input.accountSlug,
           auth: ctx.auth,
         },
-        async ({ changeIdPayload, project, user }) => {
+        async ({ changeIdPayload, project, auth }) => {
           await unignoreTestChange({
-            projectId: project.id,
+            project,
             testId: changeIdPayload.testId,
             fingerprint: changeIdPayload.fingerprint,
-            userId: user.id,
+            actor: auth,
           });
         },
       );
@@ -231,7 +232,7 @@ async function runChangeMutaton(
   run: (props: {
     changeIdPayload: TestChangeIdPayload;
     project: Project;
-    user: User;
+    auth: AuthSessionPayload;
   }) => Promise<void>,
 ): Promise<TestChangeObject> {
   const { changeId, accountSlug, auth } = context;
@@ -281,7 +282,7 @@ async function runChangeMutaton(
 
   invariant(auth, "User should be defined because of permissions check");
 
-  await run({ changeIdPayload, project, user: auth.user });
+  await run({ changeIdPayload, project, auth });
 
   return {
     project,

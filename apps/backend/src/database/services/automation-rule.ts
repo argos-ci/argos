@@ -15,6 +15,7 @@ import type { AutomationEvent } from "@argos/schemas/automation-event";
 import type { QueryBuilder } from "objection";
 import { z } from "zod";
 
+import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
 import {
@@ -30,6 +31,7 @@ import { MsTeamsWebhook } from "../models/MsTeamsWebhook";
 import type { Project } from "../models/Project";
 import { SlackChannel } from "../models/SlackChannel";
 import type { SlackInstallation } from "../models/SlackInstallation";
+import { transaction } from "../transaction";
 import { isValidPgBigInt } from "../util/biginteger";
 import { assertProjectAdmin, loadProjectById } from "./project";
 
@@ -366,7 +368,18 @@ export async function createAutomationRule(args: {
   const project = await loadProjectById(args.projectId);
   await assertProjectAdmin({ project, auth: args.auth });
   const data = await buildAutomationRuleData({ project, input: args.input });
-  return AutomationRule.query().insertAndFetch(data);
+  return transaction(async (trx) => {
+    const automationRule = await AutomationRule.query(trx).insertAndFetch(data);
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "automation_rule.created",
+      accountId: project.accountId,
+      projectId: project.id,
+      data: { name: automationRule.name },
+    });
+    return automationRule;
+  });
 }
 
 export async function updateAutomationRule(args: {
@@ -381,7 +394,18 @@ export async function updateAutomationRule(args: {
     project,
     input: args.input,
   });
-  return automationRule.$query().patchAndFetch(data);
+  return transaction(async (trx) => {
+    const updated = await automationRule.$query(trx).patchAndFetch(data);
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "automation_rule.updated",
+      accountId: project.accountId,
+      projectId: project.id,
+      data: { name: updated.name },
+    });
+    return updated;
+  });
 }
 
 /**
@@ -394,5 +418,22 @@ export async function deactivateAutomationRule(args: {
   projectId?: string;
 }): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
-  return automationRule.$query().patchAndFetch({ active: false });
+  if (!automationRule.active) {
+    return automationRule;
+  }
+  const { project } = automationRule;
+  return transaction(async (trx) => {
+    const updated = await automationRule
+      .$query(trx)
+      .patchAndFetch({ active: false });
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "automation_rule.deactivated",
+      accountId: project.accountId,
+      projectId: project.id,
+      data: { name: updated.name },
+    });
+    return updated;
+  });
 }

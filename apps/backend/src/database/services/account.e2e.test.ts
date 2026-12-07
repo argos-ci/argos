@@ -213,6 +213,7 @@ describe("getOrCreateUserAccountFromSaml", () => {
         await deleteTeamMembership({
           teamId: team.id,
           teamUserId: teamUser.id,
+          actor: { type: "scim" },
         });
         await expectRefused(teamAccount);
 

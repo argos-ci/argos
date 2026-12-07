@@ -1,5 +1,6 @@
 import "@storybook/addon-vitest/internal/setup-file-with-project-annotations";
 import "@storybook/addon-vitest/internal/setup-file";
+import { MotionGlobalConfig } from "motion/react";
 
 declare global {
   /** Read by Base UI: don't wait for animations before unmounting popups. */
@@ -21,7 +22,12 @@ style.textContent =
   "*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; transition-delay: 0s !important; }";
 document.head.append(style);
 
-// That rule only reaches CSS. `Loader` spins with an SVG SMIL
+// Nor does it reach an animation Motion drives from JS, as the spring of
+// `BottomSheet`: Argos caught the sheet on its way up, at a different height
+// each run. Motion jumps to the last frame instead.
+MotionGlobalConfig.skipAnimations = true;
+
+// The CSS rule misses SVG too. `Loader` spins with an SVG SMIL
 // `<animateTransform>`, which runs on its `<svg>`'s own clock: Argos's
 // stabilization and Playwright's `animations: "disabled"` leave it running
 // too, so each screenshot caught the spinner on whichever of its twelve steps

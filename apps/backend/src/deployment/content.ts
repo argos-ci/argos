@@ -30,7 +30,7 @@ import { findFirst } from "@/util/find-first";
  * The key of content in the deployments bucket, shared by every deployment
  * whose files hash to it.
  */
-function getDeploymentContentKey(hash: string): string {
+export function getDeploymentContentKey(hash: string): string {
   return `content/${hash}`;
 }
 
@@ -47,7 +47,7 @@ function getDeploymentCheckedUploadKey(
   return `uploads/${deploymentId}/checked/${hash}`;
 }
 
-function getDeploymentsS3() {
+export function getDeploymentsS3() {
   return {
     s3: getS3Client("us-east-1"),
     Bucket: config.get("deployments.bucketName"),

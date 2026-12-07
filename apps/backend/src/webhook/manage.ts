@@ -1,5 +1,6 @@
 import type { ProjectEventName } from "@argos/schemas/project-event";
 
+import { recordAuditTrail, type AuditActor } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import config from "@/config";
 import { transaction } from "@/database";
@@ -126,6 +127,7 @@ export async function loadAccountProjects(
  */
 export async function createWebhook(args: {
   account: Account;
+  actor: AuditActor;
   url: string;
   events: readonly ProjectEventName[];
   /** The account's projects to receive events from, `null` for all of them. */
@@ -174,12 +176,40 @@ export async function createWebhook(args: {
             })),
           );
         }
+        await recordAuditTrail({
+          trx,
+          actor: args.actor,
+          action: "webhook.created",
+          accountId: account.id,
+          data: { url, events },
+        });
         return webhook;
       });
     },
   );
 
   return { webhook, secret };
+}
+
+/**
+ * Delete a webhook: Argos stops sending it events, the deliveries waiting for
+ * a retry included.
+ */
+export async function deleteWebhook(args: {
+  webhook: Webhook;
+  actor: AuditActor;
+}): Promise<void> {
+  const { webhook, actor } = args;
+  await transaction(async (trx) => {
+    await webhook.$query(trx).delete();
+    await recordAuditTrail({
+      trx,
+      actor,
+      action: "webhook.deleted",
+      accountId: webhook.accountId,
+      data: { url: webhook.url },
+    });
+  });
 }
 
 type WebhookDeliveryStatus = "pending" | "success" | "failed";

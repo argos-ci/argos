@@ -1,6 +1,10 @@
 import { invariant } from "@argos/util/invariant";
 
-import { Build, ScreenshotBucket } from "@/database/models";
+import {
+  Build,
+  ScreenshotBucket,
+  type BuildScreenshotBucket,
+} from "@/database/models";
 
 import type { GetBaseResult, VirtualScreenshotBucket } from "../../types";
 import { getCIBase, type GetCIBaseArgs } from "./base";
@@ -58,7 +62,7 @@ export async function getCIMergeQueueBase(
 
 async function getLastApprovedOrNoChangesBuilds(args: {
   build: Build;
-  compareScreenshotBucket: ScreenshotBucket;
+  compareScreenshotBucket: BuildScreenshotBucket;
 }): Promise<Build[]> {
   const { build, compareScreenshotBucket } = args;
   const targetPullRequestIds = await getTargetPullRequestIds(build);
@@ -122,7 +126,7 @@ async function getTargetPullRequestIds(build: Build): Promise<string[]> {
 
 async function getInitialBaseBucket(args: {
   build: Build;
-  compareScreenshotBucket: ScreenshotBucket;
+  compareScreenshotBucket: BuildScreenshotBucket;
   ciBaseBucket: ScreenshotBucket | VirtualScreenshotBucket | null;
   lastApprovedOrNoChangesBuilds: Build[];
 }): Promise<ScreenshotBucket> {
@@ -158,7 +162,7 @@ async function getInitialBaseBucket(args: {
  */
 async function getRecentMergedBucket(args: {
   build: Build;
-  compareScreenshotBucket: ScreenshotBucket;
+  compareScreenshotBucket: BuildScreenshotBucket;
   baseBucket: ScreenshotBucket;
 }) {
   const { build, compareScreenshotBucket, baseBucket } = args;

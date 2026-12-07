@@ -83,6 +83,26 @@ export const typeDefs = gql`
     date: DateTime!
     action: String!
     user: User!
+    "The commit a test was resolved in"
+    commit: String
+    "The pull request whose description resolved a test"
+    pullRequest: TestResolutionPullRequest
+    "The build that saw a resolved test flake again"
+    build: Build
+    "Set when a resolved test regressed because it kept changing as often as before its fix"
+    changeRate: TestChangeRate
+  }
+
+  "How often a test changed on reference builds since its fix, and in the 30 days before it was resolved"
+  type TestChangeRate {
+    "Reference builds that captured a change on the test since its fix"
+    changes: Int!
+    "Reference builds that captured the test since its fix"
+    builds: Int!
+    "Reference builds that captured a change on the test in the 30 days before it was resolved"
+    previousChanges: Int!
+    "Reference builds that captured the test in the 30 days before it was resolved"
+    previousBuilds: Int!
   }
 `;
 
@@ -201,11 +221,23 @@ export const resolvers: IResolvers = {
   },
   AuditTrail: {
     user: async (auditTrail, _args, ctx) => {
+      invariant(auditTrail.userId, "A test audit trail has no user");
       const account = await ctx.loaders.AccountFromRelation.load({
         userId: auditTrail.userId,
       });
       invariant(account, "Account should exist");
       return account;
+    },
+    commit: (auditTrail) => auditTrail.$getTestResolvedData()?.commit ?? null,
+    pullRequest: (auditTrail) =>
+      auditTrail.$getTestResolvedData()?.pullRequest ?? null,
+    changeRate: (auditTrail) =>
+      auditTrail.$getTestRegressedData()?.changeRate ?? null,
+    build: async (auditTrail, _args, ctx) => {
+      if (!auditTrail.buildId) {
+        return null;
+      }
+      return ctx.loaders.Build.load(auditTrail.buildId);
     },
   },
 };

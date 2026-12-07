@@ -19,6 +19,14 @@ export class ArgosReplicaStack extends cdk.Stack {
       enforceSSL: true,
       versioned: true,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
+      lifecycleRules: [
+        {
+          // Deletes replicate as delete markers, so a deleted object would
+          // otherwise stay here as a noncurrent version forever.
+          prefix: "content/",
+          noncurrentVersionExpiration: cdk.Duration.days(30),
+        },
+      ],
     });
 
     new cdk.CfnOutput(this, "ReplicaBucketName", {

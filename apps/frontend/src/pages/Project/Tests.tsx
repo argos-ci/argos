@@ -19,7 +19,6 @@ import {
   CameraIcon,
   FileImageIcon,
   GitCompareArrowsIcon,
-  SearchIcon,
 } from "lucide-react";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useResolvedPath } from "react-router";
@@ -34,6 +33,7 @@ import { PeriodSelect } from "@/containers/PeriodSelect";
 import { FlakinessCircleIndicator } from "@/containers/Test/FlakinessCircleIndicator";
 import { useTestPeriodState } from "@/containers/Test/Period";
 import { SeenChange } from "@/containers/Test/SeenChange";
+import { TestResolutionChip } from "@/containers/Test/TestResolution";
 import { graphql, type DocumentType } from "@/gql";
 import { Button } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
@@ -54,7 +54,7 @@ import {
   PageHeaderHeadline,
 } from "@/ui/Layout";
 import { List, ListHeaderRow, ListRowLink, ListRowLoader } from "@/ui/List";
-import { TextInput, TextInputGroup, TextInputIcon } from "@/ui/TextInput";
+import { SearchInput } from "@/ui/SearchInput";
 import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
 import { useEventCallback } from "@/ui/useEventCallback";
@@ -93,6 +93,10 @@ const ProjectTestsQuery = graphql(`
           name
           buildName
           status
+          resolution {
+            id
+            status
+          }
           screenshot {
             id
             width
@@ -272,20 +276,11 @@ function PageContent(props: {
               onChange={(name) => setFilters({ name })}
             />
           )}
-          <TextInputGroup className="w-64 max-md:w-full">
-            <TextInputIcon>
-              <SearchIcon />
-            </TextInputIcon>
-            <TextInput
-              type="search"
-              placeholder="Search tests…"
-              scale="sm"
-              value={filters.search ?? ""}
-              onChange={(event) =>
-                setFilters({ search: event.target.value || null })
-              }
-            />
-          </TextInputGroup>
+          <SearchInput
+            placeholder="Search tests…"
+            value={filters.search}
+            onChange={(search) => setFilters({ search })}
+          />
         </PageHeaderActions>
       </PageHeader>
       {/* On a phone the table keeps a minimum size. Its width: it scrolls
@@ -503,7 +498,14 @@ function TestRow(props: { test: Test; style: React.CSSProperties }) {
           </DiffCard>
         ) : null}
         <div className="flex flex-col justify-center truncate">
-          <Truncable className="font-medium">{test.name}</Truncable>
+          <div className="flex min-w-0 items-center gap-2">
+            <Truncable className="font-medium">{test.name}</Truncable>
+            {test.resolution ? (
+              <span className="shrink-0">
+                <TestResolutionChip status={test.resolution.status} />
+              </span>
+            ) : null}
+          </div>
           {test.buildName !== "default" ? (
             <Truncable className="text-low">{test.buildName}</Truncable>
           ) : null}

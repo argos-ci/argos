@@ -5,6 +5,7 @@ export const PROJECT_EVENTS = [
   "build.reviewed",
   "deployment.created",
   "deployment.ready",
+  "test.regressed",
 ] as const;
 
 export const ProjectEventNameSchema = z.enum(PROJECT_EVENTS);
@@ -20,4 +21,6 @@ export const PROJECT_EVENT_DESCRIPTIONS: Record<ProjectEventName, string> = {
   "build.reviewed": "A build receives a review.",
   "deployment.created": "A deployment starts uploading its files.",
   "deployment.ready": "A deployment is ready to be served.",
+  "test.regressed":
+    "A resolved test flakes again in a reference build containing its fix.",
 };

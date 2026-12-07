@@ -7,6 +7,7 @@ import express, { Router, static as serveStatic } from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 
+import { captureAttribution } from "@/attribution/cookie";
 import { revokeSessionByToken } from "@/auth/session";
 import { clearSessionCookies, readSessionCookie } from "@/auth/session-cookie";
 import config from "@/config";
@@ -263,7 +264,8 @@ export const installAppRouter = async (app: express.Application) => {
     res.status(404).type("txt").send("Not Found");
   });
 
-  const sendAppShell: express.RequestHandler = (_req, res) => {
+  const sendAppShell: express.RequestHandler = (req, res) => {
+    captureAttribution(req, res);
     // The shell names content-hashed assets, so it must always be revalidated.
     // Express's sendFile default (`public, max-age=0`) was incidental, and it
     // came back compressed without advertising it.

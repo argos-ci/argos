@@ -1,14 +1,15 @@
 import { UniqueViolationError } from "objection";
 
+import { recordAuditTrail, type AuditActor } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { knex, transaction } from "@/database";
-import { AuditTrail, IgnoredChange, type Project } from "@/database/models";
+import { IgnoredChange, type Project } from "@/database/models";
 
 type ChangeIdentity = {
-  projectId: string;
+  project: Pick<Project, "id" | "accountId">;
   testId: string;
   fingerprint: string;
-  userId: string;
+  actor: AuditActor;
 };
 
 /**
@@ -59,7 +60,8 @@ export async function isChangeIgnored(input: {
  * nothing when the change is already ignored.
  */
 export async function ignoreChange(input: ChangeIdentity): Promise<void> {
-  const { projectId, testId, fingerprint, userId } = input;
+  const { project, testId, fingerprint, actor } = input;
+  const projectId = project.id;
   if (await isChangeIgnored({ projectId, testId, fingerprint })) {
     return;
   }
@@ -67,13 +69,14 @@ export async function ignoreChange(input: ChangeIdentity): Promise<void> {
     await transaction(async (trx) => {
       await Promise.all([
         IgnoredChange.query(trx).insert({ projectId, testId, fingerprint }),
-        AuditTrail.query(trx).insert({
-          date: new Date().toISOString(),
+        recordAuditTrail({
+          trx,
+          actor,
+          action: "files.ignored",
+          accountId: project.accountId,
           projectId,
           testId,
-          userId,
           fingerprint,
-          action: "files.ignored",
         }),
       ]);
     });
@@ -94,7 +97,8 @@ export async function ignoreChange(input: ChangeIdentity): Promise<void> {
  * nothing when the change is not ignored.
  */
 export async function unignoreChange(input: ChangeIdentity): Promise<void> {
-  const { projectId, testId, fingerprint, userId } = input;
+  const { project, testId, fingerprint, actor } = input;
+  const projectId = project.id;
   if (!(await isChangeIgnored({ projectId, testId, fingerprint }))) {
     return;
   }
@@ -103,13 +107,14 @@ export async function unignoreChange(input: ChangeIdentity): Promise<void> {
       IgnoredChange.query(trx)
         .where({ projectId, testId, fingerprint })
         .delete(),
-      AuditTrail.query(trx).insert({
-        date: new Date().toISOString(),
+      recordAuditTrail({
+        trx,
+        actor,
+        action: "files.unignored",
+        accountId: project.accountId,
         projectId,
         testId,
-        userId,
         fingerprint,
-        action: "files.unignored",
       }),
     ]);
   });

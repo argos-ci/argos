@@ -5,7 +5,7 @@ import type {
   Account,
   Build,
   Project,
-  ScreenshotBucket,
+  BuildScreenshotBucket,
   User,
 } from "@/database/models";
 import { factory, sessionViewer, setupDatabase } from "@/database/testing";
@@ -40,7 +40,7 @@ async function createCommitBuild(input: {
   });
 }
 
-async function getCompareBucket(build: Build): Promise<ScreenshotBucket> {
+async function getCompareBucket(build: Build): Promise<BuildScreenshotBucket> {
   await build.$fetchGraph("compareScreenshotBucket");
   const bucket = build.compareScreenshotBucket;
   invariant(bucket);

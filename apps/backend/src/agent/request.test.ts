@@ -7,7 +7,12 @@ import type {
   AuthProjectPayload,
 } from "@/auth/payload";
 
-import { parseUserAgentAgentName, resolveRequestAgentId } from "./request";
+import {
+  markMcpRequest,
+  parseUserAgentAgentName,
+  resolveRequestAgentId,
+  resolveRequestClient,
+} from "./request";
 
 /** A request carrying just the header the resolver reads. */
 function req(userAgent?: string): Request {
@@ -114,5 +119,42 @@ describe("resolveRequestAgentId", () => {
     ["no authentication", null],
   ])("resolves no agent for %s without an agent token", (_label, auth) => {
     expect(resolveRequestAgentId(req("Mozilla/5.0"), auth)).toBeNull();
+  });
+});
+
+describe("resolveRequestClient", () => {
+  function mcp(userAgent?: string): Request {
+    const request = req(userAgent);
+    markMcpRequest(request);
+    return request;
+  }
+
+  it.each([
+    [
+      "an MCP tool call",
+      mcp("node"),
+      oauth({ clientId: "oc_abc", knownAppId: "claude" }),
+      { source: "mcp", agent: "claude" },
+    ],
+    [
+      "the CLI driven by an agent",
+      req("argos-cli/6.7.0 node/22.11.0 agent/claude"),
+      PAT,
+      { source: "cli", agent: "claude-code" },
+    ],
+    [
+      "the CLI signed in through OAuth",
+      req("node"),
+      oauth({ clientId: "argos-cli", knownAppId: "argos-cli" }),
+      { source: "cli", agent: null },
+    ],
+    [
+      "a script with a personal access token",
+      req("curl/8.7.1"),
+      PAT,
+      { source: null, agent: null },
+    ],
+  ])("resolves %s", (_label, request, auth, expected) => {
+    expect(resolveRequestClient(request, auth)).toEqual(expected);
   });
 });

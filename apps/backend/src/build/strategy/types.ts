@@ -1,6 +1,11 @@
 import type { BuildType } from "@argos/schemas/build-type";
 
-import type { Build, Screenshot, ScreenshotBucket } from "@/database/models";
+import type {
+  Build,
+  BuildScreenshotBucket,
+  Screenshot,
+  ScreenshotBucket,
+} from "@/database/models";
 
 export type VirtualScreenshotBucket = {
   screenshots: Screenshot[];
@@ -22,7 +27,7 @@ export type BuildStrategy<TCtx> = {
   getBuildType: (
     input: {
       baseBucket: ScreenshotBucket | VirtualScreenshotBucket | null;
-      compareScreenshotBucket: ScreenshotBucket;
+      compareScreenshotBucket: BuildScreenshotBucket;
     },
     ctx: TCtx,
   ) => BuildType;

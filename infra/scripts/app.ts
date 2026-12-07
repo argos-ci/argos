@@ -178,7 +178,7 @@ if (props.stage === "production") {
       },
     },
   );
-  deploymentStack.addDependency(replicaStack);
+  deploymentStack.addStackDependency(replicaStack);
 }
 
 app.synth();

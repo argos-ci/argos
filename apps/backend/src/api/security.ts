@@ -23,11 +23,7 @@ import type {
   AuthProjectPayload,
 } from "@/auth/payload";
 import { getOAuthIssuer } from "@/oauth/metadata";
-import {
-  OAUTH_SCOPE_LIST,
-  OAUTH_SCOPES,
-  type OAuthScope,
-} from "@/oauth/scopes";
+import { API_SCOPE_LIST, OAUTH_SCOPES, type OAuthScope } from "@/oauth/scopes";
 import { boom } from "@/util/error";
 
 import { getAuthPayloadFromExpressReq } from "./auth/project";
@@ -92,7 +88,7 @@ export const securitySchemes = {
         tokenUrl: `${getOAuthIssuer()}/oauth/token`,
         refreshUrl: `${getOAuthIssuer()}/oauth/token`,
         scopes: Object.fromEntries(
-          OAUTH_SCOPE_LIST.map((scope) => [
+          API_SCOPE_LIST.map((scope) => [
             scope,
             OAUTH_SCOPES[scope].description,
           ]),

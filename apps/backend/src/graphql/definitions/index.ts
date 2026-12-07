@@ -3,6 +3,7 @@ import type { DocumentNode } from "graphql";
 import * as Account from "./Account";
 import * as AccountSubscription from "./AccountSubscription";
 import * as Agent from "./Agent";
+import * as AuditLog from "./AuditLog";
 import * as AutomationRule from "./AutomationRule";
 import * as Build from "./Build";
 import * as BuildNotificationSubscription from "./BuildNotificationSubscription";
@@ -56,6 +57,7 @@ import * as TeamScim from "./TeamScim";
 import * as Test from "./Test";
 import * as TestChange from "./TestChange";
 import * as TestNotificationSubscription from "./TestNotificationSubscription";
+import * as TestResolution from "./TestResolution";
 import * as TimeSeries from "./TimeSeries";
 import * as Upload from "./Upload";
 import * as User from "./User";
@@ -69,6 +71,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   Account,
   AccountSubscription,
   Agent,
+  AuditLog,
   AutomationRule,
   Build,
   BuildNotificationSubscription,
@@ -122,6 +125,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   Test,
   TestChange,
   TestNotificationSubscription,
+  TestResolution,
   TimeSeries,
   Upload,
   User,

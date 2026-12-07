@@ -32,6 +32,11 @@ export const OAUTH_SCOPES = {
     // project, managing its contributors — requires administrator access.
     level: "admin",
   },
+  "deployments:read": {
+    title: "Read deployments",
+    description: "Read your private deployments, such as their Storybook docs.",
+    level: "read",
+  },
   "builds:write": {
     title: "Upload builds",
     description: "Create and upload builds and screenshots.",
@@ -79,6 +84,21 @@ export type OAuthScope = keyof typeof OAUTH_SCOPES;
 
 /** All supported scopes, in the order they should be presented to the user. */
 export const OAUTH_SCOPE_LIST = Object.keys(OAUTH_SCOPES) as OAuthScope[];
+
+/**
+ * The scope of the Storybook MCP of deployments (`src/storybook-mcp/`), the
+ * only one they advertise.
+ */
+export const DEPLOYMENTS_READ_SCOPE = "deployments:read" satisfies OAuthScope;
+
+/**
+ * The scopes the REST API and the Argos MCP advertise. MCP clients request
+ * every advertised scope, and neither serves anything behind
+ * {@link DEPLOYMENTS_READ_SCOPE}.
+ */
+export const API_SCOPE_LIST = OAUTH_SCOPE_LIST.filter(
+  (scope) => scope !== DEPLOYMENTS_READ_SCOPE,
+);
 
 export function isOAuthScope(value: string): value is OAuthScope {
   return Object.prototype.hasOwnProperty.call(OAUTH_SCOPES, value);

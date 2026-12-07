@@ -9,6 +9,7 @@ import { job as buildNotificationJob } from "@/build-notification/job";
 import { transaction } from "@/database";
 import { Build, BuildNotification } from "@/database/models";
 import { trySendProjectEvent } from "@/event/send";
+import { testRegressionJob } from "@/test-resolution/regression";
 import { redisLock } from "@/util/redis";
 import { getRedisClient } from "@/util/redis/client";
 
@@ -144,6 +145,11 @@ export async function concludeBuild(input: {
                 name: "build.completed",
                 build: updatedBuild,
               }),
+              // Only reference builds feed flakiness, so only they can tell a
+              // resolved test flaked again.
+              updatedBuild.type === "reference"
+                ? testRegressionJob.push(buildId)
+                : null,
               // Auto-approve on behalf of users whose previous approvals already
               // cover all of this build's changes (a no-op unless the build
               // detected changes). Safe to run concurrently with the

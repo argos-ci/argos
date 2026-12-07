@@ -12,6 +12,7 @@ import {
   assertAccountAdmin,
   checkIsAccountAdmin,
   createWebhook,
+  deleteWebhook,
   findAccountWebhook,
   findWebhookDelivery,
   listAccountWebhooks,
@@ -26,7 +27,7 @@ import {
   IWebhookEvent,
   type IResolvers,
 } from "../__generated__/resolver-types";
-import { toGraphQLError, unauthenticated } from "../util";
+import { assertAuth, toGraphQLError } from "../util";
 import { paginateResult } from "./PageInfo";
 
 const { gql } = gqlTag;
@@ -37,6 +38,7 @@ export const typeDefs = gql`
     build_reviewed
     deployment_created
     deployment_ready
+    test_regressed
   }
 
   enum WebhookDeliveryStatus {
@@ -162,6 +164,7 @@ const EVENT_TO_GRAPHQL = {
   "build.reviewed": IWebhookEvent.BuildReviewed,
   "deployment.created": IWebhookEvent.DeploymentCreated,
   "deployment.ready": IWebhookEvent.DeploymentReady,
+  "test.regressed": IWebhookEvent.TestRegressed,
 } satisfies Record<ProjectEventName, IWebhookEvent>;
 
 const EVENT_FROM_GRAPHQL = {
@@ -169,14 +172,8 @@ const EVENT_FROM_GRAPHQL = {
   [IWebhookEvent.BuildReviewed]: "build.reviewed",
   [IWebhookEvent.DeploymentCreated]: "deployment.created",
   [IWebhookEvent.DeploymentReady]: "deployment.ready",
+  [IWebhookEvent.TestRegressed]: "test.regressed",
 } satisfies Record<IWebhookEvent, ProjectEventName>;
-
-function assertAuth(auth: AuthViewer | null): AuthViewer {
-  if (!auth) {
-    throw unauthenticated();
-  }
-  return auth;
-}
 
 /**
  * A webhook by id, for an administrator of its account: the guard of every
@@ -305,6 +302,7 @@ export const resolvers: IResolvers = {
           : null;
         const { webhook, secret } = await createWebhook({
           account,
+          actor: auth,
           url,
           events: events.map((event) => EVENT_FROM_GRAPHQL[event]),
           projects,
@@ -318,7 +316,7 @@ export const resolvers: IResolvers = {
       const auth = assertAuth(ctx.auth);
       try {
         const webhook = await loadAdminWebhook(args.input.id, auth);
-        await webhook.$query().delete();
+        await deleteWebhook({ webhook, actor: auth });
         return webhook.id;
       } catch (error) {
         throw toGraphQLError(error);

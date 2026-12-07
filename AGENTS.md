@@ -147,10 +147,15 @@ Data rules:
 - Ids are `bigint`, and Postgres answers any other string with a 500. Check a
   path parameter or GraphQL `ID` with `isValidPgBigInt`
   (`src/database/util/biginteger.ts`) and treat a malformed one as not found.
-- Insert idempotently with `onConflict([...]).ignore()` (or `.merge(...)`),
-  never behind an existence check: two requests pass the check and race. An
-  empty `.returning(...)` means the conflict was ignored (skip the
-  notification, for example).
+- Insert idempotently with `onConflict([...]).ignore()` (or `.merge(...)`,
+  followed by `.where(...)` to update only a row that differs), never behind an
+  existence check: two requests pass the check and race. An empty
+  `.returning(...)` means the conflict was left alone (skip the notification,
+  for example); Objection then hands back the input, without an id.
+- Index a foreign key column whose target rows get deleted (builds, projects):
+  Postgres looks up the rows pointing at each deleted row, a scan of the whole
+  table without an index. Make it partial (`WHERE ... IS NOT NULL`) when the
+  column is mostly null.
 - When the thing created lives elsewhere (a GitHub deployment whose id you
   store), no constraint covers the race. Take a `redisLock` keyed on the row in
   the function that checks and creates, and read the row inside it. The job
@@ -232,6 +237,9 @@ Code when the snapshot changes. If they agree:
   - Action dialog (confirm, delete, revoke): `DialogActionButton` with
     `onAsyncAction`, `role="alertdialog"`, `variant="destructive"` when
     destructive, and `toast.success(...)` on completion.
+- What happens to a test or a build over time (resolved, regressed, ignored)
+  is a row in its activity feed, and its current state a badge by the title.
+  It gets no panel of its own: the feed is where its history reads.
 - A menu row that does nothing when pressed (the branch a stack ends at, a
   pull request with no build to open) is a `static` `MenuItem`: no highlight,
   and the menu stays open.
@@ -261,9 +269,39 @@ Code when the snapshot changes. If they agree:
 array, and `data` is JSON, so no migration.
 `recipients` are user ids you compute; nothing discovers them.
 
+A notification about a state change that a job retry would skip (the row is
+already updated) is written in that change's transaction with
+`createNotificationWorkflow(input, trx)`, and `notificationWorkflowJob` is
+pushed after the commit. Sent after the transaction, a failure loses it.
+
 An email links to a page once. When its button opens a page, the text names
 that page without linking it: a link with the same button right below reads as
 noise.
+
+## Audit log
+
+A team's audit log (`audit_trails`, `src/audit-log/`) is how its administrators
+find who did what: the settings page, the REST API and MCP read it.
+
+- An operation that changes who reaches a team or its projects, or what they
+  can do there (members, sign-in, tokens, integrations, billing, project
+  settings, deletions), records it with `recordAuditTrail` in the function
+  GraphQL and the REST API share, in the transaction of its write, and only
+  when something changed. Pass the request's auth as `actor`: it names the user,
+  how they signed in and, through the REST API, the client (CLI, MCP) and the
+  agent that acted for them.
+- A new action goes in `AUDIT_LOG_ACTIONS` (`@argos/schemas/audit-log`, with
+  its label and the category an administrator would look in), the schema of
+  its `data` in `AUDIT_TRAIL_DATA` (`src/audit-log/data.ts`) and its phrase in
+  `SUMMARIES` (`src/audit-log/describe.ts`). `data` names people, teams and
+  projects as they were: they are renamed and deleted after. Writes are checked
+  against the schema and reads parse it, so change a schema compatibly (a new
+  nullable field) or migrate its rows.
+- `src/audit-log/operations.test.ts` lists every mutation and REST write. A new
+  one fails it until it is listed as audited, or says why it is not.
+- A project's rows follow it to another account and go with the account. The
+  table also holds the billed usage of deleted media (`media_version.deleted`),
+  which the log does not show.
 
 ## Rich-text comments (TipTap)
 

@@ -25,6 +25,7 @@ import { transaction } from "../transaction";
 import { Model } from "../util/model";
 import { getPartialModelUpdate } from "../util/update";
 import { checkIsTeamDomainEmail } from "./team-domain";
+import { recordMembersJoined } from "./team-member";
 import { claimEmail } from "./user-email";
 
 const RESERVED_SLUGS = [
@@ -165,13 +166,26 @@ export async function joinSSOTeams(input: {
 
   // If we found teams, we join the user to them
   if (teams.length > 0) {
-    await TeamUser.query().insert(
-      teams.map((team) => ({
-        teamId: team.id,
-        userId: input.userId,
-        userLevel: team.defaultUserLevel,
-      })),
-    );
+    await transaction(async (trx) => {
+      await TeamUser.query(trx).insert(
+        teams.map((team) => ({
+          teamId: team.id,
+          userId: input.userId,
+          userLevel: team.defaultUserLevel,
+        })),
+      );
+      await recordMembersJoined({
+        trx,
+        // Argos adds them at sign-in, on their behalf.
+        actor: { type: "argos", user: { id: input.userId } },
+        memberships: teams.map((team) => ({
+          teamId: team.id,
+          userId: input.userId,
+          level: team.defaultUserLevel,
+        })),
+        method: "sso",
+      });
+    });
   }
 }
 
@@ -244,16 +258,32 @@ export async function getOrCreateUserAccountFromSaml(input: {
 
   // Even a user created just now may be a member: creating it accepts the
   // invites pending for its email.
-  await TeamUser.query()
-    .insert({
-      teamId: team.id,
-      userId: user.id,
-      userLevel: team.defaultUserLevel,
-      ssoSubject: input.ssoSubject,
-      ssoVerifiedAt: now,
-    })
-    .onConflict(["teamId", "userId"])
-    .merge(["ssoSubject", "ssoVerifiedAt", "updatedAt"]);
+  await transaction(async (trx) => {
+    const existing = await TeamUser.query(trx)
+      .select("id")
+      .findOne({ teamId: team.id, userId: user.id });
+    await TeamUser.query(trx)
+      .insert({
+        teamId: team.id,
+        userId: user.id,
+        userLevel: team.defaultUserLevel,
+        ssoSubject: input.ssoSubject,
+        ssoVerifiedAt: now,
+      })
+      .onConflict(["teamId", "userId"])
+      .merge(["ssoSubject", "ssoVerifiedAt", "updatedAt"]);
+    if (!existing) {
+      await recordMembersJoined({
+        trx,
+        // Argos adds them at sign-in, on their behalf.
+        actor: { type: "argos", user: { id: user.id } },
+        memberships: [
+          { teamId: team.id, userId: user.id, level: team.defaultUserLevel },
+        ],
+        method: "sso",
+      });
+    }
+  });
   return { type: "login", account, creation };
 }
 
@@ -717,6 +747,17 @@ async function acceptAllInvitesForEmail(input: {
       // Delete all the invites as they have been accepted.
       pendingInvites(trx).delete(),
     ]);
+    await recordMembersJoined({
+      trx,
+      // Argos adds them at sign-in, on their behalf.
+      actor: { type: "argos", user: { id: input.userId } },
+      memberships: teamInvites.map((invite) => ({
+        teamId: invite.teamId,
+        userId: input.userId,
+        level: invite.userLevel,
+      })),
+      method: "invite",
+    });
   });
 }
 

@@ -9,11 +9,13 @@ import {
   AuditTrail,
   File,
   IgnoredChange,
+  Project,
   resolveIgnoreConfig,
   Screenshot,
   ScreenshotDiff,
   type ProjectAutoIgnore,
 } from "@/database/models";
+import { ignoreChange } from "@/database/services/ignored-change";
 import { upsertTestStats } from "@/metrics/test";
 import { S3FileHandle, type ImageHandle } from "@/storage";
 import { getArgosBotUserId } from "@/util/argos-bot";
@@ -175,7 +177,7 @@ export async function computeScreenshotDiff(
 
       if (shouldIgnore && !latestActionIsManualUnignore) {
         await insertAutoIgnoredChange({
-          projectId: build.projectId,
+          project: build.project,
           testId,
           fingerprint: diffFile.fingerprint,
         });
@@ -264,7 +266,7 @@ async function getLatestActionIsManualUnignore(args: {
 }
 
 async function insertAutoIgnoredChange(args: {
-  projectId: string;
+  project: Project;
   testId: string;
   fingerprint: string;
 }) {
@@ -272,33 +274,17 @@ async function insertAutoIgnoredChange(args: {
     {
       name: "insertAutoIgnoredChange",
       attributes: {
-        "argos.project.id": args.projectId,
+        "argos.project.id": args.project.id,
         "argos.test.id": args.testId,
         "argos.diff.fingerprint": args.fingerprint,
       },
     },
     async () => {
-      const botUserId = await getArgosBotUserId();
-      return transaction(async (trx) => {
-        const existingIgnoredChange =
-          await IgnoredChange.query(trx).findOne(args);
-        if (existingIgnoredChange) {
-          return false;
-        }
-
-        await Promise.all([
-          IgnoredChange.query(trx).insert(args),
-          AuditTrail.query(trx).insert({
-            date: new Date().toISOString(),
-            projectId: args.projectId,
-            testId: args.testId,
-            userId: botUserId,
-            fingerprint: args.fingerprint,
-            action: "files.ignored",
-          }),
-        ]);
-
-        return true;
+      await ignoreChange({
+        ...args,
+        // The bot, not Argos alone: a manual unignore is only respected over
+        // an ignore a user made.
+        actor: { type: "argos", user: { id: await getArgosBotUserId() } },
       });
     },
   );

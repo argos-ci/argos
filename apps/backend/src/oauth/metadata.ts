@@ -1,8 +1,10 @@
 import { trimTrailingSlash } from "@argos/util/url";
 
 import config from "@/config";
+import { resolveDeploymentByDomain } from "@/deployment/resolve";
+import { checkIsDeploymentsHostname } from "@/deployment/url";
 
-import { OAUTH_SCOPE_LIST } from "./scopes";
+import { API_SCOPE_LIST, OAUTH_SCOPE_LIST, type OAuthScope } from "./scopes";
 
 /**
  * The OAuth issuer / Authorization Server base URL (the app origin, where login
@@ -41,6 +43,14 @@ export function getMcpProtectedResourceMetadataUrl(): string {
 }
 
 /**
+ * Whether the Argos MCP takes a token issued for a resource: its tool calls
+ * run on the REST API, so tokens for either one.
+ */
+export function acceptsArgosMcpResource(resource: string): boolean {
+  return resource === getMcpResourceUrl() || resource === getApiResourceUrl();
+}
+
+/**
  * Normalize an RFC 8707 resource identifier for comparison and storage.
  * Clients canonicalize URLs (e.g. `new URL(...)` appends a trailing slash to
  * an origin), so `https://mcp.argos-ci.com/` and `https://mcp.argos-ci.com`
@@ -50,11 +60,85 @@ export function normalizeResource(resource: string): string {
   return trimTrailingSlash(resource);
 }
 
-/** Resource identifiers (RFC 8707 audiences) the Authorization Server issues tokens for. */
-export function isKnownResource(resource: string): boolean {
-  return [getApiResourceUrl(), getMcpResourceUrl()].includes(
-    normalizeResource(resource),
+/**
+ * The resource identifier (audience) of the Storybook MCP a deployment host
+ * serves (`src/storybook-mcp/`).
+ */
+export function getStorybookMcpResourceUrl(host: string): string {
+  return `https://${host}/mcp`;
+}
+
+/**
+ * URL of the Protected Resource Metadata document of a Storybook MCP, at the
+ * path RFC 9728 derives from its resource identifier.
+ */
+export function getStorybookMcpProtectedResourceMetadataUrl(
+  host: string,
+): string {
+  return `https://${host}/.well-known/oauth-protected-resource/mcp`;
+}
+
+/**
+ * The host a resource identifier names when it has the shape of a Storybook
+ * MCP URL, `null` otherwise. The shape alone sets it apart from the REST API
+ * and the Argos MCP; whether a deployment answers on the host is
+ * {@link checkIsKnownResource}'s to check.
+ */
+export function parseStorybookMcpResource(resource: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(normalizeResource(resource));
+  } catch {
+    return null;
+  }
+  if (
+    url.protocol !== "https:" ||
+    // A bare alias resolves to a deployment too, but serves nothing.
+    !url.hostname.includes(".") ||
+    url.pathname !== "/mcp" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    return null;
+  }
+  return url.hostname;
+}
+
+/**
+ * Whether the Storybook MCP of `host` takes a token issued for a resource: its
+ * own, or the Storybook MCP of any host under the deployments base domain,
+ * where only Argos answers. The DNS of a custom domain belongs to its owner,
+ * who could collect the tokens agents send there.
+ */
+export function acceptsStorybookMcpResource(
+  resource: string,
+  host: string,
+): boolean {
+  const resourceHost = parseStorybookMcpResource(resource);
+  return (
+    resourceHost !== null &&
+    (resourceHost === host || checkIsDeploymentsHostname(resourceHost))
   );
+}
+
+/**
+ * Whether the Authorization Server issues tokens for a resource identifier
+ * (RFC 8707 audience): the REST API, the Argos MCP, or the Storybook MCP of a
+ * host a deployment answers on.
+ */
+export async function checkIsKnownResource(resource: string): Promise<boolean> {
+  if (
+    [getApiResourceUrl(), getMcpResourceUrl()].includes(
+      normalizeResource(resource),
+    )
+  ) {
+    return true;
+  }
+  const host = parseStorybookMcpResource(resource);
+  return host !== null && (await resolveDeploymentByDomain(host)) !== null;
 }
 
 /**
@@ -101,13 +185,16 @@ export function getAuthorizationServerMetadata() {
 
 /**
  * RFC 9728 Protected Resource Metadata. Defaults to the REST API resource;
- * the MCP server passes its own resource identifier.
+ * the MCP servers pass their own resource identifier and scopes.
  */
-export function getProtectedResourceMetadata(resource?: string) {
+export function getProtectedResourceMetadata(
+  resource: string = getApiResourceUrl(),
+  scopes: readonly OAuthScope[] = API_SCOPE_LIST,
+) {
   return {
-    resource: resource ?? getApiResourceUrl(),
+    resource,
     authorization_servers: [getOAuthIssuer()],
-    scopes_supported: OAUTH_SCOPE_LIST,
+    scopes_supported: scopes,
     bearer_methods_supported: ["header"],
   };
 }

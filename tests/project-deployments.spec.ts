@@ -37,10 +37,19 @@ loggedTest("deployments", async ({ page, team, project, builds }) => {
   );
   await expect(page.getByText("preview-main", { exact: true })).toBeVisible();
   await expect(page.getByText("Production", { exact: true })).toBeVisible();
+  await expect(page.getByText("External", { exact: true })).toBeVisible();
 
   await screenshot(page, "project-deployments", {
     replacements: {
       [team.account.slug]: "acme",
     },
   });
+
+  await page.getByRole("combobox").filter({ hasText: "All hosts" }).click();
+  await page.getByRole("option", { name: "External" }).click();
+  await expect(page).toHaveURL(/external=true/);
+  await expect(
+    page.getByText("checkout-redesign", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("preview-main", { exact: true })).toBeHidden();
 });

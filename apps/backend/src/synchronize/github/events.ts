@@ -1,6 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 import type { EmitterWebhookEvent } from "@octokit/webhooks";
 
+import { ARGOS_ACTOR } from "@/audit-log/record";
 import { finalizePartialBuilds } from "@/build/partial";
 import { getPendingCommentBody } from "@/database";
 import {
@@ -19,11 +20,14 @@ import {
   getOrCreateGithubAccountMember,
 } from "@/database/services/github";
 import { notifySubscriptionStatusUpdate } from "@/database/services/subscription";
+import { recordMembershipsEnded } from "@/database/services/team-member";
+import { transaction } from "@/database/transaction";
 import { commentGithubPr, getInstallationOctokit } from "@/github";
 import { getOrCreatePullRequest } from "@/github-pull-request/create";
 import { parsePullRequestData } from "@/github-pull-request/remote";
 import parentLogger from "@/logger";
 import { publishBranchMedia } from "@/media/publish";
+import { resolveTestsFromGithubPullRequest } from "@/test-resolution/pull-request";
 
 import { synchronizeFromInstallationId } from "../helpers";
 import {
@@ -228,6 +232,15 @@ export async function handleGitHubEvents(
         return;
       }
 
+      // Before the lookup below: a pull request with no build has no row, and
+      // its description can still resolve tests.
+      if (payload.action === "closed" && payload.pull_request.merged) {
+        await resolveTestsFromGithubPullRequest({
+          repository,
+          pullRequest: payload.pull_request,
+        });
+      }
+
       const pr = await GithubPullRequest.query().findOne({
         githubRepositoryId: repository.id,
         number: payload.pull_request.number,
@@ -356,20 +369,30 @@ export async function handleGitHubEvents(
                 .findOne("githubAccountId", memberGithubAccount.id);
 
               if (memberAccount) {
-                invariant(
-                  memberAccount.userId,
-                  "Expected account to have userId",
-                );
-                await TeamUser.query()
-                  .delete()
-                  .whereNot("userLevel", "owner")
-                  .where("userId", memberAccount.userId)
-                  .whereIn(
-                    "teamId",
-                    Team.query()
-                      .select("id")
-                      .where("ssoGithubAccountId", orgGithubAccount.id),
-                  );
+                const { userId } = memberAccount;
+                invariant(userId, "Expected account to have userId");
+                await transaction(async (trx) => {
+                  const removed = await TeamUser.query(trx)
+                    .delete()
+                    .whereNot("userLevel", "owner")
+                    .where("userId", userId)
+                    .whereIn(
+                      "teamId",
+                      Team.query(trx)
+                        .select("id")
+                        .where("ssoGithubAccountId", orgGithubAccount.id),
+                    )
+                    .returning("teamId");
+                  // GitHub SSO keeps the team to the organization's members.
+                  await recordMembershipsEnded({
+                    trx,
+                    actor: ARGOS_ACTOR,
+                    memberships: removed.map(({ teamId }) => ({
+                      teamId,
+                      userId,
+                    })),
+                  });
+                });
               }
             })(),
           ]);

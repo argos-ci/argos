@@ -8,6 +8,7 @@ import {
   getOrCreateOriginPullRequest,
   parseOriginPullRequestData,
 } from "@/origin-pull-request";
+import { resolveTestsFromOriginPullRequest } from "@/test-resolution/pull-request";
 
 import { OriginApiPullRequestSchema } from "./api";
 import { getInstallationOriginApi } from "./client";
@@ -110,6 +111,12 @@ async function handlePullRequestEvent(type: string, payload: unknown) {
       .patchAndFetch(parseOriginPullRequestData(data));
     await attachHeadBuildsToOriginPullRequest(updated, data.head.sha);
     return;
+  }
+
+  // Before the lookup below: a pull request with no build has no row, and its
+  // description can still resolve tests.
+  if (type === "pull_request.merged") {
+    await resolveTestsFromOriginPullRequest({ repository, pullRequest: data });
   }
 
   const pullRequest = await OriginPullRequest.query().findOne({
