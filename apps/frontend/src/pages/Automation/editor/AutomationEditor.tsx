@@ -1,11 +1,12 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
 import { LinkButton } from "@/ui/Button";
-import { Card, CardBody, CardFooter } from "@/ui/Card";
+import { Card, CardBody, CardFooter, CardFooterActions } from "@/ui/Card";
 import { Form } from "@/ui/Form";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormSubmit } from "@/ui/FormSubmit";
@@ -15,6 +16,7 @@ import { useAutomationChannels } from "../ActionFields";
 import { AutomationCanvas } from "./AutomationCanvas";
 import {
   addPath,
+  createPath,
   createStep,
   findNode,
   getGraphProblems,
@@ -25,6 +27,7 @@ import {
   updatePath,
   updateStep,
   type EditorGraph,
+  type EditorNode,
   type EditorStep,
   type StepKind,
   type StepSlot,
@@ -38,7 +41,7 @@ const NameSchema = z.object({
     .max(100, { message: "Must be 100 characters or less" }),
 });
 
-export type AutomationEditorValues = { name: string; graph: EditorGraph };
+type AutomationEditorValues = { name: string; graph: EditorGraph };
 
 /**
  * A rule's name, its graph on a canvas, and the panel editing the selected
@@ -69,7 +72,6 @@ export function AutomationEditor(props: {
   const { account } = useAutomationChannels();
   const [graph, setGraph] = useState(defaultValues.graph);
   const [selectedId, setSelectedId] = useState(TRIGGER_ID);
-  const [showErrors, setShowErrors] = useState(false);
   const problems = useMemo(() => getGraphProblems(graph), [graph]);
   const channelNames = useMemo(
     () =>
@@ -84,8 +86,11 @@ export function AutomationEditor(props: {
     resolver: zodResolver(NameSchema),
     defaultValues: { name: defaultValues.name },
   });
+  // Once a save was attempted, the panels show what is missing.
+  const showErrors = form.formState.isSubmitted;
 
-  const node = findNode(graph, selectedId) ?? { kind: "trigger" as const };
+  const node = findNode(graph, selectedId);
+  invariant(node, "The selected node was removed without selecting another");
 
   function insert(slot: StepSlot, kind: StepKind) {
     const step = createStep(kind);
@@ -124,9 +129,9 @@ export function AutomationEditor(props: {
             readOnly={readOnly}
             onSelect={setSelectedId}
             onAddPath={() => {
-              const result = addPath(graph, step);
-              setGraph(result.graph);
-              setSelectedId(result.path.id);
+              const path = createPath(`Path ${step.paths.length + 1}`);
+              setGraph((graph) => addPath(graph, step.id, path));
+              setSelectedId(path.id);
             }}
             onRemove={remove}
           />
@@ -136,7 +141,7 @@ export function AutomationEditor(props: {
     }
   }
 
-  function renderPanel() {
+  function renderPanel(node: EditorNode) {
     switch (node.kind) {
       case "trigger":
         return (
@@ -188,7 +193,6 @@ export function AutomationEditor(props: {
         onSubmit={async ({ name }) => {
           const [firstProblem] = problems.nodes.keys();
           if (problems.graph || firstProblem) {
-            setShowErrors(true);
             if (firstProblem) {
               setSelectedId(firstProblem);
             }
@@ -228,13 +232,13 @@ export function AutomationEditor(props: {
             disabled={readOnly}
             className="flex flex-col gap-5"
           >
-            {renderPanel()}
+            {renderPanel(node)}
           </fieldset>
         </aside>
       </div>
-      <CardFooter>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-1">{footerStart}</div>
+      <CardFooter className="flex items-center justify-between gap-4">
+        <div>{footerStart}</div>
+        <CardFooterActions>
           <FormRootError control={form.control} />
           <LinkButton href={cancelHref} variant="secondary">
             {readOnly ? "Back" : "Cancel"}
@@ -244,7 +248,7 @@ export function AutomationEditor(props: {
               {submitLabel}
             </FormSubmit>
           )}
-        </div>
+        </CardFooterActions>
       </CardFooter>
     </Card>
   );

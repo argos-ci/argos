@@ -111,7 +111,7 @@ describe("createAutomationGraphSchema", () => {
     [
       "a branch path without a name",
       [branch("b", [[action("a")]], { name: "" })],
-      [{ message: "Required", path: "steps.0.paths.0.name" }],
+      [{ message: "Name this path", path: "steps.0.paths.0.name" }],
     ],
     [
       "too many steps",

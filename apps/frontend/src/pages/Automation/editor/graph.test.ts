@@ -6,7 +6,6 @@ import {
   findNode,
   getGraphProblems,
   insertStep,
-  removePath,
   removeStep,
   ROOT_LIST_ID,
   TRIGGER_ID,
@@ -87,16 +86,11 @@ describe("insertStep", () => {
   });
 });
 
-describe("removeStep and removePath", () => {
+describe("removeStep", () => {
   it("removes a step wherever it is", () => {
     const graph = graphOf([branch("x", [discord("nested")])]);
     expect(findNode(graph, "nested")).toMatchObject({ kind: "step" });
     expect(findNode(removeStep(graph, "nested"), "nested")).toBeNull();
-  });
-
-  it("keeps a branch's only path", () => {
-    const graph = removePath(graphOf([branch("x")]), "x-path");
-    expect(findNode(graph, "x-path")).toMatchObject({ kind: "path" });
   });
 });
 

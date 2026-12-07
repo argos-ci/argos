@@ -1,3 +1,4 @@
+import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import { AutomationConditionSchema } from "@argos/schemas/automation-condition";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import {
@@ -10,7 +11,6 @@ import { ZodOpenApiOperationObject } from "zod-openapi";
 import { getFlatAutomationRule } from "@/automation/graph";
 import type { AutomationRule } from "@/database/models";
 import {
-  AutomationActionInputSchema,
   createAutomationRule as createRule,
   deactivateAutomationRule as deactivateRule,
   getAutomationRuleForAdmin,
@@ -116,14 +116,7 @@ const RuleBodySchema = z.object({
 });
 
 function getRuleInput(body: z.infer<typeof RuleBodySchema>) {
-  return {
-    name: body.name,
-    graph: createLinearAutomationGraph({
-      events: body.events,
-      conditions: body.conditions,
-      actions: body.actions,
-    }),
-  };
+  return { name: body.name, graph: createLinearAutomationGraph(body) };
 }
 
 export const listAutomationRulesOperation = {
@@ -268,7 +261,7 @@ export const updateAutomationRuleOperation = {
   operationId: "updateAutomationRule",
   summary: "Update an automation rule",
   description:
-    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced, so send the events, conditions and actions you want the rule to end up with. A rule with branches is edited in Argos.",
+    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced, so send the events, conditions and actions you want the rule to end up with. A rule with branches, or matching any condition, is edited in Argos.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: { path: RulePathSchema },
@@ -299,22 +292,21 @@ export const updateAutomationRule: CreateAPIHandler = ({ put }) => {
         req.ctx.auth(),
       ]);
 
-      // This API describes a rule as one path, so replacing a rule with
-      // branches through it would drop them.
-      const current = await getAutomationRuleForAdmin({
-        id: req.ctx.params.ruleId,
-        auth,
-        projectId: project.id,
-      });
-      if (!getLinearAutomationRule(current.graph)) {
-        throw boom(409, "This automation rule has branches. Edit it in Argos.");
-      }
-
       const rule = await updateRule({
         id: req.ctx.params.ruleId,
         auth,
         projectId: project.id,
         input: getRuleInput(req.ctx.body),
+        // This API describes a rule as one path matching every condition:
+        // replacing any other kind through it would drop what it can't say.
+        assertReplaceable: (current) => {
+          if (!getLinearAutomationRule(current.graph)) {
+            throw boom(
+              409,
+              "This automation rule has branches or matches any condition. Edit it in Argos.",
+            );
+          }
+        },
       });
 
       res.send(serializeAutomationRule(rule));

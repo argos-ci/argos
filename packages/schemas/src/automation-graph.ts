@@ -31,17 +31,27 @@ export type AutomationConditionGroup<TCondition = AutomationCondition> = {
   conditions: TCondition[];
 };
 
+export const AutomationBranchPathNameSchema = z
+  .string()
+  .min(1, { error: "Name this path" })
+  .max(100, { error: "Must be 100 characters or less" });
+
+/** The events of a trigger a person submits: a stored one may have none. */
+export const AutomationEventsInputSchema = z
+  .array(AutomationEventSchema)
+  .min(1, { error: "Select at least one event" });
+
 const AutomationTriggerSchema = z.object({
   events: z.array(AutomationEventSchema),
   when: AutomationConditionGroupSchema,
 });
 
-export type AutomationTrigger<TCondition = AutomationCondition> = {
+type AutomationTrigger<TCondition = AutomationCondition> = {
   events: AutomationEvent[];
   when: AutomationConditionGroup<TCondition>;
 };
 
-export type AutomationActionStep<TAction> = {
+type AutomationActionStep<TAction> = {
   id: string;
   type: "action";
   action: TAction;
@@ -54,10 +64,7 @@ export type AutomationBranchPath<TAction, TCondition = AutomationCondition> = {
   steps: AutomationStep<TAction, TCondition>[];
 };
 
-export type AutomationOtherwisePath<
-  TAction,
-  TCondition = AutomationCondition,
-> = {
+type AutomationOtherwisePath<TAction, TCondition = AutomationCondition> = {
   id: string;
   steps: AutomationStep<TAction, TCondition>[];
 };
@@ -181,10 +188,7 @@ export function createAutomationGraphSchema<TAction>(
       .array(
         z.object({
           id: AutomationNodeIdSchema,
-          name: z
-            .string()
-            .min(1, { error: "Required" })
-            .max(100, { error: "Must be 100 characters or less" }),
+          name: AutomationBranchPathNameSchema,
           when: AutomationConditionGroupSchema,
           steps: z.array(StepSchema),
         }),
@@ -213,11 +217,12 @@ export function createAutomationGraphInputSchema<TAction>(
   actionSchema: z.ZodType<TAction>,
 ) {
   return createAutomationGraphSchema(actionSchema).superRefine((graph, ctx) => {
-    if (graph.trigger.events.length === 0) {
+    const events = AutomationEventsInputSchema.safeParse(graph.trigger.events);
+    for (const issue of events.error?.issues ?? []) {
       ctx.addIssue({
         code: "custom",
-        message: "Select at least one event",
-        path: ["trigger", "events"],
+        message: issue.message,
+        path: ["trigger", "events", ...issue.path],
       });
     }
     if (getAutomationGraphActions(graph).length === 0) {

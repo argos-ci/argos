@@ -85,7 +85,8 @@ describe("GraphQL Discord automation", () => {
             name: "mixed order",
             graph: createLinearAutomationGraph({
               events: ["build.completed"],
-              conditions: [], // Discord is deliberately sandwiched between the other two.
+              conditions: [],
+              // Discord is deliberately sandwiched between the other two.
               actions: [
                 {
                   type: "sendMsTeamsMessage",

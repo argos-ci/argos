@@ -12,8 +12,14 @@
  * runner needs, refusing anything belonging to another account.
  */
 import {
+  AutomationActionInputSchema,
+  type AutomationActionInput,
+} from "@argos/schemas/automation-action";
+import {
   createAutomationGraphInputSchema,
+  getAutomationGraphActions,
   mapAutomationGraphActions,
+  type AutomationGraph,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
@@ -23,6 +29,7 @@ import { z } from "zod";
 import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
+import type { AutomationRuleGraph } from "@/automation/graph";
 import {
   getSlackChannelById,
   getSlackChannelByName,
@@ -39,38 +46,6 @@ import type { SlackInstallation } from "../models/SlackInstallation";
 import { transaction } from "../transaction";
 import { isValidPgBigInt } from "../util/biginteger";
 import { assertProjectAdmin, loadProjectById } from "./project";
-
-/** How an action names its target before the service resolves it. */
-export const AutomationActionInputSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("sendSlackMessage"),
-    payload: z.object({
-      slackId: z
-        .string()
-        .max(256, { message: "Must be 256 characters or less" })
-        .optional()
-        .default(""),
-      name: z
-        .string()
-        .min(1, { message: "Required" })
-        .max(256, { message: "Must be 256 characters or less" }),
-    }),
-  }),
-  z.object({
-    type: z.literal("sendMsTeamsMessage"),
-    payload: z.object({
-      webhookId: z.string().min(1, { message: "Required" }),
-    }),
-  }),
-  z.object({
-    type: z.literal("sendDiscordMessage"),
-    payload: z.object({
-      webhookId: z.string().min(1, { message: "Required" }),
-    }),
-  }),
-]);
-
-export type AutomationActionInput = z.infer<typeof AutomationActionInputSchema>;
 
 /**
  * Get or create a Slack channel by name.
@@ -247,31 +222,47 @@ export async function resolveAutomationActions(args: {
 }
 
 /**
- * An action as stored, named the way its input names it, so a client can edit
- * it and send it back. A deleted target keeps its id: the input schemas
- * require one, and blanking it would leave the rule unrepairable.
+ * A rule's graph with each action named the way its input names it, so a
+ * client can edit it and send it back. A deleted webhook keeps its id: the
+ * input schema requires one, and blanking it would leave the rule
+ * unrepairable.
  */
-export async function getAutomationActionInput(
-  action: AutomationActionTypeDef,
-): Promise<AutomationActionInput> {
-  switch (action.action) {
-    case "sendSlackMessage": {
-      const slackChannel = await SlackChannel.query().findOne({
-        slackId: action.actionPayload.channelId,
-      });
-      return {
-        type: "sendSlackMessage",
-        payload: slackChannel
-          ? { slackId: slackChannel.slackId, name: slackChannel.name }
-          : { slackId: "", name: "deleted" },
-      };
-    }
-    case "sendMsTeamsMessage":
-    case "sendDiscordMessage":
-      return { type: action.action, payload: action.actionPayload };
-    default:
-      assertNever(action);
-  }
+export async function getAutomationGraphInput(
+  graph: AutomationRuleGraph,
+): Promise<AutomationGraph<AutomationActionInput>> {
+  const slackIds = getAutomationGraphActions(graph).flatMap((action) =>
+    action.action === "sendSlackMessage"
+      ? [action.actionPayload.channelId]
+      : [],
+  );
+  const slackChannels =
+    slackIds.length > 0
+      ? await SlackChannel.query().whereIn("slackId", slackIds)
+      : [];
+  const slackNames = new Map(
+    slackChannels.map((channel) => [channel.slackId, channel.name]),
+  );
+  return mapAutomationGraphActions(
+    graph,
+    async (action): Promise<AutomationActionInput> => {
+      switch (action.action) {
+        case "sendSlackMessage": {
+          const name = slackNames.get(action.actionPayload.channelId);
+          return {
+            type: "sendSlackMessage",
+            payload: name
+              ? { slackId: action.actionPayload.channelId, name }
+              : { slackId: "", name: "deleted" },
+          };
+        }
+        case "sendMsTeamsMessage":
+        case "sendDiscordMessage":
+          return { type: action.action, payload: action.actionPayload };
+        default:
+          assertNever(action);
+      }
+    },
+  );
 }
 
 const AutomationRuleGraphInputSchema = createAutomationGraphInputSchema(
@@ -421,6 +412,11 @@ export async function updateAutomationRule(args: {
   auth: AuthViewer;
   projectId?: string;
   input: AutomationRuleInput;
+  /**
+   * Throws when the rule as it stands, read in the transaction of the write,
+   * must not be replaced by this caller.
+   */
+  assertReplaceable?: (current: AutomationRule) => void;
 }): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
   const { project } = automationRule;
@@ -429,6 +425,9 @@ export async function updateAutomationRule(args: {
     input: args.input,
   });
   return transaction(async (trx) => {
+    if (args.assertReplaceable) {
+      args.assertReplaceable(await automationRule.$query(trx).forUpdate());
+    }
     const updated = await automationRule.$query(trx).patchAndFetch(data);
     await recordAuditTrail({
       trx,

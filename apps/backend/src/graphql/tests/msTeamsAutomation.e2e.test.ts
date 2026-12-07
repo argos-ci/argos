@@ -85,7 +85,8 @@ describe("GraphQL Microsoft Teams automation", () => {
             name: "mixed order",
             graph: createLinearAutomationGraph({
               events: ["build.completed"],
-              conditions: [], // Teams is deliberately sandwiched between two Slack actions.
+              conditions: [],
+              // Teams is deliberately sandwiched between two Slack actions.
               actions: [
                 {
                   type: "sendMsTeamsMessage",

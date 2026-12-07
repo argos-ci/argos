@@ -1,3 +1,4 @@
+import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import type { AutomationInputCondition } from "@argos/schemas/automation-condition";
 import {
   createAutomationGraphInputSchema,
@@ -9,27 +10,23 @@ import {
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
+import type { z } from "zod/v4";
 
-import {
-  AutomationActionSchema,
-  type AutomationAction,
-} from "@/util/automation";
+/** An action as its form holds it. */
+export type EditorAction = z.input<typeof AutomationActionInputSchema>;
 
 // Conditions as a form holds them: a value can still be empty.
 export type EditorGraph = AutomationGraph<
-  AutomationAction,
+  EditorAction,
   AutomationInputCondition
 >;
-export type EditorStep = AutomationStep<
-  AutomationAction,
-  AutomationInputCondition
->;
+export type EditorStep = AutomationStep<EditorAction, AutomationInputCondition>;
 export type EditorBranchStep = AutomationBranchStep<
-  AutomationAction,
+  EditorAction,
   AutomationInputCondition
 >;
 export type EditorPath = AutomationBranchPath<
-  AutomationAction,
+  EditorAction,
   AutomationInputCondition
 >;
 
@@ -42,13 +39,15 @@ export const ROOT_LIST_ID = "root";
 /** Where a new step goes: a position in a list of steps. */
 export type StepSlot = { listId: string; index: number };
 
-export type StepKind = AutomationAction["type"] | "branch";
+export type StepKind = EditorAction["type"] | "branch";
 
 const EditorGraphSchema = createAutomationGraphInputSchema(
-  AutomationActionSchema,
+  AutomationActionInputSchema,
 );
 
-const StoredGraphSchema = createAutomationGraphSchema(AutomationActionSchema);
+const StoredGraphSchema = createAutomationGraphSchema(
+  AutomationActionInputSchema,
+);
 
 /**
  * A rule's graph as the API returns it. A stored graph may lack an event or
@@ -73,7 +72,7 @@ export function createEmptyGraph(): EditorGraph {
   };
 }
 
-function createPath(name: string): EditorPath {
+export function createPath(name: string): EditorPath {
   return {
     id: createNodeId(),
     name,
@@ -212,21 +211,18 @@ export function updatePath(
 /** Add a path at the end of a branch, before Otherwise. */
 export function addPath(
   graph: EditorGraph,
-  branch: EditorBranchStep,
-): { graph: EditorGraph; path: EditorPath } {
-  const path = createPath(`Path ${branch.paths.length + 1}`);
-  return {
-    graph: updateStep(graph, branch.id, (step) =>
-      step.type === "branch" ? { ...step, paths: [...step.paths, path] } : step,
-    ),
-    path,
-  };
+  branchId: string,
+  path: EditorPath,
+): EditorGraph {
+  return updateStep(graph, branchId, (step) =>
+    step.type === "branch" ? { ...step, paths: [...step.paths, path] } : step,
+  );
 }
 
-/** Remove a path from its branch, unless it is the branch's only one. */
+/** Remove a path from its branch. A branch keeps at least one. */
 export function removePath(graph: EditorGraph, pathId: string): EditorGraph {
   return updateBranchPaths(graph, (paths) =>
-    paths.length > 1 ? paths.filter((path) => path.id !== pathId) : paths,
+    paths.filter((path) => path.id !== pathId),
   );
 }
 
@@ -268,13 +264,9 @@ export function findNode(graph: EditorGraph, id: string): EditorNode | null {
 }
 
 function getChild(value: unknown, key: PropertyKey): unknown {
-  if (Array.isArray(value) && typeof key === "number") {
-    return value[key];
-  }
-  if (typeof value === "object" && value !== null && typeof key === "string") {
-    return Reflect.get(value, key);
-  }
-  return undefined;
+  return typeof value === "object" && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
 }
 
 /** The trigger, step or path an issue is about: the deepest one on its path. */
@@ -297,7 +289,7 @@ function getIssueNodeId(
   return nodeId;
 }
 
-export type GraphProblems = {
+type GraphProblems = {
   /** The first problem of each node, by node id. */
   nodes: Map<string, string>;
   /** A problem about the graph as a whole, such as having no action. */

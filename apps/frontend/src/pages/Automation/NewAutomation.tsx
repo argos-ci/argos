@@ -17,6 +17,7 @@ import {
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
+import { usePrefetchAutomationChannels } from "./ActionFields";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { createEmptyGraph } from "./editor/graph";
 
@@ -61,6 +62,7 @@ function NewAutomationPage() {
   const params = useProjectParams();
   invariant(params, "Project params are required");
 
+  usePrefetchAutomationChannels(params.accountSlug);
   const {
     data: { project },
   } = useSuspenseQuery(ProjectQuery, {

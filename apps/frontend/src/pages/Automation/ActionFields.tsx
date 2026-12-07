@@ -1,18 +1,17 @@
-import { Suspense, useId } from "react";
-import { useSuspenseQuery } from "@apollo/client/react";
+import { useId } from "react";
+import { useBackgroundQuery, useSuspenseQuery } from "@apollo/client/react";
+import type { AutomationActionInput } from "@argos/schemas/automation-action";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
-import { TriangleAlertIcon } from "lucide-react";
 import type { UseFormReturn } from "react-hook-form";
 
 import { useRefetchWhenActive } from "@/containers/Apollo";
-import { DiscordLogo } from "@/containers/DiscordLogo";
-import { MsTeamsLogo } from "@/containers/MsTeamsLogo";
 import { SlackInstallButton, SlackOwnerOnlyTooltip } from "@/containers/Slack";
 import { TeamOwnersPopover } from "@/containers/Team/TeamOwnersPopover";
 import { graphql } from "@/gql";
 import { AccountPermission } from "@/gql/graphql";
 import { Button, LinkButton } from "@/ui/Button";
+import { Callout } from "@/ui/Callout";
 import { FieldError } from "@/ui/FieldError";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
@@ -23,11 +22,16 @@ import {
   SelectValue,
   SelectValueLabel,
 } from "@/ui/Select";
-import type { AutomationAction } from "@/util/automation";
 
 import { useAccountParams } from "../Account/AccountParams";
+import { getActionDefinition } from "./editor/actions";
+import type { EditorAction } from "./editor/graph";
 
-export type ActionForm = UseFormReturn<{ action: AutomationAction }>;
+export type ActionForm = UseFormReturn<
+  { action: EditorAction },
+  unknown,
+  { action: AutomationActionInput }
+>;
 
 const AutomationChannelsQuery = graphql(`
   query ActionFields_account($accountSlug: String!) {
@@ -51,6 +55,14 @@ const AutomationChannelsQuery = graphql(`
     }
   }
 `);
+
+/**
+ * Start loading the account's channels alongside the page's own query, so the
+ * editor does not wait for one after the other.
+ */
+export function usePrefetchAutomationChannels(accountSlug: string) {
+  useBackgroundQuery(AutomationChannelsQuery, { variables: { accountSlug } });
+}
 
 /**
  * The account's Slack workspace and webhooks, which actions post to.
@@ -112,9 +124,8 @@ function SendSlackMessageAction(props: { form: ActionForm }) {
 
   if (!slackInstallation.isUpToDate) {
     return (
-      <div className="text-warning-low flex flex-col items-start gap-3 text-sm">
-        <p>
-          <TriangleAlertIcon className="inline size-4" />{" "}
+      <div className="flex flex-col items-start gap-3">
+        <Callout>
           {hasAdminPermission ? (
             "Slack permissions are out of date. Reconnect Slack to post in channels."
           ) : (
@@ -126,7 +137,7 @@ function SendSlackMessageAction(props: { form: ActionForm }) {
               to reconnect Slack to post in channels.
             </>
           )}
-        </p>
+        </Callout>
         <SlackInstallButton
           accountId={account.id}
           hasAdminPermission={hasAdminPermission}
@@ -167,26 +178,19 @@ function SendSlackMessageAction(props: { form: ActionForm }) {
  */
 function SendWebhookMessageAction(props: {
   form: ActionForm;
+  type: "sendMsTeamsMessage" | "sendDiscordMessage";
   /** Product name, as it reads mid-sentence. */
   productName: string;
   /** Anchor of the product's card on the integrations settings page. */
   settingsHash: string;
-  logo: React.ComponentType;
-  webhooks: readonly { id: string; name: string }[];
-  accountSlug: string;
-  /** Called when the account has no webhook yet, to pick one up on focus. */
-  refetch: () => void;
 }) {
-  const {
-    form,
-    productName,
-    settingsHash,
-    logo: Logo,
-    webhooks,
-    accountSlug,
-    refetch,
-  } = props;
-
+  const { form, type, productName, settingsHash } = props;
+  const { account, accountSlug, refetch } = useAutomationChannels();
+  const webhooks =
+    type === "sendMsTeamsMessage"
+      ? account.msTeamsWebhooks
+      : account.discordWebhooks;
+  const Logo = getActionDefinition(type).icon;
   const id = useId();
 
   // A webhook may have been added in another tab; pick it up on focus.
@@ -239,9 +243,9 @@ function SendWebhookMessageAction(props: {
   );
 }
 
-function ActionDetail(props: { form: ActionForm }) {
+/** The fields of one action: where it posts. */
+export function ActionFields(props: { form: ActionForm }) {
   const { form } = props;
-  const { account, accountSlug, refetch } = useAutomationChannels();
   const type = form.watch("action.type");
   switch (type) {
     case "sendSlackMessage":
@@ -250,36 +254,21 @@ function ActionDetail(props: { form: ActionForm }) {
       return (
         <SendWebhookMessageAction
           form={form}
+          type={type}
           productName="Microsoft Teams"
           settingsHash="ms-teams"
-          logo={MsTeamsLogo}
-          webhooks={account.msTeamsWebhooks}
-          accountSlug={accountSlug}
-          refetch={refetch}
         />
       );
     case "sendDiscordMessage":
       return (
         <SendWebhookMessageAction
           form={form}
+          type={type}
           productName="Discord"
           settingsHash="discord"
-          logo={DiscordLogo}
-          webhooks={account.discordWebhooks}
-          accountSlug={accountSlug}
-          refetch={refetch}
         />
       );
     default:
       assertNever(type, "Unknown action type");
   }
-}
-
-/** The fields of one action: where it posts. */
-export function ActionFields(props: { form: ActionForm }) {
-  return (
-    <Suspense fallback={<div className="text-low text-sm">Loading…</div>}>
-      <ActionDetail form={props.form} />
-    </Suspense>
-  );
 }

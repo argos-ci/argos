@@ -1,5 +1,8 @@
+import {
+  AutomationActionInputSchema,
+  type AutomationActionInput,
+} from "@argos/schemas/automation-action";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
-import { mapAutomationGraphActions } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import gqlTag from "graphql-tag";
 import { z } from "zod";
@@ -7,14 +10,12 @@ import { z } from "zod";
 import { testAutomation } from "@/automation";
 import { AutomationActionRun, BuildReview, Project } from "@/database/models";
 import {
-  AutomationActionInputSchema,
   createAutomationRule,
   deactivateAutomationRule,
-  getAutomationActionInput,
+  getAutomationGraphInput,
   getAutomationRuleForAdmin,
   resolveAutomationActions,
   updateAutomationRule,
-  type AutomationActionInput,
 } from "@/database/services/automation-rule";
 
 import {
@@ -209,8 +210,7 @@ export const resolvers: IResolvers = {
   },
   AutomationRule: {
     on: (automationRule) => automationRule.graph.trigger.events,
-    graph: (automationRule) =>
-      mapAutomationGraphActions(automationRule.graph, getAutomationActionInput),
+    graph: (automationRule) => getAutomationGraphInput(automationRule.graph),
     lastAutomationRun: async (automationRule, _args, ctx) => {
       return ctx.loaders.LatestAutomationRun.load(automationRule.id);
     },

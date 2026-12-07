@@ -25,6 +25,7 @@ import { Time } from "../../ui/Time";
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
+import { usePrefetchAutomationChannels } from "./ActionFields";
 import { useAutomationParams } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { ACTIONS } from "./editor/actions";
@@ -247,6 +248,7 @@ function AutomationPage() {
   const { permissions } = useProjectOutletContext();
   const hasEditPermission = permissions.includes(ProjectPermission.Admin);
 
+  usePrefetchAutomationChannels(params.accountSlug);
   const {
     data: { project, automationRule },
   } = useSuspenseQuery(AutomationRuleQuery, {
