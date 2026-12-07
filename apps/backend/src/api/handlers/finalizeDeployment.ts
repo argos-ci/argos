@@ -24,8 +24,8 @@ import { boom } from "@/util/error";
 import { assertAuthCanDeploy } from "../auth/deployment";
 import { assertAuthAttributes, findAuthProject } from "../auth/project";
 import {
-  DeploymentSchema,
-  serializeDeployment,
+  DeploymentDetailsSchema,
+  serializeDeploymentDetails,
 } from "../schema/primitives/deployment";
 import {
   forbidden,
@@ -173,7 +173,7 @@ export const finalizeDeploymentOperation = {
       description: "Deployment finalized",
       content: {
         "application/json": {
-          schema: DeploymentSchema,
+          schema: DeploymentDetailsSchema,
         },
       },
     },
@@ -272,6 +272,6 @@ export const finalizeDeployment: CreateAPIHandler = ({ post }) => {
       }),
     ]);
 
-    res.send(serializeDeployment(deployment));
+    res.send(serializeDeploymentDetails(deployment, aliases));
   });
 };

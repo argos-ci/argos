@@ -23,8 +23,7 @@ import { LRUCache } from "lru-cache";
 import { assertProjectPermission, throwOutsideScope } from "@/api/auth/project";
 import { authenticateRequest, patOrOAuthAuth } from "@/api/security";
 import { markAcceptedOAuthResources } from "@/auth/oauth-access-token";
-import type { Account } from "@/database/models";
-import { Project } from "@/database/models/Project";
+import { Project, type Account } from "@/database/models";
 import { getDeploymentVisibility } from "@/deployment/auth";
 import {
   resolveDeploymentByDomain,
