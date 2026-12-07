@@ -33,13 +33,16 @@ import {
   checkCanCommentOnDiff,
   checkDiffHasChangesOverlay,
 } from "@/containers/Build/BuildDiffDetailToolbar";
-import { getDiffGroupDefinition } from "@/containers/Build/BuildDiffGroup";
+import {
+  getDiffGroupDefinition,
+  getDiffStatusGroup,
+} from "@/containers/Build/BuildDiffGroup";
 import { useBuildDiffHighlighterContext } from "@/containers/Build/BuildDiffHighlighterContext";
 import {
   buildViewModeAtom,
   checkDiffCanBeBlended,
-  getEffectiveViewMode,
-  getPhoneViewMode,
+  getDiffSoleSide,
+  getDiffViewMode,
   type ViewMode,
 } from "@/containers/Build/BuildViewMode";
 import { CommentsEnabledContext } from "@/containers/Build/CommentsContext";
@@ -110,6 +113,7 @@ import {
   SheetHeader,
   whitePanelsClassName,
 } from "./PhoneUI";
+import { SnapshotStatusChip } from "./SnapshotStatusChip";
 import { useVerdictStamp, type Verdict } from "./VerdictStamp";
 
 const _BuildFragment = graphql(`
@@ -192,6 +196,7 @@ export function PhoneBuildReview(props: {
     <>
       <SnapshotBar
         diff={activeDiff}
+        isSubsetBuild={build.subset}
         progression={progression}
         onOpenList={() => setSheet("list")}
         onOpenDetails={() => openDetails("snapshot")}
@@ -309,7 +314,14 @@ function SnapshotStage(props: {
           left, for the strip locating the changes, and 8px elsewhere: the
           chips sit on the picture and leave the strip in full view. */}
       <div className="pointer-events-none absolute right-4 bottom-4 left-6 z-10 flex items-end justify-between *:pointer-events-auto">
-        <SideMenu diff={diff} />
+        {getDiffSoleSide(diff.status) ? (
+          <SnapshotStatusChip
+            status={diff.status}
+            isSubsetBuild={build.subset}
+          />
+        ) : (
+          <SideMenu diff={diff} />
+        )}
         <FitButton />
       </div>
       {props.children}
@@ -398,6 +410,7 @@ const touchIconButtonsClassName =
  */
 function SnapshotBar(props: {
   diff: Diff | null;
+  isSubsetBuild: boolean;
   progression: BuildReviewProgression | null;
   onOpenList: () => void;
   onOpenDetails: () => void;
@@ -431,7 +444,11 @@ function SnapshotBar(props: {
               {diff.name}
             </span>
             <span className="text-low text-xs leading-4">
-              <SnapshotStanding diff={diff} progression={progression} />
+              <SnapshotStanding
+                diff={diff}
+                isSubsetBuild={props.isSubsetBuild}
+                progression={progression}
+              />
             </span>
           </span>
           <ChevronDownIcon className="text-low size-4 shrink-0" />
@@ -504,13 +521,17 @@ function getViewportLabel(diff: Diff): string | null {
 
 function SnapshotStanding(props: {
   diff: Diff;
+  isSubsetBuild: boolean;
   progression: BuildReviewProgression | null;
 }) {
   const { diff, progression } = props;
+  const group = getDiffStatusGroup(diff.status, {
+    isSubsetBuild: props.isSubsetBuild,
+  });
   const status =
-    diff.status === ScreenshotDiffStatus.Pending
+    group === ScreenshotDiffStatus.Pending
       ? null
-      : getDiffGroupDefinition(diff.status).label;
+      : getDiffGroupDefinition(group).label;
   const index = progression
     ? progression.toReview.findIndex((item) => item.id === diff.id)
     : -1;
@@ -553,7 +574,8 @@ function Dock(props: {
           {overlayVisible ? <EyeIcon /> : <EyeOffIcon />}
         </PhoneIconButton>
       ) : null}
-      <SwitchSideButton diff={diff} />
+      {/* With a single picture, the other side has none to show. */}
+      {getDiffSoleSide(diff.status) ? null : <SwitchSideButton diff={diff} />}
       {hasChanges ? null : <div className="flex-1" />}
       <VerdictButtons
         diff={diff}
@@ -685,9 +707,7 @@ const sideLabels: Record<ViewMode, string> = {
 function usePhoneViewMode(diff: Diff) {
   const [storedViewMode, setViewMode] = useAtom(buildViewModeAtom);
   const canBlend = checkDiffCanBeBlended(diff);
-  const viewMode = getPhoneViewMode(
-    getEffectiveViewMode(storedViewMode, canBlend),
-  );
+  const viewMode = getDiffViewMode(storedViewMode, diff, { isPhone: true });
   const select = (next: ViewMode) => {
     startTransition(() => setViewMode(next));
   };

@@ -56,9 +56,8 @@ import {
 } from "./BuildEmptyStates";
 import {
   buildViewModeAtom,
-  checkDiffCanBeBlended,
   checkIsBlendViewMode,
-  getEffectiveViewMode,
+  getDiffViewMode,
   getPhoneViewMode,
   onionOpacityAtom,
   swipeHandleYAtom,
@@ -678,8 +677,8 @@ function BaseScreenshot({
           title="New screenshot"
           description={
             <>
-              This screenshot was added in this build that&quot;s why it
-              doesn&quot;t have a baseline to compare with.
+              This screenshot was added in this build, so it has no baseline to
+              compare with.
             </>
           }
           icon={getDiffGroupDefinition(diff.status).icon}
@@ -1082,8 +1081,8 @@ function CompareScreenshot(props: {
           title="Removed screenshot"
           description={
             <>
-              This screenshot was removed in this build that's why it has no
-              changes to compare with.
+              This screenshot was removed in this build, so it has no changes to
+              compare with.
             </>
           }
           icon={getDiffGroupDefinition(diff.status).icon}
@@ -1525,13 +1524,7 @@ const BuildScreenshots = memo(
     const { diff, build } = props;
     const viewMode = useAtomValue(buildViewModeAtom);
     const isPhone = useIsPhoneLayout();
-    const desktopViewMode = getEffectiveViewMode(
-      viewMode,
-      checkDiffCanBeBlended(diff),
-    );
-    const effectiveViewMode = isPhone
-      ? getPhoneViewMode(desktopViewMode)
-      : desktopViewMode;
+    const effectiveViewMode = getDiffViewMode(viewMode, diff, { isPhone });
     const blendMode = checkIsBlendViewMode(effectiveViewMode)
       ? effectiveViewMode
       : null;

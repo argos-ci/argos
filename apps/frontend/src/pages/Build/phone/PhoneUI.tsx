@@ -96,9 +96,15 @@ export function PhoneIconButton(
   );
 }
 
+/** The pill everything floating on the picture is drawn as, 32px high. */
+const chipClassName = clsx(
+  surfaceClassName,
+  "select-none [-webkit-touch-callout:none] text-default relative flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full text-[13px] font-medium shadow-sm [&_svg]:size-4",
+);
+
 /**
- * A control floating on the picture: drawn 32px high so it hides little of
- * it, with a 44px target around.
+ * A control floating on the picture: drawn small so it hides little of it,
+ * with a 44px target around.
  */
 export function PhoneChip(props: ComponentPropsWithRef<"button">) {
   const { className, ...rest } = props;
@@ -107,12 +113,18 @@ export function PhoneChip(props: ComponentPropsWithRef<"button">) {
       type="button"
       {...rest}
       className={clsx(
-        surfaceClassName,
-        "focus-ring select-none [-webkit-touch-callout:none] text-default active:bg-hover relative flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full text-[13px] font-medium shadow-sm transition-colors before:absolute before:-inset-1.5 [&_svg]:size-4",
+        chipClassName,
+        "focus-ring active:bg-hover transition-colors before:absolute before:-inset-1.5",
         className,
       )}
     />
   );
+}
+
+/** What is said on the picture with nothing to press: a chip without target. */
+export function PhoneChipLabel(props: ComponentPropsWithRef<"div">) {
+  const { className, ...rest } = props;
+  return <div {...rest} className={clsx(chipClassName, className)} />;
 }
 
 const buttonSizeClassNames = {
