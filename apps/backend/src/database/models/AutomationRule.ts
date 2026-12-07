@@ -1,19 +1,37 @@
-import { AutomationConditionSchema } from "@argos/schemas/automation-condition";
-import { AutomationEventSchema } from "@argos/schemas/automation-event";
-import type { JSONSchema } from "objection";
+import { getLinearAutomationRule } from "@argos/schemas/automation-graph";
+import { invariant } from "@argos/util/invariant";
+import type { JSONSchema, Pojo } from "objection";
+import { ValidationError } from "objection";
 import { z } from "zod";
 
-import { AutomationActionSchema } from "@/automation/actions/schema";
+import {
+  AutomationRuleGraphSchema,
+  type AutomationRuleGraph,
+} from "@/automation/graph";
 
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
 import { Project } from "./Project";
 
+/**
+ * The columns the release from before graphs reads, until a later migration
+ * drops them. That release cannot run a graph that branches, so no event
+ * triggers one there.
+ */
+function getLegacyColumns(graph: AutomationRuleGraph) {
+  const rule = getLinearAutomationRule(graph);
+  return {
+    on: rule?.events ?? [],
+    if: { all: rule?.conditions ?? [] },
+    then: rule?.actions ?? [],
+  };
+}
+
 export class AutomationRule extends Model {
   static override tableName = "automation_rules";
 
   static override get jsonAttributes() {
-    return ["on", "if", "then"];
+    return ["on", "if", "then", "graph"];
   }
 
   static get schema() {
@@ -21,11 +39,7 @@ export class AutomationRule extends Model {
       active: z.boolean(),
       name: z.string().min(3).max(100),
       projectId: z.string(),
-      on: z.array(AutomationEventSchema),
-      if: z.object({
-        all: z.array(AutomationConditionSchema),
-      }),
-      then: z.array(AutomationActionSchema),
+      graph: AutomationRuleGraphSchema,
     });
   }
 
@@ -33,17 +47,46 @@ export class AutomationRule extends Model {
     return {
       allOf: [
         timestampsSchema,
-        z.toJSONSchema(AutomationRule.schema, { io: "input" }) as JSONSchema,
+        z.toJSONSchema(AutomationRule.schema.omit({ graph: true }), {
+          io: "input",
+        }) as JSONSchema,
+        // A graph is recursive, which an inlined JSON Schema cannot reference:
+        // `$afterValidate` checks it against its Zod schema.
+        {
+          type: "object",
+          required: ["graph"],
+          properties: { graph: { type: "object" } },
+        },
       ],
     };
+  }
+
+  override $afterValidate(json: Pojo) {
+    if (json["graph"] === undefined) {
+      return;
+    }
+    const result = AutomationRuleGraphSchema.safeParse(json["graph"]);
+    if (!result.success) {
+      const [issue] = result.error.issues;
+      invariant(issue, "A graph failed to parse without an issue");
+      throw new ValidationError({
+        type: "ModelValidation",
+        message: `graph.${issue.path.join(".")}: ${issue.message}`,
+      });
+    }
+  }
+
+  override $formatDatabaseJson(json: Pojo): Pojo {
+    if (json["graph"] !== undefined) {
+      Object.assign(json, getLegacyColumns(this.graph));
+    }
+    return super.$formatDatabaseJson(json);
   }
 
   active!: z.infer<typeof AutomationRule.schema>["active"];
   name!: z.infer<typeof AutomationRule.schema>["name"];
   projectId!: z.infer<typeof AutomationRule.schema>["projectId"];
-  on!: z.infer<typeof AutomationRule.schema>["on"];
-  if!: z.infer<typeof AutomationRule.schema>["if"];
-  then!: z.infer<typeof AutomationRule.schema>["then"];
+  graph!: AutomationRuleGraph;
 
   static override relationMappings = {
     project: {

@@ -11,7 +11,9 @@
  * by id or name, a webhook by id — and this module resolves it to what the
  * runner needs, refusing anything belonging to another account.
  */
+import type { AutomationCondition } from "@argos/schemas/automation-condition";
 import type { AutomationEvent } from "@argos/schemas/automation-event";
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import type { QueryBuilder } from "objection";
 import { z } from "zod";
 
@@ -240,7 +242,7 @@ export async function resolveAutomationActions(args: {
 export type AutomationRuleInput = {
   name: string;
   events: AutomationEvent[];
-  conditions: unknown[];
+  conditions: AutomationCondition[];
   actions: AutomationActionInput[];
 };
 
@@ -266,7 +268,7 @@ async function buildAutomationRuleData(args: {
     });
   }
 
-  const then = await resolveAutomationActions({
+  const actions = await resolveAutomationActions({
     project,
     input: input.actions,
   });
@@ -275,9 +277,11 @@ async function buildAutomationRuleData(args: {
     active: true,
     name: input.name,
     projectId: project.id,
-    on: input.events,
-    if: { all: input.conditions },
-    then,
+    graph: createLinearAutomationGraph({
+      events: input.events,
+      conditions: input.conditions,
+      actions,
+    }),
   });
 
   if (!parsed.success) {

@@ -12,13 +12,15 @@ export async function notifySlackChannelAction(
   channel: SlackChannel,
   action: "archived" | "deleted",
 ) {
-  // Find the rules impacted
+  // An action can sit at any depth of the graph, in a branch's paths. `\\?`
+  // is a literal `?`, the jsonpath filter, rather than a binding.
   const rules = await AutomationRule.query()
     .whereRaw(
-      `EXISTS (SELECT 1
-      FROM jsonb_array_elements("then") elem
-      WHERE elem ->> 'action' = 'sendSlackMessage'
-        AND elem -> 'actionPayload' ->> 'channelId' = ?)`,
+      `jsonb_path_exists(
+        graph,
+        '$.** \\? (@.action == "sendSlackMessage" && @.actionPayload.channelId == $channelId)',
+        jsonb_build_object('channelId', ?::text)
+      )`,
       [channel.slackId],
     )
     .where("active", true)

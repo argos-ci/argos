@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import {
   PROJECT_TOKEN_PERMISSION_LIST,
   type ProjectTokenPermission,
@@ -475,16 +476,13 @@ export const AutomationRule = defineFactory(models.AutomationRule, () => ({
   active: true,
   name: FactoryGirl.sequence("automationRule.name", (n) => `rule-${n}`),
   projectId: Project.associate("id") as unknown as string,
-  on: ["build.completed" as const],
-  if: {
-    all: [],
-  },
-  then: [
-    {
-      action: "sendSlackMessage" as const,
-      actionPayload: { channelId: "1234" },
-    },
-  ],
+  graph: createLinearAutomationGraph({
+    events: ["build.completed"],
+    conditions: [],
+    actions: [
+      { action: "sendSlackMessage", actionPayload: { channelId: "1234" } },
+    ],
+  }),
 }));
 
 export const AutomationActionRun = defineFactory(

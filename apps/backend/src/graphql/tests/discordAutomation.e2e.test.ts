@@ -1,7 +1,9 @@
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { getFlatAutomationRule } from "@/automation/graph";
 import { AutomationRule, DiscordWebhook } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
@@ -114,7 +116,7 @@ describe("GraphQL Discord automation", () => {
       .findById(res.body.data.createAutomationRule.id)
       .throwIfNotFound();
 
-    expect(rule.then).toEqual([
+    expect(getFlatAutomationRule(rule.graph).actions).toEqual([
       {
         action: "sendMsTeamsMessage",
         actionPayload: { webhookId: msTeamsWebhook.id },
@@ -139,12 +141,16 @@ describe("GraphQL Discord automation", () => {
 
     const rule = await factory.AutomationRule.create({
       projectId: project.id,
-      then: [
-        {
-          action: "sendDiscordMessage",
-          actionPayload: { webhookId: webhook.id },
-        },
-      ],
+      graph: createLinearAutomationGraph({
+        events: ["build.completed"],
+        conditions: [],
+        actions: [
+          {
+            action: "sendDiscordMessage",
+            actionPayload: { webhookId: webhook.id },
+          },
+        ],
+      }),
     });
 
     await DiscordWebhook.query().deleteById(webhook.id);

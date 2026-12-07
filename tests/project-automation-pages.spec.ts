@@ -13,18 +13,23 @@ loggedTest("automations", async ({ page, team, project }) => {
     active: true,
     name: "Notify visual changes",
     projectId: project.id,
-    on: ["build.completed"],
-    if: {
-      all: [],
-    },
-    then: [
-      {
-        action: "sendSlackMessage",
-        actionPayload: {
-          channelId: "CARGOSVISUAL",
-        },
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["build.completed"],
+        when: { match: "all", conditions: [] },
       },
-    ],
+      steps: [
+        {
+          id: "action-1",
+          type: "action",
+          action: {
+            action: "sendSlackMessage",
+            actionPayload: { channelId: "CARGOSVISUAL" },
+          },
+        },
+      ],
+    },
   });
 
   await page.goto(`/${team.account.slug}/${project.name}/automations`);

@@ -1,7 +1,9 @@
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { getFlatAutomationRule } from "@/automation/graph";
 import { AutomationRule, MsTeamsWebhook } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
@@ -114,11 +116,9 @@ describe("GraphQL Microsoft Teams automation", () => {
       .findById(res.body.data.createAutomationRule.id)
       .throwIfNotFound();
 
-    expect(rule.then.map((action) => action.action)).toEqual([
-      "sendMsTeamsMessage",
-      "sendSlackMessage",
-      "sendMsTeamsMessage",
-    ]);
+    expect(
+      getFlatAutomationRule(rule.graph).actions.map((action) => action.action),
+    ).toEqual(["sendMsTeamsMessage", "sendSlackMessage", "sendMsTeamsMessage"]);
   });
 
   it("keeps the dangling id when the webhook has been deleted", async () => {
@@ -130,12 +130,16 @@ describe("GraphQL Microsoft Teams automation", () => {
 
     const rule = await factory.AutomationRule.create({
       projectId: project.id,
-      then: [
-        {
-          action: "sendMsTeamsMessage",
-          actionPayload: { webhookId: webhook.id },
-        },
-      ],
+      graph: createLinearAutomationGraph({
+        events: ["build.completed"],
+        conditions: [],
+        actions: [
+          {
+            action: "sendMsTeamsMessage",
+            actionPayload: { webhookId: webhook.id },
+          },
+        ],
+      }),
     });
 
     await MsTeamsWebhook.query().deleteById(webhook.id);

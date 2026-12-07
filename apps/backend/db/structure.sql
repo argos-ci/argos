@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 6ycRIsCPwBtqaaHuikjGlOpeeUCuW3IZjFgPtMVUOf3PQkOUtVVd6QX1e3TsfJB
+\restrict Cu3qaWCrHkphx3muq6LxeJxmw7iiXmv33TBwPqheb5WG0yTcO6GtKxXCk1q8ezr
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.6 (Homebrew)
@@ -101,6 +101,66 @@ CREATE TYPE public.synchronization_type AS ENUM (
 
 
 ALTER TYPE public.synchronization_type OWNER TO postgres;
+
+--
+-- Name: automation_rule_legacy_graph(jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.automation_rule_legacy_graph(events jsonb, condition jsonb, actions jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    AS $$
+      SELECT jsonb_build_object(
+        'version', 1,
+        'trigger', jsonb_build_object(
+          'events', events,
+          'when', jsonb_build_object(
+            'match', 'all',
+            'conditions', COALESCE(condition->'all', '[]'::jsonb)
+          )
+        ),
+        'steps', COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', 'action-' || position,
+                'type', 'action',
+                'action', action
+              )
+              ORDER BY position
+            )
+            FROM jsonb_array_elements(actions) WITH ORDINALITY AS t(action, position)
+          ),
+          '[]'::jsonb
+        )
+      )
+    $$;
+
+
+ALTER FUNCTION public.automation_rule_legacy_graph(events jsonb, condition jsonb, actions jsonb) OWNER TO postgres;
+
+--
+-- Name: automation_rules_sync_legacy_graph(); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.automation_rules_sync_legacy_graph() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+      IF TG_OP = 'INSERT' THEN
+        IF NEW.graph IS NULL THEN
+          NEW.graph := automation_rule_legacy_graph(NEW."on", NEW."if", NEW."then");
+        END IF;
+      ELSIF NEW.graph IS NOT DISTINCT FROM OLD.graph
+        AND (NEW."on", NEW."if", NEW."then")
+          IS DISTINCT FROM (OLD."on", OLD."if", OLD."then") THEN
+        NEW.graph := automation_rule_legacy_graph(NEW."on", NEW."if", NEW."then");
+      END IF;
+      RETURN NEW;
+    END
+    $$;
+
+
+ALTER FUNCTION public.automation_rules_sync_legacy_graph() OWNER TO postgres;
 
 SET default_tablespace = '';
 
@@ -326,7 +386,8 @@ CREATE TABLE public.automation_rules (
     "projectId" bigint NOT NULL,
     "on" jsonb DEFAULT '[]'::jsonb NOT NULL,
     if jsonb NOT NULL,
-    "then" jsonb DEFAULT '[]'::jsonb NOT NULL
+    "then" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    graph jsonb NOT NULL
 );
 
 
@@ -6926,6 +6987,13 @@ CREATE INDEX webhooks_accountid_index ON public.webhooks USING btree ("accountId
 
 
 --
+-- Name: automation_rules automation_rules_sync_legacy_graph; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER automation_rules_sync_legacy_graph BEFORE INSERT OR UPDATE ON public.automation_rules FOR EACH ROW EXECUTE FUNCTION public.automation_rules_sync_legacy_graph();
+
+
+--
 -- Name: accounts accounts_forcedplanid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8217,7 +8285,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 6ycRIsCPwBtqaaHuikjGlOpeeUCuW3IZjFgPtMVUOf3PQkOUtVVd6QX1e3TsfJB
+\unrestrict Cu3qaWCrHkphx3muq6LxeJxmw7iiXmv33TBwPqheb5WG0yTcO6GtKxXCk1q8ezr
 
 -- Knex migrations
 
@@ -8535,3 +8603,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206170002_audit-log-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206180000_audit-log-account-not-null.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207120000_screenshot-diff-aligned-file.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207150000_automation-graph.js', 1, NOW());

@@ -1,0 +1,209 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import {
+  createAutomationGraphSchema,
+  createLinearAutomationGraph,
+  getAutomationGraphActions,
+  getLinearAutomationRule,
+  MAX_AUTOMATION_BRANCH_DEPTH,
+  MAX_AUTOMATION_STEPS,
+  type AutomationStep,
+} from "./automation-graph";
+
+const GraphSchema = createAutomationGraphSchema(z.string());
+
+const trigger = {
+  events: ["build.completed" as const],
+  when: { match: "all" as const, conditions: [] },
+};
+
+function action(id: string): AutomationStep<string> {
+  return { id, type: "action", action: id };
+}
+
+function branch(
+  id: string,
+  paths: AutomationStep<string>[][],
+  options: { otherwise?: AutomationStep<string>[]; name?: string } = {},
+): AutomationStep<string> {
+  return {
+    id,
+    type: "branch",
+    paths: paths.map((steps, index) => ({
+      id: `${id}-path-${index}`,
+      name: options.name ?? `Path ${index}`,
+      when: { match: "any", conditions: [] },
+      steps,
+    })),
+    otherwise: { id: `${id}-otherwise`, steps: options.otherwise ?? [] },
+  };
+}
+
+function nestBranches(depth: number): AutomationStep<string>[] {
+  let steps = [action("leaf")];
+  for (let level = 0; level < depth; level++) {
+    steps = [branch(`branch-${level}`, [steps])];
+  }
+  return steps;
+}
+
+function getIssues(steps: AutomationStep<string>[]) {
+  const result = GraphSchema.safeParse({ version: 1, trigger, steps });
+  return result.success
+    ? []
+    : result.error.issues.map((issue) => ({
+        message: issue.message,
+        path: issue.path.join("."),
+      }));
+}
+
+describe("createAutomationGraphSchema", () => {
+  it.each([
+    ["one action", [action("a")]],
+    ["actions in sequence", [action("a"), action("b")]],
+    ["an action in a branch path", [branch("b", [[action("a")]])]],
+    [
+      "an action in otherwise",
+      [branch("b", [[]], { otherwise: [action("a")] })],
+    ],
+    ["actions before a branch", [action("a"), branch("b", [[action("c")]])]],
+    ["branches nested to the limit", nestBranches(MAX_AUTOMATION_BRANCH_DEPTH)],
+    ["no step, as a rule from before graphs can have", []],
+    ["a branch without any action", [branch("b", [[]])]],
+  ])("accepts %s", (_name, steps) => {
+    expect(getIssues(steps)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a step after a branch",
+      [branch("b", [[action("a")]]), action("c")],
+      [
+        {
+          message: "Nothing can follow a branch. Add the steps to its paths.",
+          path: "steps.0",
+        },
+      ],
+    ],
+    [
+      "two steps with the same id",
+      [action("a"), action("a")],
+      [{ message: "Duplicate id", path: "steps.1.id" }],
+    ],
+    [
+      "a path reusing a step id",
+      [action("b-path-0"), branch("b", [[action("a")]])],
+      [{ message: "Duplicate id", path: "steps.1.paths.0.id" }],
+    ],
+    [
+      "branches nested too deep",
+      nestBranches(MAX_AUTOMATION_BRANCH_DEPTH + 1),
+      [
+        {
+          message: `Branches can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`,
+          path: "steps.0.paths.0.steps.0.paths.0.steps.0.paths.0.steps.0.paths.0.steps.0.paths.0.steps.0",
+        },
+      ],
+    ],
+    [
+      "a branch path without a name",
+      [branch("b", [[action("a")]], { name: "" })],
+      [{ message: "Required", path: "steps.0.paths.0.name" }],
+    ],
+    [
+      "too many steps",
+      Array.from({ length: MAX_AUTOMATION_STEPS + 1 }, (_, index) =>
+        action(`a${index}`),
+      ),
+      [
+        {
+          message: `An automation has ${MAX_AUTOMATION_STEPS} steps at most`,
+          path: "steps",
+        },
+      ],
+    ],
+  ])("rejects %s", (_name, steps, issues) => {
+    expect(getIssues(steps)).toEqual(issues);
+  });
+});
+
+describe("createLinearAutomationGraph", () => {
+  it("runs the actions one after the other when every condition matches", () => {
+    expect(
+      createLinearAutomationGraph({
+        events: ["build.reviewed"],
+        conditions: [{ type: "build-name", value: "default" }],
+        actions: ["slack", "teams"],
+      }),
+    ).toEqual({
+      version: 1,
+      trigger: {
+        events: ["build.reviewed"],
+        when: {
+          match: "all",
+          conditions: [{ type: "build-name", value: "default" }],
+        },
+      },
+      steps: [
+        { id: "action-1", type: "action", action: "slack" },
+        { id: "action-2", type: "action", action: "teams" },
+      ],
+    });
+  });
+});
+
+describe("getLinearAutomationRule", () => {
+  const rule = {
+    events: ["build.completed" as const],
+    conditions: [{ type: "build-name" as const, value: "default" }],
+    actions: ["slack", "teams"],
+  };
+
+  it("reads back the rule a linear graph was created from", () => {
+    expect(getLinearAutomationRule(createLinearAutomationGraph(rule))).toEqual(
+      rule,
+    );
+  });
+
+  it.each([
+    [
+      "a graph that branches",
+      { version: 1 as const, trigger, steps: [branch("b", [[action("a")]])] },
+    ],
+    [
+      "a trigger matching any condition",
+      {
+        version: 1 as const,
+        trigger: {
+          ...trigger,
+          when: { match: "any" as const, conditions: [] },
+        },
+        steps: [action("a")],
+      },
+    ],
+  ])("has none for %s", (_name, graph) => {
+    expect(getLinearAutomationRule(graph)).toBeNull();
+  });
+});
+
+describe("getAutomationGraphActions", () => {
+  it("lists the actions of every path in order", () => {
+    expect(
+      getAutomationGraphActions({
+        version: 1,
+        trigger,
+        steps: [
+          action("a"),
+          branch(
+            "b",
+            [[action("c")], [action("d"), branch("e", [[action("f")]])]],
+            {
+              otherwise: [action("g")],
+            },
+          ),
+        ],
+      }),
+    ).toEqual(["a", "c", "d", "f", "g"]);
+  });
+});

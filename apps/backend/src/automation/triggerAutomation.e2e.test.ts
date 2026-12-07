@@ -1,4 +1,10 @@
+import type { AutomationCondition } from "@argos/schemas/automation-condition";
 import { AutomationEvents } from "@argos/schemas/automation-event";
+import type {
+  AutomationConditionGroup,
+  AutomationStep,
+} from "@argos/schemas/automation-graph";
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -13,6 +19,8 @@ import {
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
+import type { AutomationActionTypeDef } from "./actions/schema";
+import { payloadSchema } from "./actions/sendSlackMessage/payload";
 import { triggerAutomation } from "./triggerAutomation";
 import type { AutomationMessage } from "./types/events";
 
@@ -54,20 +62,25 @@ describe("automation/triggerAutomation", () => {
     slackChannel = await factory.SlackChannel.create();
   });
 
-  describe("triggerAutomation", () => {
-    it("should create AutomationRun and AutomationActionRun", async () => {
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        then: [
+  function createSlackRule(conditions: AutomationCondition[]) {
+    return factory.AutomationRule.create({
+      projectId: project.id,
+      graph: createLinearAutomationGraph({
+        events: ["build.completed"],
+        conditions,
+        actions: [
           {
             action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
+            actionPayload: { channelId: slackChannel.slackId },
           },
         ],
-      });
+      }),
+    });
+  }
+
+  describe("triggerAutomation", () => {
+    it("should create AutomationRun and AutomationActionRun", async () => {
+      const automationRule = await createSlackRule([]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -101,26 +114,12 @@ describe("automation/triggerAutomation", () => {
         conclusion: "changes-detected",
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              type: "build-conclusion",
-              value: "changes-detected",
-            },
-          ],
+      const automationRule = await createSlackRule([
+        {
+          type: "build-conclusion",
+          value: "changes-detected",
         },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
-          },
-        ],
-      });
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -140,26 +139,12 @@ describe("automation/triggerAutomation", () => {
         mode: "monitoring",
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              type: "build-mode",
-              value: "monitoring",
-            },
-          ],
+      const automationRule = await createSlackRule([
+        {
+          type: "build-mode",
+          value: "monitoring",
         },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
-          },
-        ],
-      });
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -183,28 +168,14 @@ describe("automation/triggerAutomation", () => {
         compareScreenshotBucketId: screenshotBucket.id,
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              glob: {
-                type: "build-branch",
-                value: "release/*",
-              },
-            },
-          ],
-        },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
+      const automationRule = await createSlackRule([
+        {
+          glob: {
+            type: "build-branch",
+            value: "release/*",
           },
-        ],
-      });
+        },
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -228,28 +199,14 @@ describe("automation/triggerAutomation", () => {
         compareScreenshotBucketId: screenshotBucket.id,
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              glob: {
-                type: "build-branch",
-                value: "release/*",
-              },
-            },
-          ],
-        },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
+      const automationRule = await createSlackRule([
+        {
+          glob: {
+            type: "build-branch",
+            value: "release/*",
           },
-        ],
-      });
+        },
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -273,30 +230,16 @@ describe("automation/triggerAutomation", () => {
         compareScreenshotBucketId: screenshotBucket.id,
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              not: {
-                glob: {
-                  type: "build-branch",
-                  value: "release/*",
-                },
-              },
-            },
-          ],
-        },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
+      const automationRule = await createSlackRule([
+        {
+          not: {
+            glob: {
+              type: "build-branch",
+              value: "release/*",
             },
           },
-        ],
-      });
+        },
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -320,26 +263,12 @@ describe("automation/triggerAutomation", () => {
         compareScreenshotBucketId: screenshotBucket.id,
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              type: "build-branch",
-              value: "release/2026-05",
-            },
-          ],
+      const automationRule = await createSlackRule([
+        {
+          type: "build-branch",
+          value: "release/2026-05",
         },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
-          },
-        ],
-      });
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -363,26 +292,12 @@ describe("automation/triggerAutomation", () => {
         compareScreenshotBucketId: screenshotBucket.id,
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              type: "build-branch",
-              value: "release/*",
-            },
-          ],
+      const automationRule = await createSlackRule([
+        {
+          type: "build-branch",
+          value: "release/*",
         },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
-          },
-        ],
-      });
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -406,28 +321,14 @@ describe("automation/triggerAutomation", () => {
         compareScreenshotBucketId: screenshotBucket.id,
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              not: {
-                type: "build-branch",
-                value: "release/2026-05",
-              },
-            },
-          ],
-        },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
+      const automationRule = await createSlackRule([
+        {
+          not: {
+            type: "build-branch",
+            value: "release/2026-05",
           },
-        ],
-      });
+        },
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -447,28 +348,14 @@ describe("automation/triggerAutomation", () => {
         conclusion: "changes-detected",
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              not: {
-                type: "build-conclusion",
-                value: "no-changes",
-              },
-            },
-          ],
-        },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
+      const automationRule = await createSlackRule([
+        {
+          not: {
+            type: "build-conclusion",
+            value: "no-changes",
           },
-        ],
-      });
+        },
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -488,28 +375,14 @@ describe("automation/triggerAutomation", () => {
         conclusion: "no-changes",
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              not: {
-                type: "build-conclusion",
-                value: "no-changes",
-              },
-            },
-          ],
-        },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
+      const automationRule = await createSlackRule([
+        {
+          not: {
+            type: "build-conclusion",
+            value: "no-changes",
           },
-        ],
-      });
+        },
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -529,26 +402,12 @@ describe("automation/triggerAutomation", () => {
         conclusion: "changes-detected",
       });
 
-      const automationRule = await factory.AutomationRule.create({
-        projectId: project.id,
-        on: ["build.completed"],
-        if: {
-          all: [
-            {
-              type: "build-conclusion",
-              value: "no-changes",
-            },
-          ],
+      const automationRule = await createSlackRule([
+        {
+          type: "build-conclusion",
+          value: "no-changes",
         },
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
-            },
-          },
-        ],
-      });
+      ]);
 
       await triggerAutomation({
         projectId: project.id,
@@ -566,21 +425,24 @@ describe("automation/triggerAutomation", () => {
       const otherSlackChannel = await factory.SlackChannel.create();
       const automationRule = await factory.AutomationRule.create({
         projectId: project.id,
-        on: ["build.completed"],
-        then: [
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: slackChannel.slackId,
+        graph: createLinearAutomationGraph({
+          events: ["build.completed"],
+          conditions: [],
+          actions: [
+            {
+              action: "sendSlackMessage",
+              actionPayload: {
+                channelId: slackChannel.slackId,
+              },
             },
-          },
-          {
-            action: "sendSlackMessage",
-            actionPayload: {
-              channelId: otherSlackChannel.slackId,
+            {
+              action: "sendSlackMessage",
+              actionPayload: {
+                channelId: otherSlackChannel.slackId,
+              },
             },
-          },
-        ],
+          ],
+        }),
       });
 
       await triggerAutomation({
@@ -607,6 +469,203 @@ describe("automation/triggerAutomation", () => {
       expect((actionRuns[1].actionPayload as any).channelId).toBe(
         otherSlackChannel.slackId,
       );
+    });
+  });
+
+  describe("branches", () => {
+    let otherSlackChannel: SlackChannel;
+
+    beforeEach(async () => {
+      otherSlackChannel = await factory.SlackChannel.create();
+      build = await factory.Build.create({
+        projectId: project.id,
+        conclusion: "changes-detected",
+      });
+    });
+
+    function slack(
+      id: string,
+      channel: SlackChannel,
+    ): AutomationStep<AutomationActionTypeDef> {
+      return {
+        id,
+        type: "action",
+        action: {
+          action: "sendSlackMessage",
+          actionPayload: { channelId: channel.slackId },
+        },
+      };
+    }
+
+    function conclusionIs(
+      value: "changes-detected" | "no-changes",
+    ): AutomationConditionGroup {
+      return {
+        match: "all",
+        conditions: [{ type: "build-conclusion", value }],
+      };
+    }
+
+    function createRule(input: {
+      when?: AutomationConditionGroup;
+      steps: AutomationStep<AutomationActionTypeDef>[];
+    }) {
+      return factory.AutomationRule.create({
+        projectId: project.id,
+        graph: {
+          version: 1,
+          trigger: {
+            events: ["build.completed"],
+            when: input.when ?? { match: "all", conditions: [] },
+          },
+          steps: input.steps,
+        },
+      });
+    }
+
+    /**
+     * The channels the rule's run posts to, or null when it did not run.
+     */
+    async function triggerAndGetChannelIds(automationRuleId: string) {
+      await triggerAutomation({
+        projectId: project.id,
+        message: await getBuildCompletedMessage(build),
+      });
+      const automationRun = await AutomationRun.query().findOne({
+        automationRuleId,
+        buildId: build.id,
+      });
+      if (!automationRun) {
+        return null;
+      }
+      const actionRuns = await AutomationActionRun.query()
+        .where({ automationRunId: automationRun.id })
+        .orderBy("id");
+      return actionRuns.map(
+        (actionRun) => payloadSchema.parse(actionRun.actionPayload).channelId,
+      );
+    }
+
+    it("runs the steps before a branch, then the first path that matches", async () => {
+      const rule = await createRule({
+        steps: [
+          slack("before", slackChannel),
+          {
+            id: "branch",
+            type: "branch",
+            paths: [
+              {
+                id: "no-changes",
+                name: "No changes",
+                when: conclusionIs("no-changes"),
+                steps: [slack("no-changes-action", slackChannel)],
+              },
+              {
+                id: "changes",
+                name: "Changes",
+                when: conclusionIs("changes-detected"),
+                steps: [slack("changes-action", otherSlackChannel)],
+              },
+              {
+                id: "always",
+                name: "Always",
+                when: { match: "all", conditions: [] },
+                steps: [slack("always-action", slackChannel)],
+              },
+            ],
+            otherwise: { id: "otherwise", steps: [] },
+          },
+        ],
+      });
+
+      expect(await triggerAndGetChannelIds(rule.id)).toEqual([
+        slackChannel.slackId,
+        otherSlackChannel.slackId,
+      ]);
+    });
+
+    it("takes otherwise when no path matches", async () => {
+      const rule = await createRule({
+        steps: [
+          {
+            id: "branch",
+            type: "branch",
+            paths: [
+              {
+                id: "no-changes",
+                name: "No changes",
+                when: conclusionIs("no-changes"),
+                steps: [slack("no-changes-action", slackChannel)],
+              },
+            ],
+            otherwise: {
+              id: "otherwise",
+              steps: [slack("otherwise-action", otherSlackChannel)],
+            },
+          },
+        ],
+      });
+
+      expect(await triggerAndGetChannelIds(rule.id)).toEqual([
+        otherSlackChannel.slackId,
+      ]);
+    });
+
+    it("records the run when the path taken has no action", async () => {
+      const rule = await createRule({
+        steps: [
+          {
+            id: "branch",
+            type: "branch",
+            paths: [
+              {
+                id: "changes",
+                name: "Changes",
+                when: conclusionIs("changes-detected"),
+                steps: [],
+              },
+            ],
+            otherwise: {
+              id: "otherwise",
+              steps: [slack("otherwise-action", slackChannel)],
+            },
+          },
+        ],
+      });
+
+      expect(await triggerAndGetChannelIds(rule.id)).toEqual([]);
+    });
+
+    it("fires a trigger matching any condition when one matches", async () => {
+      const rule = await createRule({
+        when: {
+          match: "any",
+          conditions: [
+            { type: "build-conclusion", value: "no-changes" },
+            { type: "build-conclusion", value: "changes-detected" },
+          ],
+        },
+        steps: [slack("action", slackChannel)],
+      });
+
+      expect(await triggerAndGetChannelIds(rule.id)).toEqual([
+        slackChannel.slackId,
+      ]);
+    });
+
+    it("does not fire a trigger matching any condition when none matches", async () => {
+      const rule = await createRule({
+        when: {
+          match: "any",
+          conditions: [
+            { type: "build-conclusion", value: "no-changes" },
+            { type: "build-name", value: "other" },
+          ],
+        },
+        steps: [slack("action", slackChannel)],
+      });
+
+      expect(await triggerAndGetChannelIds(rule.id)).toBeNull();
     });
   });
 });
