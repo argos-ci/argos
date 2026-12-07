@@ -8,7 +8,7 @@ import { Separator } from "@/ui/Separator";
 import { checkIsImageContentType } from "@/util/content-type";
 
 import type { BuildDiffDetailDocument } from "./BuildDiffDetail";
-import { checkDiffCanBeBlended } from "./BuildViewMode";
+import { checkDiffCanBeBlended, getDiffSoleSide } from "./BuildViewMode";
 import { ChangesOverlayControls } from "./ChangesOverlay";
 import { CommentsEnabledContext } from "./CommentsContext";
 import { checkDiffHasLayoutShift } from "./layoutShift";
@@ -90,7 +90,10 @@ export function BuildDiffDetailToolbar(props: BuildDiffDetailToolbarProps) {
 
   return (
     <div className="flex shrink-0 items-center gap-1.5">
-      <ViewToggle blendEnabled={checkDiffCanBeBlended(diff)} />
+      <ViewToggle
+        blendEnabled={checkDiffCanBeBlended(diff)}
+        soleSide={getDiffSoleSide(diff.status)}
+      />
       <FitToggle />
       {fitControls}
       {showOverlayControls && (

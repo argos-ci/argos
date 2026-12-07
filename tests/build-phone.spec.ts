@@ -1,5 +1,6 @@
 import { devices, expect, type Page } from "@playwright/test";
 
+import { ScreenshotDiff } from "../apps/backend/src/database/models";
 import { loggedTest } from "./logged-test";
 import { ensureTeamOwner, screenshot } from "./util";
 
@@ -126,6 +127,100 @@ loggedTest(
         review.getByRole("button", { name: "Approve" }),
       ).toBeVisible();
       await capture(phonePage, "review");
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+loggedTest(
+  "shows the only picture of a new or removed snapshot on a phone",
+  async ({ page, auth, team, project, builds }) => {
+    loggedTest.skip(
+      loggedTest.info().project.name !== "chromium",
+      "Only Chromium emulates a phone",
+    );
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    const buildId = builds.diffDetectedBuild.id;
+    const changed = await ScreenshotDiff.query()
+      .findOne({ buildId, s3Id: "penelope-diff-transparent.png", score: 0.3 })
+      .throwIfNotFound();
+    const added = await ScreenshotDiff.query()
+      .joinRelated("compareScreenshot")
+      .where("screenshot_diffs.buildId", buildId)
+      .whereNull("screenshot_diffs.baseScreenshotId")
+      .where("compareScreenshot.name", "like", "bear-%")
+      .first()
+      .throwIfNotFound();
+    const removed = await ScreenshotDiff.query()
+      .findOne({ buildId, compareScreenshotId: null })
+      .throwIfNotFound();
+    const browser = page.context().browser();
+    if (!browser) {
+      throw new Error("The page should belong to a launched browser");
+    }
+    const context = await browser.newContext({
+      ...phone,
+      reducedMotion: "reduce",
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const phonePage = await context.newPage();
+      const open = async (diffId: string) => {
+        await phonePage.goto(
+          `/${team.account.slug}/${project.name}/builds/${builds.diffDetectedBuild.number}/${diffId}`,
+        );
+        await expect(
+          phonePage.getByRole("button", { name: "Accept" }),
+        ).toBeVisible();
+      };
+      const sideMenu = phonePage.getByRole("button", { name: /^Side: / });
+      const hold = phonePage.getByRole("button", {
+        name: "Hold to see the other side",
+      });
+
+      // Read as the changes by default, a removed snapshot shows its baseline:
+      // it has nothing else.
+      await open(removed.id);
+      await expect(
+        phonePage.getByRole("img", { name: "Baseline screenshot" }),
+      ).toBeVisible();
+      // The card of the side left out has the same title.
+      await expect(
+        phonePage.getByText("Removed screenshot").filter({ visible: true }),
+      ).toBeVisible();
+      await expect(sideMenu).toBeHidden();
+      await expect(hold).toBeHidden();
+      await screenshot(phonePage, "build-phone-removed", {
+        fullPage: false,
+        viewports: [phone.viewport],
+      });
+
+      // The baseline picked on a changed snapshot does not hide a new one.
+      await open(changed.id);
+      await sideMenu.click();
+      await phonePage
+        .getByRole("option", { name: "Baseline", exact: true })
+        .click();
+      await expect(sideMenu).toHaveAccessibleName("Side: Baseline");
+      await open(added.id);
+      await expect(
+        phonePage.getByRole("img", { name: "Changes screenshot" }),
+      ).toBeVisible();
+      // The card of the side left out has the same title.
+      await expect(
+        phonePage.getByText("New screenshot").filter({ visible: true }),
+      ).toBeVisible();
+      await expect(sideMenu).toBeHidden();
+      await expect(hold).toBeHidden();
+      await screenshot(phonePage, "build-phone-added", {
+        fullPage: false,
+        viewports: [phone.viewport],
+      });
+
+      // The pick stays for the next snapshot that has both sides.
+      await open(changed.id);
+      await expect(sideMenu).toHaveAccessibleName("Side: Baseline");
     } finally {
       await context.close();
     }

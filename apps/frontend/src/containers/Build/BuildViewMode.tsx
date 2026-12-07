@@ -75,3 +75,51 @@ export function checkDiffCanBeBlended(diff: {
       return false;
   }
 }
+
+export type DiffSide = Extract<ViewMode, "baseline" | "changes">;
+
+/**
+ * The side holding the picture of a snapshot that has only one, null when it
+ * has both. The other side is a card saying the picture is missing.
+ */
+export function getDiffSoleSide(status: ScreenshotDiffStatus): DiffSide | null {
+  switch (status) {
+    case ScreenshotDiffStatus.Added:
+    case ScreenshotDiffStatus.Failure:
+    case ScreenshotDiffStatus.RetryFailure:
+    // The baseline side of an unchanged snapshot is a card saying so.
+    case ScreenshotDiffStatus.Unchanged:
+      return "changes";
+    case ScreenshotDiffStatus.Removed:
+      return "baseline";
+    default:
+      return null;
+  }
+}
+
+/**
+ * A side picked to be shown alone is a preference across snapshots: on one
+ * with a single picture, that picture is shown whichever side was picked, and
+ * the next snapshot with both gets the picked side back.
+ */
+export function getSoleSideViewMode(
+  viewMode: ViewMode,
+  soleSide: DiffSide | null,
+): ViewMode {
+  return soleSide && (viewMode === "baseline" || viewMode === "changes")
+    ? soleSide
+    : viewMode;
+}
+
+/** The mode a snapshot is shown in. */
+export function getDiffViewMode(
+  viewMode: ViewMode,
+  diff: Parameters<typeof checkDiffCanBeBlended>[0],
+  context: { isPhone: boolean },
+): ViewMode {
+  const effective = getEffectiveViewMode(viewMode, checkDiffCanBeBlended(diff));
+  return getSoleSideViewMode(
+    context.isPhone ? getPhoneViewMode(effective) : effective,
+    getDiffSoleSide(diff.status),
+  );
+}

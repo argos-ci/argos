@@ -17,6 +17,8 @@ import { useBuildHotkey } from "../BuildHotkeys";
 import {
   buildViewModeAtom,
   getEffectiveViewMode,
+  getSoleSideViewMode,
+  type DiffSide,
   type ViewMode,
 } from "../BuildViewMode";
 import { Hotkey } from "../hotkeys";
@@ -45,10 +47,20 @@ const DEFAULT_LABELS: ViewToggleLabels = {
  * what the words could not: which side is being held back.
  */
 export const ViewToggle = memo(
-  (props: { blendEnabled: boolean; labels?: ViewToggleLabels }) => {
-    const { blendEnabled, labels = DEFAULT_LABELS } = props;
+  (props: {
+    blendEnabled: boolean;
+    /** The only side with a picture, when the other has none to show. */
+    soleSide?: DiffSide | null;
+    labels?: ViewToggleLabels;
+  }) => {
+    const { blendEnabled, soleSide = null, labels = DEFAULT_LABELS } = props;
     const [storedViewMode, setViewMode] = useAtom(buildViewModeAtom);
-    const viewMode = getEffectiveViewMode(storedViewMode, blendEnabled);
+    const viewMode = getSoleSideViewMode(
+      getEffectiveViewMode(storedViewMode, blendEnabled),
+      soleSide,
+    );
+    const baselineEnabled = soleSide !== "changes";
+    const changesEnabled = soleSide !== "baseline";
     const { reset } = useZoomerSyncContext();
 
     const select = useEventCallback((next: ViewMode) => {
@@ -69,14 +81,14 @@ export const ViewToggle = memo(
       () => {
         select("baseline");
       },
-      { preventDefault: true },
+      { preventDefault: true, enabled: baselineEnabled },
     );
     const showChangesHotkey = useBuildHotkey(
       "showChanges",
       () => {
         select("changes");
       },
-      { preventDefault: true },
+      { preventDefault: true, enabled: changesEnabled },
     );
     // The key stays a toggle even though the button is a plain selection: it is
     // the way back out of side by side, and there is no second key for that.
@@ -109,6 +121,7 @@ export const ViewToggle = memo(
           currentViewMode={viewMode}
           label={labels.baseline}
           hotkey={showBaselineHotkey}
+          disabled={!baselineEnabled}
           onSelect={select}
         >
           <BaselineViewIcon />
@@ -118,6 +131,7 @@ export const ViewToggle = memo(
           currentViewMode={viewMode}
           label={labels.changes}
           hotkey={showChangesHotkey}
+          disabled={!changesEnabled}
           onSelect={select}
         >
           <ChangesViewIcon />
@@ -164,11 +178,19 @@ function ViewButton(props: {
   /** Names the button, and names it the same way to a screen reader. */
   label: string;
   hotkey: Hotkey;
+  disabled?: boolean;
   onSelect: (viewMode: ViewMode) => void;
   children: React.ReactNode;
 }) {
-  const { viewMode, currentViewMode, label, hotkey, onSelect, children } =
-    props;
+  const {
+    viewMode,
+    currentViewMode,
+    label,
+    hotkey,
+    disabled,
+    onSelect,
+    children,
+  } = props;
   const isCurrent = currentViewMode === viewMode;
   return (
     <HotkeyTooltip
@@ -181,6 +203,7 @@ function ViewButton(props: {
         iconOnly
         aria-pressed={isCurrent}
         aria-label={label}
+        disabled={disabled}
         onClick={() => {
           onSelect(viewMode);
         }}

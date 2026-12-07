@@ -14,6 +14,7 @@ import { StoryTitle } from "@/ui/StoryTitle";
 import {
   PhoneButton,
   PhoneChip,
+  PhoneChipLabel,
   PhoneIconButton,
   SheetHeader,
 } from "./PhoneUI";
@@ -64,6 +65,7 @@ export const IconButtons: Story = {
         <PhoneChip aria-label="Snapshots list">
           <ListIcon />
         </PhoneChip>
+        <PhoneChipLabel className="px-3">Label</PhoneChipLabel>
       </div>
       <StoryTitle>Verdicts</StoryTitle>
       <div className="flex gap-2">
