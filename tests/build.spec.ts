@@ -240,11 +240,10 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${build.number}/${screenshotDiff.id}`,
     );
 
-    // The baseline is left blank where the changes have new rows, so the
-    // block that moved sits at the same height in both screenshots, in place
-    // of the mask it would otherwise fill.
-    const blank = page.getByRole("img", { name: "304 px added" });
-    await expect(blank).toHaveCount(1);
+    // The block that moved is outlined where it was and where it is now, in
+    // place of the mask it would otherwise fill.
+    const moves = page.getByRole("img", { name: "Moved down 304 px" });
+    await expect(moves).toHaveCount(2);
     await screenshot(page, "build-layout-shift", {
       replacements: {
         [team.account.slug]: "acme",
@@ -254,7 +253,7 @@ loggedTest(
     const toggle = page.getByRole("button", { name: "Layout shift" });
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(blank).toHaveCount(0);
+    await expect(moves).toHaveCount(0);
   },
 );
 
