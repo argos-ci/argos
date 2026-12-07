@@ -113,8 +113,8 @@ importers:
         specifier: ^5.5.3
         version: 5.5.3(graphql@16.14.2)(supports-color@10.2.2)
       '@argos-ci/iris':
-        specifier: 1.1.0
-        version: 1.1.0
+        specifier: 1.2.0
+        version: 1.2.0
       '@argos/knex-scripts':
         specifier: workspace:*
         version: link:../../packages/knex-scripts
@@ -949,40 +949,40 @@ packages:
     resolution: {integrity: sha512-Muktad96xRjrgVEWhHjzNkH8felp3WHaG95CvGpz+8ohmEhDpHAd39y8ZxkdmnabDxmDzrVwUGmCcz3q4y/q7w==}
     engines: {node: '>=22.0.0'}
 
-  '@argos-ci/iris-darwin-arm64@1.1.0':
-    resolution: {integrity: sha512-LU3/vx254iUdO+A3xtKR2cAHwfOrTwasCEcn+E2QmFO8buS6kS3yx5k1Ko/kauSDdixl7eEpNlIdJvR2Q2/BtA==}
+  '@argos-ci/iris-darwin-arm64@1.2.0':
+    resolution: {integrity: sha512-zkG9piOX2kcBYbDtmjh+UWMGSYY1HWS6eOTkv3EZaUW16FxvIXCBsSG2xgW0k/AaWYypvATV3MKeP+G4W7WmJQ==}
     engines: {node: '>=22'}
     cpu: [arm64]
     os: [darwin]
 
-  '@argos-ci/iris-darwin-x64@1.1.0':
-    resolution: {integrity: sha512-K92lO96u4x0zkGfzsSebJf6htGs1k0oP/PjhokpGdEhxMM30SEGC4Qaf0vbWw2WZVUoq1qcWYQ3J0tfK88Q2RA==}
+  '@argos-ci/iris-darwin-x64@1.2.0':
+    resolution: {integrity: sha512-4lz29inULAYXVxdPH80W/eCiWz8nuvXxExMTNWS8etCRqf39F3IdBBXL//B5YPRA6xf7tGIbI8Vkb7GteJ/Qzw==}
     engines: {node: '>=22'}
     cpu: [x64]
     os: [darwin]
 
-  '@argos-ci/iris-linux-arm64-gnu@1.1.0':
-    resolution: {integrity: sha512-zVHfR/d50J5Yl/KVg8kZPW63/y33JeQXBTcGLH/TLKCn0g7vVXWDxjOkuubuxNZ7nbNkHRK8C1zf31kVCHBVCA==}
+  '@argos-ci/iris-linux-arm64-gnu@1.2.0':
+    resolution: {integrity: sha512-qehMn2t7GKw7pQe1OMKQLX9ZJvXJA/N/S7pR+tSTrXwKurkh95hjIZOdLb7bmOfZztSIODdO3+7kpcGQRxKVNw==}
     engines: {node: '>=22'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@argos-ci/iris-linux-x64-gnu@1.1.0':
-    resolution: {integrity: sha512-aZYjFwUQWXBVSDotZdBqv4Zurhk04xVRw9+U4hMhNitigkmxHp3gVn5VkR5pCnDlk7FXvga5yB+tyVPyjmQUzQ==}
+  '@argos-ci/iris-linux-x64-gnu@1.2.0':
+    resolution: {integrity: sha512-b0NmYmVulDYljwR1rXokMzDbFiplkeloNZcwGoraw0mA3TutSMknO7doa+tj1EiXWqcMRHufZxZwWmhkaIlfDA==}
     engines: {node: '>=22'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@argos-ci/iris-win32-x64-msvc@1.1.0':
-    resolution: {integrity: sha512-XCU9JGSbHywKCxVPQuSzbwR0nHB8J8CsC4NmMKa1BEXsV+/uLYtSHkTwf4zT9RuyBIJHwt3o7m5ASoZq3fF0pA==}
+  '@argos-ci/iris-win32-x64-msvc@1.2.0':
+    resolution: {integrity: sha512-aeCKys+C07KAIFfXEQUQHW4f+XZ8frjIhnNCNiTcNiJ9UN+PqIZzYYYvl+YW8/RAXnLbnWtFqBjEF3XAwynDsg==}
     engines: {node: '>=22'}
     cpu: [x64]
     os: [win32]
 
-  '@argos-ci/iris@1.1.0':
-    resolution: {integrity: sha512-qujQWaZJZgWlhpICAeFPs9eTgOjDJwUnzjSmpOs+SivByqqYW+4an3GEmPwlznPKmk0QngcYFOFdVNaVCfjMpQ==}
+  '@argos-ci/iris@1.2.0':
+    resolution: {integrity: sha512-IT4R8nmQVWyckfghrN1dZ/KvZqB/CmTxiuTOiysCPR46dnCkgBR0AEefNi0EvHNMR7aTxK5JQc1+L1UhCjVEOQ==}
     engines: {node: '>=22'}
 
   '@argos-ci/playwright@8.0.1':
@@ -8471,28 +8471,28 @@ snapshots:
       - '@types/node'
       - supports-color
 
-  '@argos-ci/iris-darwin-arm64@1.1.0':
+  '@argos-ci/iris-darwin-arm64@1.2.0':
     optional: true
 
-  '@argos-ci/iris-darwin-x64@1.1.0':
+  '@argos-ci/iris-darwin-x64@1.2.0':
     optional: true
 
-  '@argos-ci/iris-linux-arm64-gnu@1.1.0':
+  '@argos-ci/iris-linux-arm64-gnu@1.2.0':
     optional: true
 
-  '@argos-ci/iris-linux-x64-gnu@1.1.0':
+  '@argos-ci/iris-linux-x64-gnu@1.2.0':
     optional: true
 
-  '@argos-ci/iris-win32-x64-msvc@1.1.0':
+  '@argos-ci/iris-win32-x64-msvc@1.2.0':
     optional: true
 
-  '@argos-ci/iris@1.1.0':
+  '@argos-ci/iris@1.2.0':
     optionalDependencies:
-      '@argos-ci/iris-darwin-arm64': 1.1.0
-      '@argos-ci/iris-darwin-x64': 1.1.0
-      '@argos-ci/iris-linux-arm64-gnu': 1.1.0
-      '@argos-ci/iris-linux-x64-gnu': 1.1.0
-      '@argos-ci/iris-win32-x64-msvc': 1.1.0
+      '@argos-ci/iris-darwin-arm64': 1.2.0
+      '@argos-ci/iris-darwin-x64': 1.2.0
+      '@argos-ci/iris-linux-arm64-gnu': 1.2.0
+      '@argos-ci/iris-linux-x64-gnu': 1.2.0
+      '@argos-ci/iris-win32-x64-msvc': 1.2.0
 
   '@argos-ci/playwright@8.0.1(@types/node@26.6.11)(supports-color@10.2.2)':
     dependencies:
