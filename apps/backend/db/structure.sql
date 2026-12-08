@@ -102,66 +102,6 @@ CREATE TYPE public.synchronization_type AS ENUM (
 
 ALTER TYPE public.synchronization_type OWNER TO postgres;
 
---
--- Name: automation_rule_legacy_graph(jsonb, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: postgres
---
-
-CREATE FUNCTION public.automation_rule_legacy_graph(events jsonb, condition jsonb, actions jsonb) RETURNS jsonb
-    LANGUAGE sql IMMUTABLE
-    AS $$
-      SELECT jsonb_build_object(
-        'version', 1,
-        'trigger', jsonb_build_object(
-          'events', events,
-          'when', jsonb_build_object(
-            'match', 'all',
-            'conditions', COALESCE(condition->'all', '[]'::jsonb)
-          )
-        ),
-        'steps', COALESCE(
-          (
-            SELECT jsonb_agg(
-              jsonb_build_object(
-                'id', 'action-' || position,
-                'type', 'action',
-                'action', action
-              )
-              ORDER BY position
-            )
-            FROM jsonb_array_elements(actions) WITH ORDINALITY AS t(action, position)
-          ),
-          '[]'::jsonb
-        )
-      )
-    $$;
-
-
-ALTER FUNCTION public.automation_rule_legacy_graph(events jsonb, condition jsonb, actions jsonb) OWNER TO postgres;
-
---
--- Name: automation_rules_sync_legacy_graph(); Type: FUNCTION; Schema: public; Owner: postgres
---
-
-CREATE FUNCTION public.automation_rules_sync_legacy_graph() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-    BEGIN
-      IF TG_OP = 'INSERT' THEN
-        IF NEW.graph IS NULL THEN
-          NEW.graph := automation_rule_legacy_graph(NEW."on", NEW."if", NEW."then");
-        END IF;
-      ELSIF NEW.graph IS NOT DISTINCT FROM OLD.graph
-        AND (NEW."on", NEW."if", NEW."then")
-          IS DISTINCT FROM (OLD."on", OLD."if", OLD."then") THEN
-        NEW.graph := automation_rule_legacy_graph(NEW."on", NEW."if", NEW."then");
-      END IF;
-      RETURN NEW;
-    END
-    $$;
-
-
-ALTER FUNCTION public.automation_rules_sync_legacy_graph() OWNER TO postgres;
-
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -385,9 +325,6 @@ CREATE TABLE public.automation_rules (
     active boolean DEFAULT true NOT NULL,
     name character varying(255) NOT NULL,
     "projectId" bigint NOT NULL,
-    "on" jsonb DEFAULT '[]'::jsonb NOT NULL,
-    if jsonb NOT NULL,
-    "then" jsonb DEFAULT '[]'::jsonb NOT NULL,
     graph jsonb NOT NULL
 );
 
@@ -5802,10 +5739,10 @@ CREATE INDEX automation_action_runs_pending_createdat_index ON public.automation
 
 
 --
--- Name: automation_runs_automationruleid_index; Type: INDEX; Schema: public; Owner: postgres
+-- Name: automation_runs_automationruleid_id_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
-CREATE INDEX automation_runs_automationruleid_index ON public.automation_runs USING btree ("automationRuleId");
+CREATE INDEX automation_runs_automationruleid_id_index ON public.automation_runs USING btree ("automationRuleId", id);
 
 
 --
@@ -6986,13 +6923,6 @@ CREATE INDEX webhook_projects_projectid_index ON public.webhook_projects USING b
 --
 
 CREATE INDEX webhooks_accountid_index ON public.webhooks USING btree ("accountId");
-
-
---
--- Name: automation_rules automation_rules_sync_legacy_graph; Type: TRIGGER; Schema: public; Owner: postgres
---
-
-CREATE TRIGGER automation_rules_sync_legacy_graph BEFORE INSERT OR UPDATE ON public.automation_rules FOR EACH ROW EXECUTE FUNCTION public.automation_rules_sync_legacy_graph();
 
 
 --
@@ -8607,3 +8537,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207120000_screenshot-diff-aligned-file.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207150000_automation-graph.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208120000_automation-run-route.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208160000_automation-rule-drop-legacy-columns.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208160100_automation-runs-rule-id-index.js', 1, NOW());
