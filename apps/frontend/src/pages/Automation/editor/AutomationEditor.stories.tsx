@@ -91,6 +91,8 @@ const meta = {
     onSubmit: noop,
     onTestAction: noop,
     runs,
+    runId: null,
+    onRunIdChange: () => {},
   },
 } satisfies Meta<typeof AutomationEditor>;
 

@@ -121,6 +121,12 @@ loggedTest("automations", async ({ page, team, project }) => {
   await page.getByRole("button", { name: "Show a run" }).click();
   await page.getByRole("option", { name: /Build Completed/ }).click();
   await expect(page.getByText("Took Otherwise")).toBeVisible();
+  await page.getByRole("button", { name: "Stop showing this run" }).click();
+  await expect(page.getByText("Took Otherwise")).toBeHidden();
+
+  // The run history opens the same run on the canvas.
+  await page.getByRole("button", { name: "Show on canvas" }).click();
+  await expect(page.getByText("Took Otherwise")).toBeVisible();
   await page.getByRole("button", { name: /^Action: Post in Slack/ }).click();
   await expect(
     page.locator("aside").getByText("channel_not_found"),

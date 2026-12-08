@@ -110,12 +110,14 @@ function getEventLabel(event: string) {
   return parsed.success ? getAutomationEventLabel(parsed.data) : event;
 }
 
-function getRunTitle(run: EditorRun) {
+type RunSummary = Pick<EditorRun, "build" | "event" | "createdAt">;
+
+export function getRunTitle(run: RunSummary) {
   return run.build ? `Build #${run.build.number}` : getEventLabel(run.event);
 }
 
 /** What the title leaves out: the event, unless it is the title, and the branch. */
-function RunDetail(props: { run: EditorRun }) {
+export function RunDetail(props: { run: RunSummary }) {
   const { run } = props;
   const parts = run.build ? [getEventLabel(run.event), run.build.branch] : [];
   return (

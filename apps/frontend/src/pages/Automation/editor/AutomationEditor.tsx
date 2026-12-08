@@ -79,6 +79,9 @@ export function AutomationEditor(props: {
   onTestAction: TestAction;
   /** Recent runs, which the canvas can show. */
   runs: EditorRun[];
+  /** The run shown on the canvas. */
+  runId: string | null;
+  onRunIdChange: (runId: string | null) => void;
 }) {
   const {
     projectBuildNames,
@@ -91,11 +94,12 @@ export function AutomationEditor(props: {
     onSubmit,
     onTestAction,
     runs,
+    runId,
+    onRunIdChange,
   } = props;
   const formId = useId();
   const [graph, setGraph] = useState(defaultValues.graph);
   const [selectedId, setSelectedId] = useState(TRIGGER_ID);
-  const [runId, setRunId] = useState<string | null>(null);
   const runView = useMemo(() => {
     const run = runs.find((run) => run.id === runId);
     return run ? getRunView(graph, run) : null;
@@ -296,7 +300,7 @@ export function AutomationEditor(props: {
         <div className="flex border-t max-md:flex-col md:h-[clamp(28rem,calc(100dvh_-_12rem),56rem)]">
           <div className="bg-subtle flex min-h-0 min-w-0 flex-1 flex-col">
             {runs.length > 0 && (
-              <RunToolbar runs={runs} view={runView} onChange={setRunId} />
+              <RunToolbar runs={runs} view={runView} onChange={onRunIdChange} />
             )}
             <div className="min-h-0 flex-1">
               <AutomationCanvas
