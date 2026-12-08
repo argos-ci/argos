@@ -1,9 +1,5 @@
 import { useRef, useState } from "react";
-import {
-  useApolloClient,
-  useSubscription,
-  useSuspenseQuery,
-} from "@apollo/client/react";
+import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { Trash2Icon } from "lucide-react";
 import { Helmet } from "react-helmet";
@@ -22,7 +18,7 @@ import {
   PageHeaderHeadline,
 } from "@/ui/Layout";
 import { Modal } from "@/ui/Modal";
-import { prefersReducedMotion } from "@/util/motion";
+import { getScrollBehavior } from "@/util/motion";
 
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
@@ -38,29 +34,6 @@ import { parseEditorGraph } from "./editor/graph";
 import { useTestAction } from "./editor/NodePanel";
 import { toEditorRun } from "./editor/run-view";
 import { RunHistory } from "./RunHistory";
-
-graphql(`
-  fragment EditAutomation_AutomationRun on AutomationRun {
-    id
-    createdAt
-    event
-    status
-    visitedNodeIds
-    build {
-      id
-      number
-      branch
-    }
-    actionRuns {
-      id
-      stepId
-      actionName
-      status
-      failureReason
-      completedAt
-    }
-  }
-`);
 
 const AutomationRuleQuery = graphql(`
   query ProjectEditAutomation_automationRule(
@@ -82,19 +55,24 @@ const AutomationRuleQuery = graphql(`
       name
       graph
       runs {
-        ...EditAutomation_AutomationRun
-      }
-    }
-  }
-`);
-
-/** Runs start and their actions settle while the page is open. */
-const RunsChangedSubscription = graphql(`
-  subscription EditAutomation_runsChanged($automationRuleId: ID!) {
-    automationRuleRunsChanged(automationRuleId: $automationRuleId) {
-      id
-      runs {
-        ...EditAutomation_AutomationRun
+        id
+        createdAt
+        event
+        status
+        visitedNodeIds
+        build {
+          id
+          number
+          branch
+        }
+        actionRuns {
+          id
+          stepId
+          actionName
+          status
+          failureReason
+          completedAt
+        }
       }
     }
   }
@@ -141,9 +119,11 @@ function EditAutomationForm(props: {
       projectBuildNames={project.buildNames}
       channels={channels}
       onTestAction={testAction}
-      runs={automationRule.runs.flatMap((run) => toEditorRun(run) ?? [])}
-      runId={runId}
-      onRunIdChange={onRunIdChange}
+      runs={{
+        list: automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
+        shownId: runId,
+        onShow: onRunIdChange,
+      }}
       defaultValues={{
         name: automationRule.name,
         graph: parseEditorGraph(automationRule.graph),
@@ -201,11 +181,6 @@ function AutomationPage() {
     },
   });
 
-  useSubscription(RunsChangedSubscription, {
-    variables: { automationRuleId: params.automationId },
-    skip: !automationRule,
-  });
-
   if (!automationRule || project?.account?.__typename !== "Team") {
     return <NotFound />;
   }
@@ -215,7 +190,7 @@ function AutomationPage() {
     invariant(editorRef.current, "A run was shown before the editor mounted");
     editorRef.current.scrollIntoView({
       block: "start",
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      behavior: getScrollBehavior(),
     });
   }
 

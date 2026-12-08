@@ -61,11 +61,6 @@ type ModelJobParams<TModelConstructor extends ModelClass<any>> = JobParams & {
    * build, nobody waiting on them, would pay for nothing.
    */
   awaitable?: boolean;
-  /**
-   * Run once a row's job settled, its status committed: to tell a page
-   * showing the row, for instance.
-   */
-  onSettled?: (id: string) => Promise<void>;
 };
 
 type Perform<TModelConstructor extends ModelClass<any>> = (
@@ -95,7 +90,6 @@ export function createModelJob<TModelConstructor extends ModelClass<any>>(
     ignoreMissing = false,
     queuedAtColumn = "createdAt",
     awaitable = false,
-    onSettled,
     ...jobParams
   } = params;
   const settle = async (id: string, jobStatus: "complete" | "error") => {
@@ -103,7 +97,6 @@ export function createModelJob<TModelConstructor extends ModelClass<any>>(
     if (awaitable) {
       await announceSettled(job.queue, id);
     }
-    await onSettled?.(id);
   };
   const job = createJob<string>(
     queue,

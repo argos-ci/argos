@@ -46,7 +46,7 @@ import {
 import { getSurfaceClassName } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
 import { getAutomationEventLabel } from "@/util/automation";
-import { prefersReducedMotion } from "@/util/motion";
+import { getScrollBehavior } from "@/util/motion";
 
 import { describeCondition } from "../ConditionFields";
 import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
@@ -178,7 +178,7 @@ export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
     node.scrollIntoView({
       block: "nearest",
       inline: "nearest",
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      behavior: getScrollBehavior(),
     });
     // Removing a step from its panel removes the focused button with it.
     if (document.activeElement === document.body) {

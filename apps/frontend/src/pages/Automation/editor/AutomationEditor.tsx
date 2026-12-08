@@ -77,11 +77,12 @@ export function AutomationEditor(props: {
   footerStart?: ReactNode;
   onSubmit: (values: AutomationEditorValues) => Promise<void>;
   onTestAction: TestAction;
-  /** Recent runs, which the canvas can show. */
-  runs: EditorRun[];
-  /** The run shown on the canvas. */
-  runId: string | null;
-  onRunIdChange: (runId: string | null) => void;
+  /** Recent runs the canvas can show, and the one it shows. */
+  runs?: {
+    list: EditorRun[];
+    shownId: string | null;
+    onShow: (runId: string | null) => void;
+  };
 }) {
   const {
     projectBuildNames,
@@ -94,16 +95,17 @@ export function AutomationEditor(props: {
     onSubmit,
     onTestAction,
     runs,
-    runId,
-    onRunIdChange,
   } = props;
   const formId = useId();
   const [graph, setGraph] = useState(defaultValues.graph);
   const [selectedId, setSelectedId] = useState(TRIGGER_ID);
   const runView = useMemo(() => {
-    const run = runs.find((run) => run.id === runId);
+    if (!runs) {
+      return null;
+    }
+    const run = runs.list.find((run) => run.id === runs.shownId);
     return run ? getRunView(graph, run) : null;
-  }, [runs, runId, graph]);
+  }, [runs, graph]);
   const channelNames = useMemo(
     () =>
       Object.fromEntries(
@@ -299,8 +301,12 @@ export function AutomationEditor(props: {
           catch the swipes meant for the page. */}
         <div className="flex border-t max-md:flex-col md:h-[clamp(28rem,calc(100dvh_-_12rem),56rem)]">
           <div className="bg-subtle flex min-h-0 min-w-0 flex-1 flex-col">
-            {runs.length > 0 && (
-              <RunToolbar runs={runs} view={runView} onChange={onRunIdChange} />
+            {runs && runs.list.length > 0 && (
+              <RunToolbar
+                runs={runs.list}
+                view={runView}
+                onChange={runs.onShow}
+              />
             )}
             <div className="min-h-0 flex-1">
               <AutomationCanvas

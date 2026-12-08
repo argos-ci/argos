@@ -9,10 +9,8 @@ import gqlTag from "graphql-tag";
 import { z } from "zod";
 
 import { testAutomation } from "@/automation";
-import { watchAutomationRuns } from "@/automation/run-events";
 import {
   AutomationActionRun,
-  AutomationRule,
   AutomationRun,
   BuildReview,
   Project,
@@ -31,7 +29,6 @@ import {
   IAutomationRunStatus,
   IResolvers,
   type IAutomationActionInput,
-  type ISubscriptionAutomationRuleRunsChangedArgs,
 } from "../__generated__/resolver-types";
 import {
   badUserInput,
@@ -129,11 +126,6 @@ export const typeDefs = gql`
   extend type Query {
     "Get automation rule by ID"
     automationRule(id: String!): AutomationRule
-  }
-
-  extend type Subscription {
-    "Emitted with the rule when the subscription starts, then whenever one of its runs starts or an action of one settles"
-    automationRuleRunsChanged(automationRuleId: ID!): AutomationRule!
   }
 
   extend type Mutation {
@@ -243,8 +235,9 @@ export const resolvers: IResolvers = {
   AutomationRule: {
     on: (automationRule) => automationRule.graph.trigger.events,
     graph: (automationRule, _args, ctx) =>
-      getAutomationGraphInput(automationRule.graph, (slackId) =>
-        ctx.loaders.SlackChannelBySlackId.load(slackId),
+      getAutomationGraphInput(
+        automationRule.graph,
+        ctx.loaders.SlackChannelBySlackId,
       ),
     lastAutomationRun: async (automationRule, _args, ctx) => {
       return ctx.loaders.LatestAutomationRun.load(automationRule.id);
@@ -254,37 +247,6 @@ export const resolvers: IResolvers = {
         .where("automationRuleId", automationRule.id)
         .orderBy("id", "desc")
         .limit(20);
-    },
-  },
-  Subscription: {
-    automationRuleRunsChanged: {
-      // Authorize before opening the stream, like the query reading the rule.
-      subscribe: async (_root, args, ctx) => {
-        if (!ctx.auth) {
-          throw unauthenticated();
-        }
-        try {
-          await getAutomationRuleForAdmin({
-            id: args.automationRuleId,
-            auth: ctx.auth,
-          });
-        } catch (error) {
-          throw toGraphQLError(error);
-        }
-        return watchAutomationRuns(args.automationRuleId);
-      },
-      resolve: async (
-        _change: unknown,
-        args: ISubscriptionAutomationRuleRunsChangedArgs,
-      ) => {
-        const automationRule = await AutomationRule.query().findById(
-          args.automationRuleId,
-        );
-        if (!automationRule) {
-          throw notFound("Automation rule not found");
-        }
-        return automationRule;
-      },
     },
   },
   Query: {

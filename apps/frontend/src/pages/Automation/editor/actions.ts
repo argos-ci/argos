@@ -33,6 +33,13 @@ export function getActionDefinition(type: AutomationActionInput["type"]) {
   return definition;
 }
 
+/** An action as its runs name it, which may be one this page predates. */
+export function getActionLabel(actionName: string) {
+  return (
+    ACTIONS.find((action) => action.type === actionName)?.label ?? actionName
+  );
+}
+
 /**
  * A channel as chat apps write it: "#releases". Slack names are typed by
  * hand, with or without their "#".

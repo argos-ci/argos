@@ -131,9 +131,7 @@ async function serializeAutomationRule(
     name: rule.name,
     active: rule.active,
     linear: getLinearAutomationRule(rule.graph) !== null,
-    graph: await getAutomationGraphInput(rule.graph, (slackId) =>
-      slackChannels.load(slackId),
-    ),
+    graph: await getAutomationGraphInput(rule.graph, slackChannels),
     events,
     conditions,
     actions,
@@ -386,16 +384,14 @@ export const updateAutomationRule: CreateAPIHandler = ({ put }) => {
         // `events`, `conditions` and `actions` describe one path matching
         // every condition: replacing any other kind with them would drop what
         // they can't say.
-        assertReplaceable: req.ctx.body.graph
-          ? undefined
-          : (current) => {
-              if (!getLinearAutomationRule(current.graph)) {
-                throw boom(
-                  409,
-                  "This automation rule has branches or matches any of several conditions. Send it as `graph`.",
-                );
-              }
-            },
+        assertReplaceable: (current) => {
+          if (!req.ctx.body.graph && !getLinearAutomationRule(current.graph)) {
+            throw boom(
+              409,
+              "This automation rule has branches or matches any of several conditions. Send it as `graph`.",
+            );
+          }
+        },
       });
 
       res.send(await serializeAutomationRule(rule));

@@ -17,6 +17,7 @@ import {
 } from "@argos/schemas/automation-action";
 import {
   createAutomationGraphInputSchema,
+  getAutomationGraphActions,
   mapAutomationGraphActions,
   type AutomationGraph,
 } from "@argos/schemas/automation-graph";
@@ -246,15 +247,24 @@ export function createSlackChannelLoader() {
  */
 export async function getAutomationGraphInput(
   graph: AutomationRuleGraph,
-  loadSlackChannel: (slackId: string) => Promise<SlackChannel | null>,
+  slackChannels: ReturnType<typeof createSlackChannelLoader>,
 ): Promise<AutomationGraph<AutomationActionInput>> {
+  // Requested together, so they load in one query: the mapping below awaits
+  // one action at a time, and reads them from the loader's cache.
+  await slackChannels.loadMany(
+    getAutomationGraphActions(graph).flatMap((action) =>
+      action.action === "sendSlackMessage"
+        ? [action.actionPayload.channelId]
+        : [],
+    ),
+  );
   return mapAutomationGraphActions(
     graph,
     async (action): Promise<AutomationActionInput> => {
       switch (action.action) {
         case "sendSlackMessage": {
           const { channelId } = action.actionPayload;
-          const channel = await loadSlackChannel(channelId);
+          const channel = await slackChannels.load(channelId);
           return {
             type: "sendSlackMessage",
             payload: { slackId: channelId, name: channel?.name ?? channelId },
@@ -425,7 +435,7 @@ export async function updateAutomationRule(args: {
    * Throws when the rule as it stands, read in the transaction of the write,
    * must not be replaced by this caller.
    */
-  assertReplaceable?: ((current: AutomationRule) => void) | undefined;
+  assertReplaceable?: (current: AutomationRule) => void;
 }): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
   // Before resolving the actions, which calls Slack and saves the channels it

@@ -20,14 +20,18 @@ const meta = {
         actionRuns: [
           {
             id: "slack",
+            stepId: "slack",
             actionName: "sendSlackMessage",
             status: AutomationActionRunStatus.Success,
             failureReason: null,
+            completedAt: "2026-12-08T10:00:02.000Z",
           },
           {
             id: "discord",
+            stepId: "discord",
             actionName: "sendDiscordMessage",
             status: AutomationActionRunStatus.Failed,
+            completedAt: "2026-12-08T10:00:03.000Z",
             failureReason:
               "Discord answered 404: Unknown Webhook. Reconnect the channel in your integrations.",
           },
@@ -43,9 +47,11 @@ const meta = {
         actionRuns: [
           {
             id: "slack-2",
+            stepId: "slack",
             actionName: "sendSlackMessage",
             status: AutomationActionRunStatus.Pending,
             failureReason: null,
+            completedAt: null,
           },
         ],
       },
@@ -69,9 +75,11 @@ const meta = {
         actionRuns: [
           {
             id: "teams",
+            stepId: null,
             actionName: "sendMsTeamsMessage",
             status: AutomationActionRunStatus.Success,
             failureReason: null,
+            completedAt: "2026-12-01T08:00:02.000Z",
           },
         ],
       },

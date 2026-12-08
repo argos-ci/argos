@@ -21,7 +21,7 @@ import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { useProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
-import { ACTIONS } from "./editor/actions";
+import { getActionLabel } from "./editor/actions";
 import { ActionRunStatus, RunStatusIcon } from "./editor/runs";
 
 function LastTriggerStatusIcon({
@@ -43,23 +43,20 @@ function LastTriggerStatusIcon({
       <Popover className="bg-app">
         <div className="flex flex-col gap-2 p-3">
           <div className="text-xs font-semibold">Runs</div>
-          {automationRun.actionRuns.map((actionRun) => {
-            const action = ACTIONS.find((a) => a.type === actionRun.actionName);
-            return (
-              <div
-                key={actionRun.id}
-                className="flex items-center gap-6 border-t pt-2 text-sm whitespace-nowrap"
-              >
-                <div>{action?.label}</div>
-                <div className="flex items-center gap-1 text-xs">
-                  <ActionRunStatus
-                    status={actionRun.status}
-                    iconClassName="size-3"
-                  />
-                </div>
+          {automationRun.actionRuns.map((actionRun) => (
+            <div
+              key={actionRun.id}
+              className="flex items-center gap-6 border-t pt-2 text-sm whitespace-nowrap"
+            >
+              <div>{getActionLabel(actionRun.actionName)}</div>
+              <div className="flex items-center gap-1 text-xs">
+                <ActionRunStatus
+                  status={actionRun.status}
+                  iconClassName="size-3"
+                />
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       </Popover>
     </DialogTrigger>
