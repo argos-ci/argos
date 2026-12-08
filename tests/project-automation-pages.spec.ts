@@ -120,6 +120,10 @@ loggedTest("new automation", async ({ page, team, project }) => {
   await page.getByRole("option", { name: "Branch" }).click();
   await page.getByRole("button", { name: "Path 1" }).first().click();
   await page.getByLabel("Name").last().fill("Release branches");
+  // A path needs a condition, or it would take every build.
+  await page.getByRole("combobox").filter({ hasText: "Add condition" }).click();
+  await page.getByRole("option", { name: "Build branch" }).click();
+  await page.getByRole("textbox", { name: "Branch" }).fill("release/*");
 
   await page.getByRole("button", { name: "Create rule" }).click();
   await page.getByRole("link", { name: /Release notifications/ }).click();

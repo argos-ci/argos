@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { createContext, startTransition, use, useId } from "react";
 import { useBackgroundQuery, useSuspenseQuery } from "@apollo/client/react";
 import type { AutomationActionInput } from "@argos/schemas/automation-action";
 import { assertNever } from "@argos/util/assertNever";
@@ -8,10 +8,11 @@ import type { UseFormReturn } from "react-hook-form";
 import { useRefetchWhenActive } from "@/containers/Apollo";
 import { SlackInstallButton, SlackOwnerOnlyTooltip } from "@/containers/Slack";
 import { TeamOwnersPopover } from "@/containers/Team/TeamOwnersPopover";
-import { graphql } from "@/gql";
+import { graphql, type DocumentType } from "@/gql";
 import { AccountPermission } from "@/gql/graphql";
 import { Button, LinkButton } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
+import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
@@ -64,17 +65,44 @@ export function usePrefetchAutomationChannels(accountSlug: string) {
   useBackgroundQuery(AutomationChannelsQuery, { variables: { accountSlug } });
 }
 
-/**
- * The account's Slack workspace and webhooks, which actions post to.
- */
-export function useAutomationChannels() {
+/** The account's Slack workspace and webhooks, which actions post to. */
+export type AutomationChannels = {
+  account: NonNullable<DocumentType<typeof AutomationChannelsQuery>["account"]>;
+  accountSlug: string;
+  /** Read them again, once one may have been connected in another tab. */
+  refetch: () => Promise<unknown>;
+};
+
+/** Set by the editor, from the channels its page loaded. */
+export const AutomationChannelsContext =
+  createContext<AutomationChannels | null>(null);
+
+/** Load the channels, for a page to hand to the editor. */
+export function useAutomationChannelsQuery(): AutomationChannels {
   const params = useAccountParams();
   invariant(params, "Account params are required for automation channels");
   const { data, refetch } = useSuspenseQuery(AutomationChannelsQuery, {
     variables: { accountSlug: params.accountSlug },
   });
   invariant(data.account, "Automation channels are read on an account page");
-  return { account: data.account, accountSlug: params.accountSlug, refetch };
+  return {
+    account: data.account,
+    accountSlug: params.accountSlug,
+    // In a transition: outside one, a refetch suspends the page, which swaps
+    // the editor for its loading state until the channels are back.
+    refetch: () =>
+      new Promise((resolve, reject) => {
+        startTransition(() => {
+          refetch().then(resolve, reject);
+        });
+      }),
+  };
+}
+
+function useAutomationChannels() {
+  const channels = use(AutomationChannelsContext);
+  invariant(channels, "Action fields were rendered outside an editor");
+  return channels;
 }
 
 function SendSlackMessageAction(props: { form: ActionForm }) {
@@ -190,6 +218,10 @@ function SendWebhookMessageAction(props: {
     type === "sendMsTeamsMessage"
       ? account.msTeamsWebhooks
       : account.discordWebhooks;
+  const webhookId = form.watch("action.payload.webhookId");
+  const isDeleted = Boolean(
+    webhookId && !webhooks.some((webhook) => webhook.id === webhookId),
+  );
   const Logo = getActionDefinition(type).icon;
   const id = useId();
 
@@ -218,14 +250,18 @@ function SendWebhookMessageAction(props: {
         control={form.control}
         name="action.payload.webhookId"
         placeholder="Choose a channel…"
-        items={Object.fromEntries(
-          webhooks.map((webhook) => [
-            webhook.id,
-            <SelectValueLabel key={webhook.id} icon={<Logo />}>
-              {formatChannelName(webhook.name)}
-            </SelectValueLabel>,
-          ]),
-        )}
+        items={{
+          ...Object.fromEntries(
+            webhooks.map((webhook) => [
+              webhook.id,
+              <SelectValueLabel key={webhook.id} icon={<Logo />}>
+                {formatChannelName(webhook.name)}
+              </SelectValueLabel>,
+            ]),
+          ),
+          // Otherwise the button shows the deleted channel's raw id.
+          ...(isDeleted && { [webhookId]: "Deleted channel" }),
+        }}
       >
         <SelectButton className="w-full">
           <SelectValue />
@@ -241,6 +277,11 @@ function SendWebhookMessageAction(props: {
           ))}
         </ListBox>
       </SelectField>
+      {isDeleted && (
+        <ErrorMessage className="mt-2">
+          This channel was deleted. Choose another.
+        </ErrorMessage>
+      )}
     </div>
   );
 }

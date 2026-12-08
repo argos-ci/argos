@@ -12,7 +12,10 @@ import { FormRootError } from "@/ui/FormRootError";
 import { FormSubmit } from "@/ui/FormSubmit";
 import { FormTextInput } from "@/ui/FormTextInput";
 
-import { useAutomationChannels } from "../ActionFields";
+import {
+  AutomationChannelsContext,
+  type AutomationChannels,
+} from "../ActionFields";
 import { AutomationCanvas } from "./AutomationCanvas";
 import {
   addPath,
@@ -20,8 +23,10 @@ import {
   createPath,
   createStep,
   findNode,
+  findNodeIdAt,
   findStepSlot,
   getGraphProblems,
+  getNewPathName,
   insertStep,
   removePath,
   removeStep,
@@ -34,7 +39,13 @@ import {
   type EditorStep,
   type StepSlot,
 } from "./graph";
-import { ActionPanel, BranchPanel, PathPanel, TriggerPanel } from "./NodePanel";
+import {
+  ActionPanel,
+  BranchPanel,
+  PathPanel,
+  TriggerPanel,
+  type TestAction,
+} from "./NodePanel";
 
 const NameSchema = z.object({
   name: z
@@ -53,8 +64,9 @@ const NO_PROBLEMS = new Map<string, string>();
  * trigger, step or path.
  */
 export function AutomationEditor(props: {
-  projectId: string;
   projectBuildNames: string[];
+  /** Where actions can post, loaded by the page. */
+  channels: AutomationChannels;
   defaultValues: AutomationEditorValues;
   readOnly: boolean;
   submitLabel: string;
@@ -62,30 +74,38 @@ export function AutomationEditor(props: {
   /** Shown at the start of the footer, such as a delete button. */
   footerStart?: ReactNode;
   onSubmit: (values: AutomationEditorValues) => Promise<void>;
+  onTestAction: TestAction;
 }) {
   const {
-    projectId,
     projectBuildNames,
+    channels,
     defaultValues,
     readOnly,
     submitLabel,
     cancelHref,
     footerStart,
     onSubmit,
+    onTestAction,
   } = props;
   const formId = useId();
-  const { account } = useAutomationChannels();
   const [graph, setGraph] = useState(defaultValues.graph);
   const [selectedId, setSelectedId] = useState(TRIGGER_ID);
-  const problems = useMemo(() => getGraphProblems(graph), [graph]);
   const channelNames = useMemo(
     () =>
       Object.fromEntries(
-        [...account.msTeamsWebhooks, ...account.discordWebhooks].map(
-          (webhook) => [webhook.id, webhook.name],
-        ),
+        [
+          ...channels.account.msTeamsWebhooks,
+          ...channels.account.discordWebhooks,
+        ].map((webhook) => [webhook.id, webhook.name]),
       ),
-    [account],
+    [channels.account],
+  );
+  const problems = useMemo(
+    () =>
+      getGraphProblems(graph, {
+        webhookIds: new Set(Object.keys(channelNames)),
+      }),
+    [graph, channelNames],
   );
   const form = useForm({
     resolver: zodResolver(NameSchema),
@@ -128,7 +148,7 @@ export function AutomationEditor(props: {
   }
 
   function addPathTo(branch: EditorBranchStep) {
-    const path = createPath(`Path ${branch.paths.length + 1}`);
+    const path = createPath(getNewPathName(branch.paths));
     setGraph((graph) => addPath(graph, branch.id, path));
     setSelectedId(path.id);
   }
@@ -140,8 +160,8 @@ export function AutomationEditor(props: {
           <ActionPanel
             action={step.action}
             event={graph.trigger.events[0]}
-            projectId={projectId}
             showErrors={showErrors}
+            onTest={onTestAction}
             readOnly={readOnly}
             onChange={(action) =>
               setGraph((graph) =>
@@ -209,87 +229,110 @@ export function AutomationEditor(props: {
     }
   }
 
+  /**
+   * A server error on a field of the graph, such as a check this page's code
+   * predates: the form has no such field, so it shows in the footer, and the
+   * node it is about is selected.
+   */
+  function mapErrorField(field: string) {
+    const [root, ...path] = field.split(".");
+    if (root !== "graph") {
+      return field;
+    }
+    const nodeId = findNodeIdAt(graph, path);
+    if (nodeId) {
+      setSelectedId(nodeId);
+    }
+    return "root.serverError";
+  }
+
   return (
-    <Card>
-      <Form
-        id={formId}
-        form={form}
-        onSubmit={async ({ name }) => {
-          const [firstProblem] = problems.nodes.keys();
-          if (problems.graph || firstProblem) {
-            if (firstProblem) {
-              setSelectedId(firstProblem);
+    <AutomationChannelsContext value={channels}>
+      <Card>
+        <Form
+          id={formId}
+          form={form}
+          mapErrorField={mapErrorField}
+          onSubmit={async ({ name }) => {
+            const [firstProblem] = problems.nodes.keys();
+            if (problems.graph || firstProblem) {
+              if (firstProblem) {
+                setSelectedId(firstProblem);
+              }
+              form.setError("root.serverError", {
+                message: problems.graph ?? "Complete the highlighted steps.",
+              });
+              return;
             }
-            form.setError("root.serverError", {
-              message: problems.graph ?? "Complete the highlighted steps.",
-            });
-            return;
-          }
-          await onSubmit({ name, graph });
-        }}
-      >
-        <CardBody>
-          <FormTextInput
-            control={form.control}
-            {...form.register("name")}
-            label="Name"
-            placeholder="Notify the design team about visual changes"
-            disabled={readOnly}
-          />
-        </CardBody>
-      </Form>
-      {/* A fixed height, the canvas and the panel scrolling within it: the
+            await onSubmit({ name, graph });
+          }}
+        >
+          <CardBody>
+            <FormTextInput
+              control={form.control}
+              {...form.register("name")}
+              label="Name"
+              placeholder="Notify the design team about visual changes"
+              disabled={readOnly}
+            />
+          </CardBody>
+        </Form>
+        {/* A fixed height, the canvas and the panel scrolling within it: the
           footer and the run history below stay put as steps are added and
           panels of every height open. Stacked on a phone, both take their
           natural height instead: a scroller inside the scrolling page would
           catch the swipes meant for the page. */}
-      <div className="flex border-t max-md:flex-col md:h-[clamp(28rem,calc(100dvh_-_12rem),56rem)]">
-        <div className="bg-subtle min-h-0 min-w-0 flex-1">
-          <AutomationCanvas
-            graph={graph}
-            selectedId={selectedId}
-            problems={showErrors ? problems.nodes : NO_PROBLEMS}
-            channelNames={channelNames}
-            readOnly={readOnly}
-            onSelect={setSelectedId}
-            onInsert={(slot, kind) => insert(slot, createStep(kind))}
-            onDuplicate={duplicate}
-            onRemove={remove}
-            onAddPath={(branchId) => {
-              const node = findNode(graph, branchId);
-              invariant(
-                node?.kind === "step" && node.step.type === "branch",
-                "Added a path to a node that is not a branch",
-              );
-              addPathTo(node.step);
-            }}
-          />
+        <div className="flex border-t max-md:flex-col md:h-[clamp(28rem,calc(100dvh_-_12rem),56rem)]">
+          <div className="bg-subtle min-h-0 min-w-0 flex-1">
+            <AutomationCanvas
+              graph={graph}
+              selectedId={selectedId}
+              problems={showErrors ? problems.nodes : NO_PROBLEMS}
+              channelNames={channelNames}
+              readOnly={readOnly}
+              onSelect={setSelectedId}
+              onInsert={(slot, kind) => insert(slot, createStep(kind))}
+              onDuplicate={duplicate}
+              onRemove={remove}
+              onAddPath={(branchId) => {
+                const node = findNode(graph, branchId);
+                invariant(
+                  node?.kind === "step" && node.step.type === "branch",
+                  "Added a path to a node that is not a branch",
+                );
+                addPathTo(node.step);
+              }}
+            />
+          </div>
+          {/* Keyed, so each panel opens scrolled to its top. */}
+          <aside
+            key={selectedId}
+            className="animate-in fade-in min-w-0 [scrollbar-gutter:stable] p-4 duration-150 ease-out motion-reduce:animate-none max-md:border-t md:w-96 md:shrink-0 md:overflow-y-auto md:border-l"
+          >
+            {/* A fieldset is as wide as its content by default. */}
+            <fieldset
+              disabled={readOnly}
+              className="flex min-w-0 flex-col gap-5"
+            >
+              {renderPanel(node)}
+            </fieldset>
+          </aside>
         </div>
-        {/* Keyed, so each panel opens scrolled to its top. */}
-        <aside
-          key={selectedId}
-          className="animate-in fade-in min-w-0 [scrollbar-gutter:stable] p-4 duration-150 ease-out motion-reduce:animate-none max-md:border-t md:w-96 md:shrink-0 md:overflow-y-auto md:border-l"
-        >
-          {/* A fieldset is as wide as its content by default. */}
-          <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-5">
-            {renderPanel(node)}
-          </fieldset>
-        </aside>
-      </div>
-      <CardFooter className="flex items-center justify-between gap-4">
-        <div>{footerStart}</div>
-        <CardFooterActions>
-          <FormRootError control={form.control} />
-          <LinkButton href={cancelHref} variant="secondary">
-            {readOnly ? "Back" : "Cancel"}
-          </LinkButton>
-          {!readOnly && (
-            <FormSubmit control={form.control} form={formId}>
-              {submitLabel}
-            </FormSubmit>
-          )}
-        </CardFooterActions>
-      </CardFooter>
-    </Card>
+        <CardFooter className="flex items-center justify-between gap-4">
+          <div>{footerStart}</div>
+          <CardFooterActions>
+            <FormRootError control={form.control} />
+            <LinkButton href={cancelHref} variant="secondary">
+              {readOnly ? "Back" : "Cancel"}
+            </LinkButton>
+            {!readOnly && (
+              <FormSubmit control={form.control} form={formId}>
+                {submitLabel}
+              </FormSubmit>
+            )}
+          </CardFooterActions>
+        </CardFooter>
+      </Card>
+    </AutomationChannelsContext>
   );
 }

@@ -125,6 +125,7 @@ describe("createAutomationRule", () => {
     expect(res.body).toMatchObject({
       name: "Notify on failures",
       active: true,
+      linear: true,
       events: ["build.completed"],
       conditions: [{ type: "build-conclusion", value: "changes-detected" }],
     });
@@ -320,6 +321,26 @@ describe("updateAutomationRule", () => {
       conditions: [],
     });
   });
+
+  test("keeps a deactivated rule deactivated", async ({ webhook, token }) => {
+    const created = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send(ruleBody(webhook))
+      .expect(201);
+    await request(app)
+      .post(`/projects/acme/web/automation-rules/${created.body.id}/deactivate`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+
+    const res = await request(app)
+      .put(`/projects/acme/web/automation-rules/${created.body.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send(ruleBody(webhook, { name: "Notify on review" }))
+      .expect(200);
+
+    expect(res.body).toMatchObject({ name: "Notify on review", active: false });
+  });
 });
 
 describe("updateAutomationRule with branches", () => {
@@ -362,6 +383,13 @@ describe("updateAutomationRule with branches", () => {
         ],
       },
     });
+
+    const read = await request(app)
+      .get(`/projects/acme/web/automation-rules/${rule.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    // The flat fields cannot say which path runs: the flag says so.
+    expect(read.body).toMatchObject({ linear: false, actions: [discord] });
 
     await request(app)
       .put(`/projects/acme/web/automation-rules/${rule.id}`)

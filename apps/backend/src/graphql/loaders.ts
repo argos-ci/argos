@@ -60,6 +60,7 @@ import {
   Screenshot,
   ScreenshotBucket,
   ScreenshotDiff,
+  SlackChannel,
   SlackInstallation,
   TeamOutreach,
   type TeamOutreachType,
@@ -123,6 +124,19 @@ function createModelLoader<TModelClass extends ModelClass<Model>>(
       ) as InstanceType<TModelClass>[];
     },
   );
+}
+
+/** Slack channels by their id in Slack, which is how actions store them. */
+function createSlackChannelBySlackIdLoader() {
+  return new DataLoader<string, SlackChannel | null>(async (slackIds) => {
+    const channels = await SlackChannel.query().whereIn("slackId", [
+      ...slackIds,
+    ]);
+    return slackIds.map(
+      (slackId) =>
+        channels.find((channel) => channel.slackId === slackId) ?? null,
+    );
+  });
 }
 
 function createBuildAggregatedStatusLoader() {
@@ -2502,6 +2516,7 @@ export const createLoaders = () => ({
   ProductionInternalProjectDomainByProject:
     createProductionInternalProjectDomainByProjectLoader(),
   CustomProjectDomainsByProject: createCustomProjectDomainsByProjectLoader(),
+  SlackChannelBySlackId: createSlackChannelBySlackIdLoader(),
   SlackInstallation: createModelLoader(SlackInstallation),
   Screenshot: createModelLoader(Screenshot),
   ScreenshotBucket: createModelLoader(ScreenshotBucket),

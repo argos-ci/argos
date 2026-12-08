@@ -1,11 +1,15 @@
 import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import type { EditorBranchStep, EditorGraph, EditorPath } from "./graph";
-import { BranchPanel, PathPanel, TriggerPanel } from "./NodePanel";
-
-// The action panel is left out: it reads the account's channels from Apollo,
-// which Storybook does not provide.
+import { AutomationChannelsContext } from "../ActionFields";
+import type {
+  EditorAction,
+  EditorBranchStep,
+  EditorGraph,
+  EditorPath,
+} from "./graph";
+import { ActionPanel, BranchPanel, PathPanel, TriggerPanel } from "./NodePanel";
+import { createStoryChannels } from "./story-channels";
 
 const projectBuildNames = ["default", "storybook"];
 
@@ -63,6 +67,72 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 function noop() {}
+
+async function sendTest() {}
+
+function Action(props: {
+  action: EditorAction;
+  event?: string;
+  channels?: ReturnType<typeof createStoryChannels>;
+}) {
+  const { action, event = "build.completed", channels } = props;
+  return (
+    <AutomationChannelsContext value={channels ?? createStoryChannels()}>
+      <Aside>
+        <ActionPanel
+          action={action}
+          event={event}
+          showErrors={false}
+          readOnly={false}
+          onChange={noop}
+          onTest={sendTest}
+          onRemove={noop}
+        />
+      </Aside>
+    </AutomationChannelsContext>
+  );
+}
+
+const discordAction: EditorAction = {
+  type: "sendDiscordMessage",
+  payload: { webhookId: "discord" },
+};
+
+export const SlackAction: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendSlackMessage",
+        payload: { name: "visual-changes", slackId: "" },
+      }}
+    />
+  ),
+};
+
+export const SlackNotConnected: Story = {
+  render: () => (
+    <Action
+      action={{ type: "sendSlackMessage", payload: { name: "", slackId: "" } }}
+      channels={createStoryChannels({ slackInstallation: null })}
+    />
+  ),
+};
+
+export const DiscordAction: Story = {
+  render: () => <Action action={discordAction} />,
+};
+
+export const DeletedChannel: Story = {
+  render: () => (
+    <Action
+      action={{ type: "sendDiscordMessage", payload: { webhookId: "gone" } }}
+    />
+  ),
+};
+
+export const ActionWithoutEvent: Story = {
+  render: () => <Action action={discordAction} event="" />,
+};
 
 export const Trigger: Story = {
   render: () => (

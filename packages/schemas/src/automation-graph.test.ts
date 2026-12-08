@@ -9,6 +9,7 @@ import {
   getLinearAutomationRule,
   mapAutomationGraphActions,
   MAX_AUTOMATION_BRANCH_DEPTH,
+  MAX_AUTOMATION_BRANCH_PATHS,
   MAX_AUTOMATION_STEPS,
   type AutomationStep,
 } from "./automation-graph";
@@ -24,10 +25,18 @@ function action(id: string): AutomationStep<string> {
   return { id, type: "action", action: id };
 }
 
+const releaseBranch = {
+  glob: { type: "build-branch" as const, value: "release/*" },
+};
+
 function branch(
   id: string,
   paths: AutomationStep<string>[][],
-  options: { otherwise?: AutomationStep<string>[]; name?: string } = {},
+  options: {
+    otherwise?: AutomationStep<string>[];
+    name?: string;
+    conditions?: (typeof releaseBranch)[];
+  } = {},
 ): AutomationStep<string> {
   return {
     id,
@@ -35,7 +44,7 @@ function branch(
     paths: paths.map((steps, index) => ({
       id: `${id}-path-${index}`,
       name: options.name ?? `Path ${index}`,
-      when: { match: "any", conditions: [] },
+      when: { match: "any", conditions: options.conditions ?? [releaseBranch] },
       steps,
     })),
     otherwise: { id: `${id}-otherwise`, steps: options.otherwise ?? [] },
@@ -114,6 +123,21 @@ describe("createAutomationGraphSchema", () => {
       [{ message: "Name this path", path: "steps.0.paths.0.name" }],
     ],
     [
+      "too many paths in a branch",
+      [
+        branch(
+          "b",
+          Array.from({ length: MAX_AUTOMATION_BRANCH_PATHS + 1 }, () => []),
+        ),
+      ],
+      [
+        {
+          message: `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
+          path: "steps.0.paths",
+        },
+      ],
+    ],
+    [
       "too many steps",
       Array.from({ length: MAX_AUTOMATION_STEPS + 1 }, (_, index) =>
         action(`a${index}`),
@@ -174,18 +198,32 @@ describe("getLinearAutomationRule", () => {
       { version: 1 as const, trigger, steps: [branch("b", [[action("a")]])] },
     ],
     [
-      "a trigger matching any condition",
+      "a trigger matching any of several conditions",
       {
         version: 1 as const,
         trigger: {
           ...trigger,
-          when: { match: "any" as const, conditions: [] },
+          when: {
+            match: "any" as const,
+            conditions: rule.conditions.concat(rule.conditions),
+          },
         },
         steps: [action("a")],
       },
     ],
   ])("has none for %s", (_name, graph) => {
     expect(getLinearAutomationRule(graph)).toBeNull();
+  });
+
+  it.each([0, 1])("reads any of %i conditions as all of them", (count) => {
+    const conditions = rule.conditions.slice(0, count);
+    expect(
+      getLinearAutomationRule({
+        version: 1,
+        trigger: { ...trigger, when: { match: "any", conditions } },
+        steps: [action("a")],
+      }),
+    ).toEqual({ events: trigger.events, conditions, actions: ["a"] });
   });
 });
 
@@ -223,6 +261,24 @@ describe("createAutomationGraphInputSchema", () => {
       "no action on any path",
       { version: 1, trigger, steps: [branch("b", [[]])] },
       [{ message: "Add at least one action", path: "steps" }],
+    ],
+    [
+      "a branch path without a condition, nested in another",
+      {
+        version: 1,
+        trigger,
+        steps: [
+          branch("outer", [
+            [branch("inner", [[action("a")]], { conditions: [] })],
+          ]),
+        ],
+      },
+      [
+        {
+          message: "Add a condition",
+          path: "steps.0.paths.0.steps.0.paths.0.when.conditions",
+        },
+      ],
     ],
   ])("rejects %s", (_name, graph, issues) => {
     const result = InputSchema.safeParse(graph);

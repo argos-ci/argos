@@ -210,7 +210,10 @@ export const resolvers: IResolvers = {
   },
   AutomationRule: {
     on: (automationRule) => automationRule.graph.trigger.events,
-    graph: (automationRule) => getAutomationGraphInput(automationRule.graph),
+    graph: (automationRule, _args, ctx) =>
+      getAutomationGraphInput(automationRule.graph, (slackId) =>
+        ctx.loaders.SlackChannelBySlackId.load(slackId),
+      ),
     lastAutomationRun: async (automationRule, _args, ctx) => {
       return ctx.loaders.LatestAutomationRun.load(automationRule.id);
     },

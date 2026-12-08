@@ -73,6 +73,18 @@ export function createEmptyGraph(): EditorGraph {
   };
 }
 
+/**
+ * The name of a path added to a branch: one past the highest "Path N" there,
+ * so no two paths share a name.
+ */
+export function getNewPathName(paths: EditorPath[]) {
+  const numbers = paths.map((path) => {
+    const match = /^Path (\d+)$/.exec(path.name);
+    return match ? Number(match[1]) : 0;
+  });
+  return `Path ${Math.max(paths.length, ...numbers) + 1}`;
+}
+
 export function createPath(name: string): EditorPath {
   return {
     id: createNodeId(),
@@ -300,8 +312,11 @@ function getChild(value: unknown, key: PropertyKey): unknown {
     : undefined;
 }
 
-/** The trigger, step or path an issue is about: the deepest one on its path. */
-function getIssueNodeId(
+/**
+ * The trigger, step or path a field of the graph belongs to, such as one an
+ * issue or a server error names: the deepest node on its path.
+ */
+export function findNodeIdAt(
   graph: EditorGraph,
   path: readonly PropertyKey[],
 ): string | null {
@@ -327,29 +342,53 @@ type GraphProblems = {
   graph: string | null;
 };
 
+function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
+  return steps.flatMap((step) =>
+    step.type === "action"
+      ? [step]
+      : [
+          ...step.paths.flatMap((path) => getActionSteps(path.steps)),
+          ...getActionSteps(step.otherwise.steps),
+        ],
+  );
+}
+
+/** A condition's own problem reads "Required": the node names its group. */
+function getIssueMessage(issue: z.core.$ZodIssue) {
+  const isInCondition =
+    issue.path.includes("conditions") && issue.path.at(-1) !== "conditions";
+  return isInCondition ? "Complete the conditions" : issue.message;
+}
+
 /**
  * What stops the graph from being saved, where the person can fix it: the
- * same checks the API runs.
+ * checks the API runs, and the Teams and Discord channels the account no
+ * longer has.
  */
-export function getGraphProblems(graph: EditorGraph): GraphProblems {
+export function getGraphProblems(
+  graph: EditorGraph,
+  channels: { webhookIds: ReadonlySet<string> },
+): GraphProblems {
   const result = EditorGraphSchema.safeParse(graph);
   const problems: GraphProblems = { nodes: new Map(), graph: null };
-  if (result.success) {
-    return problems;
-  }
-  for (const issue of result.error.issues) {
-    const nodeId = getIssueNodeId(graph, issue.path);
+  for (const issue of result.error?.issues ?? []) {
+    const nodeId = findNodeIdAt(graph, issue.path);
     if (!nodeId) {
       problems.graph ??= issue.message;
       continue;
     }
     if (!problems.nodes.has(nodeId)) {
-      problems.nodes.set(
-        nodeId,
-        issue.path.includes("conditions")
-          ? "Complete the conditions"
-          : issue.message,
-      );
+      problems.nodes.set(nodeId, getIssueMessage(issue));
+    }
+  }
+  for (const { id, action } of getActionSteps(graph.steps)) {
+    if (
+      action.type !== "sendSlackMessage" &&
+      action.payload.webhookId &&
+      !channels.webhookIds.has(action.payload.webhookId) &&
+      !problems.nodes.has(id)
+    ) {
+      problems.nodes.set(id, "Channel deleted");
     }
   }
   return problems;

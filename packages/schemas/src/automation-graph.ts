@@ -11,7 +11,7 @@ import {
 
 export const MAX_AUTOMATION_STEPS = 50;
 export const MAX_AUTOMATION_BRANCH_DEPTH = 5;
-const MAX_AUTOMATION_BRANCH_PATHS = 10;
+export const MAX_AUTOMATION_BRANCH_PATHS = 10;
 
 const AutomationNodeIdSchema = z
   .string()
@@ -30,6 +30,17 @@ export type AutomationConditionGroup<TCondition = AutomationCondition> = {
   match: "all" | "any";
   conditions: TCondition[];
 };
+
+/**
+ * The conditions of a branch path a person submits. A path without any would
+ * take every build, leaving the paths after it and Otherwise unreachable.
+ */
+export const AutomationBranchPathConditionGroupInputSchema =
+  AutomationConditionGroupSchema.extend({
+    conditions: z
+      .array(AutomationConditionSchema)
+      .min(1, { error: "Add a condition" }),
+  });
 
 export const AutomationBranchPathNameSchema = z
   .string()
@@ -193,8 +204,10 @@ export function createAutomationGraphSchema<TAction>(
           steps: z.array(StepSchema),
         }),
       )
-      .min(1)
-      .max(MAX_AUTOMATION_BRANCH_PATHS),
+      .min(1, { error: "Add a path" })
+      .max(MAX_AUTOMATION_BRANCH_PATHS, {
+        error: `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
+      }),
     otherwise: z.object({
       id: AutomationNodeIdSchema,
       steps: z.array(StepSchema),
@@ -209,9 +222,36 @@ export function createAutomationGraphSchema<TAction>(
     .superRefine(checkAutomationGraph);
 }
 
+/** Every branch path of a graph, with its place in the graph. */
+function getAutomationBranchPaths<TAction>(
+  steps: AutomationStep<TAction>[],
+  path: PropertyKey[] = ["steps"],
+): { path: AutomationBranchPath<TAction>; at: PropertyKey[] }[] {
+  return steps.flatMap((step, index) => {
+    if (step.type === "action") {
+      return [];
+    }
+    const stepPath = [...path, index];
+    return [
+      ...step.paths.flatMap((branchPath, pathIndex) => {
+        const at = [...stepPath, "paths", pathIndex];
+        return [
+          { path: branchPath, at },
+          ...getAutomationBranchPaths(branchPath.steps, [...at, "steps"]),
+        ];
+      }),
+      ...getAutomationBranchPaths(step.otherwise.steps, [
+        ...stepPath,
+        "otherwise",
+        "steps",
+      ]),
+    ];
+  });
+}
+
 /**
  * The schema of a graph a person submits: on top of what a stored graph
- * checks, it needs an event and an action.
+ * checks, it needs an event, an action, and a condition on each branch path.
  */
 export function createAutomationGraphInputSchema<TAction>(
   actionSchema: z.ZodType<TAction>,
@@ -224,6 +264,18 @@ export function createAutomationGraphInputSchema<TAction>(
         message: issue.message,
         path: ["trigger", "events", ...issue.path],
       });
+    }
+    for (const { path, at } of getAutomationBranchPaths(graph.steps)) {
+      const when = AutomationBranchPathConditionGroupInputSchema.safeParse(
+        path.when,
+      );
+      for (const issue of when.error?.issues ?? []) {
+        ctx.addIssue({
+          code: "custom",
+          message: issue.message,
+          path: [...at, "when", ...issue.path],
+        });
+      }
     }
     if (getAutomationGraphActions(graph).length === 0) {
       ctx.addIssue({
@@ -265,12 +317,13 @@ export function createLinearAutomationGraph<TAction>(
 
 /**
  * The linear rule a graph describes, or null when it branches or matches any
- * condition.
+ * of several conditions. Any of one condition, or of none, is all of them.
  */
 export function getLinearAutomationRule<TAction>(
   graph: AutomationGraph<TAction>,
 ): LinearAutomationRule<TAction> | null {
-  if (graph.trigger.when.match !== "all") {
+  const { when } = graph.trigger;
+  if (when.match !== "all" && when.conditions.length > 1) {
     return null;
   }
   const actions: TAction[] = [];

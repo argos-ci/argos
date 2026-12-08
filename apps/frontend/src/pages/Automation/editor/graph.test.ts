@@ -6,6 +6,7 @@ import {
   findNode,
   findStepSlot,
   getGraphProblems,
+  getNewPathName,
   insertStep,
   removeStep,
   ROOT_LIST_ID,
@@ -108,9 +109,30 @@ describe("findStepSlot", () => {
   });
 });
 
+describe("getNewPathName", () => {
+  function paths(...names: string[]) {
+    return names.map((name) => ({
+      id: name,
+      name,
+      when: { match: "all" as const, conditions: [] },
+      steps: [],
+    }));
+  }
+
+  it.each([
+    ["follows the paths", paths("Path 1"), "Path 2"],
+    ["counts renamed paths", paths("Release", "Main"), "Path 3"],
+    ["skips a number left by a removed path", paths("Path 2"), "Path 3"],
+  ])("%s", (_name, branchPaths, expected) => {
+    expect(getNewPathName(branchPaths)).toBe(expected);
+  });
+});
+
 describe("getGraphProblems", () => {
+  const channels = { webhookIds: new Set(["1"]) };
+
   it("has none for a complete graph", () => {
-    expect(getGraphProblems(graphOf([discord("a")]))).toEqual({
+    expect(getGraphProblems(graphOf([discord("a")]), channels)).toEqual({
       nodes: new Map(),
       graph: null,
     });
@@ -138,21 +160,31 @@ describe("getGraphProblems", () => {
               },
               steps: [],
             },
+            {
+              id: "no-condition",
+              name: "Everything else",
+              when: { match: "all", conditions: [] },
+              steps: [discord("deleted", "2")],
+            },
           ],
           otherwise: { id: "otherwise", steps: [] },
         },
       ],
     };
-    expect(getGraphProblems(graph).nodes).toEqual(
+    expect(getGraphProblems(graph, channels).nodes).toEqual(
       new Map([
         [TRIGGER_ID, "Select at least one event"],
         ["a", "Choose a channel"],
         ["path", "Complete the conditions"],
+        ["no-condition", "Add a condition"],
+        ["deleted", "Channel deleted"],
       ]),
     );
   });
 
   it("reports a graph without any action as a whole", () => {
-    expect(getGraphProblems(graphOf([])).graph).toBe("Add at least one action");
+    expect(getGraphProblems(graphOf([]), channels).graph).toBe(
+      "Add at least one action",
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import { MAX_AUTOMATION_BRANCH_PATHS } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { clsx } from "clsx";
@@ -25,7 +26,12 @@ import {
   Trash2Icon,
   ZapIcon,
 } from "lucide-react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useIsPresent,
+} from "motion/react";
 
 import { Button } from "@/ui/Button";
 import {
@@ -58,7 +64,10 @@ import {
   type StepSlot,
 } from "./graph";
 
-/** The comment threads' timing: a quick fade, a slightly longer glide. */
+/**
+ * A quick fade and a slightly longer glide, the timing the comment threads
+ * animate with, so the app moves alike everywhere.
+ */
 const TRANSITION = {
   duration: 0.25,
   ease: [0.4, 0, 0.2, 1],
@@ -246,9 +255,13 @@ function CanvasItem(props: {
   const { layout = "position", className, children, ref } = props;
   const { layoutKey, hasMounted } = useCanvas();
   const [isNew] = useState(() => hasMounted.current);
+  // A removed item stays while it fades out: pressing it then would select
+  // or open the menu of a node the graph no longer has.
+  const isPresent = useIsPresent();
   return (
     <motion.div
       ref={ref}
+      inert={!isPresent}
       layout={layout}
       // Measure only when items may move: a panel opening or a field
       // turning red moves nothing.
@@ -744,6 +757,24 @@ function NodeMenu(props: {
     );
   }
 
+  function renderAddPath(branch: EditorBranchStep) {
+    const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
+    return (
+      <MenuItem
+        icon={<PlusIcon />}
+        disabled={isFull}
+        subtitle={
+          isFull
+            ? `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most`
+            : undefined
+        }
+        onAction={() => onAddPath(branch.id)}
+      >
+        Add path
+      </MenuItem>
+    );
+  }
+
   function renderStepItems(step: EditorStep, slot: StepSlot) {
     const addAbove = renderAddStep(
       "Add step above",
@@ -777,9 +808,7 @@ function NodeMenu(props: {
         return (
           <>
             {addAbove}
-            <MenuItem icon={<PlusIcon />} onAction={() => onAddPath(step.id)}>
-              Add path
-            </MenuItem>
+            {renderAddPath(step)}
             <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
@@ -812,9 +841,7 @@ function NodeMenu(props: {
               listId: path.id,
               index: 0,
             })}
-            <MenuItem icon={<PlusIcon />} onAction={() => onAddPath(branch.id)}>
-              Add path
-            </MenuItem>
+            {renderAddPath(branch)}
             <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
