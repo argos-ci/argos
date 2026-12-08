@@ -584,6 +584,57 @@ describe("automation/triggerAutomation", () => {
       ]);
     });
 
+    it("records the route it took and the step of each action", async () => {
+      const rule = await createRule({
+        steps: [
+          slack("before", slackChannel),
+          {
+            id: "branch",
+            type: "branch",
+            paths: [
+              {
+                id: "no-changes",
+                name: "No changes",
+                when: conclusionIs("no-changes"),
+                steps: [slack("no-changes-action", slackChannel)],
+              },
+              {
+                id: "changes",
+                name: "Changes",
+                when: conclusionIs("changes-detected"),
+                steps: [slack("changes-action", otherSlackChannel)],
+              },
+            ],
+            otherwise: { id: "otherwise", steps: [] },
+          },
+        ],
+      });
+
+      await triggerAutomation({
+        projectId: project.id,
+        message: await getBuildCompletedMessage(build),
+      });
+
+      const automationRun = await AutomationRun.query().findOne({
+        automationRuleId: rule.id,
+        buildId: build.id,
+      });
+      invariant(automationRun, "The rule did not run");
+      expect(automationRun.visitedNodeIds).toEqual([
+        "before",
+        "branch",
+        "changes",
+        "changes-action",
+      ]);
+      const actionRuns = await AutomationActionRun.query()
+        .where({ automationRunId: automationRun.id })
+        .orderBy("id");
+      expect(actionRuns.map((actionRun) => actionRun.stepId)).toEqual([
+        "before",
+        "changes-action",
+      ]);
+    });
+
     it("takes otherwise when no path matches", async () => {
       const rule = await createRule({
         steps: [

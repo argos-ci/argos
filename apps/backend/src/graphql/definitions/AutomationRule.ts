@@ -4,11 +4,17 @@ import {
 } from "@argos/schemas/automation-action";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 import { z } from "zod";
 
 import { testAutomation } from "@/automation";
-import { AutomationActionRun, BuildReview, Project } from "@/database/models";
+import {
+  AutomationActionRun,
+  AutomationRun,
+  BuildReview,
+  Project,
+} from "@/database/models";
 import {
   createAutomationRule,
   deactivateAutomationRule,
@@ -19,6 +25,7 @@ import {
 } from "@/database/services/automation-rule";
 
 import {
+  IAutomationActionRunStatus,
   IAutomationRunStatus,
   IResolvers,
   type IAutomationActionInput,
@@ -48,9 +55,11 @@ export const typeDefs = gql`
     createdAt: DateTime!
     updatedAt: DateTime!
     actionName: String!
-    status: String!
+    status: AutomationActionRunStatus!
     completedAt: DateTime
     failureReason: String
+    "The graph step it ran. Null for a run from before runs recorded it."
+    stepId: String
   }
 
   enum AutomationRunStatus {
@@ -64,9 +73,12 @@ export const typeDefs = gql`
     createdAt: DateTime!
     updatedAt: DateTime!
     buildId: String
+    build: Build
     event: String!
     actionRuns: [AutomationActionRun!]!
     status: AutomationRunStatus!
+    "The steps and branch paths it went through, in order. Null for a run from before runs recorded it."
+    visitedNodeIds: [String!]
   }
 
   type AutomationRule implements Node {
@@ -79,6 +91,8 @@ export const typeDefs = gql`
     "The trigger and steps, each action as its input names it."
     graph: JSONObject!
     lastAutomationRun: AutomationRun
+    "The 20 most recent runs, the latest first."
+    runs: [AutomationRun!]!
     actionRuns: [AutomationActionRun!]!
   }
 
@@ -146,19 +160,28 @@ function parseAutomationActions(
 }
 
 function getAutomationActionRunStatus(
-  AutomationActionRun: AutomationActionRun,
-) {
-  if (AutomationActionRun.jobStatus === "complete") {
-    if (!AutomationActionRun.conclusion) {
-      throw new Error(
-        "AutomationActionRun conclusion is missing, this should not happen.",
+  actionRun: AutomationActionRun,
+): IAutomationActionRunStatus {
+  switch (actionRun.jobStatus) {
+    case "complete":
+      invariant(
+        actionRun.conclusion,
+        "A completed automation action run has no conclusion",
       );
-    }
-
-    return AutomationActionRun.conclusion;
+      return actionRun.conclusion === "success"
+        ? IAutomationActionRunStatus.Success
+        : IAutomationActionRunStatus.Failed;
+    case "pending":
+      return IAutomationActionRunStatus.Pending;
+    case "progress":
+      return IAutomationActionRunStatus.Progress;
+    case "error":
+      return IAutomationActionRunStatus.Error;
+    case "aborted":
+      return IAutomationActionRunStatus.Aborted;
+    default:
+      assertNever(actionRun.jobStatus);
   }
-
-  return AutomationActionRun.jobStatus;
 }
 
 function getAutomationRunStatus(
@@ -167,25 +190,22 @@ function getAutomationRunStatus(
   const statuses = actionRuns.map(getAutomationActionRunStatus);
 
   if (
-    statuses.some((status) => status === "pending" || status === "progress")
+    statuses.some(
+      (status) =>
+        status === IAutomationActionRunStatus.Pending ||
+        status === IAutomationActionRunStatus.Progress,
+    )
   ) {
     return IAutomationRunStatus.Running;
   }
 
   if (
-    statuses.some(
-      (status) =>
-        status === "aborted" || status === "error" || status === "failed",
-    )
+    statuses.every((status) => status === IAutomationActionRunStatus.Success)
   ) {
-    return IAutomationRunStatus.Failed;
-  }
-
-  if (statuses.every((status) => status === "success")) {
     return IAutomationRunStatus.Success;
   }
 
-  throw new Error("Unknown status for automation run");
+  return IAutomationRunStatus.Failed;
 }
 
 export const resolvers: IResolvers = {
@@ -198,6 +218,11 @@ export const resolvers: IResolvers = {
     },
   },
   AutomationRun: {
+    build: async (automationRun, _args, ctx) => {
+      return automationRun.buildId
+        ? ctx.loaders.Build.load(automationRun.buildId)
+        : null;
+    },
     actionRuns: async (automationRun, _args, ctx) => {
       return ctx.loaders.AutomationRunActionRuns.load(automationRun.id);
     },
@@ -216,6 +241,12 @@ export const resolvers: IResolvers = {
       ),
     lastAutomationRun: async (automationRule, _args, ctx) => {
       return ctx.loaders.LatestAutomationRun.load(automationRule.id);
+    },
+    runs: async (automationRule) => {
+      return AutomationRun.query()
+        .where("automationRuleId", automationRule.id)
+        .orderBy("id", "desc")
+        .limit(20);
     },
     actionRuns: async (automationRule) => {
       return AutomationActionRun.query()

@@ -1,16 +1,7 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
-import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
-import clsx from "clsx";
-import {
-  CheckCircle2Icon,
-  CircleDotIcon,
-  MoreVerticalIcon,
-  PencilIcon,
-  Trash2Icon,
-  XCircleIcon,
-} from "lucide-react";
+import { MoreVerticalIcon, PencilIcon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/ui/Button";
 import { DialogTrigger } from "@/ui/Dialog";
@@ -24,38 +15,14 @@ import { useLatestTruethyValue } from "@/ui/useLatestTruethyValue";
 import { getAutomationEventLabel } from "@/util/automation";
 
 import { AutomationRule } from ".";
-import { AutomationRunStatus, ProjectPermission } from "../../gql/graphql";
+import { ProjectPermission } from "../../gql/graphql";
 import { Popover } from "../../ui/Popover";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { useProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
-import { AutomationActionRunStatusIcon } from "./EditAutomation";
 import { ACTIONS } from "./editor/actions";
-
-const AutomationRunStatusIcon = ({
-  status,
-}: {
-  status: AutomationRunStatus;
-}) => {
-  const className = "shrink-0 size-4";
-
-  switch (status) {
-    case AutomationRunStatus.Running:
-      return <CircleDotIcon className={clsx("text-warning-low", className)} />;
-
-    case AutomationRunStatus.Success:
-      return (
-        <CheckCircle2Icon className={clsx("text-success-low", className)} />
-      );
-
-    case AutomationRunStatus.Failed:
-      return <XCircleIcon className={clsx("text-danger-low", className)} />;
-
-    default:
-      assertNever(status, `Unexpected status for AutomationRunId ${status}`);
-  }
-};
+import { ActionRunStatus, RunStatusIcon } from "./editor/runs";
 
 function LastTriggerStatusIcon({
   automationRun,
@@ -70,7 +37,7 @@ function LastTriggerStatusIcon({
     <DialogTrigger>
       <Tooltip content="View latest automation runs">
         <Button variant="secondary" iconOnly className="relative">
-          <AutomationRunStatusIcon status={automationRun.status} />
+          <RunStatusIcon status={automationRun.status} className="size-4" />
         </Button>
       </Tooltip>
       <Popover className="bg-app">
@@ -85,7 +52,10 @@ function LastTriggerStatusIcon({
               >
                 <div>{action?.label}</div>
                 <div className="flex items-center gap-1 text-xs">
-                  <AutomationActionRunStatusIcon status={actionRun.status} />
+                  <ActionRunStatus
+                    status={actionRun.status}
+                    iconClassName="size-3"
+                  />
                 </div>
               </div>
             );

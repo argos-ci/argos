@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { AutomationActionRunStatus, AutomationRunStatus } from "@/gql/graphql";
+
 import { AutomationCanvas } from "./AutomationCanvas";
 import {
   createEmptyGraph,
@@ -9,6 +11,7 @@ import {
   type EditorGraph,
   type EditorStep,
 } from "./graph";
+import { getRunView, type EditorRun } from "./run-view";
 
 const channelNames = { teams: "Design reviews", discord: "releases" };
 
@@ -81,8 +84,9 @@ function StatefulCanvas(props: {
   graph: EditorGraph;
   initialSelectedId?: string | null;
   readOnly?: boolean;
+  run?: EditorRun;
 }) {
-  const { graph, initialSelectedId = null, readOnly } = props;
+  const { graph, initialSelectedId = null, readOnly, run } = props;
   const [selectedId, setSelectedId] = useState(initialSelectedId);
   return (
     <div className="bg-subtle border">
@@ -96,6 +100,7 @@ function StatefulCanvas(props: {
         }
         channelNames={channelNames}
         readOnly={readOnly}
+        run={run ? getRunView(graph, run) : null}
         onSelect={setSelectedId}
         onInsert={noop}
         onDuplicate={noop}
@@ -277,6 +282,36 @@ export const LongNames: Story = {
             },
           ],
           otherwise: { id: "otherwise", steps: [] },
+        },
+      ],
+    },
+  },
+};
+
+export const Run: Story = {
+  args: {
+    graph: branched,
+    run: {
+      id: "run",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      event: "build.completed",
+      status: AutomationRunStatus.Failed,
+      visitedNodeIds: ["slack", "branch", "release", "teams"],
+      build: { number: 482, branch: "release/2.4" },
+      actionRuns: [
+        {
+          id: "slack-run",
+          stepId: "slack",
+          status: AutomationActionRunStatus.Success,
+          failureReason: null,
+          completedAt: "2026-12-08T10:00:02.000Z",
+        },
+        {
+          id: "teams-run",
+          stepId: "teams",
+          status: AutomationActionRunStatus.Failed,
+          failureReason: "The webhook answered 404.",
+          completedAt: "2026-12-08T10:00:03.000Z",
         },
       ],
     },
