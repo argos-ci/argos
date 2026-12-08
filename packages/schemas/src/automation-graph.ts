@@ -183,10 +183,23 @@ function checkAutomationGraph<TAction>(
  */
 export function createAutomationGraphSchema<TAction>(
   actionSchema: z.ZodType<TAction>,
+  options: {
+    /**
+     * Names the step schema, which is recursive, in a document generated
+     * from it. Only for one schema per document: an id is registered once.
+     */
+    stepId?: string;
+  } = {},
 ): z.ZodType<AutomationGraph<TAction>> {
-  const StepSchema: z.ZodType<AutomationStep<TAction>> = z.lazy(() =>
+  const steps = z.lazy(() =>
     z.discriminatedUnion("type", [ActionStepSchema, BranchStepSchema]),
   );
+  const StepSchema: z.ZodType<AutomationStep<TAction>> = options.stepId
+    ? steps.meta({
+        id: options.stepId,
+        description: "An action, or a branch splitting into paths.",
+      })
+    : steps;
   const ActionStepSchema = z.object({
     id: AutomationNodeIdSchema,
     type: z.literal("action"),

@@ -2,9 +2,11 @@ import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import { AutomationConditionSchema } from "@argos/schemas/automation-condition";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import {
+  createAutomationGraphSchema,
   createLinearAutomationGraph,
   getLinearAutomationRule,
 } from "@argos/schemas/automation-graph";
+import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
@@ -12,10 +14,13 @@ import { getFlatAutomationRule } from "@/automation/graph";
 import type { AutomationRule } from "@/database/models";
 import {
   createAutomationRule as createRule,
+  createSlackChannelLoader,
   deactivateAutomationRule as deactivateRule,
+  getAutomationGraphInput,
   getAutomationRuleForAdmin,
   queryAutomationRules,
   updateAutomationRule as updateRule,
+  type AutomationRuleInput,
 } from "@/database/services/automation-rule";
 import { boom } from "@/util/error";
 
@@ -52,7 +57,7 @@ const AutomationEvent = AutomationEventSchema.meta({
 
 const AutomationCondition = AutomationConditionSchema.meta({
   description:
-    "A condition narrowing when a rule fires. Conditions are combined with AND; wrap one in `{ not: … }` to negate it, or `{ glob: … }` to match a branch by pattern.",
+    "A condition about the build. Wrap one in `{ not: … }` to negate it, or `{ glob: … }` to match a branch by pattern.",
   id: "AutomationCondition",
 });
 
@@ -60,6 +65,19 @@ const AutomationActionInput = AutomationActionInputSchema.meta({
   description:
     "An action to run. Slack channels are addressed by `slackId` when known, otherwise by `name`; Teams and Discord by the id of a webhook registered on the project's account.",
   id: "AutomationActionInput",
+});
+
+const AutomationGraph = createAutomationGraphSchema(AutomationActionInput, {
+  stepId: "AutomationStep",
+}).meta({
+  description: [
+    "A rule as a tree: `{ version: 1, trigger: { events, when }, steps }`, the steps running in order when an event matches `when`.",
+    'A step is an action, `{ id, type: "action", action }`, or a branch, `{ id, type: "branch", paths, otherwise }`.',
+    "A branch runs the steps of its first path whose `when` matches, each path being `{ id, name, when, steps }`, or else the steps of `otherwise`, `{ id, steps }`. A path has one condition at least. Nothing follows a branch: put the steps in its paths.",
+    '`when` is `{ match: "all" | "any", conditions }`; with no conditions, it matches every build.',
+    "Ids are unique in the graph, up to 64 letters, digits, `-` or `_`. Branches nest 5 deep, a branch has 10 paths and a graph 50 steps at most.",
+  ].join(" "),
+  id: "AutomationGraph",
 });
 
 const AutomationRuleSchema = z
@@ -72,10 +90,13 @@ const AutomationRuleSchema = z
     }),
     linear: z.boolean().meta({
       description:
-        "Whether `events`, `conditions` and `actions` describe the rule exactly: actions run one after the other when every condition matches. `false` for a rule made in Argos that branches or matches any of its conditions: `conditions` then lists the trigger's only, `actions` the actions of every path, and this API cannot replace the rule.",
+        "Whether `events`, `conditions` and `actions` describe the rule exactly: actions run one after the other when every condition matches. `false` for a rule that branches or matches any of several conditions: `conditions` then lists the trigger's only, `actions` the actions of every path, and `graph` is the rule.",
     }),
+    graph: AutomationGraph,
     events: z.array(AutomationEvent),
-    conditions: z.array(AutomationCondition),
+    conditions: z.array(AutomationCondition).meta({
+      description: "The trigger's conditions, all of which must match.",
+    }),
     actions: z
       .array(
         z.object({
@@ -96,15 +117,23 @@ const AutomationRuleSchema = z
     id: "AutomationRule",
   });
 
-function serializeAutomationRule(
+/**
+ * A rule as the API returns it. Pass one Slack channel loader for every rule
+ * of a response, so their channels load together.
+ */
+async function serializeAutomationRule(
   rule: AutomationRule,
-): z.infer<typeof AutomationRuleSchema> {
+  slackChannels = createSlackChannelLoader(),
+): Promise<z.infer<typeof AutomationRuleSchema>> {
   const { events, conditions, actions } = getFlatAutomationRule(rule.graph);
   return {
     id: rule.id,
     name: rule.name,
     active: rule.active,
     linear: getLinearAutomationRule(rule.graph) !== null,
+    graph: await getAutomationGraphInput(rule.graph, (slackId) =>
+      slackChannels.load(slackId),
+    ),
     events,
     conditions,
     actions,
@@ -113,15 +142,62 @@ function serializeAutomationRule(
   };
 }
 
-const RuleBodySchema = z.object({
-  name: z.string().min(3).max(100),
-  events: z.array(AutomationEvent).min(1),
-  conditions: z.array(AutomationCondition).default([]),
-  actions: z.array(AutomationActionInput).min(1),
-});
+// One object rather than a union of the two forms: the MCP server merges a
+// tool's path, query and body into one input object.
+const RuleBodySchema = z
+  .object({
+    name: z.string().min(3).max(100),
+    // No description of its own: it would replace the graph's, which says
+    // how branches run, where the MCP server inlines the schema.
+    graph: AutomationGraph.optional(),
+    events: z.array(AutomationEvent).min(1).optional().meta({
+      description:
+        "With `actions`, for a rule without branches, instead of `graph`.",
+    }),
+    conditions: z.array(AutomationCondition).optional().meta({
+      description: "Conditions that must all match. None by default.",
+    }),
+    actions: z.array(AutomationActionInput).min(1).optional().meta({
+      description: "The actions to run, one after the other.",
+    }),
+  })
+  .superRefine((body, ctx) => {
+    if (body.graph) {
+      if (body.events || body.conditions || body.actions) {
+        ctx.addIssue({
+          code: "custom",
+          message: "not allowed with `events`, `conditions` or `actions`",
+          path: ["graph"],
+        });
+      }
+      return;
+    }
+    for (const key of ["events", "actions"] as const) {
+      if (!body[key]) {
+        ctx.addIssue({
+          code: "custom",
+          message: "required without `graph`",
+          path: [key],
+        });
+      }
+    }
+  });
 
-function getRuleInput(body: z.infer<typeof RuleBodySchema>) {
-  return { name: body.name, graph: createLinearAutomationGraph(body) };
+type RuleBody = z.infer<typeof RuleBodySchema>;
+
+function getRuleInput(body: RuleBody): AutomationRuleInput {
+  const { name, graph, events, conditions = [], actions } = body;
+  if (graph) {
+    return { name, graph };
+  }
+  invariant(
+    events && actions,
+    "A rule body passed validation without a graph or its events and actions",
+  );
+  return {
+    name,
+    graph: createLinearAutomationGraph({ events, conditions, actions }),
+  };
 }
 
 export const listAutomationRulesOperation = {
@@ -171,8 +247,13 @@ export const listAutomationRules: CreateAPIHandler = ({ get }) => {
       active,
     }).range((page - 1) * perPage, page * perPage - 1);
 
+    const slackChannels = createSlackChannelLoader();
     res.send({
-      results: rules.results.map(serializeAutomationRule),
+      results: await Promise.all(
+        rules.results.map((rule) =>
+          serializeAutomationRule(rule, slackChannels),
+        ),
+      ),
       pageInfo: { total: rules.total, page, perPage },
     });
   });
@@ -214,7 +295,7 @@ export const getAutomationRule: CreateAPIHandler = ({ get }) => {
         projectId: project.id,
       });
 
-      res.send(serializeAutomationRule(rule));
+      res.send(await serializeAutomationRule(rule));
     },
   );
 };
@@ -223,7 +304,7 @@ export const createAutomationRuleOperation = {
   operationId: "createAutomationRule",
   summary: "Create an automation rule",
   description:
-    "Create an automation rule on a project. Requires administrator access to the project. Action targets must belong to the project's account.",
+    "Create an automation rule on a project, from a `graph`, or from `events`, `conditions` and `actions` for a rule without branches. Requires administrator access to the project. Action targets must belong to the project's account.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: { path: ProjectPathSchema },
@@ -258,7 +339,7 @@ export const createAutomationRule: CreateAPIHandler = ({ post }) => {
       input: getRuleInput(req.ctx.body),
     });
 
-    res.status(201).send(serializeAutomationRule(rule));
+    res.status(201).send(await serializeAutomationRule(rule));
   });
 };
 
@@ -266,7 +347,7 @@ export const updateAutomationRuleOperation = {
   operationId: "updateAutomationRule",
   summary: "Update an automation rule",
   description:
-    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced, so send the events, conditions and actions you want the rule to end up with. A rule with branches, or matching any condition, is edited in Argos.",
+    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced: send the `graph` the rule should end up with, or its `events`, `conditions` and `actions` when it has no branches. A rule with branches, or matching any of several conditions, is replaced with a `graph` only.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: { path: RulePathSchema },
@@ -302,19 +383,22 @@ export const updateAutomationRule: CreateAPIHandler = ({ put }) => {
         auth,
         projectId: project.id,
         input: getRuleInput(req.ctx.body),
-        // This API describes a rule as one path matching every condition:
-        // replacing any other kind through it would drop what it can't say.
-        assertReplaceable: (current) => {
-          if (!getLinearAutomationRule(current.graph)) {
-            throw boom(
-              409,
-              "This automation rule has branches or matches any condition. Edit it in Argos.",
-            );
-          }
-        },
+        // `events`, `conditions` and `actions` describe one path matching
+        // every condition: replacing any other kind with them would drop what
+        // they can't say.
+        assertReplaceable: req.ctx.body.graph
+          ? undefined
+          : (current) => {
+              if (!getLinearAutomationRule(current.graph)) {
+                throw boom(
+                  409,
+                  "This automation rule has branches or matches any of several conditions. Send it as `graph`.",
+                );
+              }
+            },
       });
 
-      res.send(serializeAutomationRule(rule));
+      res.send(await serializeAutomationRule(rule));
     },
   );
 };
@@ -356,7 +440,7 @@ export const deactivateAutomationRule: CreateAPIHandler = ({ post }) => {
         projectId: project.id,
       });
 
-      res.send(serializeAutomationRule(rule));
+      res.send(await serializeAutomationRule(rule));
     },
   );
 };

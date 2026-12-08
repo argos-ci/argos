@@ -402,6 +402,119 @@ describe("updateAutomationRule with branches", () => {
   });
 });
 
+describe("rules as graphs", () => {
+  function branchedGraph(webhook: DiscordWebhook, pathName = "Changes") {
+    return {
+      version: 1,
+      trigger: {
+        events: ["build.completed"],
+        when: { match: "all", conditions: [] },
+      },
+      steps: [
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "changes",
+              name: pathName,
+              when: {
+                match: "all",
+                conditions: [
+                  { type: "build-conclusion", value: "changes-detected" },
+                ],
+              },
+              steps: [
+                {
+                  id: "discord",
+                  type: "action",
+                  action: {
+                    type: "sendDiscordMessage",
+                    payload: { webhookId: webhook.id },
+                  },
+                },
+              ],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [] },
+        },
+      ],
+    };
+  }
+
+  test("creates a rule from its graph and reads it back", async ({
+    webhook,
+    token,
+  }) => {
+    const graph = branchedGraph(webhook);
+    const created = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ name: "Notify on changes", graph })
+      .expect(201);
+    expect(created.body).toMatchObject({ linear: false, graph });
+
+    const read = await request(app)
+      .get(`/projects/acme/web/automation-rules/${created.body.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(read.body.graph).toEqual(graph);
+  });
+
+  test("replaces a rule with branches from its graph", async ({
+    webhook,
+    token,
+  }) => {
+    const created = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ name: "Notify on changes", graph: branchedGraph(webhook) })
+      .expect(201);
+
+    const graph = branchedGraph(webhook, "Visual changes");
+    const res = await request(app)
+      .put(`/projects/acme/web/automation-rules/${created.body.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ name: "Notify on changes", graph })
+      .expect(200);
+    expect(res.body.graph).toEqual(graph);
+  });
+
+  test.for([
+    [
+      "a graph sent with events",
+      { events: ["build.completed"] },
+      true,
+      ["graph is not allowed with `events`, `conditions` or `actions`"],
+    ],
+    [
+      "neither a graph nor events and actions",
+      {},
+      false,
+      [
+        "events is required without `graph`",
+        "actions is required without `graph`",
+      ],
+    ],
+  ] as const)(
+    "400s on %s",
+    async ([, fields, withGraph, messages], { webhook, token }) => {
+      const res = await request(app)
+        .post("/projects/acme/web/automation-rules")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+          name: "Notify on changes",
+          ...(withGraph && { graph: branchedGraph(webhook) }),
+          ...fields,
+        })
+        .expect(400);
+      expect(res.body.details).toEqual(
+        messages.map((message) => ({ message })),
+      );
+    },
+  );
+});
+
 describe("deactivateAutomationRule", () => {
   test("deactivates without deleting", async ({ webhook, token }) => {
     const created = await request(app)

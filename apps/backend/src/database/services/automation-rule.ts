@@ -22,6 +22,7 @@ import {
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
+import DataLoader from "dataloader";
 import type { QueryBuilder } from "objection";
 import { z } from "zod";
 
@@ -221,6 +222,22 @@ export async function resolveAutomationActions(args: {
 }
 
 /**
+ * Slack channels by their id in Slack, which is how actions store them. One
+ * per request: it caches what it loaded.
+ */
+export function createSlackChannelLoader() {
+  return new DataLoader<string, SlackChannel | null>(async (slackIds) => {
+    const channels = await SlackChannel.query().whereIn("slackId", [
+      ...slackIds,
+    ]);
+    return slackIds.map(
+      (slackId) =>
+        channels.find((channel) => channel.slackId === slackId) ?? null,
+    );
+  });
+}
+
+/**
  * A rule's graph with each action named the way its input names it, so a
  * client can edit it and send it back. A target missing from the database
  * keeps its id: the input schema requires one, and blanking it would leave
@@ -408,7 +425,7 @@ export async function updateAutomationRule(args: {
    * Throws when the rule as it stands, read in the transaction of the write,
    * must not be replaced by this caller.
    */
-  assertReplaceable?: (current: AutomationRule) => void;
+  assertReplaceable?: ((current: AutomationRule) => void) | undefined;
 }): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
   // Before resolving the actions, which calls Slack and saves the channels it
