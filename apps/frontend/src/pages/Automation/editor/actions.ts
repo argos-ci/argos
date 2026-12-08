@@ -1,0 +1,42 @@
+import type { AutomationActionInput } from "@argos/schemas/automation-action";
+import { invariant } from "@argos/util/invariant";
+
+import { DiscordLogo } from "@/containers/DiscordLogo";
+import { MsTeamsLogo } from "@/containers/MsTeamsLogo";
+import { SlackColoredLogo } from "@/containers/Slack";
+
+export const ACTIONS = [
+  {
+    type: "sendSlackMessage",
+    label: "Post in Slack",
+    icon: SlackColoredLogo,
+  },
+  {
+    type: "sendMsTeamsMessage",
+    label: "Post in Microsoft Teams",
+    icon: MsTeamsLogo,
+  },
+  {
+    type: "sendDiscordMessage",
+    label: "Post in Discord",
+    icon: DiscordLogo,
+  },
+] as const satisfies {
+  type: AutomationActionInput["type"];
+  label: string;
+  icon: React.ComponentType;
+}[];
+
+export function getActionDefinition(type: AutomationActionInput["type"]) {
+  const definition = ACTIONS.find((action) => action.type === type);
+  invariant(definition, `No definition for the ${type} action`);
+  return definition;
+}
+
+/**
+ * A channel as chat apps write it: "#releases". Slack names are typed by
+ * hand, with or without their "#".
+ */
+export function formatChannelName(name: string) {
+  return `#${name.replace(/^#/, "")}`;
+}

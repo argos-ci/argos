@@ -1,31 +1,21 @@
-import { AutomationConditionSchema } from "@argos/schemas/automation-condition";
+import {
+  AutomationActionInputSchema,
+  type AutomationActionInput,
+} from "@argos/schemas/automation-action";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
 import gqlTag from "graphql-tag";
 import { z } from "zod";
 
 import { testAutomation } from "@/automation";
-import { payloadSchema as discordPayloadSchema } from "@/automation/actions/sendDiscordMessage/payload";
-import { payloadSchema as msTeamsPayloadSchema } from "@/automation/actions/sendMsTeamsMessage/payload";
-import { payloadSchema as slackPayloadSchema } from "@/automation/actions/sendSlackMessage/payload";
-import { getFlatAutomationRule } from "@/automation/graph";
+import { AutomationActionRun, BuildReview, Project } from "@/database/models";
 import {
-  AutomationActionRun,
-  BuildReview,
-  DiscordWebhook,
-  MsTeamsWebhook,
-  Project,
-  SlackChannel,
-} from "@/database/models";
-import {
-  AutomationActionInputSchema,
   createAutomationRule,
   deactivateAutomationRule,
+  getAutomationGraphInput,
   getAutomationRuleForAdmin,
   resolveAutomationActions,
   updateAutomationRule,
-  type AutomationActionInput,
-  type AutomationRuleInput,
 } from "@/database/services/automation-rule";
 
 import {
@@ -44,15 +34,6 @@ import {
 const { gql } = gqlTag;
 
 export const typeDefs = gql`
-  type AutomationConditions {
-    all: [JSONObject!]!
-  }
-
-  type AutomationAction {
-    action: String!
-    actionPayload: JSONObject!
-  }
-
   enum AutomationActionRunStatus {
     failed
     success
@@ -95,8 +76,8 @@ export const typeDefs = gql`
     name: String!
     active: Boolean!
     on: [String!]!
-    if: AutomationConditions!
-    then: [AutomationAction!]!
+    "The trigger and steps, each action as its input names it."
+    graph: JSONObject!
     lastAutomationRun: AutomationRun
     actionRuns: [AutomationActionRun!]!
   }
@@ -114,17 +95,13 @@ export const typeDefs = gql`
   input CreateAutomationRuleInput {
     projectId: String!
     name: String!
-    events: [String!]!
-    conditions: [JSONObject!]!
-    actions: [AutomationActionInput!]!
+    graph: JSONObject!
   }
 
   input UpdateAutomationRuleInput {
     id: String!
     name: String!
-    events: [String!]!
-    conditions: [JSONObject!]!
-    actions: [AutomationActionInput!]!
+    graph: JSONObject!
   }
 
   input TestAutomationRuleInput {
@@ -166,34 +143,6 @@ function parseAutomationActions(
     });
   }
   return parsed.data;
-}
-
-/** Parse a rule definition coming from the GraphQL layer. */
-function parseAutomationRuleInput(input: {
-  name: string;
-  events: string[];
-  conditions: unknown[];
-  actions: readonly IAutomationActionInput[];
-}): AutomationRuleInput {
-  const events = z.array(AutomationEventSchema).safeParse(input.events);
-  if (!events.success) {
-    throw badUserInput("Invalid automation event.", { field: "events" });
-  }
-  const conditions = z
-    .array(AutomationConditionSchema)
-    .safeParse(input.conditions);
-  if (!conditions.success) {
-    const issue = conditions.error.issues[0];
-    throw badUserInput(issue?.message ?? "Invalid automation condition.", {
-      field: issue ? `conditions.${issue.path.join(".")}` : "conditions",
-    });
-  }
-  return {
-    name: input.name,
-    events: events.data,
-    conditions: conditions.data,
-    actions: parseAutomationActions(input.actions),
-  };
 }
 
 function getAutomationActionRunStatus(
@@ -261,11 +210,7 @@ export const resolvers: IResolvers = {
   },
   AutomationRule: {
     on: (automationRule) => automationRule.graph.trigger.events,
-    if: (automationRule) => ({
-      all: getFlatAutomationRule(automationRule.graph).conditions,
-    }),
-    then: (automationRule) =>
-      getFlatAutomationRule(automationRule.graph).actions,
+    graph: (automationRule) => getAutomationGraphInput(automationRule.graph),
     lastAutomationRun: async (automationRule, _args, ctx) => {
       return ctx.loaders.LatestAutomationRun.load(automationRule.id);
     },
@@ -275,57 +220,6 @@ export const resolvers: IResolvers = {
         .where("automationRun.automationRuleId", automationRule.id)
         .limit(20)
         .orderBy("createdAt", "desc");
-    },
-  },
-  AutomationAction: {
-    actionPayload: async (action) => {
-      switch (action.action) {
-        case "sendSlackMessage": {
-          const payload = slackPayloadSchema.parse(action.actionPayload);
-          const slackChannel = await SlackChannel.query().findOne({
-            slackId: payload.channelId,
-          });
-          if (!slackChannel) {
-            return {
-              slackId: "",
-              name: "deleted",
-            };
-          }
-          return {
-            slackId: slackChannel.slackId,
-            name: slackChannel.name,
-          };
-        }
-        case "sendMsTeamsMessage": {
-          const payload = msTeamsPayloadSchema.parse(action.actionPayload);
-          const webhook = await MsTeamsWebhook.query().findById(
-            payload.webhookId,
-          );
-          if (!webhook) {
-            // Keep the dangling id: the form schema requires a non-empty
-            // `webhookId`, so blanking it here would make the edit page throw
-            // and leave the rule unrepairable from the UI.
-            return { webhookId: payload.webhookId, name: "deleted" };
-          }
-          return { webhookId: webhook.id, name: webhook.name };
-        }
-        case "sendDiscordMessage": {
-          const payload = discordPayloadSchema.parse(action.actionPayload);
-          const webhook = await DiscordWebhook.query().findById(
-            payload.webhookId,
-          );
-          if (!webhook) {
-            // Keep the dangling id: the form schema requires a non-empty
-            // `webhookId`, so blanking it here would make the edit page throw
-            // and leave the rule unrepairable from the UI.
-            return { webhookId: payload.webhookId, name: "deleted" };
-          }
-          return { webhookId: webhook.id, name: webhook.name };
-        }
-        default: {
-          throw new Error(`Unknown action: ${action.action}`);
-        }
-      }
     },
   },
   Query: {
@@ -356,7 +250,7 @@ export const resolvers: IResolvers = {
         return await createAutomationRule({
           projectId: args.input.projectId,
           auth,
-          input: parseAutomationRuleInput(args.input),
+          input: { name: args.input.name, graph: args.input.graph },
         });
       } catch (error) {
         throw toGraphQLError(error);
@@ -371,7 +265,7 @@ export const resolvers: IResolvers = {
         return await updateAutomationRule({
           id: args.input.id,
           auth,
-          input: parseAutomationRuleInput(args.input),
+          input: { name: args.input.name, graph: args.input.graph },
         });
       } catch (error) {
         throw toGraphQLError(error);

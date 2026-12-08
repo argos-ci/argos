@@ -1,6 +1,9 @@
 import { expect } from "@playwright/test";
 
-import { AutomationRule } from "../apps/backend/src/database/models";
+import {
+  AutomationRule,
+  DiscordWebhook,
+} from "../apps/backend/src/database/models";
 import { loggedTest } from "./logged-test";
 import { ensureTeamOwner, screenshot } from "./util";
 
@@ -8,7 +11,17 @@ loggedTest.beforeEach(async ({ auth, team }) => {
   await ensureTeamOwner({ team: team.team, user: auth.user });
 });
 
+function createDiscordWebhook(accountId: string) {
+  return DiscordWebhook.query().insertAndFetch({
+    accountId,
+    name: "releases",
+    url: "https://discord.com/api/webhooks/100000000000000000/token",
+    connectedAt: new Date().toISOString(),
+  });
+}
+
 loggedTest("automations", async ({ page, team, project }) => {
+  const discord = await createDiscordWebhook(team.account.id);
   await AutomationRule.query().insert({
     active: true,
     name: "Notify visual changes",
@@ -21,12 +34,39 @@ loggedTest("automations", async ({ page, team, project }) => {
       },
       steps: [
         {
-          id: "action-1",
+          id: "slack",
           type: "action",
           action: {
             action: "sendSlackMessage",
             actionPayload: { channelId: "CARGOSVISUAL" },
           },
+        },
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "release",
+              name: "Release branches",
+              when: {
+                match: "all",
+                conditions: [
+                  { glob: { type: "build-branch", value: "release/*" } },
+                ],
+              },
+              steps: [
+                {
+                  id: "discord",
+                  type: "action",
+                  action: {
+                    action: "sendDiscordMessage",
+                    actionPayload: { webhookId: discord.id },
+                  },
+                },
+              ],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [] },
         },
       ],
     },
@@ -50,17 +90,43 @@ loggedTest("automations", async ({ page, team, project }) => {
 
   await page.getByRole("option", { name: /Edit|View/ }).click();
   await expect(
-    page.getByRole("button", { name: "Save Changes" }),
+    page.getByRole("button", { name: "Save changes" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Release branches/ }),
   ).toBeVisible();
   await screenshot(page, "project-automation-edit");
 });
 
 loggedTest("new automation", async ({ page, team, project }) => {
+  await createDiscordWebhook(team.account.id);
   await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
   await expect(page.getByRole("tab", { name: "Deployments" })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "New Automation Rule" }),
   ).toBeVisible();
-  await expect(page.getByText("Build Completed")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Build Completed/ }),
+  ).toBeVisible();
   await screenshot(page, "project-automation-new");
+
+  await page.getByLabel("Name").first().fill("Release notifications");
+  await page.getByRole("button", { name: "Add a step" }).click();
+  await page.getByRole("option", { name: "Post in Discord" }).click();
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "releases" }).click();
+
+  await page.getByRole("button", { name: "Add a step" }).last().click();
+  await page.getByRole("option", { name: "Branch" }).click();
+  await page.getByRole("button", { name: "Path 1" }).first().click();
+  await page.getByLabel("Name").last().fill("Release branches");
+
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await page.getByRole("link", { name: /Release notifications/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Release branches/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Post in Discord/ }),
+  ).toBeVisible();
 });

@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
+  createAutomationGraphInputSchema,
   createAutomationGraphSchema,
   createLinearAutomationGraph,
   getAutomationGraphActions,
   getLinearAutomationRule,
+  mapAutomationGraphActions,
   MAX_AUTOMATION_BRANCH_DEPTH,
   MAX_AUTOMATION_STEPS,
   type AutomationStep,
@@ -109,7 +111,7 @@ describe("createAutomationGraphSchema", () => {
     [
       "a branch path without a name",
       [branch("b", [[action("a")]], { name: "" })],
-      [{ message: "Required", path: "steps.0.paths.0.name" }],
+      [{ message: "Name this path", path: "steps.0.paths.0.name" }],
     ],
     [
       "too many steps",
@@ -205,5 +207,58 @@ describe("getAutomationGraphActions", () => {
         ],
       }),
     ).toEqual(["a", "c", "d", "f", "g"]);
+  });
+});
+
+describe("createAutomationGraphInputSchema", () => {
+  const InputSchema = createAutomationGraphInputSchema(z.string());
+
+  it.each([
+    [
+      "no event",
+      { version: 1, trigger: { ...trigger, events: [] }, steps: [action("a")] },
+      [{ message: "Select at least one event", path: "trigger.events" }],
+    ],
+    [
+      "no action on any path",
+      { version: 1, trigger, steps: [branch("b", [[]])] },
+      [{ message: "Add at least one action", path: "steps" }],
+    ],
+  ])("rejects %s", (_name, graph, issues) => {
+    const result = InputSchema.safeParse(graph);
+    expect(
+      result.error?.issues.map((issue) => ({
+        message: issue.message,
+        path: issue.path.join("."),
+      })),
+    ).toEqual(issues);
+  });
+
+  it("accepts an event and an action in a branch", () => {
+    expect(
+      InputSchema.safeParse({
+        version: 1,
+        trigger,
+        steps: [branch("b", [[action("a")]])],
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("mapAutomationGraphActions", () => {
+  it("maps the actions of every path, keeping the rest of the graph", async () => {
+    const graph = {
+      version: 1 as const,
+      trigger,
+      steps: [
+        action("a"),
+        branch("b", [[action("c")]], { otherwise: [action("d")] }),
+      ],
+    };
+    const mapped = await mapAutomationGraphActions(graph, async (value) =>
+      value.toUpperCase(),
+    );
+    expect(getAutomationGraphActions(mapped)).toEqual(["A", "C", "D"]);
+    expect(mapped.steps.map((step) => step.id)).toEqual(["a", "b"]);
   });
 });

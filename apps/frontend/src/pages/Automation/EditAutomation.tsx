@@ -1,26 +1,20 @@
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { zodResolver } from "@hookform/resolvers/zod";
 import clsx from "clsx";
-import { CheckCircle2Icon, CircleDotIcon, XCircleIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  CircleDotIcon,
+  Trash2Icon,
+  XCircleIcon,
+} from "lucide-react";
 import { Helmet } from "react-helmet";
-import { SubmitHandler, useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 
-import { SettingsPage } from "@/containers/Layout";
 import { DocumentType, graphql } from "@/gql";
 import { AutomationActionRunStatus, ProjectPermission } from "@/gql/graphql";
-import { Button, LinkButton } from "@/ui/Button";
-import {
-  Card,
-  CardBody,
-  CardFooter,
-  CardParagraph,
-  CardTitle,
-} from "@/ui/Card";
+import { Button, ButtonIcon } from "@/ui/Button";
+import { Card, CardBody, CardParagraph, CardTitle } from "@/ui/Card";
 import { DialogTrigger } from "@/ui/Dialog";
-import { Form } from "@/ui/Form";
-import { FormRootError } from "@/ui/FormRootError";
 import { Heading } from "@/ui/Heading";
 import {
   EmptyStateDescription,
@@ -31,24 +25,17 @@ import {
   PageHeaderHeadline,
 } from "@/ui/Layout";
 import { Modal } from "@/ui/Modal";
-import { Tooltip } from "@/ui/Tooltip";
 
 import { Time } from "../../ui/Time";
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import {
-  AutomationFieldValuesSchema,
-  AutomationNameField,
-  formDataToVariables,
-  type AutomationTransformedValues,
-} from "./AutomationForm";
-import { ACTIONS, AutomationActionsStep } from "./AutomationFormActionsStep";
-import { AutomationConditionsStep } from "./AutomationFormConditionsStep";
-import { AutomationWhenStep } from "./AutomationFormWhenStep";
+import { usePrefetchAutomationChannels } from "./ActionFields";
 import { useAutomationParams } from "./AutomationParams";
-import { TestAutomationButton } from "./AutomationTestNotification";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
+import { ACTIONS } from "./editor/actions";
+import { AutomationEditor } from "./editor/AutomationEditor";
+import { parseEditorGraph } from "./editor/graph";
 
 const AutomationRuleQuery = graphql(`
   query ProjectEditAutomation_automationRule(
@@ -68,14 +55,7 @@ const AutomationRuleQuery = graphql(`
     automationRule(id: $id) {
       id
       name
-      on
-      if {
-        all
-      }
-      then {
-        action
-        actionPayload
-      }
+      graph
       actionRuns {
         id
         createdAt
@@ -92,29 +72,13 @@ const UpdateAutomationMutation = graphql(`
   mutation EditAutomation_updateAutomation(
     $id: String!
     $name: String!
-    $events: [String!]!
-    $conditions: [JSONObject!]!
-    $actions: [AutomationActionInput!]!
+    $graph: JSONObject!
   ) {
-    updateAutomationRule(
-      input: {
-        id: $id
-        name: $name
-        events: $events
-        conditions: $conditions
-        actions: $actions
-      }
-    ) {
+    updateAutomationRule(input: { id: $id, name: $name, graph: $graph }) {
       id
       name
       on
-      if {
-        all
-      }
-      then {
-        action
-        actionPayload
-      }
+      graph
     }
   }
 `);
@@ -133,104 +97,46 @@ function EditAutomationForm(props: {
   invariant(params, "Project params are required");
   const client = useApolloClient();
   const navigate = useNavigate();
-
-  const form = useForm({
-    resolver: zodResolver(AutomationFieldValuesSchema),
-    defaultValues: AutomationFieldValuesSchema.parse({
-      name: automationRule.name,
-      events: automationRule.on,
-      conditions: automationRule.if.all,
-      actions: automationRule.then.map((action) => ({
-        type: action.action,
-        payload: action.actionPayload,
-      })),
-    }),
-  });
-
-  const onSubmit: SubmitHandler<AutomationTransformedValues> = async (data) => {
-    if (!hasEditPermission) {
-      throw new Error("You do not have permission to edit this automation.");
-    }
-
-    await client.mutate({
-      mutation: UpdateAutomationMutation,
-      variables: {
-        id: automationRule.id,
-        ...formDataToVariables(data),
-      },
-    });
-    navigate(`${getProjectURL(params)}/automations`, {
-      replace: true,
-    });
-  };
+  const listURL = `${getProjectURL(params)}/automations`;
 
   return (
-    <Card>
-      <Form form={form} onSubmit={onSubmit}>
-        <CardBody>
-          <div className="flex flex-col gap-6">
-            <AutomationNameField form={form} />
-            <AutomationWhenStep form={form} />
-            <AutomationConditionsStep
-              form={form}
-              projectBuildNames={project.buildNames}
-            />
-            <AutomationActionsStep form={form} />
-            <div>
-              <TestAutomationButton
-                form={form}
+    <AutomationEditor
+      projectId={project.id}
+      projectBuildNames={project.buildNames}
+      defaultValues={{
+        name: automationRule.name,
+        graph: parseEditorGraph(automationRule.graph),
+      }}
+      readOnly={!hasEditPermission}
+      submitLabel="Save changes"
+      cancelHref={listURL}
+      footerStart={
+        hasEditPermission && (
+          <DialogTrigger>
+            <Button variant="destructive">
+              <ButtonIcon>
+                <Trash2Icon />
+              </ButtonIcon>
+              Delete
+            </Button>
+            <Modal>
+              <DeleteAutomationDialog
+                automationRuleId={automationRule.id}
                 projectId={project.id}
-                disabled={!hasEditPermission || form.formState.isSubmitting}
+                onCompleted={() => navigate(listURL, { replace: true })}
               />
-            </div>
-            <FormRootError control={form.control} />
-          </div>
-        </CardBody>
-
-        <CardFooter>
-          <div className="flex items-center gap-2">
-            <div className="flex flex-1">
-              <DialogTrigger>
-                <Button variant="destructive">Delete</Button>
-                <Modal>
-                  <DeleteAutomationDialog
-                    automationRuleId={automationRule.id}
-                    projectId={project.id}
-                    onCompleted={() => {
-                      navigate(`${getProjectURL(params)}/automations`, {
-                        replace: true,
-                      });
-                    }}
-                  />
-                </Modal>
-              </DialogTrigger>
-            </div>
-            <LinkButton
-              href={`${getProjectURL(params)}/automations`}
-              variant="secondary"
-              className="order-2"
-            >
-              {hasEditPermission ? "Cancel" : "Back"}
-            </LinkButton>
-            <Tooltip
-              content={
-                hasEditPermission
-                  ? ""
-                  : "You don't have permission to edit this automation."
-              }
-            >
-              <Button
-                type="submit"
-                disabled={!hasEditPermission || form.formState.isSubmitting}
-                className="order-3"
-              >
-                Save Changes
-              </Button>
-            </Tooltip>
-          </div>
-        </CardFooter>
-      </Form>
-    </Card>
+            </Modal>
+          </DialogTrigger>
+        )
+      }
+      onSubmit={async ({ name, graph }) => {
+        await client.mutate({
+          mutation: UpdateAutomationMutation,
+          variables: { id: automationRule.id, name, graph },
+        });
+        navigate(listURL, { replace: true });
+      }}
+    />
   );
 }
 
@@ -306,7 +212,9 @@ function ActionRunHistory(props: { automationRule: AutomationRule }) {
             </thead>
             <tbody>
               {automationRule.actionRuns.map((run) => {
-                const action = ACTIONS.find((a) => a.type === run.actionName);
+                const action = ACTIONS.find(
+                  (action) => action.type === run.actionName,
+                );
 
                 return (
                   <tr key={run.id} className="border-b align-top last:border-0">
@@ -350,6 +258,7 @@ function AutomationPage() {
   const { permissions } = useProjectOutletContext();
   const hasEditPermission = permissions.includes(ProjectPermission.Admin);
 
+  usePrefetchAutomationChannels(params.accountSlug);
   const {
     data: { project, automationRule },
   } = useSuspenseQuery(AutomationRuleQuery, {
@@ -376,20 +285,19 @@ function AutomationPage() {
           <PageHeaderContent>
             <Heading>{automationRule.name}</Heading>
             <PageHeaderHeadline>
-              Edit this automation rule and view the history of recent action
-              runs.
+              Edit what triggers this rule and the steps it runs, and see its
+              recent action runs.
             </PageHeaderHeadline>
           </PageHeaderContent>
         </PageHeader>
-        <SettingsPage>
+        <div className="mb-6 flex flex-col gap-6">
           <EditAutomationForm
             automationRule={automationRule}
             project={project}
             hasEditPermission={hasEditPermission}
           />
-
           <ActionRunHistory automationRule={automationRule} />
-        </SettingsPage>
+        </div>
       </PageContainer>
     </Page>
   );

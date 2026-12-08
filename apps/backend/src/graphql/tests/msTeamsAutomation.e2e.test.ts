@@ -15,10 +15,7 @@ const CreateAutomationRuleMutation = `
   mutation CreateAutomationRule($input: CreateAutomationRuleInput!) {
     createAutomationRule(input: $input) {
       id
-      then {
-        action
-        actionPayload
-      }
+      graph
     }
   }
 `;
@@ -27,10 +24,7 @@ const AutomationRuleQuery = `
   query AutomationRule($id: String!) {
     automationRule(id: $id) {
       id
-      then {
-        action
-        actionPayload
-      }
+      graph
     }
   }
 `;
@@ -89,23 +83,25 @@ describe("GraphQL Microsoft Teams automation", () => {
           input: {
             projectId: project.id,
             name: "mixed order",
-            events: ["build.completed"],
-            conditions: [],
-            // Teams is deliberately sandwiched between two Slack actions.
-            actions: [
-              {
-                type: "sendMsTeamsMessage",
-                payload: { webhookId: webhookA.id },
-              },
-              {
-                type: "sendSlackMessage",
-                payload: { slackId: slackChannel.slackId, name: "whatever" },
-              },
-              {
-                type: "sendMsTeamsMessage",
-                payload: { webhookId: webhookB.id },
-              },
-            ],
+            graph: createLinearAutomationGraph({
+              events: ["build.completed"],
+              conditions: [],
+              // Teams is deliberately sandwiched between two Slack actions.
+              actions: [
+                {
+                  type: "sendMsTeamsMessage",
+                  payload: { webhookId: webhookA.id },
+                },
+                {
+                  type: "sendSlackMessage",
+                  payload: { slackId: slackChannel.slackId, name: "whatever" },
+                },
+                {
+                  type: "sendMsTeamsMessage",
+                  payload: { webhookId: webhookB.id },
+                },
+              ],
+            }),
           },
         },
       });
@@ -156,11 +152,11 @@ describe("GraphQL Microsoft Teams automation", () => {
 
     expectNoGraphQLError(res);
 
-    // Blanking `webhookId` here would fail the frontend form schema
-    // (`min(1)`) and make the edit page throw, leaving the rule unrepairable.
-    expect(res.body.data.automationRule.then[0].actionPayload).toEqual({
-      webhookId: webhook.id,
-      name: "deleted",
+    // Blanking `webhookId` here would fail the editor's action schema
+    // (`min(1)`), leaving the rule unrepairable from the UI.
+    expect(res.body.data.automationRule.graph.steps[0].action).toEqual({
+      type: "sendMsTeamsMessage",
+      payload: { webhookId: webhook.id },
     });
   });
 
@@ -186,14 +182,16 @@ describe("GraphQL Microsoft Teams automation", () => {
           input: {
             projectId: project.id,
             name: "foreign webhook",
-            events: ["build.completed"],
-            conditions: [],
-            actions: [
-              {
-                type: "sendMsTeamsMessage",
-                payload: { webhookId: foreignWebhook.id },
-              },
-            ],
+            graph: createLinearAutomationGraph({
+              events: ["build.completed"],
+              conditions: [],
+              actions: [
+                {
+                  type: "sendMsTeamsMessage",
+                  payload: { webhookId: foreignWebhook.id },
+                },
+              ],
+            }),
           },
         },
       });

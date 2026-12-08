@@ -1,17 +1,10 @@
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { Helmet } from "react-helmet";
-import { SubmitHandler, useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 
-import { SettingsPage } from "@/containers/Layout";
 import { graphql, type DocumentType } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
-import { Button, LinkButton } from "@/ui/Button";
-import { Card, CardBody, CardFooter } from "@/ui/Card";
-import { Form } from "@/ui/Form";
-import { FormRootError } from "@/ui/FormRootError";
 import { Heading } from "@/ui/Heading";
 import {
   Page,
@@ -24,16 +17,9 @@ import {
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import {
-  AutomationFieldValuesSchema,
-  AutomationNameField,
-  formDataToVariables,
-  type AutomationTransformedValues,
-} from "./AutomationForm";
-import { AutomationActionsStep } from "./AutomationFormActionsStep";
-import { AutomationConditionsStep } from "./AutomationFormConditionsStep";
-import { AutomationWhenStep } from "./AutomationFormWhenStep";
-import { TestAutomationButton } from "./AutomationTestNotification";
+import { usePrefetchAutomationChannels } from "./ActionFields";
+import { AutomationEditor } from "./editor/AutomationEditor";
+import { createEmptyGraph } from "./editor/graph";
 
 const ProjectQuery = graphql(`
   query ProjectNewAutomation_project(
@@ -59,18 +45,10 @@ const CreateAutomationMutation = graphql(`
   mutation NewAutomation_createAutomation(
     $projectId: String!
     $name: String!
-    $events: [String!]!
-    $conditions: [JSONObject!]!
-    $actions: [AutomationActionInput!]!
+    $graph: JSONObject!
   ) {
     createAutomationRule(
-      input: {
-        projectId: $projectId
-        name: $name
-        events: $events
-        conditions: $conditions
-        actions: $actions
-      }
+      input: { projectId: $projectId, name: $name, graph: $graph }
     ) {
       id
       createdAt
@@ -84,6 +62,7 @@ function NewAutomationPage() {
   const params = useProjectParams();
   invariant(params, "Project params are required");
 
+  usePrefetchAutomationChannels(params.accountSlug);
   const {
     data: { project },
   } = useSuspenseQuery(ProjectQuery, {
@@ -109,14 +88,14 @@ function NewAutomationPage() {
           <PageHeaderContent>
             <Heading>New Automation Rule</Heading>
             <PageHeaderHeadline>
-              Trigger actions when specific events occur in your project.
+              Choose what triggers the rule, then add the steps it runs.
             </PageHeaderHeadline>
           </PageHeaderContent>
         </PageHeader>
 
-        <SettingsPage>
+        <div className="mb-6">
           <NewAutomationForm project={project} />
-        </SettingsPage>
+        </div>
       </PageContainer>
     </Page>
   );
@@ -129,106 +108,58 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
   const client = useApolloClient();
   const navigate = useNavigate();
 
-  const form = useForm({
-    resolver: zodResolver(AutomationFieldValuesSchema),
-    defaultValues: {
-      name: "",
-      events: [],
-      conditions: [],
-      actions: [],
-    },
-  });
-
-  const onSubmit: SubmitHandler<AutomationTransformedValues> = async (data) => {
-    await client.mutate({
-      mutation: CreateAutomationMutation,
-      variables: {
-        projectId: project.id,
-        ...formDataToVariables(data),
-      },
-      update(cache, { data }) {
-        const newAutomation = data?.createAutomationRule;
-        if (!newAutomation) {
-          return;
-        }
-
-        const projectIdInCache = cache.identify({
-          __typename: "Project",
-          id: project.id,
-        });
-        if (!projectIdInCache) {
-          return;
-        }
-
-        cache.modify({
-          id: projectIdInCache,
-          fields: {
-            automationRules(existingAutomationRules = {}) {
-              return {
-                ...existingAutomationRules,
-                edges: [
-                  ...(existingAutomationRules.edges ?? []),
-                  newAutomation,
-                ],
-                pageInfo: {
-                  ...existingAutomationRules.pageInfo,
-                  totalCount:
-                    (existingAutomationRules.pageInfo?.totalCount ?? 0) + 1,
-                },
-              };
-            },
-          },
-        });
-      },
-    });
-    navigate(`${getProjectURL(params)}/automations`, {
-      replace: true,
-    });
-  };
+  const listURL = `${getProjectURL(params)}/automations`;
 
   return (
-    <Card>
-      <Form form={form} onSubmit={onSubmit}>
-        <CardBody>
-          <div className="flex flex-col gap-6">
-            <AutomationNameField form={form} />
-            <AutomationWhenStep form={form} />
-            <AutomationConditionsStep
-              form={form}
-              projectBuildNames={project.buildNames}
-            />
-            <AutomationActionsStep form={form} />
-            <div>
-              <TestAutomationButton
-                form={form}
-                projectId={project.id}
-                disabled={form.formState.isSubmitting}
-              />
-            </div>
-            <FormRootError control={form.control} />
-          </div>
-        </CardBody>
+    <AutomationEditor
+      projectId={project.id}
+      projectBuildNames={project.buildNames}
+      defaultValues={{ name: "", graph: createEmptyGraph() }}
+      readOnly={false}
+      submitLabel="Create rule"
+      cancelHref={listURL}
+      onSubmit={async ({ name, graph }) => {
+        await client.mutate({
+          mutation: CreateAutomationMutation,
+          variables: { projectId: project.id, name, graph },
+          update(cache, { data }) {
+            const newAutomation = data?.createAutomationRule;
+            if (!newAutomation) {
+              return;
+            }
 
-        <CardFooter>
-          <div className="flex items-center justify-end gap-2">
-            <LinkButton
-              href={`${getProjectURL(params)}/automations`}
-              variant="secondary"
-              className="order-2"
-            >
-              Cancel
-            </LinkButton>
-            <Button
-              type="submit"
-              disabled={form.formState.isSubmitting}
-              className="order-3"
-            >
-              Create Rule
-            </Button>
-          </div>
-        </CardFooter>
-      </Form>
-    </Card>
+            const projectIdInCache = cache.identify({
+              __typename: "Project",
+              id: project.id,
+            });
+            if (!projectIdInCache) {
+              return;
+            }
+
+            cache.modify({
+              id: projectIdInCache,
+              fields: {
+                automationRules(existingAutomationRules = {}) {
+                  return {
+                    ...existingAutomationRules,
+                    edges: [
+                      ...(existingAutomationRules.edges ?? []),
+                      newAutomation,
+                    ],
+                    pageInfo: {
+                      ...existingAutomationRules.pageInfo,
+                      totalCount:
+                        (existingAutomationRules.pageInfo?.totalCount ?? 0) + 1,
+                    },
+                  };
+                },
+              },
+            });
+          },
+        });
+        navigate(listURL, { replace: true });
+      }}
+    />
   );
 }
 

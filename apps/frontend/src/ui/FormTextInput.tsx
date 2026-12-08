@@ -28,7 +28,10 @@ interface FormTextInputProps<
   label: React.ReactNode;
   hiddenLabel?: boolean;
   addon?: React.ReactNode;
+  /** Help behind an icon beside the label, for a form with no room for it. */
   description?: React.ReactNode;
+  /** Help under the field. */
+  hint?: React.ReactNode;
   orientation?: "horizontal" | "vertical";
   inline?: boolean;
 }
@@ -47,15 +50,21 @@ export function FormTextInput<
   className,
   addon,
   description,
+  hint,
   orientation = "vertical",
   inline = false,
   control,
   ...otherProps
 }: FormTextInputProps<TFieldValues, TContext, TTransformedValues>) {
-  const { isSubmitting } = useFormState({ control });
-  const { error } = control.getFieldState(name);
+  // `getFieldState` subscribes to nothing on its own: read through this
+  // field's form state, or an error set by `trigger()` shows only once
+  // something else re-renders the input.
+  const formState = useFormState({ control, name });
+  const { isSubmitting } = formState;
+  const { error } = control.getFieldState(name, formState);
   const genId = useId();
   const id = idProp || genId;
+  const hintId = `${id}-hint`;
   const invalid = Boolean(error);
   const input = (
     <TextInput
@@ -64,6 +73,7 @@ export function FormTextInput<
       name={name}
       aria-invalid={invalid ? "true" : undefined}
       aria-label={hiddenLabel && typeof label === "string" ? label : undefined}
+      aria-describedby={hint ? hintId : undefined}
       disabled={disabled || isSubmitting}
       autoComplete="off"
       {...otherProps}
@@ -94,6 +104,11 @@ export function FormTextInput<
         </TextInputGroup>
       ) : (
         input
+      )}
+      {hint && (
+        <p id={hintId} className="text-low mt-1.5 text-xs">
+          {hint}
+        </p>
       )}
       {typeof error?.message === "string" && (
         <ErrorMessage

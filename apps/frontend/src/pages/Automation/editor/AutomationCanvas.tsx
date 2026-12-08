@@ -1,0 +1,850 @@
+import {
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
+import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
+import { clsx } from "clsx";
+import {
+  ArrowDownToLineIcon,
+  ArrowUpToLineIcon,
+  CircleAlertIcon,
+  CopyIcon,
+  PlusIcon,
+  SplitIcon,
+  Trash2Icon,
+  ZapIcon,
+} from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+
+import { Button } from "@/ui/Button";
+import {
+  Menu,
+  MenuItem,
+  MenuRoot,
+  MenuSeparator,
+  MenuTrigger,
+  SubMenu,
+  SubMenuContent,
+} from "@/ui/menu-kit";
+import { getSurfaceClassName } from "@/ui/Panel";
+import { Tooltip } from "@/ui/Tooltip";
+import { getAutomationEventLabel } from "@/util/automation";
+
+import { describeCondition } from "../ConditionFields";
+import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
+import {
+  findNode,
+  findStepSlot,
+  ROOT_LIST_ID,
+  TRIGGER_ID,
+  type EditorAction,
+  type EditorBranchStep,
+  type EditorGraph,
+  type EditorNode,
+  type EditorPath,
+  type EditorStep,
+  type StepKind,
+  type StepSlot,
+} from "./graph";
+
+/** The comment threads' timing: a quick fade, a slightly longer glide. */
+const TRANSITION = {
+  duration: 0.25,
+  ease: [0.4, 0, 0.2, 1],
+  opacity: { duration: 0.15 },
+} as const;
+
+/** An added item fades in once its neighbours have mostly made room. */
+const ENTER_TRANSITION = {
+  ...TRANSITION,
+  opacity: { duration: 0.15, delay: 0.1 },
+} as const;
+
+/** Conditions shown on a node before "Show more". */
+const VISIBLE_CONDITIONS = 2;
+
+type CanvasState = {
+  /** The trigger, step or path whose panel is open. */
+  selectedId: string | null;
+  /** The first problem of each node, by node id. */
+  problems: Map<string, string>;
+  /** The name of each Teams and Discord channel, by webhook id. */
+  channelNames: Record<string, string>;
+  /** Hides the buttons and the menus changing the graph. */
+  readOnly?: boolean;
+  onSelect: (id: string) => void;
+  onInsert: (slot: StepSlot, kind: StepKind) => void;
+  /** Insert a copy of an action right after it. */
+  onDuplicate: (stepId: string) => void;
+  /** Remove a step or a path, with every step under it. */
+  onRemove: (id: string) => void;
+  onAddPath: (branchId: string) => void;
+};
+
+type CanvasContextValue = CanvasState & {
+  graph: EditorGraph;
+  /** Set once the canvas first rendered: what it drew then does not fade in. */
+  hasMounted: RefObject<boolean>;
+  /**
+   * A new object whenever items may move: the graph changed, or a node
+   * showed more or fewer conditions.
+   */
+  layoutKey: object;
+  /** The nodes showing all of their conditions. */
+  expandedIds: ReadonlySet<string>;
+  toggleExpanded: (id: string) => void;
+  openMenu: (id: string, event: MouseEvent<HTMLElement>) => void;
+};
+
+const CanvasContext = createContext<CanvasContextValue | null>(null);
+
+function useCanvas() {
+  const canvas = use(CanvasContext);
+  invariant(canvas, "A canvas node was rendered outside the canvas");
+  return canvas;
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * A rule drawn as a tree: the trigger at the top, steps flowing down, and
+ * branches splitting into side-by-side paths. The layout follows the graph:
+ * nothing is dragged or positioned.
+ */
+export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
+  const { graph, selectedId, readOnly, onSelect } = props;
+  const hasMounted = useRef(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const revealedId = useRef(selectedId);
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const layoutKey = useMemo(
+    () => ({ graph, expandedIds }),
+    [graph, expandedIds],
+  );
+  const [menuTarget, setMenuTarget] = useState<NodeMenuTarget | null>(null);
+  // Apart from the target, which the menu keeps showing while it fades out.
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    hasMounted.current = true;
+    invariant(scrollRef.current, "The canvas mounted without its scroller");
+    // The tree is centered: wider than the canvas, it opens on the trigger
+    // rather than on its leftmost path.
+    const scroller = scrollRef.current;
+    scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
+  }, []);
+
+  // A step added below the fold, or the first problem found on save, is
+  // selected out of sight: bring it into view.
+  useEffect(() => {
+    if (!selectedId || revealedId.current === selectedId) {
+      return;
+    }
+    revealedId.current = selectedId;
+    invariant(scrollRef.current, "The canvas was revealed before it mounted");
+    const node = scrollRef.current.querySelector<HTMLElement>(
+      `[data-node-id="${CSS.escape(selectedId)}"]`,
+    );
+    invariant(node, "The selected node is not drawn on the canvas");
+    node.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+    // Removing a step from its panel removes the focused button with it.
+    if (document.activeElement === document.body) {
+      node.focus({ preventScroll: true });
+    }
+  }, [selectedId]);
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((ids) =>
+      ids.has(id) ? ids.difference(new Set([id])) : ids.union(new Set([id])),
+    );
+  }
+
+  function openMenu(id: string, event: MouseEvent<HTMLElement>) {
+    // Nothing to change: the browser's own menu stays.
+    if (readOnly) {
+      return;
+    }
+    event.preventDefault();
+    const node = findNode(graph, id);
+    invariant(node, "A menu was opened on a node missing from the graph");
+    onSelect(id);
+    setMenuTarget({
+      node,
+      slot: node.kind === "step" ? findStepSlot(graph, id) : null,
+      anchor: getMenuAnchor(event),
+    });
+    setIsMenuOpen(true);
+  }
+
+  return (
+    <CanvasContext
+      value={{
+        ...props,
+        hasMounted,
+        layoutKey,
+        expandedIds,
+        toggleExpanded,
+        openMenu,
+      }}
+    >
+      <MotionConfig reducedMotion="user" transition={TRANSITION}>
+        <motion.div
+          ref={scrollRef}
+          layoutScroll
+          className="size-full overflow-auto select-none"
+        >
+          <div className="flex min-h-full min-w-fit flex-col items-center px-6 py-8">
+            <TriggerNode trigger={graph.trigger} />
+            <StepList listId={ROOT_LIST_ID} steps={graph.steps} />
+          </div>
+        </motion.div>
+      </MotionConfig>
+      <NodeMenu
+        target={menuTarget}
+        open={isMenuOpen}
+        onOpenChange={setIsMenuOpen}
+      />
+    </CanvasContext>
+  );
+}
+
+/**
+ * Anything drawn on the canvas. When the graph changes, it glides from where
+ * it was to its new place, fades in when the change added it, and fades out
+ * when the change removed it.
+ *
+ * No `layoutId`: steps moved into a new branch path are drawn again there,
+ * and a shared id would crossfade the leaving copy with the new one, leaving
+ * a ghost where the step was.
+ */
+function CanvasItem(props: {
+  /** `true` also animates its size, for the lines joining branch paths. */
+  layout?: true | "position";
+  className?: string;
+  children?: ReactNode;
+  ref?: Ref<HTMLDivElement>;
+}) {
+  const { layout = "position", className, children, ref } = props;
+  const { layoutKey, hasMounted } = useCanvas();
+  const [isNew] = useState(() => hasMounted.current);
+  return (
+    <motion.div
+      ref={ref}
+      layout={layout}
+      // Measure only when items may move: a panel opening or a field
+      // turning red moves nothing.
+      layoutDependency={layoutKey}
+      initial={isNew ? { opacity: 0 } : false}
+      animate={{ opacity: 1, transition: isNew ? ENTER_TRANSITION : undefined }}
+      exit={{ opacity: 0 }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
+ * A trigger, step or path: pressing it opens its panel, right-clicking it its
+ * menu. The button is stretched over the card rather than wrapping it, so the
+ * card can hold a button of its own, such as "Show 2 more".
+ */
+function NodeShell(props: {
+  id: string;
+  label: string;
+  className: string;
+  children: (problem: string | undefined) => ReactNode;
+}) {
+  const { id, label, className, children } = props;
+  const { selectedId, problems, onSelect, openMenu } = useCanvas();
+  const problem = problems.get(id);
+  const isSelected = selectedId === id;
+  return (
+    <div
+      onContextMenu={(event) => openMenu(id, event)}
+      className={clsx(
+        "relative transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none",
+        isSelected
+          ? "border-primary-hover ring-primary ring-1"
+          : problem
+            ? "border-danger"
+            : "hover:border-hover",
+        className,
+      )}
+    >
+      <button
+        type="button"
+        data-node-id={id}
+        aria-pressed={isSelected}
+        aria-label={label}
+        onClick={() => onSelect(id)}
+        className="focus-ring absolute inset-0 rounded-[inherit]"
+      />
+      {/* Clicks go through to the button, except on the card's own buttons. */}
+      <div className="pointer-events-none relative">{children(problem)}</div>
+    </div>
+  );
+}
+
+function CanvasNode(props: {
+  id: string;
+  icon: ReactNode;
+  eyebrow: string;
+  title: string;
+  /** A line under the title, which a problem takes over. */
+  detail?: string;
+  /** Under the header, across the card. */
+  children?: ReactNode;
+}) {
+  const { id, icon, eyebrow, title, detail, children } = props;
+  return (
+    <NodeShell
+      id={id}
+      label={`${eyebrow}: ${title}`}
+      className={clsx(getSurfaceClassName(), "w-56 p-3")}
+    >
+      {(problem) => (
+        <>
+          <div className="flex items-start gap-3">
+            <div className="bg-subtle flex size-8 shrink-0 items-center justify-center rounded-md border [&_svg]:size-4">
+              {icon}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-low flex items-center justify-between gap-2 text-xs font-medium">
+                {eyebrow}
+                {problem && (
+                  <CircleAlertIcon className="text-danger-low size-3.5 shrink-0" />
+                )}
+              </div>
+              <div className="truncate text-sm font-semibold">{title}</div>
+              {/* The problem takes the detail's line, so the node keeps its
+                  height and the steps below stay put as problems come and go. */}
+              {problem ? (
+                <div className="text-danger-low truncate text-xs leading-5">
+                  {problem}
+                </div>
+              ) : (
+                detail && (
+                  <div className="text-low truncate text-sm">{detail}</div>
+                )
+              )}
+            </div>
+          </div>
+          {children}
+        </>
+      )}
+    </NodeShell>
+  );
+}
+
+type ConditionGroup = EditorGraph["trigger"]["when"];
+
+/**
+ * The conditions of a trigger or a path, joined by how they match, the first
+ * few only until "Show more".
+ */
+function ConditionSummary(props: { id: string; when: ConditionGroup }) {
+  const { id, when } = props;
+  const { expandedIds, toggleExpanded } = useCanvas();
+  const isExpanded = expandedIds.has(id);
+  const { conditions } = when;
+  const visible = isExpanded
+    ? conditions
+    : conditions.slice(0, VISIBLE_CONDITIONS);
+  const hiddenCount = conditions.length - visible.length;
+  return (
+    <div className="flex flex-col items-start gap-0.5 text-xs">
+      <ul className="w-full">
+        {visible.map((condition, index) => {
+          const { subject, operator, value } = describeCondition(condition);
+          return (
+            // Conditions have no id, and only ever change in place here.
+            <li key={index} className="leading-5 break-words">
+              {index > 0 && (
+                <span className="text-low font-medium">
+                  {when.match === "all" ? "and " : "or "}
+                </span>
+              )}
+              <span className="text-low">
+                {subject} {operator}{" "}
+              </span>
+              <span className="font-medium">{value ?? "…"}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {conditions.length > VISIBLE_CONDITIONS && (
+        <button
+          type="button"
+          onClick={() => toggleExpanded(id)}
+          className="text-primary-low focus-ring pointer-events-auto rounded-sm font-medium hover:underline"
+        >
+          {isExpanded ? "Show less" : `Show ${hiddenCount} more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
+  const { trigger } = props;
+  const hasConditions = trigger.when.conditions.length > 0;
+  return (
+    <CanvasItem>
+      <CanvasNode
+        id={TRIGGER_ID}
+        icon={<ZapIcon />}
+        eyebrow="Trigger"
+        title={
+          trigger.events.length > 0
+            ? trigger.events.map(getAutomationEventLabel).join(" or ")
+            : "Choose an event"
+        }
+        detail={hasConditions ? undefined : "Every build"}
+      >
+        {hasConditions && (
+          <div className="-mx-3 mt-3 border-t px-3 pt-2">
+            <ConditionSummary id={TRIGGER_ID} when={trigger.when} />
+          </div>
+        )}
+      </CanvasNode>
+    </CanvasItem>
+  );
+}
+
+function describeAction(
+  action: EditorAction,
+  channelNames: Record<string, string>,
+) {
+  switch (action.type) {
+    case "sendSlackMessage":
+      if (action.payload.name) {
+        return formatChannelName(action.payload.name);
+      }
+      return action.payload.slackId || "No channel yet";
+    case "sendMsTeamsMessage":
+    case "sendDiscordMessage": {
+      if (!action.payload.webhookId) {
+        return "No channel yet";
+      }
+      const name = channelNames[action.payload.webhookId];
+      return name ? formatChannelName(name) : "Deleted channel";
+    }
+    default:
+      assertNever(action);
+  }
+}
+
+function StepNode(props: { step: EditorStep }) {
+  const { step } = props;
+  const { channelNames } = useCanvas();
+  switch (step.type) {
+    case "action": {
+      const definition = getActionDefinition(step.action.type);
+      return (
+        <CanvasItem>
+          <CanvasNode
+            id={step.id}
+            icon={<definition.icon />}
+            eyebrow="Action"
+            title={definition.label}
+            detail={describeAction(step.action, channelNames)}
+          />
+        </CanvasItem>
+      );
+    }
+    case "branch":
+      return <BranchNode step={step} />;
+    default:
+      assertNever(step);
+  }
+}
+
+function Line(props: { className?: string }) {
+  return <div className={clsx("w-px border-l", props.className)} />;
+}
+
+/** The menu rows adding a step. A function: menus read their rows by type. */
+function renderAddStepItems(onAdd: (kind: StepKind) => void) {
+  return (
+    <>
+      {ACTIONS.map((action) => (
+        <MenuItem
+          key={action.type}
+          icon={<action.icon />}
+          onAction={() => onAdd(action.type)}
+        >
+          {action.label}
+        </MenuItem>
+      ))}
+      <MenuSeparator />
+      <MenuItem icon={<SplitIcon />} onAction={() => onAdd("branch")}>
+        Branch
+      </MenuItem>
+    </>
+  );
+}
+
+function AddStepMenu(props: { slot: StepSlot }) {
+  const { slot } = props;
+  const { onInsert } = useCanvas();
+  return (
+    <MenuRoot>
+      <Tooltip content="Add a step">
+        <MenuTrigger>
+          <Button
+            variant="secondary"
+            size="small"
+            iconOnly
+            aria-label="Add a step"
+            className="rounded-full"
+          >
+            <PlusIcon />
+          </Button>
+        </MenuTrigger>
+      </Tooltip>
+      <Menu aria-label="Add a step" className="min-w-56">
+        {renderAddStepItems((kind) => onInsert(slot, kind))}
+      </Menu>
+    </MenuRoot>
+  );
+}
+
+/** The line into a step, with the button adding a step there. */
+function Edge(props: { slot: StepSlot }) {
+  const { slot } = props;
+  const { readOnly } = useCanvas();
+  return (
+    <CanvasItem className="flex flex-col items-center">
+      {readOnly ? (
+        <Line className="h-8" />
+      ) : (
+        <>
+          <Line className="h-3" />
+          <AddStepMenu slot={slot} />
+          <Line className="h-3" />
+        </>
+      )}
+    </CanvasItem>
+  );
+}
+
+function StepList(props: { listId: string; steps: EditorStep[] }) {
+  const { listId, steps } = props;
+  const { readOnly } = useCanvas();
+  return (
+    // Positioned: a removed step is popped out of the flow while it fades,
+    // so the steps below close the gap at once.
+    <div className="relative flex flex-col items-center">
+      <AnimatePresence mode="popLayout" propagate>
+        {steps.map((step, index) => (
+          <div key={step.id} className="flex flex-col items-center">
+            <Edge slot={{ listId, index }} />
+            <StepNode step={step} />
+          </div>
+        ))}
+        {/* Nothing follows a branch: its paths carry on instead. */}
+        {steps.at(-1)?.type !== "branch" && !readOnly && (
+          <CanvasItem key="end" className="flex flex-col items-center">
+            <Line className="h-3" />
+            <AddStepMenu slot={{ listId, index: steps.length }} />
+          </CanvasItem>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function PathCard(props: { path: EditorPath }) {
+  const { path } = props;
+  const name = path.name || "Unnamed path";
+  return (
+    <NodeShell
+      id={path.id}
+      label={`Path: ${name}`}
+      className="bg-app w-48 rounded-lg border px-3 py-2"
+    >
+      {(problem) => (
+        <div className="flex flex-col gap-0.5 text-xs">
+          <div
+            className={clsx(
+              "flex items-center gap-1.5 leading-5 font-semibold",
+              problem && "text-danger-low",
+            )}
+          >
+            {problem && <CircleAlertIcon className="size-3.5 shrink-0" />}
+            <span className="truncate">{name}</span>
+          </div>
+          {problem && <div className="text-danger-low">{problem}</div>}
+          {path.when.conditions.length > 0 ? (
+            <ConditionSummary id={path.id} when={path.when} />
+          ) : (
+            <div className="text-low leading-5">Every build</div>
+          )}
+        </div>
+      )}
+    </NodeShell>
+  );
+}
+
+function PathColumn(props: {
+  listId: string;
+  isFirst: boolean;
+  isLast: boolean;
+  label: ReactNode;
+  steps: EditorStep[];
+  ref?: Ref<HTMLDivElement>;
+}) {
+  const { listId, isFirst, isLast, label, steps, ref } = props;
+  return (
+    <div ref={ref} className="relative flex flex-col items-center px-3">
+      {/* Spans from this column's middle to its neighbours', joining the
+          columns into one line under the branch. */}
+      <CanvasItem
+        layout
+        className={clsx(
+          "absolute top-0 border-t",
+          isFirst ? "left-1/2" : "left-0",
+          isLast ? "right-1/2" : "right-0",
+        )}
+      />
+      <CanvasItem className="flex flex-col items-center">
+        <Line className="h-4" />
+        {label}
+      </CanvasItem>
+      <StepList listId={listId} steps={steps} />
+    </div>
+  );
+}
+
+function BranchNode(props: { step: EditorBranchStep }) {
+  const { step } = props;
+  return (
+    <>
+      <CanvasItem className="flex flex-col items-center">
+        <CanvasNode
+          id={step.id}
+          icon={<SplitIcon />}
+          eyebrow="Branch"
+          title="Branch"
+          detail={`${step.paths.length + 1} paths`}
+        />
+        <Line className="h-4" />
+      </CanvasItem>
+      <div className="relative flex items-start">
+        {/* A branch has a path and Otherwise: at least two columns. */}
+        <AnimatePresence mode="popLayout" propagate>
+          {step.paths.map((path, index) => (
+            <PathColumn
+              key={path.id}
+              listId={path.id}
+              isFirst={index === 0}
+              isLast={false}
+              steps={path.steps}
+              label={<PathCard path={path} />}
+            />
+          ))}
+          <PathColumn
+            key={step.otherwise.id}
+            listId={step.otherwise.id}
+            isFirst={false}
+            isLast
+            steps={step.otherwise.steps}
+            label={
+              <div className="bg-app text-low rounded-full border border-dashed px-3 py-1 text-xs font-medium">
+                Otherwise
+              </div>
+            }
+          />
+        </AnimatePresence>
+      </div>
+    </>
+  );
+}
+
+type MenuAnchor = NonNullable<ComponentProps<typeof Menu>["anchor"]>;
+
+type NodeMenuTarget = {
+  node: EditorNode;
+  /** Where a step sits, so steps can be added around it. */
+  slot: StepSlot | null;
+  anchor: MenuAnchor;
+};
+
+/**
+ * Where a right-click menu opens: at the pointer, or under the node when the
+ * keyboard opened it, with no pointer over the node. The point is kept
+ * relative to the node, so the menu moves with it as the page or the canvas
+ * scrolls.
+ */
+function getMenuAnchor(event: MouseEvent<HTMLElement>): MenuAnchor {
+  const element = event.currentTarget;
+  const rect = element.getBoundingClientRect();
+  const { clientX: x, clientY: y } = event;
+  if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+    return element;
+  }
+  const offsetX = x - rect.left;
+  const offsetY = y - rect.top;
+  return {
+    getBoundingClientRect: () => {
+      const { left, top } = element.getBoundingClientRect();
+      return DOMRect.fromRect({
+        x: left + offsetX,
+        y: top + offsetY,
+        width: 0,
+        height: 0,
+      });
+    },
+    contextElement: element,
+  };
+}
+
+/**
+ * The right-click menu of the trigger, a step or a path.
+ *
+ * Built from what the node was when the menu opened: removing it leaves the
+ * menu showing its rows while it fades out.
+ */
+function NodeMenu(props: {
+  target: NodeMenuTarget | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { target, open, onOpenChange } = props;
+  const { onInsert, onDuplicate, onRemove, onAddPath } = useCanvas();
+
+  function renderAddStep(label: string, icon: ReactNode, slot: StepSlot) {
+    return (
+      <SubMenu>
+        <MenuItem icon={icon}>{label}</MenuItem>
+        <SubMenuContent>
+          {renderAddStepItems((kind) => onInsert(slot, kind))}
+        </SubMenuContent>
+      </SubMenu>
+    );
+  }
+
+  function renderStepItems(step: EditorStep, slot: StepSlot) {
+    const addAbove = renderAddStep(
+      "Add step above",
+      <ArrowUpToLineIcon />,
+      slot,
+    );
+    switch (step.type) {
+      case "action":
+        return (
+          <>
+            {addAbove}
+            {renderAddStep("Add step below", <ArrowDownToLineIcon />, {
+              ...slot,
+              index: slot.index + 1,
+            })}
+            <MenuItem icon={<CopyIcon />} onAction={() => onDuplicate(step.id)}>
+              Duplicate
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              icon={<Trash2Icon />}
+              variant="danger"
+              onAction={() => onRemove(step.id)}
+            >
+              Remove step
+            </MenuItem>
+          </>
+        );
+      case "branch":
+        // Nothing follows a branch: no step goes below it.
+        return (
+          <>
+            {addAbove}
+            <MenuItem icon={<PlusIcon />} onAction={() => onAddPath(step.id)}>
+              Add path
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              icon={<Trash2Icon />}
+              variant="danger"
+              onAction={() => onRemove(step.id)}
+            >
+              Remove branch and its steps
+            </MenuItem>
+          </>
+        );
+      default:
+        assertNever(step);
+    }
+  }
+
+  function renderItems(target: NodeMenuTarget) {
+    const { node, slot } = target;
+    switch (node.kind) {
+      case "trigger":
+        return renderAddStep("Add step below", <ArrowDownToLineIcon />, {
+          listId: ROOT_LIST_ID,
+          index: 0,
+        });
+      case "path": {
+        const { path, branch } = node;
+        const isLastPath = branch.paths.length === 1;
+        return (
+          <>
+            {renderAddStep("Add step below", <ArrowDownToLineIcon />, {
+              listId: path.id,
+              index: 0,
+            })}
+            <MenuItem icon={<PlusIcon />} onAction={() => onAddPath(branch.id)}>
+              Add path
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              icon={<Trash2Icon />}
+              variant="danger"
+              disabled={isLastPath}
+              subtitle={
+                isLastPath ? "A branch keeps at least one path" : undefined
+              }
+              onAction={() => onRemove(path.id)}
+            >
+              Remove path and its steps
+            </MenuItem>
+          </>
+        );
+      }
+      case "step":
+        invariant(slot, "A step's menu opened without its place in the graph");
+        return renderStepItems(node.step, slot);
+      default:
+        assertNever(node);
+    }
+  }
+
+  return (
+    <MenuRoot open={open} onOpenChange={onOpenChange}>
+      {target && (
+        <Menu anchor={target.anchor} aria-label="Node actions" fitContent>
+          {renderItems(target)}
+        </Menu>
+      )}
+    </MenuRoot>
+  );
+}

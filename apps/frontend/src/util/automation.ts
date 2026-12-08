@@ -1,9 +1,4 @@
 import {
-  AutomationDiscordActionTypeSchema,
-  AutomationMsTeamsActionTypeSchema,
-  AutomationSlackActionTypeSchema,
-} from "@argos/schemas/automation-action";
-import {
   type AutomationInputBuildCondition,
   type AutomationInputCondition,
   type AutomationInputGlobCondition,
@@ -11,7 +6,6 @@ import {
 } from "@argos/schemas/automation-condition";
 import { AutomationEvent } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
-import { z } from "zod/v4";
 
 /**
  * Check if the condition is a "neq" one.
@@ -47,36 +41,6 @@ export function getBuildCondition(
   }
   return condition;
 }
-
-const AutomationSlackActionSchema = z.object({
-  type: AutomationSlackActionTypeSchema,
-  payload: z.object({
-    slackId: z.string().max(256, { message: "Must be 256 characters or less" }),
-    name: z.string().min(1, { message: "Required" }).max(256, {
-      message: "Must be 256 characters or less",
-    }),
-  }),
-});
-
-const AutomationMsTeamsActionSchema = z.object({
-  type: AutomationMsTeamsActionTypeSchema,
-  payload: z.object({
-    webhookId: z.string().min(1, { message: "Please select a channel" }),
-  }),
-});
-
-const AutomationDiscordActionSchema = z.object({
-  type: AutomationDiscordActionTypeSchema,
-  payload: z.object({
-    webhookId: z.string().min(1, { message: "Please select a channel" }),
-  }),
-});
-
-export const AutomationActionSchema = z.discriminatedUnion("type", [
-  AutomationSlackActionSchema,
-  AutomationMsTeamsActionSchema,
-  AutomationDiscordActionSchema,
-]);
 
 /**
  * Get the label for an automation event.

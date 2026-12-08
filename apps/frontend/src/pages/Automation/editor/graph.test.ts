@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  createEmptyGraph,
+  createStep,
+  findNode,
+  findStepSlot,
+  getGraphProblems,
+  insertStep,
+  removeStep,
+  ROOT_LIST_ID,
+  TRIGGER_ID,
+  type EditorGraph,
+  type EditorStep,
+} from "./graph";
+
+function discord(id: string, webhookId = "1"): EditorStep {
+  return {
+    id,
+    type: "action",
+    action: { type: "sendDiscordMessage", payload: { webhookId } },
+  };
+}
+
+function branch(id: string, steps: EditorStep[] = []): EditorStep {
+  return {
+    id,
+    type: "branch",
+    paths: [
+      {
+        id: `${id}-path`,
+        name: "Path 1",
+        when: { match: "all", conditions: [] },
+        steps,
+      },
+    ],
+    otherwise: { id: `${id}-otherwise`, steps: [] },
+  };
+}
+
+function graphOf(steps: EditorStep[]): EditorGraph {
+  return { ...createEmptyGraph(), steps };
+}
+
+function ids(steps: EditorStep[]) {
+  return steps.map((step) => step.id);
+}
+
+describe("insertStep", () => {
+  it.each([
+    ["at the start", 0, ["new", "a", "b"]],
+    ["between steps", 1, ["a", "new", "b"]],
+    ["at the end", 2, ["a", "b", "new"]],
+  ])("inserts an action %s", (_name, index, expected) => {
+    const graph = insertStep(
+      graphOf([discord("a"), discord("b")]),
+      { listId: ROOT_LIST_ID, index },
+      discord("new"),
+    );
+    expect(ids(graph.steps)).toEqual(expected);
+  });
+
+  it("moves the steps after a branch into its first path", () => {
+    const graph = insertStep(
+      graphOf([discord("a"), discord("b")]),
+      { listId: ROOT_LIST_ID, index: 1 },
+      createStep("branch"),
+    );
+    const [, inserted] = graph.steps;
+    expect(graph.steps).toHaveLength(2);
+    expect(inserted).toMatchObject({
+      type: "branch",
+      paths: [{ steps: [{ id: "b" }] }],
+    });
+  });
+
+  it("inserts into a branch path by its id", () => {
+    const graph = insertStep(
+      graphOf([branch("x")]),
+      { listId: "x-path", index: 0 },
+      discord("new"),
+    );
+    expect(findNode(graph, "x-path")).toMatchObject({
+      kind: "path",
+      path: { steps: [{ id: "new" }] },
+    });
+  });
+});
+
+describe("removeStep", () => {
+  it("removes a step wherever it is", () => {
+    const graph = graphOf([branch("x", [discord("nested")])]);
+    expect(findNode(graph, "nested")).toMatchObject({ kind: "step" });
+    expect(findNode(removeStep(graph, "nested"), "nested")).toBeNull();
+  });
+});
+
+describe("findStepSlot", () => {
+  const graph = graphOf([discord("a"), branch("x", [discord("in-path")])]);
+
+  it.each([
+    ["a root step", "a", { listId: ROOT_LIST_ID, index: 0 }],
+    ["a branch", "x", { listId: ROOT_LIST_ID, index: 1 }],
+    ["a step in a path", "in-path", { listId: "x-path", index: 0 }],
+    ["nothing for a path", "x-path", null],
+  ])("finds %s", (_name, id, expected) => {
+    expect(findStepSlot(graph, id)).toEqual(expected);
+  });
+});
+
+describe("getGraphProblems", () => {
+  it("has none for a complete graph", () => {
+    expect(getGraphProblems(graphOf([discord("a")]))).toEqual({
+      nodes: new Map(),
+      graph: null,
+    });
+  });
+
+  it("puts each problem on the node to fix", () => {
+    const graph: EditorGraph = {
+      version: 1,
+      trigger: {
+        events: [],
+        when: { match: "all", conditions: [] },
+      },
+      steps: [
+        discord("a", ""),
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "path",
+              name: "Changes",
+              when: {
+                match: "all",
+                conditions: [{ type: "build-conclusion", value: null }],
+              },
+              steps: [],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [] },
+        },
+      ],
+    };
+    expect(getGraphProblems(graph).nodes).toEqual(
+      new Map([
+        [TRIGGER_ID, "Select at least one event"],
+        ["a", "Choose a channel"],
+        ["path", "Complete the conditions"],
+      ]),
+    );
+  });
+
+  it("reports a graph without any action as a whole", () => {
+    expect(getGraphProblems(graphOf([])).graph).toBe("Add at least one action");
+  });
+});
