@@ -151,7 +151,7 @@ function createLatestAutomationRunLoader() {
               select *
               from "automation_runs"
               where "automation_runs"."automationRuleId" = t."automationRuleId"
-              order by "automation_runs"."createdAt" desc, "automation_runs"."id" desc
+              order by "automation_runs"."id" desc
               limit 1
             ) as automation_runs on true
           `,

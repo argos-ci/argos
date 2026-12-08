@@ -26,20 +26,31 @@ export type EditorRun = {
   actionRuns: EditorActionRun[];
 };
 
-type ApiRun = Omit<EditorRun, "visitedNodeIds" | "actionRuns"> & {
+/** A recent run of the rule, as the API returns it. */
+export type ApiRun = Omit<EditorRun, "visitedNodeIds" | "actionRuns"> & {
   visitedNodeIds: string[] | null;
-  actionRuns: (Omit<EditorActionRun, "stepId"> & { stepId: string | null })[];
+  actionRuns: (Omit<EditorActionRun, "stepId"> & {
+    stepId: string | null;
+    actionName: string;
+  })[];
 };
 
 /**
- * A run as the API returns it, or null for one from before runs recorded
- * their route, which has nothing to lay over the graph.
+ * Whether the canvas can show a run: one from before runs recorded their
+ * route has nothing to lay over the graph.
  */
+export function canShowRun(
+  run: ApiRun,
+): run is ApiRun & { visitedNodeIds: string[] } {
+  return run.visitedNodeIds !== null;
+}
+
+/** A run as the API returns it, or null when the canvas can't show it. */
 export function toEditorRun(run: ApiRun): EditorRun | null {
-  const { visitedNodeIds, actionRuns, ...rest } = run;
-  if (!visitedNodeIds) {
+  if (!canShowRun(run)) {
     return null;
   }
+  const { visitedNodeIds, actionRuns, ...rest } = run;
   return {
     ...rest,
     visitedNodeIds,

@@ -121,9 +121,6 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
       projectBuildNames={project.buildNames}
       channels={channels}
       onTestAction={testAction}
-      runs={[]}
-      runId={null}
-      onRunIdChange={() => {}}
       defaultValues={{ name: "", graph: createEmptyGraph() }}
       readOnly={false}
       submitLabel="Create rule"

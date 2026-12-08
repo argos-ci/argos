@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AutomationRunStatus } from "@/gql/graphql";
@@ -90,9 +91,20 @@ const meta = {
     cancelHref: "/acme/web/automations",
     onSubmit: noop,
     onTestAction: noop,
-    runs,
-    runId: null,
-    onRunIdChange: () => {},
+    runs: { list: runs, shownId: null, onShow: noop },
+  },
+  // Picking a run in the toolbar shows it, as on the page.
+  render: function Render(args) {
+    const [shownId, setShownId] = useState(args.runs?.shownId ?? null);
+    if (!args.runs) {
+      return <AutomationEditor {...args} />;
+    }
+    return (
+      <AutomationEditor
+        {...args}
+        runs={{ ...args.runs, shownId, onShow: setShownId }}
+      />
+    );
   },
 } satisfies Meta<typeof AutomationEditor>;
 
@@ -103,7 +115,7 @@ export const NewRule: Story = {
   args: {
     defaultValues: { name: "", graph: createEmptyGraph() },
     submitLabel: "Create rule",
-    runs: [],
+    runs: { list: [], shownId: null, onShow: noop },
   },
 };
 
