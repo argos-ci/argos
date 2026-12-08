@@ -75,6 +75,8 @@ const branched: EditorGraph = {
   ],
 };
 
+function noop() {}
+
 function StatefulCanvas(props: {
   graph: EditorGraph;
   initialSelectedId?: string | null;
@@ -91,7 +93,10 @@ function StatefulCanvas(props: {
         channelNames={channelNames}
         readOnly={readOnly}
         onSelect={setSelectedId}
-        onInsert={() => {}}
+        onInsert={noop}
+        onDuplicate={noop}
+        onRemove={noop}
+        onAddPath={noop}
       />
     </div>
   );
@@ -151,6 +156,57 @@ export const NestedBranches: Story = {
             },
           ],
           otherwise: { id: "outer-otherwise", steps: [] },
+        },
+      ],
+    },
+  },
+};
+
+export const Conditions: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["build.completed"],
+        when: {
+          match: "any",
+          conditions: [
+            { type: "build-type", value: "check" },
+            { not: { type: "build-mode", value: "monitoring" } },
+            { type: "build-name", value: "storybook" },
+            { not: { glob: { type: "build-branch", value: "renovate/*" } } },
+          ],
+        },
+      },
+      steps: [
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "release",
+              name: "Release branches",
+              when: {
+                match: "all",
+                conditions: [
+                  { glob: { type: "build-branch", value: "release/*" } },
+                  { type: "build-conclusion", value: "changes-detected" },
+                  { type: "build-name", value: "" },
+                ],
+              },
+              steps: [teams],
+            },
+            {
+              id: "main",
+              name: "Main",
+              when: {
+                match: "all",
+                conditions: [{ type: "build-branch", value: "main" }],
+              },
+              steps: [slack],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [discord] },
         },
       ],
     },

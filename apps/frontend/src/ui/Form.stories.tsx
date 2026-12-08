@@ -65,7 +65,7 @@ function FormFixture({ errors = false }: { errors?: boolean }) {
               control={form.control}
               {...form.register("email")}
               label="Email"
-              description="Where we send build notifications."
+              hint="Where we send build notifications."
             />
             <FormSwitch
               control={form.control}

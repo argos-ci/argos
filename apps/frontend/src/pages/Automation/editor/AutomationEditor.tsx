@@ -16,9 +16,11 @@ import { useAutomationChannels } from "../ActionFields";
 import { AutomationCanvas } from "./AutomationCanvas";
 import {
   addPath,
+  copyActionStep,
   createPath,
   createStep,
   findNode,
+  findStepSlot,
   getGraphProblems,
   insertStep,
   removePath,
@@ -26,10 +28,10 @@ import {
   TRIGGER_ID,
   updatePath,
   updateStep,
+  type EditorBranchStep,
   type EditorGraph,
   type EditorNode,
   type EditorStep,
-  type StepKind,
   type StepSlot,
 } from "./graph";
 import { ActionPanel, BranchPanel, PathPanel, TriggerPanel } from "./NodePanel";
@@ -42,6 +44,9 @@ const NameSchema = z.object({
 });
 
 type AutomationEditorValues = { name: string; graph: EditorGraph };
+
+// Until a save is attempted, a step still being set up is not a mistake.
+const NO_PROBLEMS = new Map<string, string>();
 
 /**
  * A rule's name, its graph on a canvas, and the panel editing the selected
@@ -86,23 +91,49 @@ export function AutomationEditor(props: {
     resolver: zodResolver(NameSchema),
     defaultValues: { name: defaultValues.name },
   });
-  // Once a save was attempted, the panels show what is missing.
+  // Once a save was attempted, the canvas and the panels show what is missing.
   const showErrors = form.formState.isSubmitted;
 
   const node = findNode(graph, selectedId);
   invariant(node, "The selected node was removed without selecting another");
 
-  function insert(slot: StepSlot, kind: StepKind) {
-    const step = createStep(kind);
+  function insert(slot: StepSlot, step: EditorStep) {
     setGraph((graph) => insertStep(graph, slot, step));
     setSelectedId(step.id);
   }
 
+  function duplicate(stepId: string) {
+    const node = findNode(graph, stepId);
+    const slot = findStepSlot(graph, stepId);
+    invariant(
+      node?.kind === "step" && node.step.type === "action" && slot,
+      "Only an action in the graph can be duplicated",
+    );
+    insert({ ...slot, index: slot.index + 1 }, copyActionStep(node.step));
+  }
+
+  function remove(id: string) {
+    const node = findNode(graph, id);
+    invariant(
+      node && node.kind !== "trigger",
+      "Removed a node not in the graph",
+    );
+    if (node.kind === "path") {
+      setGraph((graph) => removePath(graph, id));
+      setSelectedId(node.branch.id);
+      return;
+    }
+    setGraph((graph) => removeStep(graph, id));
+    setSelectedId(TRIGGER_ID);
+  }
+
+  function addPathTo(branch: EditorBranchStep) {
+    const path = createPath(`Path ${branch.paths.length + 1}`);
+    setGraph((graph) => addPath(graph, branch.id, path));
+    setSelectedId(path.id);
+  }
+
   function renderStepPanel(step: EditorStep) {
-    const remove = () => {
-      setGraph((graph) => removeStep(graph, step.id));
-      setSelectedId(TRIGGER_ID);
-    };
     switch (step.type) {
       case "action":
         return (
@@ -119,7 +150,7 @@ export function AutomationEditor(props: {
                 ),
               )
             }
-            onRemove={remove}
+            onRemove={() => remove(step.id)}
           />
         );
       case "branch":
@@ -128,12 +159,8 @@ export function AutomationEditor(props: {
             branch={step}
             readOnly={readOnly}
             onSelect={setSelectedId}
-            onAddPath={() => {
-              const path = createPath(`Path ${step.paths.length + 1}`);
-              setGraph((graph) => addPath(graph, step.id, path));
-              setSelectedId(path.id);
-            }}
-            onRemove={remove}
+            onAddPath={() => addPathTo(step)}
+            onRemove={() => remove(step.id)}
           />
         );
       default:
@@ -171,10 +198,7 @@ export function AutomationEditor(props: {
                 updatePath(graph, path.id, (path) => ({ ...path, ...changes })),
               )
             }
-            onRemove={() => {
-              setGraph((graph) => removePath(graph, path.id));
-              setSelectedId(branch.id);
-            }}
+            onRemove={() => remove(path.id)}
           />
         );
       }
@@ -214,24 +238,40 @@ export function AutomationEditor(props: {
           />
         </CardBody>
       </Form>
-      <div className="flex border-t max-md:flex-col">
-        <div className="bg-subtle min-w-0 flex-1">
+      {/* A fixed height, the canvas and the panel scrolling within it: the
+          footer and the run history below stay put as steps are added and
+          panels of every height open. Stacked on a phone, both take their
+          natural height instead: a scroller inside the scrolling page would
+          catch the swipes meant for the page. */}
+      <div className="flex border-t max-md:flex-col md:h-[clamp(28rem,calc(100dvh_-_12rem),56rem)]">
+        <div className="bg-subtle min-h-0 min-w-0 flex-1">
           <AutomationCanvas
             graph={graph}
             selectedId={selectedId}
-            problems={problems.nodes}
+            problems={showErrors ? problems.nodes : NO_PROBLEMS}
             channelNames={channelNames}
             readOnly={readOnly}
             onSelect={setSelectedId}
-            onInsert={insert}
+            onInsert={(slot, kind) => insert(slot, createStep(kind))}
+            onDuplicate={duplicate}
+            onRemove={remove}
+            onAddPath={(branchId) => {
+              const node = findNode(graph, branchId);
+              invariant(
+                node?.kind === "step" && node.step.type === "branch",
+                "Added a path to a node that is not a branch",
+              );
+              addPathTo(node.step);
+            }}
           />
         </div>
-        <aside className="flex flex-col gap-5 p-4 max-md:border-t md:w-96 md:border-l">
-          <fieldset
-            key={selectedId}
-            disabled={readOnly}
-            className="flex flex-col gap-5"
-          >
+        {/* Keyed, so each panel opens scrolled to its top. */}
+        <aside
+          key={selectedId}
+          className="animate-in fade-in min-w-0 [scrollbar-gutter:stable] p-4 duration-150 ease-out motion-reduce:animate-none max-md:border-t md:w-96 md:shrink-0 md:overflow-y-auto md:border-l"
+        >
+          {/* A fieldset is as wide as its content by default. */}
+          <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-5">
             {renderPanel(node)}
           </fieldset>
         </aside>

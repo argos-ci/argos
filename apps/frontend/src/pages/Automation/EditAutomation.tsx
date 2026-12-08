@@ -1,13 +1,18 @@
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import clsx from "clsx";
-import { CheckCircle2Icon, CircleDotIcon, XCircleIcon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  CircleDotIcon,
+  Trash2Icon,
+  XCircleIcon,
+} from "lucide-react";
 import { Helmet } from "react-helmet";
 import { useNavigate } from "react-router";
 
 import { DocumentType, graphql } from "@/gql";
 import { AutomationActionRunStatus, ProjectPermission } from "@/gql/graphql";
-import { Button } from "@/ui/Button";
+import { Button, ButtonIcon } from "@/ui/Button";
 import { Card, CardBody, CardParagraph, CardTitle } from "@/ui/Card";
 import { DialogTrigger } from "@/ui/Dialog";
 import { Heading } from "@/ui/Heading";
@@ -108,7 +113,12 @@ function EditAutomationForm(props: {
       footerStart={
         hasEditPermission && (
           <DialogTrigger>
-            <Button variant="destructive">Delete</Button>
+            <Button variant="destructive">
+              <ButtonIcon>
+                <Trash2Icon />
+              </ButtonIcon>
+              Delete
+            </Button>
             <Modal>
               <DeleteAutomationDialog
                 automationRuleId={automationRule.id}

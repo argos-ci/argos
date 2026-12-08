@@ -8,7 +8,13 @@ import {
   AutomationEventsInputSchema,
 } from "@argos/schemas/automation-graph";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckIcon, SplitIcon, ZapIcon } from "lucide-react";
+import {
+  CheckIcon,
+  SendIcon,
+  SplitIcon,
+  Trash2Icon,
+  ZapIcon,
+} from "lucide-react";
 import { useForm, type FieldValues, type UseFormReturn } from "react-hook-form";
 import { z } from "zod/v4";
 
@@ -25,7 +31,7 @@ import { Tooltip } from "@/ui/Tooltip";
 import { getAutomationEventLabel } from "@/util/automation";
 
 import { ActionFields, type ActionForm } from "../ActionFields";
-import { ConditionGroupFields } from "../ConditionFields";
+import { ConditionGroupFields, ConditionMatchField } from "../ConditionFields";
 import { getActionDefinition } from "./actions";
 import type {
   EditorAction,
@@ -75,10 +81,19 @@ function NodePanelHeader(props: {
   );
 }
 
-function PanelSection(props: { title: string; children: ReactNode }) {
+function PanelSection(props: {
+  title: string;
+  /** A small control beside the title, such as the conditions' match. */
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{props.title}</h3>
+      {/* As tall as a small control, so one appearing moves nothing. */}
+      <div className="flex h-7 items-center justify-between gap-3">
+        <h3 className="text-sm font-medium">{props.title}</h3>
+        {props.action}
+      </div>
       {props.children}
     </section>
   );
@@ -103,8 +118,12 @@ function ConditionGroupSection(props: {
     mode: "onChange",
   });
   useSyncForm(form, onChange, showErrors);
+  const conditionCount = form.watch("conditions").length;
   return (
-    <PanelSection title={title}>
+    <PanelSection
+      title={title}
+      action={conditionCount > 1 && <ConditionMatchField form={form} />}
+    >
       <ConditionGroupFields form={form} projectBuildNames={projectBuildNames} />
     </PanelSection>
   );
@@ -178,45 +197,56 @@ function TestActionButton(props: {
 }) {
   const { form, projectId, event } = props;
   const client = useApolloClient();
-  const [isSent, setIsSent] = useState(false);
+  const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
 
   useEffect(() => {
-    if (!isSent) {
+    if (status !== "sent") {
       return;
     }
-    const timeout = setTimeout(() => setIsSent(false), 2000);
+    const timeout = setTimeout(() => setStatus("idle"), 2000);
     return () => clearTimeout(timeout);
-  }, [isSent]);
+  }, [status]);
+
+  async function send() {
+    if (!event || !(await form.trigger())) {
+      return;
+    }
+    setStatus("sending");
+    try {
+      await client.mutate({
+        mutation: TestAutomationMutation,
+        variables: {
+          event,
+          projectId,
+          actions: [form.getValues("action")],
+        },
+      });
+      setStatus("sent");
+      toast.success("Test notification sent", {
+        id: "automation-test-notification",
+      });
+    } catch (error) {
+      setStatus("idle");
+      handleFormError(form, error);
+    }
+  }
 
   const button = (
     <Button
       variant="secondary"
       disabled={!event}
-      onAsyncAction={async () => {
-        if (!event || !(await form.trigger())) {
-          return;
-        }
-        try {
-          await client.mutate({
-            mutation: TestAutomationMutation,
-            variables: {
-              event,
-              projectId,
-              actions: [form.getValues("action")],
-            },
-          });
-          setIsSent(true);
-          toast.success("Test notification sent", {
-            id: "automation-test-notification",
-          });
-        } catch (error) {
-          handleFormError(form, error);
-        }
-      }}
+      pending={status === "sending"}
+      onClick={() => void send()}
     >
-      {isSent && (
+      {/* Always one icon, the button's spinner while sending, so the button
+          keeps its width and the one beside it stays put. */}
+      {status !== "sending" && (
         <ButtonIcon>
-          <CheckIcon className="text-success-low" />
+          {status === "sent" ? (
+            <CheckIcon className="text-success-low" />
+          ) : (
+            <SendIcon />
+          )}
         </ButtonIcon>
       )}
       Send test notification
@@ -254,13 +284,19 @@ export function ActionPanel(props: {
     <>
       <NodePanelHeader icon={<definition.icon />} title={definition.label} />
       <ActionFields form={form} />
-      <FormRootError control={form.control} />
       {!readOnly && (
-        <div className="flex flex-wrap gap-2">
-          <TestActionButton form={form} projectId={projectId} event={event} />
-          <Button variant="secondary" onClick={onRemove}>
-            Remove step
-          </Button>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            <TestActionButton form={form} projectId={projectId} event={event} />
+            <Button variant="secondary" onClick={onRemove}>
+              <ButtonIcon>
+                <Trash2Icon />
+              </ButtonIcon>
+              Remove step
+            </Button>
+          </div>
+          {/* Below the buttons: a failed test leaves them where they were. */}
+          <FormRootError control={form.control} />
         </div>
       )}
     </>
@@ -301,6 +337,9 @@ export function BranchPanel(props: {
             Add path
           </Button>
           <Button variant="secondary" onClick={onRemove}>
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
             Remove branch and its steps
           </Button>
         </div>
@@ -365,6 +404,9 @@ export function PathPanel(props: {
               disabled={!canRemove}
               onClick={onRemove}
             >
+              <ButtonIcon>
+                <Trash2Icon />
+              </ButtonIcon>
               Remove path and its steps
             </Button>
           </Tooltip>

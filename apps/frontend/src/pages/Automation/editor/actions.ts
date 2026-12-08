@@ -32,3 +32,11 @@ export function getActionDefinition(type: AutomationActionInput["type"]) {
   invariant(definition, `No definition for the ${type} action`);
   return definition;
 }
+
+/**
+ * A channel as chat apps write it: "#releases". Slack names are typed by
+ * hand, with or without their "#".
+ */
+export function formatChannelName(name: string) {
+  return `#${name.replace(/^#/, "")}`;
+}

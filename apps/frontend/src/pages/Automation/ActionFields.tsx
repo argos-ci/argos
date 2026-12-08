@@ -24,7 +24,7 @@ import {
 } from "@/ui/Select";
 
 import { useAccountParams } from "../Account/AccountParams";
-import { getActionDefinition } from "./editor/actions";
+import { formatChannelName, getActionDefinition } from "./editor/actions";
 import type { EditorAction } from "./editor/graph";
 
 export type ActionForm = UseFormReturn<
@@ -155,14 +155,14 @@ function SendSlackMessageAction(props: { form: ActionForm }) {
         control={form.control}
         {...form.register("action.payload.name")}
         label="Channel"
-        description={`A channel of the ${slackInstallation.teamName} workspace.`}
+        hint={`A channel in the ${slackInstallation.teamName} workspace.`}
         placeholder="#general"
       />
       <FormTextInput
         control={form.control}
         {...form.register("action.payload.slackId")}
         label="Channel ID"
-        description="Optional. Takes over the name when set."
+        hint="Optional. Used instead of the name when set."
         placeholder="C07VDNT3CTX"
       />
     </div>
@@ -222,7 +222,7 @@ function SendWebhookMessageAction(props: {
           webhooks.map((webhook) => [
             webhook.id,
             <SelectValueLabel key={webhook.id} icon={<Logo />}>
-              {webhook.name}
+              {formatChannelName(webhook.name)}
             </SelectValueLabel>,
           ]),
         )}
@@ -234,7 +234,9 @@ function SendWebhookMessageAction(props: {
         <ListBox>
           {webhooks.map((webhook) => (
             <ListBoxItem key={webhook.id} value={webhook.id} icon={<Logo />}>
-              <ListBoxItemLabel>{webhook.name}</ListBoxItemLabel>
+              <ListBoxItemLabel>
+                {formatChannelName(webhook.name)}
+              </ListBoxItemLabel>
             </ListBoxItem>
           ))}
         </ListBox>

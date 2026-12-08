@@ -246,6 +246,13 @@ Code when the snapshot changes. If they agree:
 - Look in `@/ui` before styling by hand (`Callout` for a warning in a form).
   Render `BrandShield` or `BrandLogo` for the Argos mark, never a copy of their
   paths. Markup about to be copied moves to `@/ui` with a `*.stories.tsx`.
+- A button or menu row that removes or deletes something shows
+  `Trash2Icon` (`ButtonIcon` in a `Button`, `icon` on a `MenuItem`). The
+  button confirming a dialog is the exception: its title already names the
+  deletion.
+- A field's help goes under it (`hint` on `FormTextInput`) wherever there is a
+  line for it, as in a side panel or a card. The info icon (`description`) is
+  for a field with no room below, such as an inline or horizontal one.
 - Align an icon with the first line of text by wrapping it in
   `flex h-lh items-center`, not with `mt-*`.
 - Give an inline element that can wrap and has horizontal padding (a title

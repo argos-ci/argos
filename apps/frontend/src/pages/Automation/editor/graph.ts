@@ -29,6 +29,7 @@ export type EditorPath = AutomationBranchPath<
   EditorAction,
   AutomationInputCondition
 >;
+export type EditorActionStep = Extract<EditorStep, { type: "action" }>;
 
 /** The id the trigger is selected by: it has none in the graph. */
 export const TRIGGER_ID = "trigger";
@@ -107,6 +108,11 @@ export function createStep(kind: StepKind): EditorStep {
     default:
       assertNever(kind);
   }
+}
+
+/** A copy of an action, under an id of its own. */
+export function copyActionStep(step: EditorActionStep): EditorActionStep {
+  return { ...structuredClone(step), id: createNodeId() };
 }
 
 function mapStepLists(
@@ -261,6 +267,31 @@ export function findNode(graph: EditorGraph, id: string): EditorNode | null {
     return null;
   }
   return search(graph.steps);
+}
+
+/** Where a step sits: its list, and its index in that list. */
+export function findStepSlot(
+  graph: EditorGraph,
+  stepId: string,
+): StepSlot | null {
+  function search(listId: string, steps: EditorStep[]): StepSlot | null {
+    for (const [index, step] of steps.entries()) {
+      if (step.id === stepId) {
+        return { listId, index };
+      }
+      if (step.type === "action") {
+        continue;
+      }
+      for (const list of [...step.paths, step.otherwise]) {
+        const found = search(list.id, list.steps);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return null;
+  }
+  return search(ROOT_LIST_ID, graph.steps);
 }
 
 function getChild(value: unknown, key: PropertyKey): unknown {

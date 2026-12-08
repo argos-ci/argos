@@ -4,6 +4,7 @@ import {
   createEmptyGraph,
   createStep,
   findNode,
+  findStepSlot,
   getGraphProblems,
   insertStep,
   removeStep,
@@ -91,6 +92,19 @@ describe("removeStep", () => {
     const graph = graphOf([branch("x", [discord("nested")])]);
     expect(findNode(graph, "nested")).toMatchObject({ kind: "step" });
     expect(findNode(removeStep(graph, "nested"), "nested")).toBeNull();
+  });
+});
+
+describe("findStepSlot", () => {
+  const graph = graphOf([discord("a"), branch("x", [discord("in-path")])]);
+
+  it.each([
+    ["a root step", "a", { listId: ROOT_LIST_ID, index: 0 }],
+    ["a branch", "x", { listId: ROOT_LIST_ID, index: 1 }],
+    ["a step in a path", "in-path", { listId: "x-path", index: 0 }],
+    ["nothing for a path", "x-path", null],
+  ])("finds %s", (_name, id, expected) => {
+    expect(findStepSlot(graph, id)).toEqual(expected);
   });
 });
 

@@ -1,5 +1,8 @@
 import { useEffect, useId, useMemo, type ReactNode } from "react";
-import type { AutomationInputCondition } from "@argos/schemas/automation-condition";
+import type {
+  AutomationInputBuildCondition,
+  AutomationInputCondition,
+} from "@argos/schemas/automation-condition";
 import type { AutomationConditionGroupSchema } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
@@ -8,7 +11,7 @@ import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import type { z } from "zod/v4";
 
 import { BuildMode, BuildStatus, BuildType } from "@/gql/graphql";
-import { Button, type ButtonProps } from "@/ui/Button";
+import { Button } from "@/ui/Button";
 import { FieldError } from "@/ui/FieldError";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { ListBox, ListBoxItem, ListBoxItemLabel } from "@/ui/ListBox";
@@ -34,27 +37,47 @@ export type ConditionGroupForm = UseFormReturn<
   z.output<typeof AutomationConditionGroupSchema>
 >;
 
-function Task(props: { children: React.ReactNode }) {
-  const { children } = props;
+function Task(props: { children: ReactNode; onRemove: () => void }) {
+  const { children, onRemove } = props;
   return (
-    <div className="bg-subtle grid grid-cols-[1fr_auto] items-center gap-4 rounded border px-3 py-1.5 text-sm">
+    <div className="bg-subtle grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 rounded-lg border px-3 py-2 text-sm">
       {children}
+      <div className="col-start-2 row-start-1">
+        <Tooltip content="Remove">
+          <Button
+            variant="secondary"
+            size="small"
+            iconOnly
+            onClick={onRemove}
+            aria-label="Remove"
+          >
+            <Trash2Icon />
+          </Button>
+        </Tooltip>
+      </div>
     </div>
   );
 }
 
-function RemoveButton(props: { onClick: ButtonProps["onClick"] }) {
+/**
+ * A condition on two lines, to fit the side panel: what it tests and how
+ * beside the remove button, then the value across the whole box, with its
+ * error beneath. Laid out in the box's grid.
+ */
+function ConditionRow(props: {
+  label: ReactNode;
+  operator: ReactNode;
+  children: ReactNode;
+}) {
+  const { label, operator, children } = props;
   return (
-    <Tooltip content="Remove">
-      <Button
-        variant="secondary"
-        iconOnly
-        onClick={props.onClick}
-        aria-label="Remove"
-      >
-        <Trash2Icon />
-      </Button>
-    </Tooltip>
+    <>
+      <div className="col-start-1 row-start-1 flex h-7 min-w-0 items-center gap-2">
+        {label}
+        {operator}
+      </div>
+      <div className="col-span-2">{children}</div>
+    </>
   );
 }
 
@@ -100,19 +123,19 @@ function BuildConclusionCondition(props: {
   const id = useId();
 
   return (
-    <div className="flex items-center gap-2 max-md:flex-wrap">
-      <label htmlFor={id}>Build conclusion</label>
-      <OperatorSelector form={form} name={name} />
+    <ConditionRow
+      label={<label htmlFor={id}>Build conclusion</label>}
+      operator={<OperatorSelector form={form} name={name} />}
+    >
       <SelectField
         id={id}
         control={form.control}
         name={name}
         aria-label="Build Conclusion"
-        orientation="horizontal"
         placeholder="Select build conclusion…"
         items={buildConclusionLabels}
       >
-        <SelectButton className="text-sm">
+        <SelectButton className="w-full text-sm">
           <SelectValue />
         </SelectButton>
         <FieldError />
@@ -129,7 +152,7 @@ function BuildConclusionCondition(props: {
           ))}
         </ListBox>
       </SelectField>
-    </div>
+    </ConditionRow>
   );
 }
 
@@ -146,9 +169,10 @@ function BuildBranchCondition(props: {
       : "main";
 
   return (
-    <div className="flex min-w-0 items-center gap-2 max-md:flex-wrap">
-      <span>Branch</span>
-      <BranchOperatorSelector form={form} name={conditionName} />
+    <ConditionRow
+      label={<span>Branch</span>}
+      operator={<BranchOperatorSelector form={form} name={conditionName} />}
+    >
       <FormTextInput
         control={form.control}
         {...form.register(name)}
@@ -156,10 +180,8 @@ function BuildBranchCondition(props: {
         label="Branch"
         placeholder={placeholder}
         scale="sm"
-        className="min-w-0 flex-1"
-        orientation="horizontal"
       />
-    </div>
+    </ConditionRow>
   );
 }
 
@@ -181,18 +203,18 @@ function BuildNameCondition(props: {
   }, [value, projectBuildNames]);
 
   return (
-    <div className="flex items-center gap-2 max-md:flex-wrap">
-      <label htmlFor={id}>Build name</label>
-      <OperatorSelector form={form} name={name} />
+    <ConditionRow
+      label={<label htmlFor={id}>Build name</label>}
+      operator={<OperatorSelector form={form} name={name} />}
+    >
       <SelectField
         control={form.control}
         id={id}
         name={name}
         aria-label="Build Name"
-        orientation="horizontal"
         placeholder="Select build name…"
       >
-        <SelectButton className="text-sm">
+        <SelectButton className="w-full text-sm">
           <SelectValue />
         </SelectButton>
         <FieldError />
@@ -204,7 +226,7 @@ function BuildNameCondition(props: {
           ))}
         </ListBox>
       </SelectField>
-    </div>
+    </ConditionRow>
   );
 }
 
@@ -223,6 +245,18 @@ const buildModeOptions: IconOption[] = [
 
 const buildModeLabels = getValueLabels(buildModeOptions);
 
+/** A build runs in one of two modes: not in one is in the other. */
+function getOtherBuildMode(mode: string | null) {
+  switch (mode) {
+    case BuildMode.Ci:
+      return BuildMode.Monitoring;
+    case BuildMode.Monitoring:
+      return BuildMode.Ci;
+    default:
+      return null;
+  }
+}
+
 function BuildModeCondition(props: {
   form: ConditionGroupForm;
   conditionName: `conditions.${number}`;
@@ -240,29 +274,24 @@ function BuildModeCondition(props: {
     invariant(buildCondition.type === "build-mode");
     form.setValue(conditionName, {
       type: "build-mode",
-      value:
-        buildCondition.value === BuildMode.Ci
-          ? BuildMode.Monitoring
-          : buildCondition.value === BuildMode.Monitoring
-            ? BuildMode.Ci
-            : null,
+      value: getOtherBuildMode(buildCondition.value),
     });
   }, [condition, conditionName, form]);
 
   return (
-    <div className="flex items-center gap-2 max-md:flex-wrap">
-      <label htmlFor={id}>Build mode</label>
-      <span>is</span>
+    <ConditionRow
+      label={<label htmlFor={id}>Build mode</label>}
+      operator={<span className="text-low">is</span>}
+    >
       <SelectField
         id={id}
         control={form.control}
         aria-label="Build Mode"
-        orientation="horizontal"
         name={name}
         placeholder="Select build mode…"
         items={buildModeLabels}
       >
-        <SelectButton className="text-sm">
+        <SelectButton className="w-full text-sm">
           <SelectValue />
         </SelectButton>
         <FieldError />
@@ -279,7 +308,7 @@ function BuildModeCondition(props: {
           ))}
         </ListBox>
       </SelectField>
-    </div>
+    </ConditionRow>
   );
 }
 
@@ -303,19 +332,19 @@ function BuildTypeCondition(props: {
   const id = useId();
 
   return (
-    <div className="flex items-center gap-2 max-md:flex-wrap">
-      <label htmlFor={id}>Build type</label>
-      <OperatorSelector form={form} name={name} />
+    <ConditionRow
+      label={<label htmlFor={id}>Build type</label>}
+      operator={<OperatorSelector form={form} name={name} />}
+    >
       <SelectField
         id={id}
         control={form.control}
         aria-label="Build Type"
-        orientation="horizontal"
         name={name}
         placeholder="Select build type…"
         items={buildTypeLabels}
       >
-        <SelectButton className="text-sm">
+        <SelectButton className="w-full text-sm">
           <SelectValue />
         </SelectButton>
         <FieldError />
@@ -332,7 +361,7 @@ function BuildTypeCondition(props: {
           ))}
         </ListBox>
       </SelectField>
-    </div>
+    </ConditionRow>
   );
 }
 
@@ -429,7 +458,7 @@ function OperatorSelector(props: {
         }
       }}
     >
-      <SelectButton>
+      <SelectButton size="sm">
         <SelectValue />
       </SelectButton>
       <ListBox>
@@ -503,7 +532,7 @@ function BranchOperatorSelector(props: {
         }
       }}
     >
-      <SelectButton>
+      <SelectButton size="sm">
         <SelectValue />
       </SelectButton>
       <ListBox>
@@ -515,6 +544,67 @@ function BranchOperatorSelector(props: {
       </ListBox>
     </Select>
   );
+}
+
+/** What each condition tests, as its row in the panel names it. */
+const conditionSubjects: Record<AutomationInputBuildCondition["type"], string> =
+  {
+    "build-conclusion": "Build conclusion",
+    "build-type": "Build type",
+    "build-mode": "Build mode",
+    "build-name": "Build name",
+    "build-branch": "Branch",
+  };
+
+function getOptionLabel(options: IconOption[], value: string | null) {
+  return options.find((option) => option.value === value)?.label ?? null;
+}
+
+function getConditionValueLabel(
+  condition: AutomationInputBuildCondition,
+): string | null {
+  switch (condition.type) {
+    case "build-conclusion":
+      return getOptionLabel(buildConclusionOptions, condition.value);
+    case "build-type":
+      return getOptionLabel(buildTypeOptions, condition.value);
+    case "build-mode":
+      return getOptionLabel(buildModeOptions, condition.value);
+    case "build-name":
+    case "build-branch":
+      return condition.value || null;
+    default:
+      assertNever(condition);
+  }
+}
+
+/**
+ * A condition in the panel's words, such as "Branch", "matches",
+ * "release/*". The value is `null` until one is picked.
+ */
+export function describeCondition(condition: AutomationInputCondition) {
+  const buildCondition = getBuildCondition(condition);
+  // Worded as the panel shows it.
+  if (buildCondition.type === "build-mode" && checkIsNotCondition(condition)) {
+    return {
+      subject: conditionSubjects["build-mode"],
+      operator: "is",
+      value: getOptionLabel(
+        buildModeOptions,
+        getOtherBuildMode(buildCondition.value),
+      ),
+    };
+  }
+  return {
+    subject: conditionSubjects[buildCondition.type],
+    operator:
+      buildCondition.type === "build-branch"
+        ? branchOperatorLabels[getBranchOperator(condition)]
+        : checkIsNotCondition(condition)
+          ? "is not"
+          : "is",
+    value: getConditionValueLabel(buildCondition),
+  };
 }
 
 const CONDITIONS = [
@@ -529,14 +619,35 @@ const CONDITIONS = [
 ];
 
 const matchLabels = {
-  all: "Match all conditions",
-  any: "Match any condition",
+  all: "All conditions",
+  any: "Any condition",
 };
 
-/**
- * The conditions of a trigger or a branch path, and whether all or any of
- * them must match.
- */
+/** Whether all or any of the conditions must match. */
+export function ConditionMatchField(props: { form: ConditionGroupForm }) {
+  const { form } = props;
+  return (
+    <SelectField
+      control={form.control}
+      name="match"
+      aria-label="Match"
+      items={matchLabels}
+    >
+      <SelectButton size="sm">
+        <SelectValue />
+      </SelectButton>
+      <ListBox>
+        {Object.entries(matchLabels).map(([value, label]) => (
+          <ListBoxItem key={value} value={value} className="text-sm">
+            {label}
+          </ListBoxItem>
+        ))}
+      </ListBox>
+    </SelectField>
+  );
+}
+
+/** The conditions of a trigger or a branch path. */
 export function ConditionGroupFields(props: {
   form: ConditionGroupForm;
   projectBuildNames: string[];
@@ -554,33 +665,13 @@ export function ConditionGroupFields(props: {
 
   return (
     <div className="flex flex-col gap-2">
-      {fields.length > 1 && (
-        <SelectField
-          control={form.control}
-          name="match"
-          aria-label="Match"
-          items={matchLabels}
-        >
-          <SelectButton className="w-full text-sm">
-            <SelectValue />
-          </SelectButton>
-          <ListBox>
-            {Object.entries(matchLabels).map(([value, label]) => (
-              <ListBoxItem key={value} value={value} className="text-sm">
-                {label}
-              </ListBoxItem>
-            ))}
-          </ListBox>
-        </SelectField>
-      )}
       {fields.map((field, index) => (
-        <Task key={field.id}>
+        <Task key={field.id} onRemove={() => remove(index)}>
           <ConditionDetail
             projectBuildNames={projectBuildNames}
             form={form}
             name={`${name}.${index}`}
           />
-          <RemoveButton onClick={() => remove(index)} />
         </Task>
       ))}
 
