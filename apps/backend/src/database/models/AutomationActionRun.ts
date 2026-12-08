@@ -28,6 +28,7 @@ export class AutomationActionRun extends Model {
             automationRunId: { type: "string" },
             processedAt: { type: ["string", "null"] },
             completedAt: { type: ["string", "null"] },
+            stepId: { type: ["string", "null"] },
           },
         },
         AutomatedActionJSONSchema as JSONSchema,
@@ -43,6 +44,8 @@ export class AutomationActionRun extends Model {
   processedAt!: string | null;
   completedAt!: string | null;
   jobStatus!: JobStatus;
+  /** The graph step it ran. Null for a run from before runs recorded it. */
+  stepId!: string | null;
 
   static override relationMappings = {
     automationRun: {

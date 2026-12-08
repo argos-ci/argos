@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { AutomationRunStatus } from "@/gql/graphql";
+
 import { AutomationEditor } from "./AutomationEditor";
 import { createEmptyGraph, type EditorGraph } from "./graph";
+import type { EditorRun } from "./run-view";
 import { createStoryChannels } from "./story-channels";
 
 const graph: EditorGraph = {
@@ -52,6 +55,27 @@ const graph: EditorGraph = {
   ],
 };
 
+const runs: EditorRun[] = [
+  {
+    id: "run-2",
+    createdAt: "2026-12-08T10:00:00.000Z",
+    event: "build.completed",
+    status: AutomationRunStatus.Failed,
+    visitedNodeIds: ["slack", "branch", "release", "discord"],
+    build: { number: 482, branch: "release/2.4" },
+    actionRuns: [],
+  },
+  {
+    id: "run-1",
+    createdAt: "2026-12-08T09:00:00.000Z",
+    event: "build.completed",
+    status: AutomationRunStatus.Success,
+    visitedNodeIds: ["slack", "branch", "otherwise"],
+    build: { number: 481, branch: "main" },
+    actionRuns: [],
+  },
+];
+
 async function noop() {}
 
 const meta = {
@@ -66,6 +90,7 @@ const meta = {
     cancelHref: "/acme/web/automations",
     onSubmit: noop,
     onTestAction: noop,
+    runs,
   },
 } satisfies Meta<typeof AutomationEditor>;
 
@@ -76,6 +101,7 @@ export const NewRule: Story = {
   args: {
     defaultValues: { name: "", graph: createEmptyGraph() },
     submitLabel: "Create rule",
+    runs: [],
   },
 };
 

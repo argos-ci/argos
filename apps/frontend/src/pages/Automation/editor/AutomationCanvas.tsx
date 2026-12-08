@@ -52,6 +52,7 @@ import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
 import {
   findNode,
   findStepSlot,
+  getPathName,
   ROOT_LIST_ID,
   TRIGGER_ID,
   type EditorAction,
@@ -63,6 +64,8 @@ import {
   type StepKind,
   type StepSlot,
 } from "./graph";
+import type { RunView } from "./run-view";
+import { ActionRunStatusIcon } from "./runs";
 
 /**
  * A quick fade and a slightly longer glide, the timing the comment threads
@@ -92,6 +95,11 @@ type CanvasState = {
   channelNames: Record<string, string>;
   /** Hides the buttons and the menus changing the graph. */
   readOnly?: boolean;
+  /**
+   * A run laid over the graph: what it did not go through fades, and each
+   * action it ran shows how it went.
+   */
+  run: RunView | null;
   onSelect: (id: string) => void;
   onInsert: (slot: StepSlot, kind: StepKind) => void;
   /** Insert a copy of an action right after it. */
@@ -325,10 +333,12 @@ function CanvasNode(props: {
   title: string;
   /** A line under the title, which a problem takes over. */
   detail?: string;
+  /** Beside the eyebrow, unless a problem is there: how a run went. */
+  status?: ReactNode;
   /** Under the header, across the card. */
   children?: ReactNode;
 }) {
-  const { id, icon, eyebrow, title, detail, children } = props;
+  const { id, icon, eyebrow, title, detail, status, children } = props;
   return (
     <NodeShell
       id={id}
@@ -344,8 +354,10 @@ function CanvasNode(props: {
             <div className="min-w-0 flex-1">
               <div className="text-low flex items-center justify-between gap-2 text-xs font-medium">
                 {eyebrow}
-                {problem && (
+                {problem ? (
                   <CircleAlertIcon className="text-danger-low size-3.5 shrink-0" />
+                ) : (
+                  status
                 )}
               </div>
               <div className="truncate text-sm font-semibold">{title}</div>
@@ -469,10 +481,11 @@ function describeAction(
 
 function StepNode(props: { step: EditorStep }) {
   const { step } = props;
-  const { channelNames } = useCanvas();
+  const { channelNames, run } = useCanvas();
   switch (step.type) {
     case "action": {
       const definition = getActionDefinition(step.action.type);
+      const actionRun = run?.actionRuns.get(step.id);
       return (
         <CanvasItem>
           <CanvasNode
@@ -481,6 +494,14 @@ function StepNode(props: { step: EditorStep }) {
             eyebrow="Action"
             title={definition.label}
             detail={describeAction(step.action, channelNames)}
+            status={
+              actionRun && (
+                <ActionRunStatusIcon
+                  status={actionRun.status}
+                  className="size-3.5"
+                />
+              )
+            }
           />
         </CanvasItem>
       );
@@ -563,14 +584,20 @@ function Edge(props: { slot: StepSlot }) {
 
 function StepList(props: { listId: string; steps: EditorStep[] }) {
   const { listId, steps } = props;
-  const { readOnly } = useCanvas();
+  const { readOnly, run } = useCanvas();
   return (
     // Positioned: a removed step is popped out of the flow while it fades,
     // so the steps below close the gap at once.
     <div className="relative flex flex-col items-center">
       <AnimatePresence mode="popLayout" propagate>
         {steps.map((step, index) => (
-          <div key={step.id} className="flex flex-col items-center">
+          <div
+            key={step.id}
+            className={clsx(
+              "flex flex-col items-center transition-opacity duration-150",
+              run?.nodeStates.get(step.id) === "added" && "opacity-40",
+            )}
+          >
             <Edge slot={{ listId, index }} />
             <StepNode step={step} />
           </div>
@@ -589,7 +616,7 @@ function StepList(props: { listId: string; steps: EditorStep[] }) {
 
 function PathCard(props: { path: EditorPath }) {
   const { path } = props;
-  const name = path.name || "Unnamed path";
+  const name = getPathName(path);
   return (
     <NodeShell
       id={path.id}
@@ -623,13 +650,21 @@ function PathColumn(props: {
   listId: string;
   isFirst: boolean;
   isLast: boolean;
+  /** The run shown took another path. */
+  isSkipped: boolean;
   label: ReactNode;
   steps: EditorStep[];
   ref?: Ref<HTMLDivElement>;
 }) {
-  const { listId, isFirst, isLast, label, steps, ref } = props;
+  const { listId, isFirst, isLast, isSkipped, label, steps, ref } = props;
   return (
-    <div ref={ref} className="relative flex flex-col items-center px-3">
+    <div
+      ref={ref}
+      className={clsx(
+        "relative flex flex-col items-center px-3 transition-opacity duration-150",
+        isSkipped && "opacity-40",
+      )}
+    >
       {/* Spans from this column's middle to its neighbours', joining the
           columns into one line under the branch. */}
       <CanvasItem
@@ -649,8 +684,22 @@ function PathColumn(props: {
   );
 }
 
+/** Which path of a branch the run shown took, when it went through it. */
+function getTakenPathName(step: EditorBranchStep, run: RunView) {
+  const isTaken = (id: string) => run.nodeStates.get(id) === "visited";
+  const path = step.paths.find((path) => isTaken(path.id));
+  if (path) {
+    return getPathName(path);
+  }
+  return isTaken(step.otherwise.id) ? "Otherwise" : null;
+}
+
 function BranchNode(props: { step: EditorBranchStep }) {
   const { step } = props;
+  const { run } = useCanvas();
+  const takenPathName = run ? getTakenPathName(step, run) : null;
+  const isSkipped = (listId: string) =>
+    run?.nodeStates.get(listId) === "skipped";
   return (
     <>
       <CanvasItem className="flex flex-col items-center">
@@ -659,7 +708,11 @@ function BranchNode(props: { step: EditorBranchStep }) {
           icon={<SplitIcon />}
           eyebrow="Branch"
           title="Branch"
-          detail={`${step.paths.length + 1} paths`}
+          detail={
+            takenPathName
+              ? `Took ${takenPathName}`
+              : `${step.paths.length + 1} paths`
+          }
         />
         <Line className="h-4" />
       </CanvasItem>
@@ -672,6 +725,7 @@ function BranchNode(props: { step: EditorBranchStep }) {
               listId={path.id}
               isFirst={index === 0}
               isLast={false}
+              isSkipped={isSkipped(path.id)}
               steps={path.steps}
               label={<PathCard path={path} />}
             />
@@ -681,6 +735,7 @@ function BranchNode(props: { step: EditorBranchStep }) {
             listId={step.otherwise.id}
             isFirst={false}
             isLast
+            isSkipped={isSkipped(step.otherwise.id)}
             steps={step.otherwise.steps}
             label={
               <div className="bg-app text-low rounded-full border border-dashed px-3 py-1 text-xs font-medium">

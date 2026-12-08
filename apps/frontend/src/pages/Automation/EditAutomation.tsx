@@ -1,17 +1,11 @@
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import clsx from "clsx";
-import {
-  CheckCircle2Icon,
-  CircleDotIcon,
-  Trash2Icon,
-  XCircleIcon,
-} from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import { Helmet } from "react-helmet";
 import { useNavigate } from "react-router";
 
 import { DocumentType, graphql } from "@/gql";
-import { AutomationActionRunStatus, ProjectPermission } from "@/gql/graphql";
+import { ProjectPermission } from "@/gql/graphql";
 import { Button, ButtonIcon } from "@/ui/Button";
 import { Card, CardBody, CardParagraph, CardTitle } from "@/ui/Card";
 import { DialogTrigger } from "@/ui/Dialog";
@@ -40,6 +34,8 @@ import { ACTIONS } from "./editor/actions";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { parseEditorGraph } from "./editor/graph";
 import { useTestAction } from "./editor/NodePanel";
+import { toEditorRun } from "./editor/run-view";
+import { ActionRunStatus } from "./editor/runs";
 
 const AutomationRuleQuery = graphql(`
   query ProjectEditAutomation_automationRule(
@@ -60,6 +56,25 @@ const AutomationRuleQuery = graphql(`
       id
       name
       graph
+      runs {
+        id
+        createdAt
+        event
+        status
+        visitedNodeIds
+        build {
+          id
+          number
+          branch
+        }
+        actionRuns {
+          id
+          stepId
+          status
+          failureReason
+          completedAt
+        }
+      }
       actionRuns {
         id
         createdAt
@@ -110,6 +125,7 @@ function EditAutomationForm(props: {
       projectBuildNames={project.buildNames}
       channels={channels}
       onTestAction={testAction}
+      runs={automationRule.runs.flatMap((run) => toEditorRun(run) ?? [])}
       defaultValues={{
         name: automationRule.name,
         graph: parseEditorGraph(automationRule.graph),
@@ -146,48 +162,6 @@ function EditAutomationForm(props: {
     />
   );
 }
-
-export const AutomationActionRunStatusIcon = ({
-  status,
-}: {
-  status: string;
-}) => {
-  const iconClassName = "shrink-0 size-3";
-
-  switch (status) {
-    case AutomationActionRunStatus.Aborted:
-    case AutomationActionRunStatus.Failed:
-    case AutomationActionRunStatus.Error:
-      return (
-        <>
-          <XCircleIcon className={clsx(iconClassName, "text-danger-low")} />
-          <span className="capitalize">{status}</span>
-        </>
-      );
-
-    case AutomationActionRunStatus.Success:
-      return (
-        <>
-          <CheckCircle2Icon
-            className={clsx(iconClassName, "text-success-low")}
-          />
-          <span className="capitalize">{status}</span>
-        </>
-      );
-
-    case AutomationActionRunStatus.Pending:
-    case AutomationActionRunStatus.Progress:
-      return (
-        <>
-          <CircleDotIcon className={clsx(iconClassName, "text-warning-low")} />
-          <span className="capitalize">{status}</span>
-        </>
-      );
-
-    default:
-      throw new Error(`Unexpected status for AutomationActionRunId ${status}`);
-  }
-};
 
 function ActionRunHistory(props: { automationRule: AutomationRule }) {
   const { automationRule } = props;
@@ -228,7 +202,10 @@ function ActionRunHistory(props: { automationRule: AutomationRule }) {
                     <td className="py-2 font-medium">{action?.label}</td>
                     <td className="py-2">
                       <span className="flex items-center gap-2">
-                        <AutomationActionRunStatusIcon status={run.status} />
+                        <ActionRunStatus
+                          status={run.status}
+                          iconClassName="size-3"
+                        />
                       </span>
                     </td>
                     <td className="py-2">

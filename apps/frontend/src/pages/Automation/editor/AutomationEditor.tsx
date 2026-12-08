@@ -46,6 +46,8 @@ import {
   TriggerPanel,
   type TestAction,
 } from "./NodePanel";
+import { getRunView, getStepRunResult, type EditorRun } from "./run-view";
+import { RunToolbar } from "./runs";
 
 const NameSchema = z.object({
   name: z
@@ -75,6 +77,8 @@ export function AutomationEditor(props: {
   footerStart?: ReactNode;
   onSubmit: (values: AutomationEditorValues) => Promise<void>;
   onTestAction: TestAction;
+  /** Recent runs, which the canvas can show. */
+  runs: EditorRun[];
 }) {
   const {
     projectBuildNames,
@@ -86,10 +90,16 @@ export function AutomationEditor(props: {
     footerStart,
     onSubmit,
     onTestAction,
+    runs,
   } = props;
   const formId = useId();
   const [graph, setGraph] = useState(defaultValues.graph);
   const [selectedId, setSelectedId] = useState(TRIGGER_ID);
+  const [runId, setRunId] = useState<string | null>(null);
+  const runView = useMemo(() => {
+    const run = runs.find((run) => run.id === runId);
+    return run ? getRunView(graph, run) : null;
+  }, [runs, runId, graph]);
   const channelNames = useMemo(
     () =>
       Object.fromEntries(
@@ -162,6 +172,7 @@ export function AutomationEditor(props: {
             event={graph.trigger.events[0]}
             showErrors={showErrors}
             onTest={onTestAction}
+            run={runView && getStepRunResult(runView, step.id)}
             readOnly={readOnly}
             onChange={(action) =>
               setGraph((graph) =>
@@ -283,26 +294,32 @@ export function AutomationEditor(props: {
           natural height instead: a scroller inside the scrolling page would
           catch the swipes meant for the page. */}
         <div className="flex border-t max-md:flex-col md:h-[clamp(28rem,calc(100dvh_-_12rem),56rem)]">
-          <div className="bg-subtle min-h-0 min-w-0 flex-1">
-            <AutomationCanvas
-              graph={graph}
-              selectedId={selectedId}
-              problems={showErrors ? problems.nodes : NO_PROBLEMS}
-              channelNames={channelNames}
-              readOnly={readOnly}
-              onSelect={setSelectedId}
-              onInsert={(slot, kind) => insert(slot, createStep(kind))}
-              onDuplicate={duplicate}
-              onRemove={remove}
-              onAddPath={(branchId) => {
-                const node = findNode(graph, branchId);
-                invariant(
-                  node?.kind === "step" && node.step.type === "branch",
-                  "Added a path to a node that is not a branch",
-                );
-                addPathTo(node.step);
-              }}
-            />
+          <div className="bg-subtle flex min-h-0 min-w-0 flex-1 flex-col">
+            {runs.length > 0 && (
+              <RunToolbar runs={runs} view={runView} onChange={setRunId} />
+            )}
+            <div className="min-h-0 flex-1">
+              <AutomationCanvas
+                graph={graph}
+                run={runView}
+                selectedId={selectedId}
+                problems={showErrors ? problems.nodes : NO_PROBLEMS}
+                channelNames={channelNames}
+                readOnly={readOnly}
+                onSelect={setSelectedId}
+                onInsert={(slot, kind) => insert(slot, createStep(kind))}
+                onDuplicate={duplicate}
+                onRemove={remove}
+                onAddPath={(branchId) => {
+                  const node = findNode(graph, branchId);
+                  invariant(
+                    node?.kind === "step" && node.step.type === "branch",
+                    "Added a path to a node that is not a branch",
+                  );
+                  addPathTo(node.step);
+                }}
+              />
+            </div>
           </div>
           {/* Keyed, so each panel opens scrolled to its top. */}
           <aside

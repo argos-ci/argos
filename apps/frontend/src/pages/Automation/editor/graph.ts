@@ -85,6 +85,11 @@ export function getNewPathName(paths: EditorPath[]) {
   return `Path ${Math.max(paths.length, ...numbers) + 1}`;
 }
 
+/** A path's name, or what stands for it until it has one. */
+export function getPathName(path: EditorPath) {
+  return path.name || "Unnamed path";
+}
+
 export function createPath(name: string): EditorPath {
   return {
     id: createNodeId(),

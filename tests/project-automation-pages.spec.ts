@@ -1,7 +1,9 @@
 import { expect } from "@playwright/test";
 
 import {
+  AutomationActionRun,
   AutomationRule,
+  AutomationRun,
   DiscordWebhook,
 } from "../apps/backend/src/database/models";
 import { loggedTest } from "./logged-test";
@@ -22,7 +24,7 @@ function createDiscordWebhook(accountId: string) {
 
 loggedTest("automations", async ({ page, team, project }) => {
   const discord = await createDiscordWebhook(team.account.id);
-  await AutomationRule.query().insert({
+  const rule = await AutomationRule.query().insert({
     active: true,
     name: "Notify visual changes",
     projectId: project.id,
@@ -88,6 +90,25 @@ loggedTest("automations", async ({ page, team, project }) => {
   await expect(page.getByRole("option", { name: "Delete" })).toBeVisible();
   expect(page.url()).toBe(listURL);
 
+  // A run that took Otherwise, where the Slack post failed. Recorded after
+  // the list's screenshot, which shows the last run.
+  const run = await AutomationRun.query().insert({
+    automationRuleId: rule.id,
+    event: "build.completed",
+    visitedNodeIds: ["slack", "branch", "otherwise"],
+  });
+  await AutomationActionRun.query().insert({
+    automationRunId: run.id,
+    stepId: "slack",
+    action: "sendSlackMessage",
+    actionPayload: { channelId: "CARGOSVISUAL" },
+    jobStatus: "complete",
+    conclusion: "failed",
+    failureReason: "channel_not_found",
+    processedAt: new Date().toISOString(),
+    completedAt: new Date().toISOString(),
+  });
+
   await page.getByRole("option", { name: /Edit|View/ }).click();
   await expect(
     page.getByRole("button", { name: "Save changes" }),
@@ -96,6 +117,15 @@ loggedTest("automations", async ({ page, team, project }) => {
     page.getByRole("button", { name: /Release branches/ }),
   ).toBeVisible();
   await screenshot(page, "project-automation-edit");
+
+  await page.getByRole("button", { name: "Show a run" }).click();
+  await page.getByRole("option", { name: /Build Completed/ }).click();
+  await expect(page.getByText("Took Otherwise")).toBeVisible();
+  await page.getByRole("button", { name: /^Action: Post in Slack/ }).click();
+  await expect(
+    page.locator("aside").getByText("channel_not_found"),
+  ).toBeVisible();
+  await screenshot(page, "project-automation-run");
 });
 
 loggedTest("new automation", async ({ page, team, project }) => {

@@ -346,6 +346,7 @@ CREATE TABLE public.automation_action_runs (
     "actionPayload" jsonb NOT NULL,
     "processedAt" timestamp with time zone,
     "completedAt" timestamp with time zone,
+    "stepId" text,
     CONSTRAINT automation_action_runs_conclusion_requires_completed_status CHECK (((conclusion IS NULL) OR (("jobStatus")::text = 'complete'::text)))
 );
 
@@ -425,7 +426,8 @@ CREATE TABLE public.automation_runs (
     "automationRuleId" bigint NOT NULL,
     event character varying(255) NOT NULL,
     "buildId" bigint,
-    "buildReviewId" bigint
+    "buildReviewId" bigint,
+    "visitedNodeIds" jsonb
 );
 
 
@@ -8604,3 +8606,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261206180000_audit-log-account-not-null.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207120000_screenshot-diff-aligned-file.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261207150000_automation-graph.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208120000_automation-run-route.js', 1, NOW());

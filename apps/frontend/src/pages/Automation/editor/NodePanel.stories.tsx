@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { AutomationActionRunStatus } from "@/gql/graphql";
+
 import { AutomationChannelsContext } from "../ActionFields";
 import type {
   EditorAction,
@@ -9,6 +11,7 @@ import type {
   EditorPath,
 } from "./graph";
 import { ActionPanel, BranchPanel, PathPanel, TriggerPanel } from "./NodePanel";
+import type { StepRunResult } from "./run-view";
 import { createStoryChannels } from "./story-channels";
 
 const projectBuildNames = ["default", "storybook"];
@@ -74,8 +77,9 @@ function Action(props: {
   action: EditorAction;
   event?: string;
   channels?: ReturnType<typeof createStoryChannels>;
+  run?: StepRunResult;
 }) {
-  const { action, event = "build.completed", channels } = props;
+  const { action, event = "build.completed", channels, run } = props;
   return (
     <AutomationChannelsContext value={channels ?? createStoryChannels()}>
       <Aside>
@@ -87,6 +91,7 @@ function Action(props: {
           onChange={noop}
           onTest={sendTest}
           onRemove={noop}
+          run={run}
         />
       </Aside>
     </AutomationChannelsContext>
@@ -128,6 +133,29 @@ export const DeletedChannel: Story = {
       action={{ type: "sendDiscordMessage", payload: { webhookId: "gone" } }}
     />
   ),
+};
+
+export const ActionFailedInRun: Story = {
+  render: () => (
+    <Action
+      action={discordAction}
+      run={{
+        id: "run",
+        stepId: "discord",
+        status: AutomationActionRunStatus.Failed,
+        failureReason: "The webhook answered 404. Reconnect Discord.",
+        completedAt: "2026-12-08T10:00:03.000Z",
+      }}
+    />
+  ),
+};
+
+export const ActionSkippedInRun: Story = {
+  render: () => <Action action={discordAction} run="skipped" />,
+};
+
+export const ActionAddedAfterRun: Story = {
+  render: () => <Action action={discordAction} run="added" />,
 };
 
 export const ActionWithoutEvent: Story = {

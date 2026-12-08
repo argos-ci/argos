@@ -188,24 +188,32 @@ function evaluateConditionGroup(
   }
 }
 
+type AutomationPlan = {
+  /** The steps and branch paths the run goes through, in order. */
+  visitedNodeIds: string[];
+  /** The actions it runs, in order, with the step each comes from. */
+  actions: { stepId: string; action: AutomationActionTypeDef }[];
+};
+
 /**
- * The actions a rule runs for a message, in order, or null when its trigger
- * does not match. Every condition is about the message, so each branch can be
- * decided before anything runs.
+ * What a rule runs for a message, or null when its trigger does not match.
+ * Every condition is about the message, so each branch can be decided before
+ * anything runs.
  */
-function planAutomationActions(
+function planAutomation(
   graph: AutomationRuleGraph,
   message: AutomationMessage,
-): AutomationActionTypeDef[] | null {
+): AutomationPlan | null {
   if (!evaluateConditionGroup(graph.trigger.when, message)) {
     return null;
   }
-  const actions: AutomationActionTypeDef[] = [];
+  const plan: AutomationPlan = { visitedNodeIds: [], actions: [] };
   function visit(steps: AutomationStep<AutomationActionTypeDef>[]) {
     for (const step of steps) {
+      plan.visitedNodeIds.push(step.id);
       switch (step.type) {
         case "action": {
-          actions.push(step.action);
+          plan.actions.push({ stepId: step.id, action: step.action });
           break;
         }
         case "branch": {
@@ -213,6 +221,7 @@ function planAutomationActions(
             step.paths.find((path) =>
               evaluateConditionGroup(path.when, message),
             ) ?? step.otherwise;
+          plan.visitedNodeIds.push(path.id);
           visit(path.steps);
           break;
         }
@@ -222,7 +231,7 @@ function planAutomationActions(
     }
   }
   visit(graph.steps);
-  return actions;
+  return plan;
 }
 
 export type TriggerAutomationProps = {
@@ -245,15 +254,16 @@ export async function triggerAutomation(
     ]);
 
   const plannedRules = automationRules.flatMap((automationRule) => {
-    const actions = planAutomationActions(automationRule.graph, message);
-    return actions ? [{ automationRule, actions }] : [];
+    const plan = planAutomation(automationRule.graph, message);
+    return plan ? [{ automationRule, plan }] : [];
   });
 
   return transaction(async (trx) => {
     const automationActionRuns = await Promise.all(
-      plannedRules.map(async ({ automationRule, actions }) => {
+      plannedRules.map(async ({ automationRule, plan }) => {
         const automationRun = await AutomationRun.query(trx).insertAndFetch({
           automationRuleId: automationRule.id,
+          visitedNodeIds: plan.visitedNodeIds,
           event: message.event,
           buildId: "build" in message.payload ? message.payload.build.id : null,
           buildReviewId:
@@ -264,12 +274,13 @@ export async function triggerAutomation(
 
         // A path can end without an action: the run still records that the
         // rule fired.
-        if (actions.length === 0) {
+        if (plan.actions.length === 0) {
           return [];
         }
 
         return AutomationActionRun.query(trx).insertAndFetch(
-          actions.map((action) => ({
+          plan.actions.map(({ stepId, action }) => ({
+            stepId,
             conclusion: null,
             failureReason: null,
             automationRunId: automationRun.id,

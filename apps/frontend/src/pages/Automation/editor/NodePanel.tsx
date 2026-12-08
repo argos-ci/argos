@@ -35,12 +35,15 @@ import { getAutomationEventLabel } from "@/util/automation";
 import { ActionFields, type ActionForm } from "../ActionFields";
 import { ConditionGroupFields, ConditionMatchField } from "../ConditionFields";
 import { getActionDefinition } from "./actions";
-import type {
-  EditorAction,
-  EditorBranchStep,
-  EditorGraph,
-  EditorPath,
+import {
+  getPathName,
+  type EditorAction,
+  type EditorBranchStep,
+  type EditorGraph,
+  type EditorPath,
 } from "./graph";
+import type { StepRunResult } from "./run-view";
+import { ActionRunResult } from "./runs";
 
 /**
  * Keep a node's form and the graph in step: every change to the form is
@@ -287,9 +290,19 @@ export function ActionPanel(props: {
   onChange: (action: EditorAction) => void;
   onTest: TestAction;
   onRemove: () => void;
+  /** What the action did in the run shown on the canvas. */
+  run?: StepRunResult | null;
 }) {
-  const { action, event, showErrors, readOnly, onChange, onTest, onRemove } =
-    props;
+  const {
+    action,
+    event,
+    showErrors,
+    readOnly,
+    onChange,
+    onTest,
+    onRemove,
+    run,
+  } = props;
   const definition = getActionDefinition(action.type);
   const form = useForm({
     resolver: zodResolver(ActionFormSchema),
@@ -301,6 +314,7 @@ export function ActionPanel(props: {
   return (
     <>
       <NodePanelHeader icon={<definition.icon />} title={definition.label} />
+      {run && <ActionRunResult result={run} />}
       <ActionFields form={form} />
       {!readOnly && (
         <div className="flex flex-col gap-2">
@@ -345,7 +359,7 @@ export function BranchPanel(props: {
               className="justify-start"
               onClick={() => onSelect(path.id)}
             >
-              <span className="truncate">{path.name || "Unnamed path"}</span>
+              <span className="truncate">{getPathName(path)}</span>
             </Button>
           ))}
         </div>

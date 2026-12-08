@@ -12,6 +12,10 @@ import { BuildReview } from "./BuildReview";
 export class AutomationRun extends Model {
   static override tableName = "automation_runs";
 
+  static override get jsonAttributes() {
+    return ["visitedNodeIds"];
+  }
+
   static override jsonSchema = {
     allOf: [
       timestampsSchema,
@@ -26,6 +30,10 @@ export class AutomationRun extends Model {
             enum: Object.values(AutomationEvents),
           },
           automationRuleId: { type: "string" },
+          visitedNodeIds: {
+            type: ["array", "null"],
+            items: { type: "string" },
+          },
         },
       },
     ],
@@ -35,6 +43,11 @@ export class AutomationRun extends Model {
   event!: AutomationEvent;
   buildId?: string | null;
   buildReviewId?: string | null;
+  /**
+   * The steps and branch paths (Otherwise included) the run went through, in
+   * order. Null for a run from before runs recorded it.
+   */
+  visitedNodeIds!: string[] | null;
 
   static override relationMappings = {
     automationRule: {
