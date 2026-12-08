@@ -3,9 +3,11 @@ import { useApolloClient } from "@apollo/client/react";
 import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import { AutomationEvents } from "@argos/schemas/automation-event";
 import {
+  AutomationBranchPathConditionGroupInputSchema,
   AutomationBranchPathNameSchema,
   AutomationConditionGroupSchema,
   AutomationEventsInputSchema,
+  MAX_AUTOMATION_BRANCH_PATHS,
 } from "@argos/schemas/automation-graph";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -106,14 +108,17 @@ type ConditionGroup = EditorGraph["trigger"]["when"];
 /** The conditions of a trigger or a path, in a form of their own. */
 function ConditionGroupSection(props: {
   title: string;
+  /** What the conditions must be to save, as a path needs one at least. */
+  schema: typeof AutomationConditionGroupSchema;
   when: ConditionGroup;
   projectBuildNames: string[];
   showErrors: boolean;
   onChange: (when: ConditionGroup) => void;
 }) {
-  const { title, when, projectBuildNames, showErrors, onChange } = props;
+  const { title, schema, when, projectBuildNames, showErrors, onChange } =
+    props;
   const form = useForm({
-    resolver: zodResolver(AutomationConditionGroupSchema),
+    resolver: zodResolver(schema),
     defaultValues: when,
     mode: "onChange",
   });
@@ -167,6 +172,7 @@ export function TriggerPanel(props: {
       </PanelSection>
       <ConditionGroupSection
         title="Only when"
+        schema={AutomationConditionGroupSchema}
         when={trigger.when}
         projectBuildNames={projectBuildNames}
         showErrors={showErrors}
@@ -190,13 +196,29 @@ const TestAutomationMutation = graphql(`
   }
 `);
 
+/** Post what an action would, for an event the trigger reacts to. */
+export type TestAction = (args: {
+  event: string;
+  action: EditorAction;
+}) => Promise<void>;
+
+/** The test a page hands the editor, sent to the project's channels. */
+export function useTestAction(projectId: string): TestAction {
+  const client = useApolloClient();
+  return async ({ event, action }) => {
+    await client.mutate({
+      mutation: TestAutomationMutation,
+      variables: { event, projectId, actions: [action] },
+    });
+  };
+}
+
 function TestActionButton(props: {
   form: ActionForm;
-  projectId: string;
   event: string | undefined;
+  onTest: TestAction;
 }) {
-  const { form, projectId, event } = props;
-  const client = useApolloClient();
+  const { form, event, onTest } = props;
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
 
   useEffect(() => {
@@ -213,21 +235,17 @@ function TestActionButton(props: {
     }
     setStatus("sending");
     try {
-      await client.mutate({
-        mutation: TestAutomationMutation,
-        variables: {
-          event,
-          projectId,
-          actions: [form.getValues("action")],
-        },
-      });
+      await onTest({ event, action: form.getValues("action") });
       setStatus("sent");
       toast.success("Test notification sent", {
         id: "automation-test-notification",
       });
     } catch (error) {
       setStatus("idle");
-      handleFormError(form, error);
+      handleFormError(form, error, {
+        // The API tests a list of actions; this form holds one.
+        mapField: (field) => field.replace(/^actions\.\d+\./, "action."),
+      });
     }
   }
 
@@ -264,13 +282,13 @@ function TestActionButton(props: {
 export function ActionPanel(props: {
   action: EditorAction;
   event: string | undefined;
-  projectId: string;
   showErrors: boolean;
   readOnly: boolean;
   onChange: (action: EditorAction) => void;
+  onTest: TestAction;
   onRemove: () => void;
 }) {
-  const { action, event, projectId, showErrors, readOnly, onChange, onRemove } =
+  const { action, event, showErrors, readOnly, onChange, onTest, onRemove } =
     props;
   const definition = getActionDefinition(action.type);
   const form = useForm({
@@ -287,7 +305,7 @@ export function ActionPanel(props: {
       {!readOnly && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap gap-2">
-            <TestActionButton form={form} projectId={projectId} event={event} />
+            <TestActionButton form={form} event={event} onTest={onTest} />
             <Button variant="secondary" onClick={onRemove}>
               <ButtonIcon>
                 <Trash2Icon />
@@ -311,6 +329,7 @@ export function BranchPanel(props: {
   onRemove: () => void;
 }) {
   const { branch, readOnly, onSelect, onAddPath, onRemove } = props;
+  const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
   return (
     <>
       <NodePanelHeader icon={<SplitIcon />} title="Branch">
@@ -333,9 +352,17 @@ export function BranchPanel(props: {
       </PanelSection>
       {!readOnly && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={onAddPath}>
-            Add path
-          </Button>
+          <Tooltip
+            content={
+              isFull
+                ? `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most`
+                : null
+            }
+          >
+            <Button variant="secondary" disabled={isFull} onClick={onAddPath}>
+              Add path
+            </Button>
+          </Tooltip>
           <Button variant="secondary" onClick={onRemove}>
             <ButtonIcon>
               <Trash2Icon />
@@ -389,6 +416,7 @@ export function PathPanel(props: {
       />
       <ConditionGroupSection
         title="Runs when"
+        schema={AutomationBranchPathConditionGroupInputSchema}
         when={path.when}
         projectBuildNames={projectBuildNames}
         showErrors={showErrors}

@@ -12,6 +12,7 @@ import type { z } from "zod/v4";
 
 import { BuildMode, BuildStatus, BuildType } from "@/gql/graphql";
 import { Button } from "@/ui/Button";
+import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { ListBox, ListBoxItem, ListBoxItemLabel } from "@/ui/ListBox";
@@ -662,11 +663,22 @@ export function ConditionGroupFields(props: {
     // Without a build, there is no build name to pick.
     return condition.type !== "build-name" || projectBuildNames.length > 0;
   });
+  const { error } = form.getFieldState(name, form.formState);
 
   return (
     <div className="flex flex-col gap-2">
       {fields.map((field, index) => (
-        <Task key={field.id} onRemove={() => remove(index)}>
+        <Task
+          key={field.id}
+          onRemove={() => {
+            remove(index);
+            // The match shows only for several conditions: one left hidden
+            // would keep "any" with no way to change it.
+            if (fields.length <= 2) {
+              form.setValue("match", "all");
+            }
+          }}
+        >
           <ConditionDetail
             projectBuildNames={projectBuildNames}
             form={form}
@@ -701,7 +713,6 @@ export function ConditionGroupFields(props: {
         <SelectButton className="w-full">
           <SelectValue />
         </SelectButton>
-        <FieldError />
         <ListBox>
           {conditions.map((condition) => (
             <ListBoxItem key={condition.type} value={condition.type}>
@@ -710,6 +721,7 @@ export function ConditionGroupFields(props: {
           ))}
         </ListBox>
       </Select>
+      {error?.message && <ErrorMessage>{error.message}</ErrorMessage>}
     </div>
   );
 }

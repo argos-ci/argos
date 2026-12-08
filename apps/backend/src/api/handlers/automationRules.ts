@@ -70,6 +70,10 @@ const AutomationRuleSchema = z
       description:
         "Whether the rule still fires. Deactivated rules keep their run history.",
     }),
+    linear: z.boolean().meta({
+      description:
+        "Whether `events`, `conditions` and `actions` describe the rule exactly: actions run one after the other when every condition matches. `false` for a rule made in Argos that branches or matches any of its conditions: `conditions` then lists the trigger's only, `actions` the actions of every path, and this API cannot replace the rule.",
+    }),
     events: z.array(AutomationEvent),
     conditions: z.array(AutomationCondition),
     actions: z
@@ -100,6 +104,7 @@ function serializeAutomationRule(
     id: rule.id,
     name: rule.name,
     active: rule.active,
+    linear: getLinearAutomationRule(rule.graph) !== null,
     events,
     conditions,
     actions,

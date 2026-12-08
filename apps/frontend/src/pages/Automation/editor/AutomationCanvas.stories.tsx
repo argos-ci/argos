@@ -89,7 +89,11 @@ function StatefulCanvas(props: {
       <AutomationCanvas
         graph={graph}
         selectedId={selectedId}
-        problems={getGraphProblems(graph).nodes}
+        problems={
+          getGraphProblems(graph, {
+            webhookIds: new Set(Object.keys(channelNames)),
+          }).nodes
+        }
         channelNames={channelNames}
         readOnly={readOnly}
         onSelect={setSelectedId}

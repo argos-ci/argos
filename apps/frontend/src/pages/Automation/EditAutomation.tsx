@@ -30,12 +30,16 @@ import { Time } from "../../ui/Time";
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import { usePrefetchAutomationChannels } from "./ActionFields";
+import {
+  useAutomationChannelsQuery,
+  usePrefetchAutomationChannels,
+} from "./ActionFields";
 import { useAutomationParams } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { ACTIONS } from "./editor/actions";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { parseEditorGraph } from "./editor/graph";
+import { useTestAction } from "./editor/NodePanel";
 
 const AutomationRuleQuery = graphql(`
   query ProjectEditAutomation_automationRule(
@@ -98,11 +102,14 @@ function EditAutomationForm(props: {
   const client = useApolloClient();
   const navigate = useNavigate();
   const listURL = `${getProjectURL(params)}/automations`;
+  const channels = useAutomationChannelsQuery();
+  const testAction = useTestAction(project.id);
 
   return (
     <AutomationEditor
-      projectId={project.id}
       projectBuildNames={project.buildNames}
+      channels={channels}
+      onTestAction={testAction}
       defaultValues={{
         name: automationRule.name,
         graph: parseEditorGraph(automationRule.graph),

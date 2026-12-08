@@ -17,9 +17,13 @@ import {
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import { usePrefetchAutomationChannels } from "./ActionFields";
+import {
+  useAutomationChannelsQuery,
+  usePrefetchAutomationChannels,
+} from "./ActionFields";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { createEmptyGraph } from "./editor/graph";
+import { useTestAction } from "./editor/NodePanel";
 
 const ProjectQuery = graphql(`
   query ProjectNewAutomation_project(
@@ -109,11 +113,14 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
   const navigate = useNavigate();
 
   const listURL = `${getProjectURL(params)}/automations`;
+  const channels = useAutomationChannelsQuery();
+  const testAction = useTestAction(project.id);
 
   return (
     <AutomationEditor
-      projectId={project.id}
       projectBuildNames={project.buildNames}
+      channels={channels}
+      onTestAction={testAction}
       defaultValues={{ name: "", graph: createEmptyGraph() }}
       readOnly={false}
       submitLabel="Create rule"

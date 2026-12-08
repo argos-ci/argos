@@ -58,9 +58,18 @@ export function Form<
   props: Omit<React.ComponentPropsWithRef<"form">, "onSubmit"> & {
     form: UseFormReturn<TFieldValues, TContext, TTransformedValues>;
     onSubmit: SubmitHandler<TTransformedValues>;
+    /** Where an error the server ties to a field shows, when not that field. */
+    mapErrorField?: (field: string) => string;
   },
 ) {
-  const { ref, onSubmit, autoComplete = "off", form, ...rest } = props;
+  const {
+    ref,
+    onSubmit,
+    autoComplete = "off",
+    form,
+    mapErrorField,
+    ...rest
+  } = props;
   const actionContext = use(ModalActionContext);
   const [isSubmitSuccessful, setIsSubmitSuccessful] = useState(false);
   return (
@@ -75,7 +84,7 @@ export function Form<
             await onSubmit(data, event);
             setIsSubmitSuccessful(true);
           } catch (error) {
-            handleFormError(form, error);
+            handleFormError(form, error, { mapField: mapErrorField });
             if (process.env["NODE_ENV"] === "development") {
               console.error(error);
             }
@@ -92,15 +101,19 @@ export function Form<
 
 /**
  * Handle form errors by unwrapping them and setting them in the form state.
+ * `mapField` moves an error the server ties to a field the form names
+ * differently, or does not have.
  */
 export function handleFormError(
   form: Pick<UseFormReturn<any, any, any>, "setError" | "setFocus">,
   error: unknown,
+  options: { mapField?: ((field: string) => string) | undefined } = {},
 ) {
+  const { mapField = (field: string) => field } = options;
   const errors = unwrapErrors(error);
   let hasBeenFocused = false;
   errors.forEach((error) => {
-    const fields = error.fields ?? [error.field];
+    const fields = (error.fields ?? [error.field]).map(mapField);
     fields.forEach((field) => {
       form.setError(
         field,

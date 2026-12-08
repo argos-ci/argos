@@ -17,7 +17,6 @@ import {
 } from "@argos/schemas/automation-action";
 import {
   createAutomationGraphInputSchema,
-  getAutomationGraphActions,
   mapAutomationGraphActions,
   type AutomationGraph,
 } from "@argos/schemas/automation-graph";
@@ -223,36 +222,25 @@ export async function resolveAutomationActions(args: {
 
 /**
  * A rule's graph with each action named the way its input names it, so a
- * client can edit it and send it back. A deleted webhook keeps its id: the
- * input schema requires one, and blanking it would leave the rule
- * unrepairable.
+ * client can edit it and send it back. A target missing from the database
+ * keeps its id: the input schema requires one, and blanking it would leave
+ * the rule unrepairable. Saved again, a Slack channel is then looked up in
+ * Slack by that id.
  */
 export async function getAutomationGraphInput(
   graph: AutomationRuleGraph,
+  loadSlackChannel: (slackId: string) => Promise<SlackChannel | null>,
 ): Promise<AutomationGraph<AutomationActionInput>> {
-  const slackIds = getAutomationGraphActions(graph).flatMap((action) =>
-    action.action === "sendSlackMessage"
-      ? [action.actionPayload.channelId]
-      : [],
-  );
-  const slackChannels =
-    slackIds.length > 0
-      ? await SlackChannel.query().whereIn("slackId", slackIds)
-      : [];
-  const slackNames = new Map(
-    slackChannels.map((channel) => [channel.slackId, channel.name]),
-  );
   return mapAutomationGraphActions(
     graph,
     async (action): Promise<AutomationActionInput> => {
       switch (action.action) {
         case "sendSlackMessage": {
-          const name = slackNames.get(action.actionPayload.channelId);
+          const { channelId } = action.actionPayload;
+          const channel = await loadSlackChannel(channelId);
           return {
             type: "sendSlackMessage",
-            payload: name
-              ? { slackId: action.actionPayload.channelId, name }
-              : { slackId: "", name: "deleted" },
+            payload: { slackId: channelId, name: channel?.name ?? channelId },
           };
         }
         case "sendMsTeamsMessage":
@@ -284,8 +272,10 @@ function getValidationError(error: z.ZodError, fieldPrefix: string[] = []) {
 }
 
 /**
- * Turn a rule definition into the row to persist, resolving its actions and
- * validating the whole thing against the model schema.
+ * Turn a rule definition into the columns to write, resolving its actions and
+ * validating the whole thing against the model schema. Whether the rule is
+ * active is not part of its definition: saving a deactivated rule leaves it
+ * deactivated.
  */
 async function buildAutomationRuleData(args: {
   project: Project;
@@ -298,8 +288,7 @@ async function buildAutomationRuleData(args: {
     throw getValidationError(graph.error, ["graph"]);
   }
 
-  const parsed = AutomationRule.schema.safeParse({
-    active: true,
+  const parsed = AutomationRule.schema.omit({ active: true }).safeParse({
     name: input.name,
     projectId: project.id,
     graph: await mapAutomationGraphActions(
@@ -394,7 +383,10 @@ export async function createAutomationRule(args: {
   await assertProjectAdmin({ project, auth: args.auth });
   const data = await buildAutomationRuleData({ project, input: args.input });
   return transaction(async (trx) => {
-    const automationRule = await AutomationRule.query(trx).insertAndFetch(data);
+    const automationRule = await AutomationRule.query(trx).insertAndFetch({
+      ...data,
+      active: true,
+    });
     await recordAuditTrail({
       trx,
       actor: args.auth,
@@ -419,15 +411,17 @@ export async function updateAutomationRule(args: {
   assertReplaceable?: (current: AutomationRule) => void;
 }): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
+  // Before resolving the actions, which calls Slack and saves the channels it
+  // finds: a refused update must leave nothing behind.
+  args.assertReplaceable?.(automationRule);
   const { project } = automationRule;
   const data = await buildAutomationRuleData({
     project,
     input: args.input,
   });
   return transaction(async (trx) => {
-    if (args.assertReplaceable) {
-      args.assertReplaceable(await automationRule.$query(trx).forUpdate());
-    }
+    // Again on the locked row: the rule may have changed since it was read.
+    args.assertReplaceable?.(await automationRule.$query(trx).forUpdate());
     const updated = await automationRule.$query(trx).patchAndFetch(data);
     await recordAuditTrail({
       trx,
