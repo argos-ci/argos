@@ -766,11 +766,10 @@ export function getMediaDownloadName(media: {
 }
 
 /**
- * The image, contain-fitted the way the build's snapshots are: a container
- * carrying the aspect ratio shrinks to the pane while the flex stretch that
- * would distort a bare `img` hits the container instead. Rendered at its
- * natural size when it fits, shrunk to fit when it doesn't, and centered
- * either way — which `MediaCommentLayer` accounts for when projecting pins.
+ * The image, in a box sized to its contain fit in the pane: its natural size
+ * when it fits, shrunk to fit when it doesn't, and centered either way — which
+ * `MediaCommentLayer` accounts for when projecting pins. The box always has
+ * the image's ratio, since the layers below are sized in percent of it.
  *
  * In a blended pane the other half of the pair is layered inside the same
  * box, exactly like the build stacks baseline and changes: the "after" side
@@ -868,14 +867,16 @@ function MediaImage(props: {
     : undefined;
 
   return (
-    <div className="flex h-full min-w-0 items-center justify-center">
+    <div className="@container-size flex size-full items-center justify-center">
       <div
         className="relative max-h-full min-h-0 max-w-full min-w-0"
         style={
           dimensions
             ? {
                 aspectRatio: `${dimensions.width} / ${dimensions.height}`,
-                height: dimensions.height,
+                // The contain fit, as a width the height follows: a fixed
+                // height stays put when `max-width` narrows the box.
+                width: `min(100cqw, ${dimensions.width}px, 100cqh * ${dimensions.width} / ${dimensions.height})`,
               }
             : undefined
         }
