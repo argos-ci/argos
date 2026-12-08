@@ -25,6 +25,7 @@ import {
 
 import type { AutomationActionTypeDef } from "./actions/schema";
 import type { AutomationRuleGraph } from "./graph";
+import { publishAutomationRunsChanged } from "./run-events";
 import type { AutomationMessage } from "./types/events";
 
 function getBuildFromPayload(message: AutomationMessage) {
@@ -258,7 +259,7 @@ export async function triggerAutomation(
     return plan ? [{ automationRule, plan }] : [];
   });
 
-  return transaction(async (trx) => {
+  const automationActionRuns = await transaction(async (trx) => {
     const automationActionRuns = await Promise.all(
       plannedRules.map(async ({ automationRule, plan }) => {
         const automationRun = await AutomationRun.query(trx).insertAndFetch({
@@ -296,4 +297,10 @@ export async function triggerAutomation(
 
     return automationActionRuns.flat();
   });
+  await Promise.all(
+    plannedRules.map(({ automationRule }) =>
+      publishAutomationRunsChanged(automationRule.id),
+    ),
+  );
+  return automationActionRuns;
 }

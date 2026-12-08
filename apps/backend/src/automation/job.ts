@@ -4,6 +4,7 @@ import { createModelJob } from "@/job-core";
 import { processAutomationAction } from "./actions";
 import { AutomationActionSchema } from "./actions/schema";
 import { AutomationActionFailureError } from "./automationActionError";
+import { publishActionRunSettled } from "./run-events";
 
 export async function processAutomationActionRun(
   automationActionRun: AutomationActionRun,
@@ -45,4 +46,5 @@ export const job = createModelJob(
   "AutomationActionRun",
   AutomationActionRun,
   processAutomationActionRun,
+  { onSettled: publishActionRunSettled },
 );

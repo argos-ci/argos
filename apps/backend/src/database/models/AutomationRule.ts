@@ -1,4 +1,3 @@
-import { getLinearAutomationRule } from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 import type { JSONSchema, Pojo } from "objection";
 import { ValidationError } from "objection";
@@ -13,25 +12,11 @@ import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
 import { Project } from "./Project";
 
-/**
- * The columns the release from before graphs reads, until a later migration
- * drops them. That release cannot run a graph that branches, so no event
- * triggers one there.
- */
-function getLegacyColumns(graph: AutomationRuleGraph) {
-  const rule = getLinearAutomationRule(graph);
-  return {
-    on: rule?.events ?? [],
-    if: { all: rule?.conditions ?? [] },
-    then: rule?.actions ?? [],
-  };
-}
-
 export class AutomationRule extends Model {
   static override tableName = "automation_rules";
 
   static override get jsonAttributes() {
-    return ["on", "if", "then", "graph"];
+    return ["graph"];
   }
 
   static get schema() {
@@ -74,13 +59,6 @@ export class AutomationRule extends Model {
         message: `graph.${issue.path.join(".")}: ${issue.message}`,
       });
     }
-  }
-
-  override $formatDatabaseJson(json: Pojo): Pojo {
-    if (json["graph"] !== undefined) {
-      Object.assign(json, getLegacyColumns(this.graph));
-    }
-    return super.$formatDatabaseJson(json);
   }
 
   active!: z.infer<typeof AutomationRule.schema>["active"];

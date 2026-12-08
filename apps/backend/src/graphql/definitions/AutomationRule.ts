@@ -9,8 +9,10 @@ import gqlTag from "graphql-tag";
 import { z } from "zod";
 
 import { testAutomation } from "@/automation";
+import { watchAutomationRuns } from "@/automation/run-events";
 import {
   AutomationActionRun,
+  AutomationRule,
   AutomationRun,
   BuildReview,
   Project,
@@ -29,6 +31,7 @@ import {
   IAutomationRunStatus,
   IResolvers,
   type IAutomationActionInput,
+  type ISubscriptionAutomationRuleRunsChangedArgs,
 } from "../__generated__/resolver-types";
 import {
   badUserInput,
@@ -93,7 +96,6 @@ export const typeDefs = gql`
     lastAutomationRun: AutomationRun
     "The 20 most recent runs, the latest first."
     runs: [AutomationRun!]!
-    actionRuns: [AutomationActionRun!]!
   }
 
   type AutomationRuleConnection implements Connection {
@@ -127,6 +129,11 @@ export const typeDefs = gql`
   extend type Query {
     "Get automation rule by ID"
     automationRule(id: String!): AutomationRule
+  }
+
+  extend type Subscription {
+    "Emitted with the rule when the subscription starts, then whenever one of its runs starts or an action of one settles"
+    automationRuleRunsChanged(automationRuleId: ID!): AutomationRule!
   }
 
   extend type Mutation {
@@ -248,12 +255,36 @@ export const resolvers: IResolvers = {
         .orderBy("id", "desc")
         .limit(20);
     },
-    actionRuns: async (automationRule) => {
-      return AutomationActionRun.query()
-        .joinRelated("automationRun.automationRule")
-        .where("automationRun.automationRuleId", automationRule.id)
-        .limit(20)
-        .orderBy("createdAt", "desc");
+  },
+  Subscription: {
+    automationRuleRunsChanged: {
+      // Authorize before opening the stream, like the query reading the rule.
+      subscribe: async (_root, args, ctx) => {
+        if (!ctx.auth) {
+          throw unauthenticated();
+        }
+        try {
+          await getAutomationRuleForAdmin({
+            id: args.automationRuleId,
+            auth: ctx.auth,
+          });
+        } catch (error) {
+          throw toGraphQLError(error);
+        }
+        return watchAutomationRuns(args.automationRuleId);
+      },
+      resolve: async (
+        _change: unknown,
+        args: ISubscriptionAutomationRuleRunsChangedArgs,
+      ) => {
+        const automationRule = await AutomationRule.query().findById(
+          args.automationRuleId,
+        );
+        if (!automationRule) {
+          throw notFound("Automation rule not found");
+        }
+        return automationRule;
+      },
     },
   },
   Query: {

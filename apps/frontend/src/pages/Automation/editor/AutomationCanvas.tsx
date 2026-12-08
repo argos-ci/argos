@@ -46,6 +46,7 @@ import {
 import { getSurfaceClassName } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
 import { getAutomationEventLabel } from "@/util/automation";
+import { prefersReducedMotion } from "@/util/motion";
 
 import { describeCondition } from "../ConditionFields";
 import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
@@ -130,10 +131,6 @@ function useCanvas() {
   const canvas = use(CanvasContext);
   invariant(canvas, "A canvas node was rendered outside the canvas");
   return canvas;
-}
-
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /**
