@@ -24,7 +24,7 @@ export const transferProjectOperation = {
   operationId: "transferProject",
   summary: "Transfer a project",
   description:
-    "Move a project to another account, optionally renaming it. The token must be scoped to both accounts, and you must be an owner of both.",
+    "Move a project to another account, optionally renaming it. Your personal API key or OAuth token must be scoped to both accounts, and you must be an owner of both.",
   tags: ["Projects"],
   security: patOrOAuthAuth(["projects:write"]),
   "x-mcp": { destructive: true },

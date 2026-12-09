@@ -48,17 +48,17 @@ export function DeleteTokenDialog(props: DeleteTokenDialogProps) {
       variables: { input: { id: props.id } },
       onCompleted: () => {
         state.close();
-        toast.success("Token deleted", { id: "token-deleted" });
+        toast.success("API key deleted", { id: "token-deleted" });
       },
     },
   );
   return (
     <Dialog size="medium" role="alertdialog">
       <DialogBody>
-        <DialogTitle>Delete Token</DialogTitle>
+        <DialogTitle>Delete Personal API Key</DialogTitle>
         <DialogText>
-          The token <strong>{props.name}</strong> will be permanently deleted.
-          Any applications using it will no longer be able to authenticate.
+          The API key <strong>{props.name}</strong> will be permanently deleted.
+          Applications using it will no longer be able to authenticate.
         </DialogText>
       </DialogBody>
       <DialogFooter>

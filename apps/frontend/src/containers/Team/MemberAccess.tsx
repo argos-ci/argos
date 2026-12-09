@@ -124,8 +124,8 @@ function evict(cache: ApolloCache, __typename: string, id: string) {
 }
 
 const REVOKE_TOKEN: RevokeAction = {
-  title: "Revoke Token Access",
-  toast: "Token revoked",
+  title: "Revoke API Key Access",
+  toast: "API key revoked",
   revoke: (client, input) =>
     client.mutate({
       mutation: RevokeTokenMutation,
@@ -234,7 +234,7 @@ function RevokeDialog(props: {
 
 /**
  * The credentials of a team's members, in a query of their own: the lists
- * grow with every `argos login`, so only the Tokens section reads them.
+ * grow with every `argos login`, so only the API keys section reads them.
  */
 export function TeamMemberAccess(props: { accountSlug: string }) {
   return (
@@ -275,9 +275,9 @@ export function TeamMemberAccessTokens(props: {
   return (
     <Card>
       <CardBody>
-        <CardTitle>Personal access tokens</CardTitle>
+        <CardTitle>Personal API keys</CardTitle>
         <CardParagraph>
-          Tokens your members created with access to this team. Revoking one
+          API keys your members created with access to this team. Revoking one
           removes this team from it.
         </CardParagraph>
         <div className="mt-2 overflow-auto">
@@ -330,7 +330,7 @@ export function TeamMemberAccessTokens(props: {
             </List>
           ) : (
             <ListEmpty>
-              No member has a token with access to this team.
+              No member has an API key with access to this team.
             </ListEmpty>
           )}
         </div>

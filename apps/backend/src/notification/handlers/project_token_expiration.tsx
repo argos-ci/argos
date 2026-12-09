@@ -31,22 +31,22 @@ export const handler = defineNotificationHandler({
   email: (props) => {
     const { accountSlug, tokenName, projectNames, expireAt, ctx } = props;
     const settingsUrl = new URL(
-      `/${accountSlug}/settings/tokens`,
+      `/${accountSlug}/settings/api-keys`,
       config.get("server.url"),
     ).href;
     const projects = projectNames.map((name) => `${accountSlug}/${name}`);
     const date = new Date(expireAt);
     const subjectDate = formatDate(date, "longDate", { timeZone: "UTC" });
     return {
-      subject: `[${accountSlug}] Project token "${tokenName}" expires on ${subjectDate}`,
+      subject: `[${accountSlug}] Project API key "${tokenName}" expires on ${subjectDate}`,
       body: (
         <EmailLayout
-          preview={`The project token "${tokenName}" expires on ${subjectDate}.`}
+          preview={`The project API key "${tokenName}" expires on ${subjectDate}.`}
         >
-          <H1>Project token expires soon</H1>
+          <H1>Project API key expires soon</H1>
           <Hi name={ctx.user.name} />
           <Paragraph>
-            The project token <strong>{tokenName}</strong> expires on{" "}
+            The project API key <strong>{tokenName}</strong> expires on{" "}
             <strong>
               {formatDate(date, "dateTime", { timeZone: "UTC" })} UTC
             </strong>
@@ -64,8 +64,8 @@ export const handler = defineNotificationHandler({
             .
           </Paragraph>
           <Paragraph>
-            To keep CI running, create a new token in your{" "}
-            <Link href={settingsUrl}>token settings</Link>, replace{" "}
+            To keep CI running, create a new API key in your{" "}
+            <Link href={settingsUrl}>API key settings</Link>, replace{" "}
             <strong>ARGOS_TOKEN</strong> in your CI with it, then revoke this
             one.
           </Paragraph>

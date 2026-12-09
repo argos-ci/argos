@@ -100,9 +100,8 @@ loggedTest("personal settings sections", async ({ page, auth }) => {
       ready: () => page.getByText("Notifications", { exact: true }).last(),
     },
     {
-      id: "tokens",
-      // The section's link reads the same: the card's title comes after it.
-      ready: () => page.getByText("Tokens", { exact: true }).last(),
+      id: "api-keys",
+      ready: () => page.getByText("Personal API keys", { exact: true }),
     },
     {
       id: "applications",

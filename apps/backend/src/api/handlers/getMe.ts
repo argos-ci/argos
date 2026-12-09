@@ -16,14 +16,14 @@ const MeAccountSchema = z
     type: z.enum(["user", "team"]),
   })
   .meta({
-    description: "An account (personal or team) accessible to the token.",
+    description: "An account (personal or team) you can access.",
     id: "MeAccount",
   });
 
 const MeSchema = UserSchema.extend({
   accounts: z.array(MeAccountSchema).meta({
     description:
-      "The accounts this token can access: the personal account and the teams selected when the token was created or authorized.",
+      "The accounts your personal API key or OAuth token can access: the personal account and the teams selected when it was created or authorized.",
   }),
 }).meta({ description: "The authenticated user.", id: "Me" });
 
@@ -44,7 +44,7 @@ export const getMeOperation = {
   operationId: "getMe",
   summary: "Get the current user",
   description:
-    "Retrieve the user associated with the token used to authenticate the request, with the accounts (personal and teams) the token can access. Account slugs are the `owner` used in other API paths.",
+    "Retrieve the authenticated user, with the accounts (personal and teams) you can access. Account slugs are the `owner` used in other API paths.",
   tags: ["Accounts"],
   security: patOrOAuthAuth(["profile"]),
   responses,

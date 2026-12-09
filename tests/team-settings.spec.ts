@@ -57,14 +57,14 @@ loggedTest("team settings - members", async ({ page, team, auth }) => {
 
 loggedTest("team settings - tokens", async ({ page, team, project }) => {
   await createProject({ accountId: team.account.id, name: "glitter" });
-  await page.goto(`/${team.account.slug}/settings/tokens`);
+  await page.goto(`/${team.account.slug}/settings/api-keys`);
   await expect(
-    page.getByRole("heading", { name: "Project tokens" }),
+    page.getByRole("heading", { name: "Project API keys" }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Create token" }).click();
-  const dialog = page.getByRole("dialog", { name: "Create Project Token" });
-  await dialog.getByRole("textbox", { name: "Token name" }).fill("Monorepo CI");
+  await page.getByRole("button", { name: "Create API key" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create Project API Key" });
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Monorepo CI");
   await dialog.getByRole("checkbox", { name: project.name }).click();
   await dialog.getByRole("checkbox", { name: "glitter" }).click();
   await dialog.getByRole("radio", { name: "Advanced" }).click();
@@ -72,16 +72,16 @@ loggedTest("team settings - tokens", async ({ page, team, project }) => {
   await dialog.getByRole("checkbox", { name: /Upload media/ }).click();
   await dialog.getByRole("combobox").click();
   await page.getByRole("option", { name: "No expiration" }).click();
-  await dialog.getByRole("button", { name: "Create token" }).click();
+  await dialog.getByRole("button", { name: "Create API key" }).click();
 
   const confirmDialog = page.getByRole("alertdialog", {
-    name: "Create a Token That Never Expires?",
+    name: "Create an API Key That Never Expires?",
   });
   await confirmDialog
     .getByRole("button", { name: "Create without expiration" })
     .click();
   const createdDialog = page.getByRole("dialog", {
-    name: "Project Token Created",
+    name: "Project API Key Created",
   });
   await createdDialog.getByRole("button", { name: "Close" }).click();
   await expect(createdDialog).toBeHidden();
@@ -286,7 +286,7 @@ loggedTest(
       accountId: team.account.id,
     });
 
-    await page.goto(`/${team.account.slug}/settings/tokens`);
+    await page.goto(`/${team.account.slug}/settings/api-keys`);
     const tokenRow = page
       .getByRole("row")
       .filter({ hasText: "Release script" });
@@ -300,7 +300,7 @@ loggedTest(
       .click();
     await page.getByRole("option", { name: "Revoke access" }).click();
     const tokenDialog = page.getByRole("alertdialog", {
-      name: "Revoke Token Access",
+      name: "Revoke API Key Access",
     });
     await tokenDialog.getByRole("button", { name: "Revoke access" }).click();
     await expect(tokenDialog).toBeHidden();
@@ -319,7 +319,7 @@ loggedTest(
 
     await page.reload();
     await expect(
-      page.getByText("No member has a token with access to this team."),
+      page.getByText("No member has an API key with access to this team."),
     ).toBeVisible();
     await expect(
       page.getByText("No member has authorized an application on this team."),

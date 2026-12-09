@@ -139,7 +139,7 @@ export function CreateTokenDialog(props: {
     if (data.accountIds.length === 0) {
       form.setError("accountIds", {
         type: "validate",
-        message: "Select at least one account for the token scope",
+        message: "Select at least one account",
       });
       return;
     }
@@ -206,18 +206,18 @@ export function CreateTokenDialog(props: {
   if (createdToken) {
     return (
       <CreatedTokenDialog
-        title="Token Created"
+        title="Personal API Key Created"
         token={createdToken}
         description={
           <>
-            This token grants full API access to your account.{" "}
+            This API key grants full API access to your account.{" "}
             <span className="font-medium">Keep it secure</span>.
           </>
         }
       >
         {createdExpireAt && (
           <p className="text-low mt-2 text-sm">
-            This token expires on{" "}
+            This API key expires on{" "}
             <strong>
               {new Date(createdExpireAt).toLocaleDateString(undefined, {
                 year: "numeric",
@@ -236,21 +236,21 @@ export function CreateTokenDialog(props: {
     <Dialog size="medium">
       <Form form={form} onSubmit={onSubmit}>
         <DialogBody>
-          <DialogTitle>Create Personal Access Token</DialogTitle>
+          <DialogTitle>Create Personal API Key</DialogTitle>
           <DialogText>
-            Personal access tokens allow you to authenticate with the Argos API.
+            Personal API keys authenticate you with the Argos API.
           </DialogText>
           <div className="flex flex-col gap-4">
             <FormTextInput
               control={form.control}
-              {...form.register("name", { required: "Token name is required" })}
+              {...form.register("name", { required: "Name is required" })}
               autoFocus
-              label="Token name"
-              placeholder="e.g. My CI token"
+              label="Name"
+              placeholder="e.g. Release script"
             />
 
             <div>
-              <Label>Scope: accounts this token can access</Label>
+              <Label>Scope: accounts this API key can access</Label>
 
               {/* react-aria's group pushed `isInvalid` down to its checkboxes
                   through context; Base UI's does not, so the flag is passed to
@@ -300,12 +300,12 @@ export function CreateTokenDialog(props: {
               </SelectField>
               {expireInDaysValue === "no-expiration" ? (
                 <Callout className="mt-2">
-                  Tokens with no expiration never expire. Consider setting an
-                  expiration date for better security.
+                  An API key without an expiration date stays valid until you
+                  delete it. Set one for better security.
                 </Callout>
               ) : expirationDate ? (
                 <p className="text-low mt-2 text-xs">
-                  This token will expire on{" "}
+                  This API key expires on{" "}
                   <strong>
                     {expirationDate.toLocaleDateString(undefined, {
                       year: "numeric",
@@ -322,7 +322,7 @@ export function CreateTokenDialog(props: {
         <DialogFooter>
           <FormRootError control={form.control} className="flex-1" />
           <DialogDismiss>Cancel</DialogDismiss>
-          <FormSubmit control={form.control}>Create token</FormSubmit>
+          <FormSubmit control={form.control}>Create API key</FormSubmit>
         </DialogFooter>
       </Form>
     </Dialog>

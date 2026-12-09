@@ -26,7 +26,7 @@ const CreateProjectBodySchema = z.object({
   }),
   accountSlug: AccountSlug.meta({
     description:
-      "Slug of the account (personal or team) that will own the project. The personal access token must be scoped to this account and the acting user must be one of its administrators.",
+      "Slug of the account (personal or team) that will own the project. The personal API key must be scoped to this account and the acting user must be one of its administrators.",
   }),
 });
 
@@ -34,7 +34,7 @@ export const createProjectOperation = {
   operationId: "createProject",
   summary: "Create a project",
   description:
-    "Create a new project in an account you administer. The authenticated personal access token must be scoped to the target account, and the acting user must be an administrator of it.",
+    "Create a new project in an account you administer. The authenticated personal API key must be scoped to the target account, and the acting user must be an administrator of it.",
   tags: ["Projects"],
   security: patOrOAuthAuth(["projects:write"]),
   requestBody: {

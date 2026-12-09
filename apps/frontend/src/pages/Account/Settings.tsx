@@ -294,8 +294,8 @@ function PageContent() {
       ),
     },
     {
-      name: "Tokens",
-      slug: "tokens",
+      name: "API keys",
+      slug: "api-keys",
       element: hasAdminPermission && (
         <>
           {isUser && <UserAccessTokens account={account} />}
@@ -401,6 +401,11 @@ function PageContent() {
               element={route.element}
             />
           ))}
+          {/* The API keys section's former slug, still in sent emails and links. */}
+          <Route
+            path="tokens"
+            element={<RedirectToSection url={`${settingsUrl}/api-keys`} />}
+          />
           <Route
             path="*"
             element={<RedirectToSection url={firstSectionUrl} />}

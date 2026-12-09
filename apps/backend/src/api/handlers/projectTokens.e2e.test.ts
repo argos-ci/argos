@@ -268,7 +268,7 @@ describe("project tokens", () => {
       .send({ commits: [COMMIT] });
     expect(res.status).toBe(403);
     expect(res.body.error).toBe(
-      "This project token lacks a permission. This endpoint requires: builds:write.",
+      "This project API key lacks a permission. This endpoint requires: builds:write.",
     );
 
     // Reading the token's own project takes no permission: the SDK does it

@@ -181,10 +181,10 @@ export function UserAccessTokens(props: {
   return (
     <Card>
       <CardBody>
-        <CardTitle>Tokens</CardTitle>
+        <CardTitle>Personal API keys</CardTitle>
         <CardParagraph>
-          These tokens allow you to authenticate with the Argos API on your
-          behalf. Be careful!
+          Personal API keys authenticate with the Argos API on your behalf. Keep
+          them secret.
         </CardParagraph>
 
         <div className="flex flex-col gap-2 overflow-auto">
@@ -196,7 +196,7 @@ export function UserAccessTokens(props: {
                 onDelete={(value) => deleting.open(value)}
               />
               <div className="text-low text-sm">
-                Tokens are shown only once at creation. Store them in a safe
+                API keys are shown only once, at creation. Store them in a safe
                 place.
               </div>
             </>
@@ -210,7 +210,7 @@ export function UserAccessTokens(props: {
             <ButtonIcon>
               <PlusIcon />
             </ButtonIcon>
-            Generate new token
+            Create API key
           </Button>
           <Modal>
             <CreateTokenDialog account={account} />

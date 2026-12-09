@@ -453,9 +453,9 @@ function TokenSetup(props: {
     return (
       <div>
         <p className="text-low text-sm">
-          Your project token is ready. It has the standard permissions, expires
-          in {GETTING_STARTED_TOKEN_DAYS} days and is filled in below. Manage it
-          in the{" "}
+          Your project API key is ready. It has the standard permissions,
+          expires in {GETTING_STARTED_TOKEN_DAYS} days and is filled in below.
+          Manage it in the{" "}
           <Link href={`${getProjectURL(params)}/settings/authentication`}>
             project settings
           </Link>
@@ -469,7 +469,7 @@ function TokenSetup(props: {
   if (!permissions.includes(ProjectPermission.Admin)) {
     return (
       <p className="text-low text-sm">
-        Ask a project administrator for a project token, and use it as{" "}
+        Ask a project administrator for a project API key, and use it as{" "}
         <Code>ARGOS_TOKEN</Code>.
       </p>
     );
@@ -478,7 +478,7 @@ function TokenSetup(props: {
   return (
     <div className="flex items-center justify-between gap-4 rounded-md border p-3">
       <p className="text-low text-sm">
-        Generate a project token to fill in <Code>ARGOS_TOKEN</Code> below.
+        Generate a project API key to fill in <Code>ARGOS_TOKEN</Code> below.
       </p>
       <GenerateTokenButton project={project} onCreate={onCreate} />
     </div>
@@ -550,7 +550,7 @@ function GenerateTokenButton(props: {
           await generate();
         }}
       >
-        Generate token
+        Generate API key
       </Button>
       {existing.value ? (
         <Modal open={existing.isOpen} onOpenChange={existing.onOpenChange}>
@@ -572,13 +572,13 @@ function ExistingTokensDialog(props: {
     <Dialog size="medium" role="alertdialog">
       <DialogBody>
         <DialogTitle>
-          {isSingle ? "Delete Existing Token?" : "Delete Existing Tokens?"}
+          {isSingle ? "Delete Existing API Key?" : "Delete Existing API Keys?"}
         </DialogTitle>
         <DialogText>
-          A token is only shown once, so Argos will generate a new one.{" "}
+          An API key is only shown once, so Argos will generate a new one.{" "}
           {isSingle
-            ? "Delete this project’s existing token unless your CI already uses it."
-            : "Delete this project’s existing tokens unless your CI already uses them."}
+            ? "Delete this project’s existing API key unless your CI already uses it."
+            : "Delete this project’s existing API keys unless your CI already uses them."}
         </DialogText>
         <ul className="divide-y rounded-md border text-left text-sm">
           {tokens.map((token) => (

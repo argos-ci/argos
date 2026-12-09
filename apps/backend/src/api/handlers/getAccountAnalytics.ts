@@ -137,7 +137,7 @@ export const getAccountAnalyticsOperation = {
   operationId: "getAccountAnalytics",
   summary: "Get account analytics",
   description:
-    "Retrieve build and screenshot metrics for an account. The personal access token must be scoped to the account.",
+    "Retrieve build and screenshot metrics for an account. The personal API key must be scoped to the account.",
   tags: ["Analytics"],
   security: patOrOAuthAuth(["projects:read"]),
   requestParams: {

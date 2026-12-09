@@ -79,12 +79,12 @@ async function getAuthPayloadFromProjectToken(
   if (!projectToken) {
     throw boom(
       401,
-      "Project not found in Argos. If the issue persists, verify your token.",
+      "Project not found in Argos. If the issue persists, verify your API key.",
     );
   }
 
   if (projectToken.$isExpired()) {
-    throw boom(401, "This project token has expired. Create a new one.");
+    throw boom(401, "This project API key has expired. Create a new one.");
   }
 
   const { account } = projectToken;
@@ -99,7 +99,7 @@ async function getAuthPayloadFromProjectToken(
   if (projects.length === 0) {
     throw boom(
       401,
-      "This project token is no longer linked to any project. Create a new one.",
+      "This project API key is no longer linked to any project. Create a new one.",
     );
   }
 
@@ -135,7 +135,7 @@ export async function getAuthProjectPayloadFromBearerToken(
   if (UserAccessToken.isValidUserAccessToken(bearer)) {
     throw boom(
       401,
-      "This endpoint requires a project token, not a personal access token.",
+      "This endpoint requires a project API key, not a personal API key.",
     );
   }
 

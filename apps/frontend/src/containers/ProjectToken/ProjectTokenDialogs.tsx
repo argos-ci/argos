@@ -61,7 +61,7 @@ export function RenameProjectTokenDialog(props: ProjectTokenDialogValue) {
       mutation: UpdateProjectTokenMutation,
       variables: { input: { id, name: data.name } },
     });
-    toast.success("Token renamed", { id: "project-token-renamed" });
+    toast.success("API key renamed", { id: "project-token-renamed" });
     state.close();
   };
 
@@ -69,15 +69,15 @@ export function RenameProjectTokenDialog(props: ProjectTokenDialogValue) {
     <Dialog size="medium">
       <Form form={form} onSubmit={onSubmit}>
         <DialogBody>
-          <DialogTitle>Rename Project Token</DialogTitle>
+          <DialogTitle>Rename Project API Key</DialogTitle>
           <DialogText>
-            Choose a clearer name to recognize this token.
+            Choose a clearer name to recognize this API key.
           </DialogText>
           <FormTextInput
             control={form.control}
-            {...form.register("name", { required: "Token name is required" })}
+            {...form.register("name", { required: "Name is required" })}
             autoFocus
-            label="Token name"
+            label="Name"
           />
         </DialogBody>
         <DialogFooter>
@@ -99,10 +99,10 @@ export function RevokeProjectTokenDialog(props: ProjectTokenDialogValue) {
   return (
     <Dialog size="medium" role="alertdialog">
       <DialogBody>
-        <DialogTitle>Revoke Project Token</DialogTitle>
+        <DialogTitle>Revoke Project API Key</DialogTitle>
         <DialogText>
           CI using <strong>{name}</strong> will be rejected from its next
-          upload. Make sure it already uses another token.
+          upload. Make sure it already uses another API key.
         </DialogText>
       </DialogBody>
       <DialogFooter>
@@ -112,7 +112,7 @@ export function RevokeProjectTokenDialog(props: ProjectTokenDialogValue) {
           onAsyncAction={async () => {
             await deleteProjectToken(client, id);
             state.close();
-            toast.success("Token revoked", { id: "project-token-revoked" });
+            toast.success("API key revoked", { id: "project-token-revoked" });
           }}
         >
           Revoke

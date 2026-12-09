@@ -95,7 +95,7 @@ async function resolveCaller(req: Request): Promise<Caller> {
       return {
         authenticated: false,
         error:
-          "The MCP server requires a personal access token or an OAuth access token; project tokens are not accepted.",
+          "The MCP server requires a personal API key or an OAuth access token; project API keys are not accepted.",
       };
     }
     return { authenticated: true, rateLimitKey: getMcpRateLimitKey(auth) };

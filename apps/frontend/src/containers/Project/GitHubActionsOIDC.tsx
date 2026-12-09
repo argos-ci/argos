@@ -76,7 +76,7 @@ export function ProjectGitHubActionsOIDC(props: {
   const description = (
     <CardParagraph>
       Allow GitHub Actions workflows to authenticate with Argos using
-      short-lived OpenID Connect tokens instead of the project token.
+      short-lived OpenID Connect tokens instead of the project API key.
     </CardParagraph>
   );
   const learnMore = (

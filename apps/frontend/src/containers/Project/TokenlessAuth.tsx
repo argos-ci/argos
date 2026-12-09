@@ -74,7 +74,7 @@ export function ProjectTokenlessAuth(props: {
     <CardParagraph>
       Allow GitHub Actions workflows to authenticate without an{" "}
       <code>ARGOS_TOKEN</code> environment variable. Disable this if you want to
-      require every CI run to set a project token explicitly.
+      require every CI run to set a project API key explicitly.
     </CardParagraph>
   );
   const learnMore = (

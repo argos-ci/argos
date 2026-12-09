@@ -26,7 +26,7 @@ export const listProjectsOperation = {
   operationId: "listProjects",
   summary: "List an account's projects",
   description:
-    "List the projects of an account that are visible to the authenticated user, most recently active first. Results are paginated. The token must be scoped to the account.",
+    "List the projects of an account that are visible to the authenticated user, most recently active first. Results are paginated. Your personal API key or OAuth token must be scoped to the account.",
   tags: ["Projects"],
   security: patOrOAuthAuth(["projects:read"]),
   requestParams: {

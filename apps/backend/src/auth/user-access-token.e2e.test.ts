@@ -71,7 +71,7 @@ describe("getAuthPayloadFromUserAccessToken", () => {
       getAuthPayloadFromUserAccessToken("invalid-token"),
     ).rejects.toMatchObject({
       statusCode: 400,
-      message: "Invalid user access token",
+      message: "Invalid personal API key",
     });
   });
 
@@ -82,7 +82,7 @@ describe("getAuthPayloadFromUserAccessToken", () => {
       getAuthPayloadFromUserAccessToken(UserAccessToken.generateToken()),
     ).rejects.toMatchObject({
       statusCode: 401,
-      message: "Access token not found",
+      message: "API key not found.",
     });
   });
 
@@ -96,7 +96,7 @@ describe("getAuthPayloadFromUserAccessToken", () => {
       getAuthPayloadFromUserAccessToken(token),
     ).rejects.toMatchObject({
       statusCode: 401,
-      message: "Personal access token has expired",
+      message: "This personal API key has expired. Create a new one.",
     });
   });
 
@@ -201,7 +201,7 @@ describe("getAuthPayloadFromUserAccessToken", () => {
     ).rejects.toMatchObject({
       statusCode: 401,
       message:
-        "This token has no valid scope, probably because you are not anymore in the team that was in the scope, please generate a new one.",
+        "This API key reaches no team you are still a member of. Create a new one.",
     });
 
     const unchangedUserAccessToken = await UserAccessToken.query().findById(

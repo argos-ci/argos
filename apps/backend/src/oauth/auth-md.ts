@@ -104,9 +104,9 @@ They never widen it.
 - Users revoke an agent's access at any time from **Authorized applications**
   in their Argos settings. Treat a \`401\` as "re-run the flow from step 3".
 
-## Alternative: personal access token
+## Alternative: personal API key
 
-Where OAuth is impractical, a user can create a personal access token in their
+Where OAuth is impractical, a user can create a personal API key in their
 Argos settings and hand it to the agent. It is used the same way (step 5). See
 the [API reference](${API_DOCS_URL}).
 

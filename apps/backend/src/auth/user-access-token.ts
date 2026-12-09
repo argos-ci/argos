@@ -14,7 +14,7 @@ export async function getAuthPayloadFromUserAccessToken(
   options?: { trackUsage?: boolean | undefined },
 ): Promise<AuthPATPayload> {
   if (!UserAccessToken.isValidUserAccessToken(token)) {
-    throw boom(400, "Invalid user access token");
+    throw boom(400, "Invalid personal API key");
   }
 
   const userAccessToken = await UserAccessToken.query()
@@ -22,14 +22,14 @@ export async function getAuthPayloadFromUserAccessToken(
     .withGraphFetched("[user.[account,teams],scope.account]");
 
   if (!userAccessToken) {
-    throw boom(401, "Access token not found");
+    throw boom(401, "API key not found.");
   }
 
   if (
     userAccessToken.expireAt &&
     new Date(userAccessToken.expireAt) <= new Date()
   ) {
-    throw boom(401, "Personal access token has expired");
+    throw boom(401, "This personal API key has expired. Create a new one.");
   }
 
   const { user, scope } = userAccessToken;
@@ -42,7 +42,7 @@ export async function getAuthPayloadFromUserAccessToken(
   ) {
     throw boom(
       401,
-      "This token has no valid scope, probably because you are not anymore in the team that was in the scope, please generate a new one.",
+      "This API key reaches no team you are still a member of. Create a new one.",
     );
   }
 

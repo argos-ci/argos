@@ -231,7 +231,7 @@ describe("exchangeGitHubActionsTokenlessToken", () => {
         .expect(400)
         .expect((res) => {
           expect(res.body.error).toBe(
-            "Multiple projects found for GitHub repository argos-ci/argos. Set ARGOS_PROJECT to pick one, or use a project token.",
+            "Multiple projects found for GitHub repository argos-ci/argos. Set ARGOS_PROJECT to pick one, or use a project API key.",
           );
         });
     });

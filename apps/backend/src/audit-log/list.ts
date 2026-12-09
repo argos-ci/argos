@@ -56,7 +56,7 @@ function getActorName(
     case "scim":
       return "Identity provider";
     case "project_token":
-      return "Project token";
+      return "Project API key";
     default:
       return "Argos";
   }
