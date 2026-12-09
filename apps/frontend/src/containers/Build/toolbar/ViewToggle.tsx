@@ -15,26 +15,16 @@ import { useEventCallback } from "@/ui/useEventCallback";
 
 import { useBuildHotkey } from "../BuildHotkeys";
 import {
+  BUILD_SIDE_LABELS,
   buildViewModeAtom,
   getEffectiveViewMode,
   getSoleSideViewMode,
   type DiffSide,
+  type SideLabels,
   type ViewMode,
 } from "../BuildViewMode";
 import { Hotkey } from "../hotkeys";
 import { useZoomerSyncContext } from "../Zoomer";
-
-/**
- * What the two sides of the comparison are called. A build compares a baseline
- * against its changes; a media pair compares a "before" against an "after" —
- * the same two things under different names.
- */
-type ViewToggleLabels = { baseline: string; changes: string };
-
-const DEFAULT_LABELS: ViewToggleLabels = {
-  baseline: "Baseline",
-  changes: "Changes",
-};
 
 /**
  * Every way of looking at the comparison, in one control: one side alone, both
@@ -51,9 +41,9 @@ export const ViewToggle = memo(
     blendEnabled: boolean;
     /** The only side with a picture, when the other has none to show. */
     soleSide?: DiffSide | null;
-    labels?: ViewToggleLabels;
+    labels?: SideLabels;
   }) => {
-    const { blendEnabled, soleSide = null, labels = DEFAULT_LABELS } = props;
+    const { blendEnabled, soleSide = null, labels = BUILD_SIDE_LABELS } = props;
     const [storedViewMode, setViewMode] = useAtom(buildViewModeAtom);
     const viewMode = getSoleSideViewMode(
       getEffectiveViewMode(storedViewMode, blendEnabled),

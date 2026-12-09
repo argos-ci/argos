@@ -39,6 +39,10 @@ import {
   DiffImage,
   getDiffDimensions,
   ListItemButton,
+  PHONE_LIST_ROW_HEIGHT,
+  PhoneListRow,
+  phoneListThumbnailClassName,
+  phoneListThumbnailTransformations,
   type DiffCardProps,
 } from "@/containers/Build/BuildDiffListPrimitives";
 import { NoScreenshotsBuildEmptyState } from "@/containers/Build/BuildEmptyStates";
@@ -94,7 +98,6 @@ const DIFF_IMAGE_CONFIG = {
 };
 
 const NAME_ROW_HEIGHT = 28;
-const PHONE_ROW_HEIGHT = 72;
 const PHONE_HEADER_HEIGHT = 40;
 
 interface ListHeaderRow {
@@ -291,8 +294,8 @@ function getRows(
 }
 
 /** The variant a row stands for: what tells two rows of one name apart. */
-function PhoneRowVariant(props: { diff: Diff }) {
-  const metadata = resolveDiffMetadata(props.diff);
+function getPhoneRowVariant(diff: Diff): string | null {
+  const metadata = resolveDiffMetadata(diff);
   const width = metadata?.viewport?.width;
   const browser = metadata?.browser?.name;
   const label = [
@@ -301,9 +304,7 @@ function PhoneRowVariant(props: { diff: Diff }) {
   ]
     .filter(Boolean)
     .join(" · ");
-  return label ? (
-    <div className="text-low truncate text-xs">{label}</div>
-  ) : null;
+  return label || null;
 }
 
 function getGroupReview(
@@ -633,54 +634,40 @@ const ListItem = memo(function ListItem(props: {
 
   if (display === "rows") {
     return (
-      <div className="w-full px-2" style={rowStyle}>
-        <div
-          className={clsx(
-            "flex size-full items-center gap-2 rounded-xl pr-2.5",
-            isSubItem ? "pl-6" : "pl-2",
-            active ? "bg-primary-app" : null,
-          )}
-        >
-          <ListItemButton
-            {...buttonProps}
-            className="text-default flex h-full min-w-0 flex-1 items-center gap-3 text-left text-sm"
-          >
-            <ScreenshotDiffThumbnail
-              screenshotDiff={item.diff}
-              className="border-thin h-14.5 w-11 shrink-0 rounded-md"
-              fit="cover"
-              transformations={["w-88", "h-116", "fo-top"]}
-            />
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              {/* Two lines, broken anywhere: the end of a snapshot's name is
-                  what tells it from its neighbours. */}
-              <div
-                className={clsx(
-                  "line-clamp-2 leading-tight break-all",
-                  active ? "font-semibold" : "font-medium",
-                )}
-              >
-                <DiffName diff={item.diff} result={item.result} />
-              </div>
-              <PhoneRowVariant diff={item.diff} />
-            </div>
-          </ListItemButton>
-          {subItemToggle}
-          {status === EvaluationStatus.Accepted ? (
-            <ThumbsUpIcon
-              aria-label="Accepted"
-              className="text-success-low size-5 shrink-0"
-            />
-          ) : status === EvaluationStatus.Rejected ? (
-            <ThumbsDownIcon
-              aria-label="Rejected"
-              className="text-danger-low size-5 shrink-0"
-            />
-          ) : listStatus ? (
-            <DiffStatusIcon group={listStatus} />
-          ) : null}
-        </div>
-      </div>
+      <PhoneListRow
+        style={rowStyle}
+        active={active}
+        indented={Boolean(isSubItem)}
+        button={buttonProps}
+        thumbnail={
+          <ScreenshotDiffThumbnail
+            screenshotDiff={item.diff}
+            className={phoneListThumbnailClassName}
+            fit="cover"
+            transformations={phoneListThumbnailTransformations}
+          />
+        }
+        title={<DiffName diff={item.diff} result={item.result} />}
+        detail={getPhoneRowVariant(item.diff)}
+        trailing={
+          <>
+            {subItemToggle}
+            {status === EvaluationStatus.Accepted ? (
+              <ThumbsUpIcon
+                aria-label="Accepted"
+                className="text-success-low size-5 shrink-0"
+              />
+            ) : status === EvaluationStatus.Rejected ? (
+              <ThumbsDownIcon
+                aria-label="Rejected"
+                className="text-danger-low size-5 shrink-0"
+              />
+            ) : listStatus ? (
+              <DiffStatusIcon group={listStatus} />
+            ) : null}
+          </>
+        }
+      />
     );
   }
 
@@ -834,7 +821,7 @@ function getRowStyle(
     display === "names"
       ? { innerHeight: NAME_ROW_HEIGHT, edgeGap: 4, gap: 0 }
       : display === "rows"
-        ? { innerHeight: PHONE_ROW_HEIGHT, edgeGap: 4, gap: 0 }
+        ? { innerHeight: PHONE_LIST_ROW_HEIGHT, edgeGap: 4, gap: 0 }
         : {
             innerHeight: Math.max(
               getDiffDimensions(row.diff, DIFF_IMAGE_CONFIG).height,

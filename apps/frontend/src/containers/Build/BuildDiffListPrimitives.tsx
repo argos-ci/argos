@@ -1,4 +1,10 @@
-import { ComponentPropsWithRef, memo, Suspense } from "react";
+import {
+  ComponentPropsWithRef,
+  memo,
+  Suspense,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { Button as BaseButton } from "@base-ui/react/button";
@@ -263,6 +269,80 @@ export function ListItemButton(
     />
   );
 }
+
+/** The height of a {@link PhoneListRow}, padding excluded. */
+export const PHONE_LIST_ROW_HEIGHT = 72;
+
+/**
+ * A list row on a phone: a tall thumbnail beside the name, sized for a thumb.
+ * The build's snapshots and a pull request's media are picked from it.
+ */
+export function PhoneListRow(props: {
+  /**
+   * Sets the row's height, and its padding when it is the first or last, in a
+   * virtual list. Outside one, the row is its own height.
+   */
+  style?: CSSProperties;
+  active: boolean;
+  /** Under the row it belongs to, like a snapshot of a group. */
+  indented?: boolean;
+  button: Omit<
+    React.ComponentProps<typeof ListItemButton>,
+    "className" | "children"
+  >;
+  thumbnail: ReactNode;
+  title: ReactNode;
+  /** A line under the name, quieter. */
+  detail?: ReactNode;
+  /** Beside the button: a toggle, a status. */
+  trailing?: ReactNode;
+}) {
+  const { active } = props;
+  return (
+    <div
+      className="w-full px-2"
+      style={props.style ?? { height: PHONE_LIST_ROW_HEIGHT }}
+    >
+      <div
+        className={clsx(
+          "flex size-full items-center gap-2 rounded-xl pr-2.5",
+          props.indented ? "pl-6" : "pl-2",
+          active ? "bg-primary-app" : null,
+        )}
+      >
+        <ListItemButton
+          {...props.button}
+          className="text-default flex h-full min-w-0 flex-1 items-center gap-3 text-left text-sm"
+        >
+          {props.thumbnail}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            {/* Two lines, broken anywhere: the end of a name is what tells it
+                from its neighbours. */}
+            <div
+              className={clsx(
+                "line-clamp-2 leading-tight break-all",
+                active ? "font-semibold" : "font-medium",
+              )}
+            >
+              {props.title}
+            </div>
+            {props.detail ? (
+              <div className="text-low truncate text-xs">{props.detail}</div>
+            ) : null}
+          </div>
+        </ListItemButton>
+        {props.trailing}
+      </div>
+    </div>
+  );
+}
+
+/** The thumbnail box of a {@link PhoneListRow}: the top of a tall picture. */
+export const phoneListThumbnailClassName =
+  "border-thin h-14.5 w-11 shrink-0 rounded-md";
+
+/** The CDN transformations for that box, at twice its size. */
+export const phoneListThumbnailTransformations = ["w-88", "h-116", "fo-top"];
 
 interface DiffCardFooterProps extends ComponentPropsWithRef<"div"> {
   alwaysVisible?: boolean;

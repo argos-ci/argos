@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { clsx } from "clsx";
 import { FilmIcon } from "lucide-react";
 
 import {
@@ -7,6 +8,9 @@ import {
   DiffCardFooter,
   DiffCardFooterText,
   ListItemButton,
+  PhoneListRow,
+  phoneListThumbnailClassName,
+  phoneListThumbnailTransformations,
 } from "@/containers/Build/BuildDiffListPrimitives";
 import { type DocumentType, graphql } from "@/gql";
 import { CdnPicture } from "@/ui/CdnPicture";
@@ -120,6 +124,87 @@ export function MediaPullRequestList(props: {
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * The same list on a phone, in a sheet: the build's own rows, each one
+ * picked even when it is the one on screen, so the sheet can step aside.
+ */
+export function PhoneMediaPullRequestList(props: {
+  entries: MediaListEntry[];
+  activeEntryKey: string | null;
+  onSelect: (entry: MediaListEntry) => void;
+}) {
+  const { entries, activeEntryKey, onSelect } = props;
+  return (
+    <div
+      role="region"
+      aria-label="Pull request media"
+      className="flex min-h-0 flex-col overflow-y-auto overscroll-y-contain py-1"
+    >
+      {entries.map((entry) => (
+        <MediaListRow
+          key={entry.key}
+          entry={entry}
+          isActive={entry.key === activeEntryKey}
+          onSelect={onSelect}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** What a row says under a media's name: what kind of media it is. */
+function getEntryDetail(entry: MediaListEntry): string {
+  if (entry.medias.length > 1) {
+    return "Before and after";
+  }
+  return entry.target.latestVersion.isVideo ? "Recording" : "Screenshot";
+}
+
+/** A media on a phone: the build's own row, the top of the picture beside the name. */
+function MediaListRow(props: {
+  entry: MediaListEntry;
+  isActive: boolean;
+  onSelect: (entry: MediaListEntry) => void;
+}) {
+  const { entry, isActive, onSelect } = props;
+  const { latestVersion } = entry.target;
+  return (
+    <PhoneListRow
+      active={isActive}
+      button={{
+        onClick: () => onSelect(entry),
+        "aria-current": isActive ? "true" : undefined,
+      }}
+      thumbnail={
+        <span
+          className={clsx(
+            phoneListThumbnailClassName,
+            "flex items-center justify-center overflow-hidden bg-white",
+          )}
+        >
+          {latestVersion.isVideo ? (
+            <VideoPoster
+              src={latestVersion.posterUrl}
+              alt=""
+              iconClassName="size-5"
+              className="size-full object-cover object-top"
+            />
+          ) : (
+            <CdnPicture
+              src={latestVersion.fileUrl}
+              transformations={phoneListThumbnailTransformations}
+              alt=""
+              className="size-full object-cover object-top"
+            />
+          )}
+        </span>
+      }
+      title={entry.name}
+      detail={getEntryDetail(entry)}
+    />
   );
 }
 

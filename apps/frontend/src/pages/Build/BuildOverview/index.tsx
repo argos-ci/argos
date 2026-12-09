@@ -4,10 +4,10 @@ import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
 import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { PullRequestCard } from "@/containers/PullRequestCard";
 import { DocumentType, graphql } from "@/gql";
+import { whitePanelsClassName } from "@/ui/PhoneUI";
 
 import { BuildDialogs } from "../BuildDialogs";
 import { useGoToNextDiff } from "../BuildDiffState";
-import { whitePanelsClassName } from "../phone/PhoneUI";
 import { ReviewActivitySection } from "../sidebar/ReviewActivitySection";
 import { ReviewersSection } from "../sidebar/ReviewersSection";
 import { BuildSummary, PhoneBrowseFooter } from "./BuildSummary";

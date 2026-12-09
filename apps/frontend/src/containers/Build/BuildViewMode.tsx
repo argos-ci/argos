@@ -6,6 +6,18 @@ import { checkIsImageContentType } from "@/util/content-type";
 
 export type ViewMode = "split" | "baseline" | "changes" | "onion" | "swipe";
 
+/**
+ * What the two sides of the comparison are called. A build compares a baseline
+ * against its changes; a media pair compares a "before" against an "after":
+ * the same two things under different names.
+ */
+export type SideLabels = { baseline: string; changes: string };
+
+export const BUILD_SIDE_LABELS: SideLabels = {
+  baseline: "Baseline",
+  changes: "Changes",
+};
+
 /** View modes blending baseline and changes into a single pane. */
 export type BlendViewMode = Extract<ViewMode, "onion" | "swipe">;
 

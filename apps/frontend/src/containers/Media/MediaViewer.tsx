@@ -18,9 +18,11 @@ import {
   buildViewModeAtom,
   checkIsBlendViewMode,
   getEffectiveViewMode,
+  getPhoneViewMode,
   onionOpacityAtom,
   swipeHandleYAtom,
   swipePositionAtom,
+  type SideLabels,
   type ViewMode,
 } from "@/containers/Build/BuildViewMode";
 import {
@@ -30,6 +32,7 @@ import {
 } from "@/containers/Build/ChangesOverlay";
 import { useCommentTool } from "@/containers/Build/CommentTool";
 import { overlayVisibleAtom } from "@/containers/Build/OverlayStyle";
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { getImageScale } from "@/containers/Build/projection";
 import {
   ScaleProvider,
@@ -60,7 +63,12 @@ import { Separator } from "@/ui/Separator";
 import { useResizeObserver } from "@/ui/useResizeObserver";
 
 import { MediaCommentLayer } from "./MediaCommentLayer";
-import { checkCanCommentOnMedia } from "./permissions";
+
+/** A pair's two halves, named where the build names its two sides. */
+export const MEDIA_SIDE_LABELS: SideLabels = {
+  baseline: "Before",
+  changes: "After",
+};
 
 /** One renderable version of a media. */
 type ViewerVersion = {
@@ -174,35 +182,20 @@ export function MediaViewer(props: {
   comments: ViewerComments;
   /** The pair's computed comparison, once there is a mask to draw. */
   diff: ViewerDiff | null;
-  /** Moving through the pull request's media. */
-  nav: MediaViewerNav | null;
+  /**
+   * From {@link useMediaViewerLayout}, called by the page: the controls it
+   * draws around the viewer act on the same layout.
+   */
+  layout: MediaViewerLayout;
 }) {
-  const { media, counterpart, comments, diff, nav } = props;
+  const { media, counterpart, comments, diff, layout } = props;
+  const { mode, beforeMedia, panes, canPlacePin } = layout;
   const version = media.version;
-  const storedMode = useAtomValue(buildViewModeAtom);
+  const isPhone = useIsPhoneLayout();
   const { mode: commentToolMode } = useCommentTool();
   const [onionOpacity, setOnionOpacity] = useAtom(onionOpacityAtom);
   const [swipePosition, setSwipePosition] = useAtom(swipePositionAtom);
   const [swipeHandleY, setSwipeHandleY] = useAtom(swipeHandleYAtom);
-
-  // Blending lays one half over the other as an image, so it needs two images.
-  // A pair is two uploads under one name and nothing stops either of them being
-  // a recording.
-  const blendEnabled = Boolean(
-    counterpart && !version.isVideo && !counterpart.version.isVideo,
-  );
-
-  // Every mode but one needs the other half; without it the media stands alone,
-  // which is what "changes" means here — this media, on its own.
-  const mode: ViewMode = counterpart
-    ? getEffectiveViewMode(storedMode, blendEnabled)
-    : "changes";
-
-  // Which half is which, whichever one this page is for. A pair is ordered so
-  // the "before" is always on the left: one that read right-to-left depending on
-  // which link the reviewer clicked would be actively misleading.
-  const beforeMedia = media.state === "before" ? media : (counterpart ?? media);
-  const afterMedia = media.state === "before" ? counterpart : media;
 
   // Blended, the pane shows the "after" with the "before" laid over it — the
   // same base the mask goes on, so the two describe the same image.
@@ -223,165 +216,220 @@ export function MediaViewer(props: {
         }
       : null;
 
-  // `changes` marks the pane the mask belongs on: the "after", the build's rule
-  // and the one that reads right — the overlay says "here is what this half
-  // changed". `interactive` marks the pane this page's comments belong to;
-  // drawing them on the counterpart would attach feedback to the wrong image.
-  const panes = (() => {
-    if (!counterpart || !afterMedia) {
-      return [{ media, interactive: true, changes: true }];
-    }
-    switch (mode) {
-      case "split":
-        return [
-          {
-            media: beforeMedia,
-            interactive: beforeMedia === media,
-            changes: false,
-          },
-          {
-            media: afterMedia,
-            interactive: afterMedia === media,
-            changes: true,
-          },
-        ];
-      case "baseline":
-        // The "before" on its own — nothing changed *it*, so no mask.
-        return [
-          {
-            media: beforeMedia,
-            interactive: beforeMedia === media,
-            changes: false,
-          },
-        ];
-      // The "after" alone, or both halves blended into one pane. Either way the
-      // mask describes what is under it.
-      default:
-        return [
-          {
-            media: afterMedia,
-            interactive: afterMedia === media,
-            changes: true,
-          },
-        ];
-    }
-  })();
-
-  // Looking at the "before" alone puts the commentable half off screen, and a
-  // recording has no still frame to pin to. Either way there is nowhere for a
-  // pin to land — the tool has to come back down rather than leave the
-  // reviewer clicking at something that cannot take it.
-  const commentable = panes.some(
-    (pane) => pane.interactive && !pane.media.version.isVideo,
-  );
-
-  // What it takes for the comment tool to be worth offering: a half on screen
-  // that can take a pin, and a viewer allowed to add to the discussion.
-  // `DisarmCommentTool` is given the same value, so the tool can never stay
-  // armed once the control that would put it away has gone.
-  const canPlacePin = commentable && checkCanCommentOnMedia(comments.media);
+  const shownPanes = panes.filter((pane) => !pane.hidden).length;
 
   // Where the page stacks (below `lg`), the viewer sizes itself from the
   // media's own shape instead of claiming a fixed slice of the viewport: a
-  // wide screenshot on a phone would otherwise sit in a mostly-empty well.
-  // On `lg` the page gives the viewer its full column and flex wins.
+  // wide screenshot on a tablet would otherwise sit in a mostly-empty well.
+  // On `lg` the page gives the viewer its full column and flex wins. A phone
+  // gives it the whole screen between its bars.
   //
   // Recordings size themselves there: the player lays out at the video's own
   // shape, which processing never records for a video, so a row of recordings
   // alone takes the players' height rather than a slice of the viewport.
   const sizedByPlayers = panes.every((pane) => pane.media.version.isVideo);
   const stackedAspectRatio =
-    !sizedByPlayers && version.width && version.height
-      ? (version.width / version.height) * panes.length
+    !isPhone && !sizedByPlayers && version.width && version.height
+      ? (version.width / version.height) * shownPanes
       : null;
 
   return (
-    // One zoomer across both panes is what couples their transforms. Scale is
-    // the opposite — per pane, because it is per image; see {@link MediaPane}.
-    <ZoomerSyncProvider id={`media-${media.name}`}>
-      {/* The toolbar's highlight and next/previous buttons act on whichever
-          pane registered itself as the highlighter, so both have to be under
-          one provider. */}
-      <BuildDiffHighlighterProvider>
-        <DisarmCommentTool enabled={canPlacePin} />
-        <div className="flex h-full min-h-0 flex-col gap-2">
-          <MediaViewToolbar
-            title={media.name}
-            nav={nav}
-            compare={
-              counterpart ? { blendEnabled, hasChanges: diff !== null } : null
-            }
-            commentTool={canPlacePin}
-          />
+    <>
+      <DisarmCommentTool enabled={canPlacePin} />
+      <div
+        className={clsx(
+          "flex w-full gap-3",
+          isPhone
+            ? "min-h-0 flex-1 p-2"
+            : [
+                "lg:min-h-0 lg:flex-1",
+                !sizedByPlayers &&
+                  "max-h-[70dvh] min-h-72 lg:h-auto lg:max-h-none",
+                // No known shape to size from: fall back to a viewport slice.
+                !sizedByPlayers && stackedAspectRatio === null && "h-[60dvh]",
+              ],
+        )}
+        style={
+          stackedAspectRatio !== null
+            ? { aspectRatio: stackedAspectRatio }
+            : undefined
+        }
+      >
+        {panes.map((pane) => {
+          const key = pane.media.state ?? "solo";
+          // A pair's half names itself beside the other, and still does when
+          // shown alone — it is one side of a comparison either way. Not when
+          // blended: that pane is both halves at once, and its own controls
+          // already name the two layers. Not on a phone either, where the
+          // chip on the picture names the side.
+          const labelled =
+            !isPhone &&
+            (shownPanes > 1 ||
+              Boolean(
+                pane.media.state && counterpart && !checkIsBlendViewMode(mode),
+              ));
+          // Only side by side puts two panes on screen, and only then is
+          // "which one takes the pin" a question the viewer has to answer.
+          // A single pane — alone, or with both halves blended into it — has
+          // nowhere else the pin could land.
+          const pinState =
+            shownPanes > 1 && canPlacePin && commentToolMode === "comment"
+              ? pane.interactive
+                ? "target"
+                : "excluded"
+              : null;
+          if (pane.media.version.isVideo) {
+            // Never the target: a recording is not `commentable`.
+            return (
+              <MediaVideoPane
+                key={key}
+                media={pane.media}
+                hidden={pane.hidden}
+                labelled={labelled}
+                receded={pinState === "excluded"}
+              />
+            );
+          }
+          return (
+            <MediaPane
+              key={key}
+              media={pane.media}
+              hidden={pane.hidden}
+              labelled={labelled}
+              blend={pane.changes ? blend : null}
+              // Comments and the version picker belong to the media whose
+              // page this is. Drawing them on the counterpart would attach
+              // feedback to the wrong image.
+              comments={pane.interactive ? comments : null}
+              diff={pane.changes ? diff : null}
+              pinState={pinState}
+            />
+          );
+        })}
+      </div>
+    </>
+  );
+}
 
-          <div
-            className={clsx(
-              "flex w-full gap-3 lg:min-h-0 lg:flex-1",
-              !sizedByPlayers &&
-                "max-h-[70dvh] min-h-72 lg:h-auto lg:max-h-none",
-              // No known shape to size from: fall back to a viewport slice.
-              !sizedByPlayers && stackedAspectRatio === null && "h-[60dvh]",
-            )}
-            style={
-              stackedAspectRatio !== null
-                ? { aspectRatio: stackedAspectRatio }
-                : undefined
-            }
-          >
-            {panes.map((pane) => {
-              const key = pane.media.state ?? "solo";
-              // A pair's half names itself beside the other, and still does
-              // when shown alone — it is one side of a comparison either way.
-              // Not when blended: that pane is both halves at once, and its own
-              // controls already name the two layers.
-              const labelled =
-                panes.length > 1 ||
-                Boolean(
-                  pane.media.state &&
-                  counterpart &&
-                  !checkIsBlendViewMode(mode),
-                );
-              // Only side by side puts two panes on screen, and only then is
-              // "which one takes the pin" a question the viewer has to answer.
-              // A single pane — alone, or with both halves blended into it —
-              // has nowhere else the pin could land.
-              const pinState =
-                panes.length > 1 && canPlacePin && commentToolMode === "comment"
-                  ? pane.interactive
-                    ? "target"
-                    : "excluded"
-                  : null;
-              if (pane.media.version.isVideo) {
-                // Never the target: a recording is not `commentable`.
-                return (
-                  <MediaVideoPane
-                    key={key}
-                    media={pane.media}
-                    labelled={labelled}
-                    receded={pinState === "excluded"}
-                  />
-                );
-              }
-              return (
-                <MediaPane
-                  key={key}
-                  media={pane.media}
-                  labelled={labelled}
-                  blend={pane.changes ? blend : null}
-                  // Comments and the version picker belong to the media whose
-                  // page this is. Drawing them on the counterpart would attach
-                  // feedback to the wrong image.
-                  comments={pane.interactive ? comments : null}
-                  diff={pane.changes ? diff : null}
-                  pinState={pinState}
-                />
-              );
-            })}
-          </div>
-        </div>
+/**
+ * What the viewer's controls act on, around it: one zoomer across both panes,
+ * which is what couples their transforms (scale is the opposite, per pane,
+ * because it is per image; see {@link MediaPane}), and the highlighter the
+ * changes circles register with. The page draws those controls around the
+ * viewer ({@link MediaViewToolbar}, or a phone's dock), so they hang above it.
+ */
+export function MediaViewerProviders(props: {
+  /** Which media is on screen: a new one starts from a fitted view. */
+  id: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <ZoomerSyncProvider id={props.id}>
+      <BuildDiffHighlighterProvider>
+        {props.children}
       </BuildDiffHighlighterProvider>
     </ZoomerSyncProvider>
   );
+}
+
+type ViewerPane = {
+  media: ViewerMedia;
+  /** The pane this page's comments belong to. */
+  interactive: boolean;
+  /** The pane the mask belongs on. */
+  changes: boolean;
+  /**
+   * Kept mounted but not shown: a phone shows one half at a time and flips
+   * between them, and a remount would load the image and scan its mask again.
+   */
+  hidden: boolean;
+};
+
+export type MediaViewerLayout = ReturnType<typeof useMediaViewerLayout>;
+
+/**
+ * How the media is laid out, from the view mode on the build's atom: the mode
+ * on screen, the panes it takes, and whether a pin can land on one of them.
+ * The page calls it once and hands it to the viewer, so the controls it draws
+ * around the viewer act on what is on screen.
+ */
+export function useMediaViewerLayout(props: {
+  media: ViewerMedia;
+  counterpart: ViewerMedia | null;
+  /** Whether the viewer may add to the media's discussion. */
+  canComment: boolean;
+}) {
+  const { media, counterpart, canComment } = props;
+  const storedMode = useAtomValue(buildViewModeAtom);
+  const isPhone = useIsPhoneLayout();
+
+  // Blending lays one half over the other as an image, so it needs two images.
+  // A pair is two uploads under one name and nothing stops either of them being
+  // a recording.
+  const blendEnabled = Boolean(
+    counterpart && !media.version.isVideo && !counterpart.version.isVideo,
+  );
+
+  // Every mode but one needs the other half; without it the media stands alone,
+  // which is what "changes" means here — this media, on its own.
+  const mode: ViewMode = (() => {
+    if (!counterpart) {
+      return "changes";
+    }
+    const effective = getEffectiveViewMode(storedMode, blendEnabled);
+    return isPhone ? getPhoneViewMode(effective) : effective;
+  })();
+
+  // Which half is which, whichever one this page is for. A pair is ordered so
+  // the "before" is always on the left: one that read right-to-left depending on
+  // which link the reviewer clicked would be actively misleading.
+  const beforeMedia = media.state === "before" ? media : (counterpart ?? media);
+  const afterMedia = media.state === "before" ? counterpart : media;
+
+  // `changes` marks the pane the mask belongs on: the "after", the build's rule
+  // and the one that reads right — the overlay says "here is what this half
+  // changed". `interactive` marks the pane this page's comments belong to;
+  // drawing them on the counterpart would attach feedback to the wrong image.
+  const panes = ((): ViewerPane[] => {
+    if (!counterpart || !afterMedia) {
+      return [{ media, interactive: true, changes: true, hidden: false }];
+    }
+    const showBefore = mode === "split" || mode === "baseline";
+    const showAfter = mode !== "baseline";
+    return [
+      {
+        media: beforeMedia,
+        interactive: beforeMedia === media,
+        changes: false,
+        hidden: !showBefore,
+      },
+      {
+        media: afterMedia,
+        interactive: afterMedia === media,
+        changes: true,
+        hidden: !showAfter,
+      },
+      // A desktop switches sides far less often than a phone flips them, and
+      // leaves the other half out.
+    ].filter((pane) => isPhone || !pane.hidden);
+  })();
+
+  // Looking at the "before" alone puts the commentable half off screen, and a
+  // recording has no still frame to pin to. Either way there is nowhere for a
+  // pin to land — the tool has to come back down rather than leave the
+  // reviewer clicking at something that cannot take it.
+  //
+  // What it takes for the comment tool to be worth offering: a half on screen
+  // that can take a pin, and a viewer allowed to add to the discussion.
+  // `DisarmCommentTool` is given the same value, so the tool can never stay
+  // armed once the control that would put it away has gone.
+  const canPlacePin =
+    canComment &&
+    panes.some(
+      (pane) => !pane.hidden && pane.interactive && !pane.media.version.isVideo,
+    );
+
+  return { mode, blendEnabled, beforeMedia, panes, canPlacePin };
 }
 
 /**
@@ -415,7 +463,7 @@ function DisarmCommentTool(props: { enabled: boolean }) {
  * arrows out of it — sits where a screenshot's page puts it, which is what makes
  * the two the same page.
  */
-function MediaViewToolbar(props: {
+export function MediaViewToolbar(props: {
   title: string;
   /** Moving through the pull request's media, when there is more than one. */
   nav: MediaViewerNav | null;
@@ -466,7 +514,7 @@ function MediaViewToolbar(props: {
                   and the changes are the "after". */}
               <ViewToggle
                 blendEnabled={compare.blendEnabled}
-                labels={{ baseline: "Before", changes: "After" }}
+                labels={MEDIA_SIDE_LABELS}
               />
               {compare.hasChanges ? (
                 <>
@@ -492,6 +540,7 @@ function MediaViewToolbar(props: {
 
 function MediaPane(props: {
   media: ViewerMedia;
+  hidden: boolean;
   labelled: boolean;
   blend: BlendState | null;
   comments: ViewerComments | null;
@@ -504,7 +553,7 @@ function MediaPane(props: {
    */
   pinState: "target" | "excluded" | null;
 }) {
-  const { media, labelled, blend, comments, diff, pinState } = props;
+  const { media, hidden, labelled, blend, comments, diff, pinState } = props;
   const version = media.version;
   // What the browser measured off the bytes, once they are in.
   const [measured, setMeasured] = useState<{
@@ -553,7 +602,8 @@ function MediaPane(props: {
     // projected against *its* image.
     <ScaleProvider>
       <div
-        className="flex min-w-0 flex-1 flex-col"
+        className="flex min-w-0 flex-1 flex-col [[hidden]]:hidden"
+        hidden={hidden}
         data-media-pane=""
         // The pane a pin would land on, while the tool is armed. An attribute
         // rather than a class in the test, so the guard survives restyling the
@@ -654,15 +704,18 @@ function MediaPane(props: {
  */
 function MediaVideoPane(props: {
   media: ViewerMedia;
+  hidden: boolean;
   labelled: boolean;
   /** Stepping back while the comment tool is armed on the image beside it. */
   receded: boolean;
 }) {
-  const { media, labelled, receded } = props;
+  const { media, hidden, labelled, receded } = props;
   const version = media.version;
+  const isPhone = useIsPhoneLayout();
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col items-center justify-center"
+      className="flex min-w-0 flex-1 flex-col items-center justify-center [[hidden]]:hidden"
+      hidden={hidden}
       data-media-pane=""
     >
       <MediaWell
@@ -682,8 +735,9 @@ function MediaVideoPane(props: {
           poster={version.posterUrl}
           label={getMediaAlt(media)}
           // Where the page stacks, the row takes the player's height, so there
-          // is no pane to be capped by — the viewport caps it instead.
-          className="max-h-[70dvh] lg:max-h-full"
+          // is no pane to be capped by — the viewport caps it instead. A
+          // phone's stage is the pane.
+          className={isPhone ? "max-h-full" : "max-h-[70dvh] lg:max-h-full"}
         />
       </MediaWell>
     </div>
