@@ -57,7 +57,7 @@ const AutomationEvent = AutomationEventSchema.meta({
 
 const AutomationCondition = AutomationConditionSchema.meta({
   description:
-    "A condition about the build. Wrap one in `{ not: … }` to negate it, or `{ glob: … }` to match a branch by pattern.",
+    "A condition about the build or, when `build.reviewed` is the trigger's only event, its review (`review-state`, `review-by`). Wrap a condition comparing one value in `{ not: … }` to negate it, or a branch in `{ glob: … }` to match it by pattern.",
   id: "AutomationCondition",
 });
 

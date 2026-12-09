@@ -222,6 +222,50 @@ export const Conditions: Story = {
   },
 };
 
+export const ReviewConditions: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["build.reviewed"],
+        when: {
+          match: "all",
+          conditions: [
+            { not: { type: "review-by", value: "argos" } },
+            { type: "build-merge-queue", value: false },
+          ],
+        },
+      },
+      steps: [
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "big-rejection",
+              name: "Big rejection",
+              when: {
+                match: "all",
+                conditions: [
+                  { type: "review-state", value: "rejected" },
+                  {
+                    type: "build-screenshot-count",
+                    status: "changed",
+                    operator: "gt",
+                    value: 50,
+                  },
+                ],
+              },
+              steps: [slack],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [discord] },
+        },
+      ],
+    },
+  },
+};
+
 export const Problems: Story = {
   args: {
     graph: {

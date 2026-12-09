@@ -1,16 +1,38 @@
 import { useEffect, useId, useMemo, type ReactNode } from "react";
-import type {
-  AutomationInputBuildCondition,
-  AutomationInputCondition,
+import {
+  checkConditionFitsEvents,
+  getBuildCondition,
+  SCREENSHOT_COUNT_STATUSES,
+  type AutomationInputBuildCondition,
+  type AutomationInputCondition,
+  type ScreenshotCountStatus,
 } from "@argos/schemas/automation-condition";
+import type { AutomationEvent } from "@argos/schemas/automation-event";
 import type { AutomationConditionGroupSchema } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
-import { GitPullRequestIcon, TowerControlIcon, Trash2Icon } from "lucide-react";
+import {
+  BotIcon,
+  GitPullRequestIcon,
+  TowerControlIcon,
+  Trash2Icon,
+  UserIcon,
+} from "lucide-react";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import type { z } from "zod/v4";
 
-import { BuildMode, BuildStatus, BuildType } from "@/gql/graphql";
+import {
+  getDiffGroupDefinition,
+  type DiffGroupName,
+} from "@/containers/Build/BuildDiffGroup";
+import {
+  BuildMode,
+  BuildStatus,
+  BuildType,
+  ReviewState,
+  ScreenshotDiffStatus,
+} from "@/gql/graphql";
+import { BrandShield } from "@/ui/BrandShield";
 import { Button } from "@/ui/Button";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
@@ -24,12 +46,9 @@ import {
   SelectValueLabel,
 } from "@/ui/Select";
 import { Tooltip } from "@/ui/Tooltip";
-import {
-  checkIsGlobCondition,
-  checkIsNotCondition,
-  getBuildCondition,
-} from "@/util/automation";
+import { checkIsGlobCondition, checkIsNotCondition } from "@/util/automation";
 import { buildStatusDescriptors, buildTypeDescriptors } from "@/util/build";
+import { buildReviewDescriptors } from "@/util/build-review";
 import { lowTextColorClassNames } from "@/util/colors";
 
 export type ConditionGroupForm = UseFormReturn<
@@ -68,7 +87,7 @@ function Task(props: { children: ReactNode; onRemove: () => void }) {
 function ConditionRow(props: {
   label: ReactNode;
   operator: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const { label, operator, children } = props;
   return (
@@ -77,7 +96,7 @@ function ConditionRow(props: {
         {label}
         {operator}
       </div>
-      <div className="col-span-2">{children}</div>
+      {children && <div className="col-span-2">{children}</div>}
     </>
   );
 }
@@ -113,49 +132,6 @@ const buildConclusionOptions: IconOption[] = [
     icon: <Icon className={lowTextColorClassNames[descriptor.color]} />,
   };
 });
-
-const buildConclusionLabels = getValueLabels(buildConclusionOptions);
-
-function BuildConclusionCondition(props: {
-  form: ConditionGroupForm;
-  name: ConditionValueName;
-}) {
-  const { form, name } = props;
-  const id = useId();
-
-  return (
-    <ConditionRow
-      label={<label htmlFor={id}>Build conclusion</label>}
-      operator={<OperatorSelector form={form} name={name} />}
-    >
-      <SelectField
-        id={id}
-        control={form.control}
-        name={name}
-        aria-label="Build Conclusion"
-        placeholder="Select build conclusion…"
-        items={buildConclusionLabels}
-      >
-        <SelectButton className="w-full text-sm">
-          <SelectValue />
-        </SelectButton>
-        <FieldError />
-        <ListBox>
-          {buildConclusionOptions.map(({ value, label, icon }) => (
-            <ListBoxItem
-              key={value}
-              value={value}
-              className="text-sm"
-              icon={icon}
-            >
-              {label}
-            </ListBoxItem>
-          ))}
-        </ListBox>
-      </SelectField>
-    </ConditionRow>
-  );
-}
 
 function BuildBranchCondition(props: {
   form: ConditionGroupForm;
@@ -193,6 +169,7 @@ function BuildNameCondition(props: {
 }) {
   const { projectBuildNames, name, form } = props;
   const value = form.watch(name);
+  invariant(typeof value === "string", "A build name condition holds a name");
   const id = useId();
   // Add the actual build name value to the list, always.
   const buildNames = useMemo(() => {
@@ -323,34 +300,217 @@ const buildTypeOptions: IconOption[] = Object.values(BuildType).map((type) => {
   };
 });
 
-const buildTypeLabels = getValueLabels(buildTypeOptions);
+const screenshotCountDiffStatuses: Record<
+  ScreenshotCountStatus,
+  DiffGroupName
+> = {
+  changed: ScreenshotDiffStatus.Changed,
+  added: ScreenshotDiffStatus.Added,
+  removed: ScreenshotDiffStatus.Removed,
+  failure: ScreenshotDiffStatus.Failure,
+};
 
-function BuildTypeCondition(props: {
+/** Counted screenshots, named as the build page groups them. */
+function getScreenshotCountLabel(status: ScreenshotCountStatus) {
+  const { label } = getDiffGroupDefinition(screenshotCountDiffStatuses[status]);
+  // "Framework test failures" already says what it counts.
+  return status === "failure" ? label : `${label} screenshots`;
+}
+
+const screenshotCountOptions: IconOption[] = SCREENSHOT_COUNT_STATUSES.map(
+  (status) => {
+    const definition = getDiffGroupDefinition(
+      screenshotCountDiffStatuses[status],
+    );
+    const Icon = definition.icon;
+    return {
+      value: status,
+      label: getScreenshotCountLabel(status),
+      icon: <Icon className={lowTextColorClassNames[definition.color]} />,
+    };
+  },
+);
+
+const screenshotCountItems = getValueLabels(screenshotCountOptions);
+
+const countOperatorLabels = { gt: "more than", lt: "fewer than" };
+
+function BuildScreenshotCountCondition(props: {
   form: ConditionGroupForm;
-  name: ConditionValueName;
+  name: `conditions.${number}`;
 }) {
   const { form, name } = props;
-  const id = useId();
-
   return (
     <ConditionRow
-      label={<label htmlFor={id}>Build type</label>}
+      label={
+        <SelectField
+          control={form.control}
+          name={`${name}.status`}
+          aria-label="Screenshots"
+          items={screenshotCountItems}
+        >
+          <SelectButton size="sm">
+            <SelectValue />
+          </SelectButton>
+          <ListBox>
+            {screenshotCountOptions.map(({ value, label, icon }) => (
+              <ListBoxItem
+                key={value}
+                value={value}
+                className="text-sm"
+                icon={icon}
+              >
+                <ListBoxItemLabel>{label}</ListBoxItemLabel>
+              </ListBoxItem>
+            ))}
+          </ListBox>
+        </SelectField>
+      }
+      operator={null}
+    >
+      <div className="flex items-start gap-2">
+        <SelectField
+          control={form.control}
+          name={`${name}.operator`}
+          aria-label="Operator"
+          items={countOperatorLabels}
+        >
+          <SelectButton className="text-sm">
+            <SelectValue />
+          </SelectButton>
+          <ListBox>
+            {Object.entries(countOperatorLabels).map(([value, label]) => (
+              <ListBoxItem key={value} value={value}>
+                {label}
+              </ListBoxItem>
+            ))}
+          </ListBox>
+        </SelectField>
+        <div className="min-w-0 flex-1">
+          <FormTextInput
+            control={form.control}
+            {...form.register(`${name}.value`, { valueAsNumber: true })}
+            type="number"
+            min={0}
+            step={1}
+            hiddenLabel
+            label="Number of screenshots"
+            scale="sm"
+          />
+        </div>
+      </div>
+    </ConditionRow>
+  );
+}
+
+const mergeQueueOperatorLabels = { true: "is in", false: "is not in" };
+
+const MERGE_QUEUE = "a merge queue";
+
+function BuildMergeQueueCondition(props: {
+  form: ConditionGroupForm;
+  name: `conditions.${number}`;
+  value: boolean;
+}) {
+  const { form, name, value } = props;
+  return (
+    <ConditionRow
+      label={<span>{conditionSubjects["build-merge-queue"]}</span>}
+      operator={
+        <>
+          <Select
+            aria-label="Operator"
+            items={mergeQueueOperatorLabels}
+            value={String(value)}
+            onValueChange={(operator) => {
+              form.setValue(name, {
+                type: "build-merge-queue",
+                value: operator === "true",
+              });
+            }}
+          >
+            <SelectButton size="sm">
+              <SelectValue />
+            </SelectButton>
+            <ListBox>
+              {Object.entries(mergeQueueOperatorLabels).map(
+                ([value, label]) => (
+                  <ListBoxItem key={value} value={value}>
+                    {label}
+                  </ListBoxItem>
+                ),
+              )}
+            </ListBox>
+          </Select>
+          <span>{MERGE_QUEUE}</span>
+        </>
+      }
+    />
+  );
+}
+
+const reviewStateOptions: IconOption[] = [
+  { value: "approved", state: ReviewState.Approved, label: "Approved" },
+  { value: "rejected", state: ReviewState.Rejected, label: "Rejected" },
+  { value: "commented", state: ReviewState.Commented, label: "Commented" },
+].map(({ value, state, label }) => {
+  const descriptor = buildReviewDescriptors[state];
+  const Icon = descriptor.icon;
+  return { value, label, icon: <Icon className={descriptor.textColor} /> };
+});
+
+const reviewByOptions: IconOption[] = [
+  { value: "person", label: "A person", icon: <UserIcon /> },
+  { value: "agent", label: "A coding agent", icon: <BotIcon /> },
+  { value: "argos", label: "Argos (auto-approval)", icon: <BrandShield /> },
+];
+
+function createOptionCondition(options: IconOption[], placeholder: string) {
+  return { options, items: getValueLabels(options), placeholder };
+}
+
+/** The conditions picking one of a few values, each with its icon. */
+const optionConditions = {
+  "build-conclusion": createOptionCondition(
+    buildConclusionOptions,
+    "Select build conclusion…",
+  ),
+  "build-type": createOptionCondition(buildTypeOptions, "Select build type…"),
+  "review-state": createOptionCondition(
+    reviewStateOptions,
+    "Select review state…",
+  ),
+  "review-by": createOptionCondition(reviewByOptions, "Select who reviewed…"),
+};
+
+function OptionCondition(
+  props: {
+    form: ConditionGroupForm;
+    name: ConditionValueName;
+    label: string;
+  } & ReturnType<typeof createOptionCondition>,
+) {
+  const { form, name, label, options, items, placeholder } = props;
+  const id = useId();
+  return (
+    <ConditionRow
+      label={<label htmlFor={id}>{label}</label>}
       operator={<OperatorSelector form={form} name={name} />}
     >
       <SelectField
         id={id}
         control={form.control}
-        aria-label="Build Type"
         name={name}
-        placeholder="Select build type…"
-        items={buildTypeLabels}
+        aria-label={label}
+        placeholder={placeholder}
+        items={items}
       >
         <SelectButton className="w-full text-sm">
           <SelectValue />
         </SelectButton>
         <FieldError />
         <ListBox>
-          {buildTypeOptions.map(({ value, label, icon }) => (
+          {options.map(({ value, label, icon }) => (
             <ListBoxItem
               key={value}
               value={value}
@@ -387,7 +547,17 @@ function ConditionDetail(props: {
       );
 
     case "build-conclusion":
-      return <BuildConclusionCondition form={form} name={valueName} />;
+    case "build-type":
+    case "review-state":
+    case "review-by":
+      return (
+        <OptionCondition
+          form={form}
+          name={valueName}
+          label={conditionSubjects[condition.type]}
+          {...optionConditions[condition.type]}
+        />
+      );
 
     case "build-mode":
       return (
@@ -403,8 +573,17 @@ function ConditionDetail(props: {
         />
       );
 
-    case "build-type":
-      return <BuildTypeCondition form={form} name={valueName} />;
+    case "build-screenshot-count":
+      return <BuildScreenshotCountCondition form={form} name={name} />;
+
+    case "build-merge-queue":
+      return (
+        <BuildMergeQueueCondition
+          form={form}
+          name={name}
+          value={condition.value}
+        />
+      );
 
     default:
       assertNever(condition, `Unknown condition type: ${condition}`);
@@ -445,6 +624,11 @@ function OperatorSelector(props: {
         const rawCondition = form.getValues(conditionName);
         const buildCondition = getBuildCondition(rawCondition);
         invariant(value === "eq" || value === "neq");
+        invariant(
+          buildCondition.type !== "build-screenshot-count" &&
+            buildCondition.type !== "build-merge-queue",
+          "Negated a condition with operators of its own",
+        );
         switch (value) {
           case "eq": {
             form.setValue(conditionName, buildCondition);
@@ -547,7 +731,10 @@ function BranchOperatorSelector(props: {
   );
 }
 
-/** What each condition tests, as its row in the panel names it. */
+/**
+ * What each condition tests, as the panel and the canvas name it. A count
+ * names the screenshots it counts instead.
+ */
 const conditionSubjects: Record<AutomationInputBuildCondition["type"], string> =
   {
     "build-conclusion": "Build conclusion",
@@ -555,69 +742,117 @@ const conditionSubjects: Record<AutomationInputBuildCondition["type"], string> =
     "build-mode": "Build mode",
     "build-name": "Build name",
     "build-branch": "Branch",
+    "build-screenshot-count": "Screenshot count",
+    "build-merge-queue": "Build",
+    "review-state": "Review state",
+    "review-by": "Reviewed by",
   };
+
+/** In the menu adding a condition, out of context, a few need more words. */
+const conditionMenuLabels: Record<
+  AutomationInputBuildCondition["type"],
+  string
+> = {
+  ...conditionSubjects,
+  "build-branch": "Build branch",
+  "build-merge-queue": "Merge queue",
+};
+
+const CONDITION_TYPES = Object.keys(conditionSubjects).filter(
+  (key): key is AutomationInputBuildCondition["type"] =>
+    Object.hasOwn(conditionSubjects, key),
+);
 
 function getOptionLabel(options: IconOption[], value: string | null) {
   return options.find((option) => option.value === value)?.label ?? null;
-}
-
-function getConditionValueLabel(
-  condition: AutomationInputBuildCondition,
-): string | null {
-  switch (condition.type) {
-    case "build-conclusion":
-      return getOptionLabel(buildConclusionOptions, condition.value);
-    case "build-type":
-      return getOptionLabel(buildTypeOptions, condition.value);
-    case "build-mode":
-      return getOptionLabel(buildModeOptions, condition.value);
-    case "build-name":
-    case "build-branch":
-      return condition.value || null;
-    default:
-      assertNever(condition);
-  }
 }
 
 /**
  * A condition in the panel's words, such as "Branch", "matches",
  * "release/*". The value is `null` until one is picked.
  */
-export function describeCondition(condition: AutomationInputCondition) {
+export function describeCondition(condition: AutomationInputCondition): {
+  subject: string;
+  operator: string;
+  value: string | null;
+} {
   const buildCondition = getBuildCondition(condition);
-  // Worded as the panel shows it.
-  if (buildCondition.type === "build-mode" && checkIsNotCondition(condition)) {
-    return {
-      subject: conditionSubjects["build-mode"],
-      operator: "is",
-      value: getOptionLabel(
-        buildModeOptions,
-        getOtherBuildMode(buildCondition.value),
-      ),
-    };
+  const subject = conditionSubjects[buildCondition.type];
+  const negated = checkIsNotCondition(condition);
+  const is = negated ? "is not" : "is";
+  switch (buildCondition.type) {
+    case "build-conclusion":
+    case "build-type":
+    case "review-state":
+    case "review-by":
+      return {
+        subject,
+        operator: is,
+        value: getOptionLabel(
+          optionConditions[buildCondition.type].options,
+          buildCondition.value,
+        ),
+      };
+    case "build-mode": {
+      // Worded as the panel shows it: not in one mode is in the other.
+      const mode = negated
+        ? getOtherBuildMode(buildCondition.value)
+        : buildCondition.value;
+      return {
+        subject,
+        operator: "is",
+        value: getOptionLabel(buildModeOptions, mode),
+      };
+    }
+    case "build-name":
+      return { subject, operator: is, value: buildCondition.value || null };
+    case "build-branch":
+      return {
+        subject,
+        operator: branchOperatorLabels[getBranchOperator(condition)],
+        value: buildCondition.value || null,
+      };
+    case "build-screenshot-count":
+      return {
+        subject: getScreenshotCountLabel(buildCondition.status),
+        operator: countOperatorLabels[buildCondition.operator],
+        value: Number.isNaN(buildCondition.value)
+          ? null
+          : String(buildCondition.value),
+      };
+    case "build-merge-queue":
+      return {
+        subject,
+        operator: mergeQueueOperatorLabels[`${buildCondition.value}`],
+        value: MERGE_QUEUE,
+      };
+    default:
+      assertNever(buildCondition);
   }
-  return {
-    subject: conditionSubjects[buildCondition.type],
-    operator:
-      buildCondition.type === "build-branch"
-        ? branchOperatorLabels[getBranchOperator(condition)]
-        : checkIsNotCondition(condition)
-          ? "is not"
-          : "is",
-    value: getConditionValueLabel(buildCondition),
-  };
 }
 
-const CONDITIONS = [
-  {
-    type: "build-conclusion" as const,
-    label: "Build conclusion",
-  },
-  { type: "build-type" as const, label: "Build type" },
-  { type: "build-mode" as const, label: "Build mode" },
-  { type: "build-name" as const, label: "Build name" },
-  { type: "build-branch" as const, label: "Build branch" },
-];
+/** A condition as added, before the person sets it. */
+function createCondition(
+  type: AutomationInputBuildCondition["type"],
+): AutomationInputBuildCondition {
+  switch (type) {
+    case "build-conclusion":
+    case "build-mode":
+    case "build-type":
+    case "review-state":
+    case "review-by":
+      return { type, value: null };
+    case "build-branch":
+    case "build-name":
+      return { type, value: "" };
+    case "build-screenshot-count":
+      return { type, status: "changed", operator: "gt", value: 0 };
+    case "build-merge-queue":
+      return { type, value: true };
+    default:
+      assertNever(type);
+  }
+}
 
 const matchLabels = {
   all: "All conditions",
@@ -652,17 +887,21 @@ export function ConditionMatchField(props: { form: ConditionGroupForm }) {
 export function ConditionGroupFields(props: {
   form: ConditionGroupForm;
   projectBuildNames: string[];
+  /** The trigger's events, which say whether there is a review to test. */
+  events: AutomationEvent[];
 }) {
-  const { form, projectBuildNames } = props;
+  const { form, projectBuildNames, events } = props;
   const name = "conditions";
   const { fields, append, remove } = useFieldArray({
     control: form.control,
     name,
   });
-  const conditions = CONDITIONS.filter((condition) => {
+  const conditionTypes = CONDITION_TYPES.filter((type) =>
     // Without a build, there is no build name to pick.
-    return condition.type !== "build-name" || projectBuildNames.length > 0;
-  });
+    type === "build-name"
+      ? projectBuildNames.length > 0
+      : checkConditionFitsEvents(type, events),
+  );
   const { error } = form.getFieldState(name, form.formState);
 
   return (
@@ -687,36 +926,23 @@ export function ConditionGroupFields(props: {
         </Task>
       ))}
 
-      <Select<string>
+      <Select<AutomationInputBuildCondition["type"]>
         aria-label="Condition Types"
         value={null}
-        onValueChange={(key) => {
-          switch (key) {
-            case "build-conclusion":
-            case "build-mode":
-            case "build-type": {
-              append({ type: key, value: null });
-              return;
-            }
-            case "build-branch":
-            case "build-name": {
-              append({ type: key, value: "" });
-              return;
-            }
-            default:
-              throw new Error(`Unknown condition type: ${key}`);
-          }
+        onValueChange={(type) => {
+          invariant(type, "A condition was added without a type");
+          append(createCondition(type));
         }}
-        disabled={conditions.length === 0}
+        disabled={conditionTypes.length === 0}
         placeholder="Add condition…"
       >
         <SelectButton className="w-full">
           <SelectValue />
         </SelectButton>
         <ListBox>
-          {conditions.map((condition) => (
-            <ListBoxItem key={condition.type} value={condition.type}>
-              {condition.label}
+          {conditionTypes.map((type) => (
+            <ListBoxItem key={type} value={type}>
+              {conditionMenuLabels[type]}
             </ListBoxItem>
           ))}
         </ListBox>

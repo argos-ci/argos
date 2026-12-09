@@ -3,9 +3,13 @@ import type {
   AutomationCondition,
   BuildBranchCondition,
   BuildConclusionCondition,
+  BuildMergeQueueCondition,
   BuildModeCondition,
   BuildNameCondition,
+  BuildScreenshotCountCondition,
   BuildTypeCondition,
+  ReviewByCondition,
+  ReviewStateCondition,
 } from "@argos/schemas/automation-condition";
 import { AutomationEvents } from "@argos/schemas/automation-event";
 import type {
@@ -13,6 +17,7 @@ import type {
   AutomationStep,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 import { minimatch } from "minimatch";
 
 import { transaction } from "@/database";
@@ -20,6 +25,7 @@ import {
   AutomationActionRun,
   AutomationRule,
   AutomationRun,
+  type BuildReview,
   type BuildScreenshotBucket,
 } from "@/database/models";
 
@@ -109,6 +115,67 @@ function checkBuildBranchCondition(
     : compareScreenshotBucket.branch === condition.value;
 }
 
+function checkBuildMergeQueueCondition(
+  condition: BuildMergeQueueCondition,
+  message: AutomationMessage,
+): boolean {
+  const build = getBuildFromPayload(message);
+  return build.mergeQueue === condition.value;
+}
+
+function checkBuildScreenshotCountCondition(
+  condition: BuildScreenshotCountCondition,
+  message: AutomationMessage,
+): boolean {
+  const { stats } = getBuildFromPayload(message);
+  // A build concluded before stats were recorded has none to count.
+  if (!stats) {
+    return false;
+  }
+  const count = stats[condition.status];
+  switch (condition.operator) {
+    case "gt":
+      return count > condition.value;
+    case "lt":
+      return count < condition.value;
+    default:
+      assertNever(condition.operator);
+  }
+}
+
+/**
+ * The review of a `build.reviewed` event: saving a graph refuses a review
+ * condition on a trigger listening to another event.
+ */
+function getReviewFromPayload(message: AutomationMessage): BuildReview {
+  invariant(
+    message.event === AutomationEvents.BuildReviewed,
+    `A review condition was tested on ${message.event}, which has no review`,
+  );
+  return message.payload.buildReview;
+}
+
+function checkReviewStateCondition(
+  condition: ReviewStateCondition,
+  message: AutomationMessage,
+): boolean {
+  return getReviewFromPayload(message).state === condition.value;
+}
+
+function getReviewBy(review: BuildReview): ReviewByCondition["value"] {
+  if (review.automatic) {
+    return "argos";
+  }
+  return review.agent ? "agent" : "person";
+}
+
+function checkReviewByCondition(
+  condition: ReviewByCondition,
+  message: AutomationMessage,
+): boolean {
+  return getReviewBy(getReviewFromPayload(message)) === condition.value;
+}
+
 function unwrapCondition(condition: AutomationCondition): {
   glob: boolean;
   negative: boolean;
@@ -155,6 +222,22 @@ function evaluateCondition(
 
       case "build-name": {
         return checkBuildNameCondition(rawCondition, message);
+      }
+
+      case "build-merge-queue": {
+        return checkBuildMergeQueueCondition(rawCondition, message);
+      }
+
+      case "build-screenshot-count": {
+        return checkBuildScreenshotCountCondition(rawCondition, message);
+      }
+
+      case "review-state": {
+        return checkReviewStateCondition(rawCondition, message);
+      }
+
+      case "review-by": {
+        return checkReviewByCondition(rawCondition, message);
       }
 
       default: {
