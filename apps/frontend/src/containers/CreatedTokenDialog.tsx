@@ -14,7 +14,7 @@ export function CreatedTokenDialog(props: {
   title: string;
   description: React.ReactNode;
   token: string;
-  /** What the value is called in the warning, "token" by default. */
+  /** What the value is called in the warning, "API key" by default. */
   noun?: string;
   children?: React.ReactNode;
 }) {
@@ -45,7 +45,7 @@ export function CreatedTokenValue(props: {
   noun?: string | undefined;
   className?: string;
 }) {
-  const { noun = "token" } = props;
+  const { noun = "API key" } = props;
   return (
     <div className={props.className}>
       <Pre code={props.token} />

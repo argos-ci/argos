@@ -3,18 +3,20 @@ import { expect } from "@playwright/test";
 import { loggedTest } from "./logged-test";
 
 loggedTest("tokens - create, rename and delete", async ({ page, auth }) => {
+  // The section's former URL, still in sent emails.
   await page.goto(`/${auth.account.slug}/settings/tokens`);
+  await expect(page).toHaveURL(`/${auth.account.slug}/settings/api-keys`);
 
-  await page.getByRole("button", { name: "Generate new token" }).click();
+  await page.getByRole("button", { name: "Create API key" }).click();
   const createDialog = page.getByRole("dialog", {
-    name: "Create Personal Access Token",
+    name: "Create Personal API Key",
   });
-  await createDialog
-    .getByRole("textbox", { name: "Token name" })
-    .fill("CI token");
-  await createDialog.getByRole("button", { name: "Create token" }).click();
+  await createDialog.getByRole("textbox", { name: "Name" }).fill("CI token");
+  await createDialog.getByRole("button", { name: "Create API key" }).click();
 
-  const createdDialog = page.getByRole("dialog", { name: "Token Created" });
+  const createdDialog = page.getByRole("dialog", {
+    name: "Personal API Key Created",
+  });
   await expect(createdDialog).toBeVisible();
   await createdDialog.getByRole("button", { name: "Close" }).click();
   await expect(createdDialog).toBeHidden();
@@ -24,10 +26,10 @@ loggedTest("tokens - create, rename and delete", async ({ page, auth }) => {
 
   await row.getByRole("button", { name: "CI token options" }).click();
   await page.getByRole("option", { name: "Rename" }).click();
-  const editDialog = page.getByRole("dialog", { name: "Rename Token" });
-  await editDialog
-    .getByRole("textbox", { name: "Token name" })
-    .fill("Release token");
+  const editDialog = page.getByRole("dialog", {
+    name: "Rename Personal API Key",
+  });
+  await editDialog.getByRole("textbox", { name: "Name" }).fill("Release token");
   await editDialog.getByRole("button", { name: "Save" }).click();
   await expect(editDialog).toBeHidden();
 
@@ -38,7 +40,9 @@ loggedTest("tokens - create, rename and delete", async ({ page, auth }) => {
     .getByRole("button", { name: "Release token options" })
     .click();
   await page.getByRole("option", { name: "Delete" }).click();
-  const deleteDialog = page.getByRole("alertdialog", { name: "Delete Token" });
+  const deleteDialog = page.getByRole("alertdialog", {
+    name: "Delete Personal API Key",
+  });
   await deleteDialog.getByRole("button", { name: "Delete" }).click();
   await expect(deleteDialog).toBeHidden();
   await expect(renamedRow).toBeHidden();

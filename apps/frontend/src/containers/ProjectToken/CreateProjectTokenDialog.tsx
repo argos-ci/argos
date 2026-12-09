@@ -212,7 +212,7 @@ export function CreateProjectTokenDialog(props: {
     case "created":
       return (
         <CreatedTokenDialog
-          title="Project Token Created"
+          title="Project API Key Created"
           token={step.token}
           description={
             <>
@@ -223,7 +223,7 @@ export function CreateProjectTokenDialog(props: {
         >
           {step.expireAt && (
             <p className="text-low mt-2 text-sm">
-              This token expires on{" "}
+              This API key expires on{" "}
               <strong>{formatDate(new Date(step.expireAt), "longDate")}</strong>
               . Create its replacement before then.
             </p>
@@ -242,19 +242,19 @@ export function CreateProjectTokenDialog(props: {
         <Dialog size="medium">
           <Form form={form} onSubmit={onSubmit}>
             <DialogBody>
-              <DialogTitle>Create Project Token</DialogTitle>
+              <DialogTitle>Create Project API Key</DialogTitle>
               <DialogText>
-                CI and the SDK authenticate with a project token, set as{" "}
+                CI and the SDK authenticate with a project API key, set as{" "}
                 <Code>ARGOS_TOKEN</Code>.
               </DialogText>
               <div className="flex flex-col gap-4">
                 <FormTextInput
                   control={form.control}
                   {...form.register("name", {
-                    required: "Token name is required",
+                    required: "Name is required",
                   })}
                   autoFocus
-                  label="Token name"
+                  label="Name"
                   placeholder="e.g. GitHub Actions"
                 />
                 {projects.length > 1 && (
@@ -267,7 +267,7 @@ export function CreateProjectTokenDialog(props: {
             <DialogFooter>
               <FormRootError control={form.control} className="flex-1" />
               <DialogDismiss>Cancel</DialogDismiss>
-              <FormSubmit control={form.control}>Create token</FormSubmit>
+              <FormSubmit control={form.control}>Create API key</FormSubmit>
             </DialogFooter>
           </Form>
         </Dialog>
@@ -409,13 +409,14 @@ function NoExpirationDialog(props: {
   return (
     <Dialog size="medium" role="alertdialog">
       <DialogBody>
-        <DialogTitle>Create a Token That Never Expires?</DialogTitle>
+        <DialogTitle>Create an API Key That Never Expires?</DialogTitle>
         <DialogText>
-          A token without an expiration date stays valid until someone revokes
-          it. If it leaks, anyone who has it keeps access to your projects.
+          An API key without an expiration date stays valid until someone
+          revokes it. If it leaks, anyone who has it keeps access to your
+          projects.
         </DialogText>
         <DialogText>
-          Set an expiration date instead, and rotate the token before it
+          Set an expiration date instead, and rotate the API key before it
           expires.
         </DialogText>
       </DialogBody>

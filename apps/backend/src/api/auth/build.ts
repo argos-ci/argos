@@ -88,7 +88,7 @@ export function assertAuthCanWriteBuild(
   ) {
     throw boom(
       403,
-      "Tokenless authentication cannot change a build created with another token. Use the token that created it.",
+      "Tokenless authentication cannot change a build created with a project API key or a GitHub Actions OIDC token. Use the one that created it.",
     );
   }
 }

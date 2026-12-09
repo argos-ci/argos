@@ -18,8 +18,8 @@ export const Default: Story = {
         replacement before then.
       </Callout>
       <Callout>
-        Tokens with no expiration never expire. Consider setting an expiration
-        date for better security, and rotate the token before it ends.
+        An API key without an expiration date stays valid until you delete it.
+        Set one for better security.
       </Callout>
     </div>
   ),

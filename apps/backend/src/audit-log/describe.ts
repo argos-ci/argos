@@ -175,13 +175,14 @@ const SUMMARIES: Summaries = {
     const expiration = data.expireAt
       ? `expiring on ${data.expireAt.slice(0, 10)}`
       : "with no expiration";
-    return `created the project token "${data.name}" for ${formatList(data.projectNames)} (${permissions}), ${expiration}`;
+    return `created the project API key "${data.name}" for ${formatList(data.projectNames)} (${permissions}), ${expiration}`;
   },
   "project_token.renamed": (data) =>
-    `renamed the project token "${data.from}" to "${data.to}"`,
-  "project_token.revoked": (data) => `revoked the project token "${data.name}"`,
+    `renamed the project API key "${data.from}" to "${data.to}"`,
+  "project_token.revoked": (data) =>
+    `revoked the project API key "${data.name}"`,
   "member.access_token_revoked": (data) =>
-    `revoked the personal access token "${data.name}" of ${formatAccount(data.member)}`,
+    `revoked the personal API key "${data.name}" of ${formatAccount(data.member)}`,
   "member.app_revoked": (data) =>
     `revoked the access of ${data.name}, authorized by ${formatAccount(data.member)}`,
   "spend_limit.updated": summarizeSpendLimit,

@@ -37,21 +37,21 @@ export const securitySchemes = {
   projectToken: {
     type: "http",
     scheme: "bearer",
-    bearerFormat: "Project Token",
+    bearerFormat: "Project API Key",
     description: [
-      "Authenticate as a **project** with a project token.",
+      "Authenticate as a **project** with a project API key.",
       "",
-      "Send it as a bearer token in the `Authorization` header:",
+      "Send it in the `Authorization` header:",
       "",
       "```http",
-      "Authorization: Bearer <project-token>",
+      "Authorization: Bearer <project-api-key>",
       "```",
       "",
-      "Create project tokens in your project settings, or in your team",
-      "settings for a token linked to several projects. Project tokens are",
-      "used by CI and the SDK to create builds and deployments.",
+      "Create project API keys in your project settings, or in your team",
+      "settings for an API key linked to several projects. CI and the SDK",
+      "use project API keys to create builds and deployments.",
       "",
-      "A token only reaches the projects it is linked to, and only the",
+      "An API key only reaches the projects it is linked to, and only the",
       "endpoints its permissions cover: an operation lists the permissions",
       "it needs in its `projectToken` security requirement.",
     ].join("\n"),
@@ -59,17 +59,17 @@ export const securitySchemes = {
   personalAccessToken: {
     type: "http",
     scheme: "bearer",
-    bearerFormat: "Personal Access Token",
+    bearerFormat: "Personal API Key",
     description: [
-      "Authenticate as a **user** with a personal access token.",
+      "Authenticate as a **user** with a personal API key.",
       "",
-      "Send it as a bearer token in the `Authorization` header:",
+      "Send it in the `Authorization` header:",
       "",
       "```http",
-      "Authorization: Bearer <personal-access-token>",
+      "Authorization: Bearer <personal-api-key>",
       "```",
       "",
-      "Personal access tokens act on behalf of the user that created them",
+      "Personal API keys act on behalf of the user that created them",
       "and are required by endpoints that perform user actions, such as",
       "reviewing builds and posting comments.",
     ].join("\n"),
@@ -225,7 +225,7 @@ function assertGranted(
       403,
       scheme === "oauth2"
         ? `Insufficient scope. This endpoint requires: ${needed}.`
-        : `This project token lacks a permission. This endpoint requires: ${needed}.`,
+        : `This project API key lacks a permission. This endpoint requires: ${needed}.`,
     );
   }
 }
@@ -235,9 +235,9 @@ function unauthorizedMessage(allowedSchemes: Set<string>): string {
     allowedSchemes.has("personalAccessToken") &&
     !allowedSchemes.has("projectToken")
   ) {
-    return "This endpoint requires a personal access token. See https://argos-ci.com/docs for details.";
+    return "This endpoint requires a personal API key. See https://argos-ci.com/docs for details.";
   }
-  return "This endpoint requires a project token. See https://argos-ci.com/docs for details.";
+  return "This endpoint requires a project API key. See https://argos-ci.com/docs for details.";
 }
 
 /**

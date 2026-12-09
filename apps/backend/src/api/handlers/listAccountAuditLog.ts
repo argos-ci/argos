@@ -71,15 +71,15 @@ const AuditLogEntrySchema = z
     actor: z.object({
       name: z.string().meta({
         description:
-          "Who acted: the user's name, or `Identity provider`, `Project token` or `Argos` when no user did.",
+          "Who acted: the user's name, or `Identity provider`, `Project API key` or `Argos` when no user did.",
       }),
       user: UserSchema.nullable().meta({
         description:
-          "The user who acted, null when the team's Identity Provider, a project token or Argos did.",
+          "The user who acted, null when the team's Identity Provider, a project API key or Argos did.",
       }),
       authType: AuditLogAuthTypeSchema.nullable().meta({
         description:
-          "How the user signed in: `session` (the Argos app), `pat` (a personal access token), `oauth` (an OAuth app, the CLI or an MCP client). `scim` is the Identity Provider, `project_token` a project token. Null when Argos acted.",
+          "How the user signed in: `session` (the Argos app), `pat` (a personal API key), `oauth` (an OAuth app, the CLI or an MCP client). `scim` is the Identity Provider, `project_token` a project API key. Null when Argos acted.",
       }),
       source: z.enum(["cli", "mcp"]).nullable().meta({
         description:
@@ -112,7 +112,7 @@ export const listAccountAuditLogOperation = {
   operationId: "listAccountAuditLog",
   summary: "List a team's audit log",
   description:
-    "List what was done in a team, most recent first, to find who did something: members joining, leaving or changing role, sign-in settings, tokens, webhooks and integrations, project settings, transfers and deletions, ignored changes. Each entry says who acted, how they signed in, and what changed. Requires administrator access to the team.",
+    "List what was done in a team, most recent first, to find who did something: members joining, leaving or changing role, sign-in settings, API keys, webhooks and integrations, project settings, transfers and deletions, ignored changes. Each entry says who acted, how they signed in, and what changed. Requires administrator access to the team.",
   tags: ["Audit log"],
   security: patOrOAuthAuth(["account:admin"]),
   requestParams: {

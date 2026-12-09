@@ -226,7 +226,7 @@ describe("GraphQL team member access", () => {
       );
       await expect(
         getAuthPayloadFromUserAccessToken(teamOnly.value),
-      ).rejects.toThrow("Access token not found");
+      ).rejects.toThrow("API key not found.");
     },
   );
 

@@ -57,7 +57,7 @@ export function EditTokenDialog(props: EditTokenDialogProps) {
       mutation: UpdateUserAccessTokenMutation,
       variables: { input: { id, name: data.name } },
     });
-    toast.success("Token name updated", { id: "token-updated" });
+    toast.success("API key renamed", { id: "token-updated" });
     state.close();
   };
 
@@ -65,17 +65,17 @@ export function EditTokenDialog(props: EditTokenDialogProps) {
     <Dialog size="medium">
       <Form form={form} onSubmit={onSubmit}>
         <DialogBody>
-          <DialogTitle>Rename Token</DialogTitle>
+          <DialogTitle>Rename Personal API Key</DialogTitle>
           <DialogText>
-            Choose a clearer name to recognize this token.
+            Choose a clearer name to recognize this API key.
           </DialogText>
           <FormTextInput
             control={form.control}
             {...form.register("name", {
-              required: "Token name is required",
+              required: "Name is required",
             })}
             autoFocus
-            label="Token name"
+            label="Name"
           />
         </DialogBody>
         <DialogFooter>

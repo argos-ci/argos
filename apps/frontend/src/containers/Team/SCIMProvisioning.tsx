@@ -198,6 +198,7 @@ function GenerateTokenDialog(props: {
       <CreatedTokenDialog
         title="SCIM Token Generated"
         token={token}
+        noun="token"
         description={
           <>
             Set it in your Identity Provider as the bearer token, along with the

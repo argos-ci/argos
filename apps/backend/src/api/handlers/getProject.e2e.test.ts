@@ -44,7 +44,7 @@ describe("getProject", () => {
         .set("Authorization", "Bearer invalid-token")
         .expect((res) => {
           expect(res.body.error).toBe(
-            "Project not found in Argos. If the issue persists, verify your token.",
+            "Project not found in Argos. If the issue persists, verify your API key.",
           );
         })
         .expect(401);
@@ -96,7 +96,7 @@ describe("getProject", () => {
       .set("Authorization", "Bearer the-awesome-token")
       .expect((res) => {
         expect(res.body.error).toBe(
-          "This project token is no longer linked to any project. Create a new one.",
+          "This project API key is no longer linked to any project. Create a new one.",
         );
       })
       .expect(401);
@@ -115,7 +115,7 @@ describe("getProject", () => {
       .set("Authorization", "Bearer the-awesome-token")
       .expect((res) => {
         expect(res.body.error).toBe(
-          "Project not found in Argos. If the issue persists, verify your token.",
+          "Project not found in Argos. If the issue persists, verify your API key.",
         );
       })
       .expect(401);

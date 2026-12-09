@@ -239,17 +239,17 @@ export const zodSchema = {
       "x-page-icon": "folder-open",
     },
     {
-      name: "Tokens",
+      name: "API keys",
       parent: "Projects & teams",
       description:
-        "Manage the project tokens CI authenticates with. A project can have several, so a token is rotated without downtime: create its replacement, update the CI secret, then revoke the old one.",
+        "Manage the project API keys CI authenticates with. A project can have several, so an API key is rotated without downtime: create its replacement, update the CI secret, then revoke the old one.",
       "x-page-icon": "key-skeleton",
     },
     {
       name: "Accounts",
       parent: "Projects & teams",
       description:
-        "Get the user behind your token and the accounts it reaches, read an account's plan and usage, and set the role people join a team with.",
+        "Get the authenticated user and the accounts you can access, read an account's plan and usage, and set the role people join a team with.",
       "x-page-icon": "circle-user",
     },
     {
@@ -263,7 +263,7 @@ export const zodSchema = {
       name: "Audit log",
       parent: "Projects & teams",
       description:
-        "Find who did what in a team: members joining, leaving or changing role, sign-in settings, tokens, integrations, and changes to projects.",
+        "Find who did what in a team: members joining, leaving or changing role, sign-in settings, API keys, integrations, and changes to projects.",
       "x-page-icon": "clock-rotate-left",
     },
     {

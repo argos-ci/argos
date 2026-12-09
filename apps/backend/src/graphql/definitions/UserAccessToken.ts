@@ -30,7 +30,7 @@ export const typeDefs = gql`
 
   type CreateUserAccessTokenPayload {
     accessToken: UserAccessToken!
-    "The token value, only returned once at creation"
+    "The API key value, only returned once at creation"
     token: String!
   }
 
@@ -50,13 +50,13 @@ export const typeDefs = gql`
   }
 
   extend type Mutation {
-    "Create a personal access token"
+    "Create a personal API key"
     createUserAccessToken(
       input: CreateUserAccessTokenInput!
     ): CreateUserAccessTokenPayload!
-    "Update a personal access token"
+    "Update a personal API key"
     updateUserAccessToken(input: UpdateUserAccessTokenInput!): UserAccessToken!
-    "Delete a personal access token"
+    "Delete a personal API key"
     deleteUserAccessToken(input: DeleteUserAccessTokenInput!): User!
   }
 `;
@@ -83,7 +83,7 @@ export const resolvers: IResolvers = {
       const { name, accountIds, expireInDays } = args.input;
 
       if (!name.trim()) {
-        throw badUserInput("Token name cannot be empty");
+        throw badUserInput("API key name cannot be empty");
       }
 
       const accessibleAccounts = await getAccessibleAccounts({
@@ -137,7 +137,7 @@ export const resolvers: IResolvers = {
       const trimmedName = name.trim();
 
       if (!trimmedName) {
-        throw badUserInput("Token name cannot be empty");
+        throw badUserInput("API key name cannot be empty");
       }
 
       const token = await UserAccessToken.query().findOne({
@@ -146,7 +146,7 @@ export const resolvers: IResolvers = {
       });
 
       if (!token) {
-        throw badUserInput("Token not found");
+        throw badUserInput("API key not found.");
       }
 
       return token.$query().patchAndFetch({

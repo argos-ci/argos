@@ -128,7 +128,7 @@ async function assertCanManage(args: {
   if (!(await canManageProjectToken(args))) {
     throw boom(
       403,
-      "You must be an administrator of the account, or of every project the token is linked to.",
+      "You must be an administrator of the account, or of every project the API key is linked to.",
     );
   }
 }
@@ -181,10 +181,10 @@ export async function listProjectProjectTokens(args: {
 function parseName(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) {
-    throw boom(400, "Token name cannot be empty.");
+    throw boom(400, "API key name cannot be empty.");
   }
   if (trimmed.length > 255) {
-    throw boom(400, "Token name cannot be longer than 255 characters.");
+    throw boom(400, "API key name cannot be longer than 255 characters.");
   }
   return trimmed;
 }
@@ -196,7 +196,7 @@ function parsePermissions(
     permissions.includes(permission),
   );
   if (parsed.length === 0) {
-    throw boom(400, "A token needs at least one permission.");
+    throw boom(400, "An API key needs at least one permission.");
   }
   return parsed;
 }
@@ -263,10 +263,13 @@ export async function createProjectToken(args: {
   const expireAt = parseExpireAt(args.expireAt);
 
   if (projects.length === 0) {
-    throw boom(400, "A token must be linked to at least one project.");
+    throw boom(400, "An API key must be linked to at least one project.");
   }
   if (projects.some((project) => project.accountId !== account.id)) {
-    throw boom(400, "A token can only be linked to projects of its account.");
+    throw boom(
+      400,
+      "An API key can only be linked to projects of its account.",
+    );
   }
 
   await assertCanManage({ account, projects, auth });
@@ -309,7 +312,7 @@ export async function loadProjectToken(args: {
   accountId?: string;
 }): Promise<ProjectToken> {
   if (!isValidPgBigInt(args.id)) {
-    throw boom(404, "Token not found.");
+    throw boom(404, "API key not found.");
   }
   const query = ProjectToken.query().findById(args.id);
   if (args.accountId) {
@@ -317,7 +320,7 @@ export async function loadProjectToken(args: {
   }
   const projectToken = await query;
   if (!projectToken) {
-    throw boom(404, "Token not found.");
+    throw boom(404, "API key not found.");
   }
   return projectToken;
 }

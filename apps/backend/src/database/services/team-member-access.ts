@@ -80,14 +80,14 @@ export async function revokeTeamMemberAccessToken(args: {
   const { account, auth, tokenId } = args;
   await assertTeamAdmin({ account, auth });
   if (!isValidPgBigInt(tokenId)) {
-    throw boom(404, "Token not found.");
+    throw boom(404, "API key not found.");
   }
   await transaction(async (trx) => {
     const deleted = await UserAccessTokenScope.query(trx)
       .where({ userAccessTokenId: tokenId, accountId: account.id })
       .delete();
     if (deleted === 0) {
-      throw boom(404, "Token not found.");
+      throw boom(404, "API key not found.");
     }
     const token = await UserAccessToken.query(trx)
       .select("id", "name", "userId")

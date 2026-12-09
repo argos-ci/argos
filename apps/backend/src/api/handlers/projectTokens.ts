@@ -41,13 +41,13 @@ const ProjectPathSchema = z.object({
   project: ProjectName,
 });
 
-const TokenIdSchema = z.string().meta({ description: "ID of the token." });
+const TokenIdSchema = z.string().meta({ description: "ID of the API key." });
 
 const ProjectTokenPermissionSchema = z
   .enum(PROJECT_TOKEN_PERMISSION_LIST)
   .meta({
     description: [
-      "What a project token can do on its projects:",
+      "What a project API key can do on its projects:",
       ...PROJECT_TOKEN_PERMISSION_LIST.map(
         (permission) =>
           `- \`${permission}\`: ${PROJECT_TOKEN_PERMISSIONS[permission].description}`,
@@ -62,43 +62,43 @@ const ProjectTokenSchema = z
     name: z.string(),
     projects: z.array(ProjectName).meta({
       description:
-        "Names of the projects of the account the token reaches, among the ones you can see.",
+        "Names of the projects of the account the API key reaches, among the ones you can see.",
     }),
     permissions: z.array(ProjectTokenPermissionSchema),
     createdAt: z.iso.datetime(),
     expireAt: z.iso.datetime().nullable(),
     lastUsedAt: z.iso.datetime().nullable().meta({
       description:
-        "When CI last authenticated with the token, to a few minutes. Once it stops moving, a replaced token can be revoked safely.",
+        "When CI last authenticated with the API key, to a few minutes. Once it stops moving, a replaced API key can be revoked safely.",
     }),
   })
   .meta({
     description:
-      "A token CI and the SDK authenticate with, set as `ARGOS_TOKEN`. Its value is only returned at creation.",
+      "An API key CI and the SDK authenticate with, set as `ARGOS_TOKEN`. Its value is only returned at creation.",
     id: "ProjectToken",
   });
 
 const CreatedProjectTokenSchema = ProjectTokenSchema.extend({
   token: z.string().meta({
     description:
-      "The token itself. It is not stored and never returned again: save it now.",
+      "The API key itself. It is not stored and never returned again: save it now.",
   }),
 }).meta({ id: "CreatedProjectToken" });
 
 const CreateProjectTokenBodySchema = z.object({
   name: z.string().min(1).max(255).meta({
-    description: "A name to recognize the token, e.g. `GitHub Actions`.",
+    description: "A name to recognize the API key, e.g. `GitHub Actions`.",
   }),
   permissions: z
     .array(ProjectTokenPermissionSchema)
     .min(1)
     .default(PROJECT_TOKEN_PERMISSION_LIST)
     .meta({
-      description: "What the token can do. Defaults to every permission.",
+      description: "What the API key can do. Defaults to every permission.",
     }),
   expireAt: z.iso.datetime().nullable().meta({
     description:
-      "When the token stops working, or `null` for a token that never expires.",
+      "When the API key stops working, or `null` for an API key that never expires.",
   }),
 });
 
@@ -157,15 +157,15 @@ const responses = {
 
 export const listAccountProjectTokensOperation = {
   operationId: "listAccountProjectTokens",
-  summary: "List an account's project tokens",
+  summary: "List an account's project API keys",
   description:
-    "List every project token of an account, whatever projects they are linked to. Requires administrator access to the account.",
-  tags: ["Tokens"],
+    "List every project API key of an account, whatever projects they are linked to. Requires administrator access to the account.",
+  tags: ["API keys"],
   security: patOrOAuthAuth(["account:admin"]),
   requestParams: { path: AccountPathSchema },
   responses: {
     "200": {
-      description: "The account's project tokens, newest first",
+      description: "The account's project API keys, newest first",
       content: {
         "application/json": { schema: z.array(ProjectTokenSchema) },
       },
@@ -190,10 +190,10 @@ export const listAccountProjectTokensHandler: CreateAPIHandler = ({ get }) => {
 
 export const createAccountProjectTokenOperation = {
   operationId: "createAccountProjectToken",
-  summary: "Create a project token for several projects",
+  summary: "Create a project API key for several projects",
   description:
-    "Create a project token linked to one or more projects of an account. CI using it has to name the project it uploads to (`ARGOS_PROJECT`) when it is linked to several. Requires administrator access to the account, or to every listed project.",
-  tags: ["Tokens"],
+    "Create a project API key linked to one or more projects of an account. CI using it has to name the project it uploads to (`ARGOS_PROJECT`) when it is linked to several. Requires administrator access to the account, or to every listed project.",
+  tags: ["API keys"],
   security: patOrOAuthAuth(["account:admin"]),
   requestParams: { path: AccountPathSchema },
   requestBody: {
@@ -210,7 +210,7 @@ export const createAccountProjectTokenOperation = {
   },
   responses: {
     "201": {
-      description: "The created token, with its value",
+      description: "The created API key, with its value",
       content: { "application/json": { schema: CreatedProjectTokenSchema } },
     },
     ...responses,
@@ -260,16 +260,16 @@ export const createAccountProjectTokenHandler: CreateAPIHandler = ({
 
 export const deleteAccountProjectTokenOperation = {
   operationId: "deleteAccountProjectToken",
-  summary: "Revoke a project token of an account",
+  summary: "Revoke a project API key of an account",
   description:
-    "Revoke a project token: CI using it is rejected from its next request. Requires administrator access to the account, or to every project the token is linked to.",
-  tags: ["Tokens"],
+    "Revoke a project API key: CI using it is rejected from its next request. Requires administrator access to the account, or to every project the API key is linked to.",
+  tags: ["API keys"],
   security: patOrOAuthAuth(["account:admin"]),
   requestParams: {
     path: AccountPathSchema.extend({ tokenId: TokenIdSchema }),
   },
   responses: {
-    "204": { description: "Token revoked" },
+    "204": { description: "API key revoked" },
     ...responses,
   },
 } satisfies ZodOpenApiOperationObject;
@@ -293,15 +293,15 @@ export const deleteAccountProjectTokenHandler: CreateAPIHandler = ({
 
 export const listProjectTokensOperation = {
   operationId: "listProjectTokens",
-  summary: "List a project's tokens",
+  summary: "List a project's API keys",
   description:
-    "List the tokens linked to a project, including the ones linked to other projects too. Requires the reviewer role on the project.",
-  tags: ["Tokens"],
+    "List the API keys linked to a project, including the ones linked to other projects too. Requires the reviewer role on the project.",
+  tags: ["API keys"],
   security: patOrOAuthAuth(["projects:read"]),
   requestParams: { path: ProjectPathSchema },
   responses: {
     "200": {
-      description: "The project's tokens, newest first",
+      description: "The project's API keys, newest first",
       content: {
         "application/json": { schema: z.array(ProjectTokenSchema) },
       },
@@ -320,7 +320,7 @@ export const listProjectTokensHandler: CreateAPIHandler = ({ get }) => {
     if (!tokens) {
       throw boom(
         403,
-        "You do not have permission to view this project's tokens.",
+        "You do not have permission to view this project's API keys.",
       );
     }
     res.send(
@@ -334,10 +334,10 @@ export const listProjectTokensHandler: CreateAPIHandler = ({ get }) => {
 
 export const createProjectTokenOperation = {
   operationId: "createProjectToken",
-  summary: "Create a project token",
+  summary: "Create a project API key",
   description:
-    "Create a token linked to a project, to set as `ARGOS_TOKEN` in CI. To rotate a token without downtime, create its replacement, update the CI secret, then revoke the old one. Requires administrator access to the project.",
-  tags: ["Tokens"],
+    "Create an API key linked to a project, to set as `ARGOS_TOKEN` in CI. To rotate an API key without downtime, create its replacement, update the CI secret, then revoke the old one. Requires administrator access to the project.",
+  tags: ["API keys"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: { path: ProjectPathSchema },
   requestBody: {
@@ -348,7 +348,7 @@ export const createProjectTokenOperation = {
   },
   responses: {
     "201": {
-      description: "The created token, with its value",
+      description: "The created API key, with its value",
       content: { "application/json": { schema: CreatedProjectTokenSchema } },
     },
     ...responses,
@@ -380,16 +380,16 @@ export const createProjectTokenHandler: CreateAPIHandler = ({ post }) => {
 
 export const deleteProjectTokenOperation = {
   operationId: "deleteProjectToken",
-  summary: "Revoke a project token",
+  summary: "Revoke a project API key",
   description:
-    "Revoke a token linked to a project: CI using it is rejected from its next request. Requires administrator access to every project the token is linked to, or to the account.",
-  tags: ["Tokens"],
+    "Revoke an API key linked to a project: CI using it is rejected from its next request. Requires administrator access to every project the API key is linked to, or to the account.",
+  tags: ["API keys"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: {
     path: ProjectPathSchema.extend({ tokenId: TokenIdSchema }),
   },
   responses: {
-    "204": { description: "Token revoked" },
+    "204": { description: "API key revoked" },
     ...responses,
   },
 } satisfies ZodOpenApiOperationObject;
@@ -408,7 +408,7 @@ export const deleteProjectTokenHandler: CreateAPIHandler = ({
     });
     const projects = await getProjectTokenProjects(projectToken);
     if (!projects.some((linked) => linked.id === project.id)) {
-      throw boom(404, "Token not found.");
+      throw boom(404, "API key not found.");
     }
     await deleteProjectToken({ projectToken, auth });
     res.status(204).send();

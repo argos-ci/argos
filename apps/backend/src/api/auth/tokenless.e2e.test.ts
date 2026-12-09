@@ -125,7 +125,7 @@ describe("tokenless bearers", () => {
       .expect(403)
       .expect((res) => {
         expect(res.body.error).toBe(
-          "Tokenless authentication cannot edit media. Use a project token or a personal access token.",
+          "Tokenless authentication cannot edit media. Use a project API key or a personal API key.",
         );
       });
 
@@ -139,7 +139,7 @@ describe("tokenless bearers", () => {
       .expect(403)
       .expect((res) => {
         expect(res.body.error).toBe(
-          "Tokenless authentication cannot delete media. Use a project token or a personal access token.",
+          "Tokenless authentication cannot delete media. Use a project API key or a personal API key.",
         );
       });
 

@@ -210,7 +210,7 @@ describe("MCP server", () => {
   test("rejects project tokens", async ({ project: _project }) => {
     const res = await rpc("the-awesome-token", "tools/list");
     expect(res.status).toBe(401);
-    expect(res.body.error).toContain("project tokens are not accepted");
+    expect(res.body.error).toContain("project API keys are not accepted");
   });
 
   // Hosted connectors call on behalf of all their users from a handful of

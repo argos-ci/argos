@@ -122,7 +122,7 @@ export function throwOutsideScope(
       TEAM_AUTH_METHODS[requiredAuthMethod];
     throw boom(
       403,
-      `The team "${account.slug}" requires sign-in with ${requirement}, and this token was not issued from such a session. Sign in to Argos with ${label}, then create a new token or authorize the application again.`,
+      `The team "${account.slug}" requires sign-in with ${requirement}, and this personal API key or OAuth token was not issued from such a session. Sign in to Argos with ${label}, then create a new API key or authorize the application again.`,
       { code: requiredCode },
     );
   }
@@ -178,7 +178,7 @@ export async function resolveAuthProject(
   if (!projectPath) {
     throw boom(
       400,
-      "This project token is linked to several projects. Pass `project` as `owner/project` (`ARGOS_PROJECT` in the SDK) to choose one.",
+      "This project API key is linked to several projects. Pass `project` as `owner/project` (`ARGOS_PROJECT` in the SDK) to choose one.",
     );
   }
 
@@ -197,7 +197,7 @@ export async function resolveAuthProject(
 
   throw boom(
     401,
-    `This project token does not have access to the project "${projectPath}".`,
+    `This project API key does not have access to the project "${projectPath}".`,
   );
 }
 
@@ -342,7 +342,7 @@ export function getAccountForAuth(
       isRouted,
       boom(
         401,
-        "You do not have access to this account. Check that your personal access token is scoped to it.",
+        "You do not have access to this account. Check that your personal API key is scoped to it.",
       ),
     );
   }

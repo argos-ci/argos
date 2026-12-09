@@ -140,19 +140,19 @@ export const AUDIT_LOG_ACTIONS = {
   },
   "project_token.created": {
     category: "tokens",
-    label: "Project token created",
+    label: "Project API key created",
   },
   "project_token.renamed": {
     category: "tokens",
-    label: "Project token renamed",
+    label: "Project API key renamed",
   },
   "project_token.revoked": {
     category: "tokens",
-    label: "Project token revoked",
+    label: "Project API key revoked",
   },
   "member.access_token_revoked": {
     category: "tokens",
-    label: "Personal access token revoked",
+    label: "Personal API key revoked",
   },
   "member.app_revoked": {
     category: "tokens",
@@ -270,7 +270,7 @@ export const AUDIT_LOG_ACTIONS = {
 
 /**
  * How the person who acted signed in, or what acted for them: their team's
- * Identity Provider, or a project token.
+ * Identity Provider, or a project API key.
  */
 export const AuditLogAuthTypeSchema = z.enum([
   "session",

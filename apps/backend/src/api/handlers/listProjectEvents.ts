@@ -63,7 +63,7 @@ const ProjectEventsQuerySchema = z.object({
 export const listProjectEventsOperation = {
   operationId: "listProjectEvents",
   summary: "List a project's events",
-  description: `Read the events of a project in the order they happened: builds completing and getting reviewed, deployments being created and becoming ready, resolved tests regressing. Each event has the same shape as the body of a webhook request.\n\nThe list is a feed: pass the \`cursor\` of each response to the next request to get the events that happened since. When \`hasMore\` is true, request again right away. Events are kept ${EVENT_RETENTION_DAYS} days: \`truncated\` is true when some were deleted before you read them.\n\nWith a project token, the events name no user: the \`user\` and \`dismissedBy\` of a \`build.reviewed\` event and the \`resolvedBy\` of a \`test.regressed\` event are null.`,
+  description: `Read the events of a project in the order they happened: builds completing and getting reviewed, deployments being created and becoming ready, resolved tests regressing. Each event has the same shape as the body of a webhook request.\n\nThe list is a feed: pass the \`cursor\` of each response to the next request to get the events that happened since. When \`hasMore\` is true, request again right away. Events are kept ${EVENT_RETENTION_DAYS} days: \`truncated\` is true when some were deleted before you read them.\n\nWith a project API key, the events name no user: the \`user\` and \`dismissedBy\` of a \`build.reviewed\` event and the \`resolvedBy\` of a \`test.regressed\` event are null.`,
   tags: ["Events"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {

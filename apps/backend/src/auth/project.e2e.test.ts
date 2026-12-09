@@ -45,7 +45,7 @@ describe("getAuthProjectPayloadFromBearerToken", () => {
     ).rejects.toMatchObject({
       statusCode: 401,
       message:
-        "This endpoint requires a project token, not a personal access token.",
+        "This endpoint requires a project API key, not a personal API key.",
     });
 
     expect(querySpy).not.toHaveBeenCalled();
@@ -143,7 +143,7 @@ describe("getAuthProjectPayloadFromBearerToken", () => {
     ).rejects.toMatchObject({
       statusCode: 401,
       message:
-        "This project token is no longer linked to any project. Create a new one.",
+        "This project API key is no longer linked to any project. Create a new one.",
     });
   });
 
@@ -175,7 +175,7 @@ describe("getAuthProjectPayloadFromBearerToken", () => {
     ).rejects.toMatchObject({
       statusCode: 401,
       message:
-        "Project not found in Argos. If the issue persists, verify your token.",
+        "Project not found in Argos. If the issue persists, verify your API key.",
     });
   });
 });

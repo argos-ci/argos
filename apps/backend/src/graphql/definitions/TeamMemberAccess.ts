@@ -17,15 +17,15 @@ import { toGraphQLError, unauthenticated } from "../util";
 const { gql } = gqlTag;
 
 export const typeDefs = gql`
-  "A personal access token of a member that has the team in its scope."
+  "A personal API key of a member that has the team in its scope."
   type TeamMemberAccessToken {
     id: ID!
     name: String!
     createdAt: DateTime!
     expireAt: DateTime
-    "When the token was last used, on any of its accounts"
+    "When the API key was last used, on any of its accounts"
     lastUsedAt: DateTime
-    "The member who owns the token"
+    "The member who owns the API key"
     user: User!
   }
 
@@ -42,7 +42,7 @@ export const typeDefs = gql`
   }
 
   extend type Team {
-    "Personal access tokens of members that reach the team, null when the viewer is not an administrator"
+    "Personal API keys of members that reach the team, null when the viewer is not an administrator"
     memberAccessTokens: [TeamMemberAccessToken!]
     "Applications members authorized on the team, null when the viewer is not an administrator"
     memberAuthorizedApps: [TeamMemberAuthorizedApp!]
@@ -59,7 +59,7 @@ export const typeDefs = gql`
   }
 
   extend type Mutation {
-    "Remove a team from the scope of a member's personal access token, returning the token id"
+    "Remove a team from the scope of a member's personal API key, returning the API key id"
     revokeTeamMemberAccessToken(input: RevokeTeamMemberAccessTokenInput!): ID!
     "Remove a team from an application a member authorized, returning its id"
     revokeTeamMemberAuthorizedApp(

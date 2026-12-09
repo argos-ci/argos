@@ -48,9 +48,9 @@ A visual test is flaky when it keeps capturing a different screenshot while noth
 - Test page: ${testUrl}
 
 1. Read the test and the changes that keep coming back. Use whichever of these you have, in this order:
-   - The Argos CLI, if it is installed: \`npx @argos-ci/cli test get ${test.id} --json\` and \`npx @argos-ci/cli test changes ${test.id} --json\`, with \`--project ${accountSlug}/${projectName}\` unless \`ARGOS_TOKEN\` is a project token.
+   - The Argos CLI, if it is installed: \`npx @argos-ci/cli test get ${test.id} --json\` and \`npx @argos-ci/cli test changes ${test.id} --json\`, with \`--project ${accountSlug}/${projectName}\` unless \`ARGOS_TOKEN\` is a project API key.
    - The Argos MCP server, if it is connected: the \`getTest\` and \`listTestChanges\` tools.
-   - The REST API otherwise, with \`Authorization: Bearer $ARGOS_TOKEN\` (an Argos personal access token):
+   - The REST API otherwise, with \`Authorization: Bearer $ARGOS_TOKEN\` (an Argos personal API key):
      GET ${testApiUrl}?metricsPeriod=${period}
      GET ${testApiUrl}/changes?metricsPeriod=${period}
 2. For the changes with the highest \`occurrences\`, open \`diff.url\`, \`diff.base.url\` and \`diff.head.url\` and look at what actually moves between the baseline and the capture.

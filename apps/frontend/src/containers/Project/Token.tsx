@@ -57,15 +57,15 @@ export function ProjectToken(props: {
   return (
     <Card>
       <CardBody>
-        <CardTitle>Project tokens</CardTitle>
+        <CardTitle>Project API keys</CardTitle>
         <CardParagraph>
-          Set a project token as <Code>ARGOS_TOKEN</Code> to authenticate your
+          Set a project API key as <Code>ARGOS_TOKEN</Code> to authenticate your
           project when you send screenshots to Argos.{" "}
           <strong>Keep it secret.</strong>
         </CardParagraph>
         <CardParagraph>
-          To rotate a token without downtime, create its replacement, update the
-          secret in your CI, then revoke the old one.
+          To rotate an API key without downtime, create its replacement, update
+          the secret in your CI, then revoke the old one.
         </CardParagraph>
         {project.tokens.length > 0 && (
           <div className="overflow-auto">
@@ -77,8 +77,8 @@ export function ProjectToken(props: {
         <div>
           {isAccountAdmin ? (
             <>
-              Manage tokens linked to several projects in{" "}
-              <Link href={`/${project.account.slug}/settings/tokens`}>
+              Manage API keys linked to several projects in{" "}
+              <Link href={`/${project.account.slug}/settings/api-keys`}>
                 {accountSettings}
               </Link>
               .
@@ -99,7 +99,7 @@ export function ProjectToken(props: {
               <ButtonIcon>
                 <PlusIcon />
               </ButtonIcon>
-              Create token
+              Create API key
             </Button>
             <Modal>
               <CreateProjectTokenDialog

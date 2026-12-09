@@ -34,7 +34,7 @@ export const typeDefs = gql`
     media_write
   }
 
-  "A token CI and the SDK authenticate with, linked to projects of an account."
+  "An API key CI and the SDK authenticate with, linked to projects of an account."
   type ProjectToken implements Node {
     id: ID!
     name: String!
@@ -42,19 +42,19 @@ export const typeDefs = gql`
     expireAt: DateTime
     lastUsedAt: DateTime
     permissions: [ProjectTokenPermission!]!
-    "The live projects of the account the token reaches"
+    "The live projects of the account the API key reaches"
     projects: [Project!]!
-    "The user who created the token, null for a migrated legacy token"
+    "The user who created the API key, null for a migrated legacy API key"
     createdBy: User
-    "Whether the viewer can rename and revoke the token"
+    "Whether the viewer can rename and revoke the API key"
     viewerCanManage: Boolean!
   }
 
   type CreateProjectTokenPayload {
     projectToken: ProjectToken!
-    "The token value, only returned once at creation"
+    "The API key value, only returned once at creation"
     token: String!
-    "The account owning the token, to refresh its list"
+    "The account owning the API key, to refresh its list"
     account: Account!
   }
 
@@ -76,7 +76,7 @@ export const typeDefs = gql`
   }
 
   extend interface Account {
-    "The account's project tokens, null when the viewer is not an administrator"
+    "The account's project API keys, null when the viewer is not an administrator"
     projectTokens: [ProjectToken!]
   }
 
@@ -89,18 +89,18 @@ export const typeDefs = gql`
   }
 
   extend type Project {
-    "The tokens linked to the project, null when the viewer cannot review it"
+    "The API keys linked to the project, null when the viewer cannot review it"
     tokens: [ProjectToken!]
   }
 
   extend type Mutation {
-    "Create a project token"
+    "Create a project API key"
     createProjectToken(
       input: CreateProjectTokenInput!
     ): CreateProjectTokenPayload!
-    "Rename a project token"
+    "Rename a project API key"
     updateProjectToken(input: UpdateProjectTokenInput!): ProjectToken!
-    "Revoke a project token, returning its id"
+    "Revoke a project API key, returning its id"
     deleteProjectToken(input: DeleteProjectTokenInput!): ID!
   }
 `;

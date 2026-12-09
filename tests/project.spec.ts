@@ -44,9 +44,9 @@ loggedTest(
     });
 
     await page.goto(`/${team.account.slug}/${project.name}`);
-    await page.getByRole("button", { name: "Generate token" }).click();
+    await page.getByRole("button", { name: "Generate API key" }).click();
     const dialog = page.getByRole("alertdialog", {
-      name: "Delete Existing Token?",
+      name: "Delete Existing API Key?",
     });
     // Deleting a token linked to other projects too would break them.
     await expect(dialog.getByRole("listitem")).toHaveText([/^Default token/]);
@@ -62,7 +62,7 @@ loggedTest(
     const step = page
       .getByRole("listitem")
       .filter({ has: page.getByRole("heading", { name: "Install Argos" }) });
-    await expect(step).toContainText("Your project token is ready.");
+    await expect(step).toContainText("Your project API key is ready.");
     const token = await step.locator("pre code").first().textContent();
     if (!token) {
       throw new Error("Token not shown");
@@ -214,20 +214,18 @@ loggedTest(
       .filter({ hasText: "Default token" });
     await expect(previousRow).toBeVisible();
 
-    await page.getByRole("button", { name: "Create token" }).click();
+    await page.getByRole("button", { name: "Create API key" }).click();
     // One box, and it is the one the title names. Nesting a `Dialog` inside
     // another leaves a second `aria-modal` around it with nothing to name it,
     // which a screen reader reads as a nameless dialog holding a dialog.
     const dialog = page.getByRole("dialog");
     await expect(dialog).toHaveCount(1);
-    await expect(dialog).toHaveAccessibleName("Create Project Token");
-    await dialog
-      .getByRole("textbox", { name: "Token name" })
-      .fill("GitHub Actions");
-    await dialog.getByRole("button", { name: "Create token" }).click();
+    await expect(dialog).toHaveAccessibleName("Create Project API Key");
+    await dialog.getByRole("textbox", { name: "Name" }).fill("GitHub Actions");
+    await dialog.getByRole("button", { name: "Create API key" }).click();
 
     const createdDialog = page.getByRole("dialog", {
-      name: "Project Token Created",
+      name: "Project API Key Created",
     });
     await expect(createdDialog.getByText(/^argos_[a-z1-9]{34}$/)).toBeVisible();
     await createdDialog.getByRole("button", { name: "Close" }).click();
@@ -241,7 +239,7 @@ loggedTest(
       .click();
     await page.getByRole("option", { name: "Revoke" }).click();
     const revokeDialog = page.getByRole("alertdialog", {
-      name: "Revoke Project Token",
+      name: "Revoke Project API Key",
     });
     await revokeDialog.getByRole("button", { name: "Revoke" }).click();
     await expect(previousRow).toBeHidden();

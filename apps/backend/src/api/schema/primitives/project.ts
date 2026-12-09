@@ -13,7 +13,7 @@ export const ProjectName = z.string().min(1);
  */
 export const TokenProjectPath = z.string().min(1).nullish().meta({
   description:
-    "Project to act on, as `owner/project`. Required when the project token is linked to several projects, ignored when it is linked to only one.",
+    "Project to act on, as `owner/project`. Required when the project API key is linked to several projects, ignored when it is linked to only one.",
 });
 
 export const AccountSchema = z
@@ -104,11 +104,11 @@ export const ProjectSchema = z
     }),
     githubActionsOidcEnabled: z.boolean().meta({
       description:
-        "Whether builds can authenticate with a GitHub Actions OIDC token instead of a project token.",
+        "Whether builds can authenticate with a GitHub Actions OIDC token instead of a project API key.",
     }),
     tokenlessAuthEnabled: z.boolean().meta({
       description:
-        "Whether builds from forked pull requests can be uploaded without a token.",
+        "Whether builds from forked pull requests can be uploaded without an API key.",
     }),
     deploymentEnabled: z.boolean().meta({
       description:

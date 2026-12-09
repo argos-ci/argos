@@ -96,9 +96,9 @@ const MEDIA_ACTION_PERMISSION: Record<MediaAction, ProjectPermission> = {
  * reaches every media of the project, including the ones others uploaded.
  */
 const TOKENLESS_MEDIA_ACTION_ERRORS: Partial<Record<MediaAction, string>> = {
-  edit: "Tokenless authentication cannot edit media. Use a project token or a personal access token.",
+  edit: "Tokenless authentication cannot edit media. Use a project API key or a personal API key.",
   destroy:
-    "Tokenless authentication cannot delete media. Use a project token or a personal access token.",
+    "Tokenless authentication cannot delete media. Use a project API key or a personal API key.",
 };
 
 const CreateMediaRequestSchema = MediaInputSchema.extend({
@@ -107,7 +107,7 @@ const CreateMediaRequestSchema = MediaInputSchema.extend({
     .nullish()
     .meta({
       description:
-        "Project to upload to, as `owner/project`. Required with a personal access token, and with a project token linked to several projects.",
+        "Project to upload to, as `owner/project`. Required with a personal API key, and with a project API key linked to several projects.",
       examples: ["acme/web"],
     }),
   prNumber: z.number().int().min(1).nullish().meta({
@@ -750,7 +750,7 @@ async function resolveUploadTarget(args: {
     if (!projectPath) {
       throw boom(
         400,
-        "`project` is required when uploading with a personal access token. Pass it as `owner/project`.",
+        "`project` is required when uploading with a personal API key. Pass it as `owner/project`.",
       );
     }
     const { owner, name } = parseProjectPath(projectPath);

@@ -125,7 +125,7 @@ loggedTest(
       ),
     ).toBeVisible();
     await expect(
-      page.getByText("Project token revoked · MCP (Claude)"),
+      page.getByText("Project API key revoked · MCP (Claude)"),
     ).toBeVisible();
     await expect(
       page.getByText("Member role changed · CLI (Claude Code)"),

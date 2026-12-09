@@ -150,8 +150,9 @@ export function EnforcedAuthMethodCard(props: {
         <CardBody>
           <CardTitle>Required sign-in method</CardTitle>
           <CardParagraph>
-            Members must sign in with this method to reach the team. Tokens and
-            apps they authorized from another sign-in lose access to it.
+            Members must sign in with this method to reach the team. Personal
+            API keys they created and apps they authorized from another sign-in
+            lose access to it.
           </CardParagraph>
           <FormRadioGroup>
             <FormRadio

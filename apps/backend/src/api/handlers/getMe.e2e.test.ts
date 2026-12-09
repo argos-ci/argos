@@ -127,7 +127,7 @@ describe("getMe", () => {
       .set("Authorization", `Bearer arp_${"f".repeat(36)}`)
       .expect(401)
       .expect((res) => {
-        expect(res.body.error).toBe("Access token not found");
+        expect(res.body.error).toBe("API key not found.");
       });
   });
 
@@ -138,7 +138,7 @@ describe("getMe", () => {
       .expect(401)
       .expect((res) => {
         expect(res.body.error).toContain(
-          "This endpoint requires a personal access token.",
+          "This endpoint requires a personal API key.",
         );
       });
   });

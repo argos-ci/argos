@@ -54,18 +54,21 @@ confident.
 
 - No em or en dashes. Use a period, colon, comma or parentheses. Write a range
   as "2-5 min" or "Nov 1 to Dec 1".
-- Lead with what happened or what the user can do: "Token revoked", not "The
-  token has been successfully revoked."
+- Lead with what happened or what the user can do: "API key revoked", not
+  "The API key has been successfully revoked."
 - Active voice, second person: "Argos rejects the next upload", "your CI".
 - Name the thing and the consequence: "CI using **Monorepo CI** is rejected
   from its next upload", not "this may break things".
 - No filler, hype or alarm: no "simply", "just", "easily", "seamless",
   "powerful", "please" or exclamation marks. State a risk once.
-- Errors say what went wrong, then what to do: "This project token has
+- Errors say what went wrong, then what to do: "This project API key has
   expired. Create a new one."
-- Toasts are a noun and a past participle, no period: "Token renamed".
-- One name per concept, the one the product and docs use: project token,
-  build, screenshot, team.
+- Toasts are a noun and a past participle, no period: "API key renamed".
+- One name per concept, the one the product and docs use: project API key,
+  personal API key, build, screenshot, team. The secrets people create in
+  settings are API keys, never tokens; "token" is for OAuth, GitHub Actions
+  OIDC, SCIM and other services' tokens. Identifiers keep their names
+  (`ARGOS_TOKEN`, REST paths, MCP tool names, GraphQL types).
 - A billed amount that includes tax says how much: "incl. €41.50 tax", so it
   matches the document the customer's accounting files.
 
@@ -208,7 +211,7 @@ Data rules:
 
 ## MCP tools
 
-A REST operation a personal access token or an OAuth token can call is also an
+A REST operation a personal API key or an OAuth token can call is also an
 MCP tool (`apps/backend/src/mcp/README.md`), and the docs list every tool in
 argos-ci/docs (`docs/agents/mcp-tools.md`, generated). When a change adds,
 removes or renames a tool (the snapshot in `apps/backend/src/mcp/tools.test.ts`
@@ -291,7 +294,7 @@ A team's audit log (`audit_trails`, `src/audit-log/`) is how its administrators
 find who did what: the settings page, the REST API and MCP read it.
 
 - An operation that changes who reaches a team or its projects, or what they
-  can do there (members, sign-in, tokens, integrations, billing, project
+  can do there (members, sign-in, API keys, integrations, billing, project
   settings, deletions), records it with `recordAuditTrail` in the function
   GraphQL and the REST API share, in the transaction of its write, and only
   when something changed. Pass the request's auth as `actor`: it names the user,

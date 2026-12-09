@@ -33,7 +33,7 @@ export const getAuthProjectOperation = {
   operationId: "getAuthProject",
   summary: "Get the current project",
   description:
-    "Retrieve the project associated with the project token used to authenticate the request. Any project token can read it, whatever its permissions.",
+    "Retrieve the project associated with the project API key used to authenticate the request. Any project API key can read it, whatever its permissions.",
   tags: ["Projects"],
   security: projectTokenAuth([]),
   requestParams: {

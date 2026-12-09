@@ -96,7 +96,7 @@ describe("authenticateRequest", () => {
       authenticateRequest(request, projectTokenAuth(["builds:write"])),
     ).rejects.toMatchObject({
       statusCode: 401,
-      message: expect.stringContaining("project token"),
+      message: expect.stringContaining("project API key"),
     });
   });
 
@@ -106,7 +106,7 @@ describe("authenticateRequest", () => {
       authenticateRequest(request, personalAccessTokenAuth),
     ).rejects.toMatchObject({
       statusCode: 401,
-      message: expect.stringContaining("personal access token"),
+      message: expect.stringContaining("personal API key"),
     });
   });
 

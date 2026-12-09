@@ -165,7 +165,7 @@ export const typeDefs = gql`
     email: String
     "List of email addresses associated with the user"
     emails: [UserEmail!]!
-    "List of personal access tokens for the user"
+    "List of personal API keys for the user"
     userAccessTokens: [UserAccessToken!]!
     "List of active login sessions for the user, most recently seen first"
     sessions: [UserSession!]!

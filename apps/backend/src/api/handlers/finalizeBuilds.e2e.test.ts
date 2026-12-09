@@ -60,7 +60,7 @@ describe("finalizeBuilds", () => {
         .send({ parallelNonce: "123" })
         .expect((res) => {
           expect(res.body.error).toBe(
-            "Project not found in Argos. If the issue persists, verify your token.",
+            "Project not found in Argos. If the issue persists, verify your API key.",
           );
         })
         .expect(401);

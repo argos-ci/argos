@@ -284,7 +284,7 @@ export function AuditLogCard(props: {
         <CardTitle>Audit log</CardTitle>
         <CardParagraph>
           What was done in the team and who did it: members, sign-in settings,
-          tokens, integrations and projects.
+          API keys, integrations and projects.
         </CardParagraph>
 
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -381,7 +381,7 @@ export function AuditLogCard(props: {
         {entries.length === 0 ? (
           <ListEmpty className="text-low">
             {checkAreDefaultValues(filtersSchema, filters)
-              ? "Nothing recorded yet. Changes to members, sign-in settings, tokens, integrations and projects appear here."
+              ? "Nothing recorded yet. Changes to members, sign-in settings, API keys, integrations and projects appear here."
               : "No action matches these filters."}
           </ListEmpty>
         ) : (
@@ -403,7 +403,7 @@ const SOURCE_LABELS: Record<AuditLogSource, string> = {
 };
 
 const AUTH_TYPE_LABELS: Partial<Record<AuditLogAuthType, string>> = {
-  [AuditLogAuthType.Pat]: "Personal access token",
+  [AuditLogAuthType.Pat]: "Personal API key",
   [AuditLogAuthType.Oauth]: "OAuth app",
 };
 

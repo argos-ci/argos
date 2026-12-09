@@ -251,7 +251,7 @@ export async function resolveTokenlessGitHubActionsContext(
     if (projects.length > 1) {
       throw boom(
         400,
-        `Multiple projects found for GitHub repository ${authData.owner}/${authData.repository}. Set ARGOS_PROJECT to pick one, or use a project token.`,
+        `Multiple projects found for GitHub repository ${authData.owner}/${authData.repository}. Set ARGOS_PROJECT to pick one, or use a project API key.`,
       );
     }
 
@@ -272,7 +272,7 @@ export async function resolveTokenlessGitHubActionsContext(
   if (!installation) {
     throw boom(
       401,
-      "The Argos GitHub App is no longer installed on this repository. Reinstall the app or use a project token.",
+      "The Argos GitHub App is no longer installed on this repository. Reinstall the app or use a project API key.",
     );
   }
 

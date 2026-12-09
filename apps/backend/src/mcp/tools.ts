@@ -206,7 +206,7 @@ function buildTool(
       operation.summary,
       operation.description,
       requiredScopes
-        ? `Requires the OAuth scope(s): ${requiredScopes.join(", ")} (personal access tokens are not scope-restricted).`
+        ? `Requires the OAuth scope(s): ${requiredScopes.join(", ")} (personal API keys are not scope-restricted).`
         : null,
     ]
       .filter(Boolean)

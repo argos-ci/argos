@@ -38,7 +38,7 @@ export const typeDefs = gql`
     summary: String!
     "The user who acted, null when Argos or the team's Identity Provider did"
     actor: User
-    "Who acted: the user's name, Identity provider, Project token or Argos"
+    "Who acted: the user's name, Identity provider, Project API key or Argos"
     actorName: String!
     "How the actor signed in, null when Argos acted"
     authType: AuditLogAuthType
