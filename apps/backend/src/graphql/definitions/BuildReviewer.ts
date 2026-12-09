@@ -69,7 +69,7 @@ export const resolvers: IResolvers = {
       await addBuildReviewers({
         build,
         accountIds: args.input.userIds,
-        requestedById: auth.user.id,
+        requester: { userId: auth.user.id },
       });
       return build;
     },

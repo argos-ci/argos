@@ -4,6 +4,8 @@ import { job } from "./job";
 import { triggerAutomation, TriggerAutomationProps } from "./triggerAutomation";
 import { type AutomationMessage } from "./types/events";
 
+export { checkIsTestableAction } from "./actions";
+
 /**
  * Triggers an automation action based on the provided event and payload.
  */

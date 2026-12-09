@@ -166,7 +166,9 @@ describe("GraphQL build reviewers mutations", () => {
     );
   });
 
-  test("ignores users that are not project members", async ({ fixture }) => {
+  test("ignores malformed ids and users that are not project members", async ({
+    fixture,
+  }) => {
     const app = await appAs(fixture.ownerAccount);
     const res = await request(app)
       .post("/graphql")
@@ -175,7 +177,7 @@ describe("GraphQL build reviewers mutations", () => {
         variables: {
           input: {
             buildId: fixture.build.id,
-            userIds: [fixture.member1.id, fixture.outsiderAccount.id],
+            userIds: [fixture.member1.id, fixture.outsiderAccount.id, "nope"],
           },
         },
       });

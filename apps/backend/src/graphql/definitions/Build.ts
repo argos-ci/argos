@@ -18,7 +18,6 @@ import {
   checkIsBuildScreenshotBucket,
 } from "@/database/models";
 import { sortScreenshotDiffsForBuild } from "@/database/services/screenshot-diffs";
-import { getProjectMemberIds } from "@/project/members";
 
 import {
   IBaseBranchResolution,
@@ -28,6 +27,7 @@ import {
   type IResolvers,
 } from "../__generated__/resolver-types";
 import type { Context } from "../context";
+import { getProjectMemberAccounts } from "../services/project-members";
 import { paginateResult } from "./PageInfo";
 
 const { gql } = gqlTag;
@@ -570,20 +570,8 @@ export const resolvers: IResolvers = {
       const compareBucket = await getCompareScreenshotBucket(ctx, build);
       return compareBucket.storybookScreenshotCount > 0;
     },
-    members: async (build, _args, ctx) => {
-      if (!ctx.auth) {
-        return [];
-      }
-      const project = await ctx.loaders.Project.load(build.projectId);
-      invariant(project, "Project not found");
-      const userIds = await getProjectMemberIds(project);
-      const accounts = await Promise.all(
-        userIds.map((userId) =>
-          ctx.loaders.AccountFromRelation.load({ userId }),
-        ),
-      );
-      return accounts.filter((account) => account !== null);
-    },
+    members: (build, _args, ctx) =>
+      getProjectMemberAccounts(build.projectId, ctx),
     reviewers: async (build, _args, ctx) => {
       if (!ctx.auth) {
         return [];

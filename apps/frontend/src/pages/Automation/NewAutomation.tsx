@@ -18,8 +18,8 @@ import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
 import {
-  useAutomationChannelsQuery,
-  usePrefetchAutomationChannels,
+  useAutomationTargetsQuery,
+  usePrefetchAutomationTargets,
 } from "./ActionFields";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { createEmptyGraph } from "./editor/graph";
@@ -66,7 +66,7 @@ function NewAutomationPage() {
   const params = useProjectParams();
   invariant(params, "Project params are required");
 
-  usePrefetchAutomationChannels(params.accountSlug);
+  usePrefetchAutomationTargets();
   const {
     data: { project },
   } = useSuspenseQuery(ProjectQuery, {
@@ -113,13 +113,13 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
   const navigate = useNavigate();
 
   const listURL = `${getProjectURL(params)}/automations`;
-  const channels = useAutomationChannelsQuery();
+  const targets = useAutomationTargetsQuery();
   const testAction = useTestAction(project.id);
 
   return (
     <AutomationEditor
       projectBuildNames={project.buildNames}
-      channels={channels}
+      targets={targets}
       onTestAction={testAction}
       defaultValues={{ name: "", graph: createEmptyGraph() }}
       readOnly={false}

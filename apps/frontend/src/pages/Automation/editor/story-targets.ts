@@ -1,0 +1,62 @@
+import { AccountPermission } from "@/gql/graphql";
+
+import type { AutomationTargets } from "../ActionFields";
+
+type StoryAccount = Extract<
+  AutomationTargets["account"],
+  { __typename: "Team" }
+>;
+
+function createMember(id: string, name: string, color: string) {
+  return {
+    __typename: "User" as const,
+    id,
+    name,
+    slug: name.toLowerCase().replace(" ", "-"),
+    avatar: {
+      __typename: "AccountAvatar" as const,
+      url: null,
+      color,
+      initial: name.charAt(0),
+    },
+  };
+}
+
+const STORY_MEMBERS = [
+  createMember("ada", "Ada Lovelace", "#7c3aed"),
+  createMember("grace", "Grace Hopper", "#0891b2"),
+  createMember("alan", "Alan Turing", "#ea580c"),
+] satisfies AutomationTargets["members"];
+
+/**
+ * An account with Slack and a channel of each webhook kind, and a project with
+ * a few members, for stories.
+ */
+export function createStoryTargets(
+  overrides: Partial<StoryAccount> = {},
+): AutomationTargets {
+  return {
+    account: {
+      __typename: "Team",
+      id: "account",
+      slug: "acme",
+      permissions: [AccountPermission.Admin, AccountPermission.View],
+      slackInstallation: {
+        __typename: "SlackInstallation",
+        id: "slack",
+        teamName: "Acme",
+        isUpToDate: true,
+      },
+      msTeamsWebhooks: [
+        { __typename: "MsTeamsWebhook", id: "teams", name: "Design reviews" },
+      ],
+      discordWebhooks: [
+        { __typename: "DiscordWebhook", id: "discord", name: "releases" },
+      ],
+      ...overrides,
+    },
+    members: STORY_MEMBERS,
+    accountSlug: "acme",
+    refetch: async () => {},
+  };
+}

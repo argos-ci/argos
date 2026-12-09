@@ -185,6 +185,59 @@ describe("createAutomationRule", () => {
     expect(res.body.error).toMatch(/webhook not found/i);
   });
 
+  test("stores the reviewers a rule asks", async ({ user, webhook, token }) => {
+    const account = await Account.query().findOne({ userId: user.id });
+    invariant(account, "The fixture user has no account");
+
+    const res = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send(
+        ruleBody(webhook, {
+          actions: [
+            {
+              type: "requestReview",
+              payload: { userIds: [account.id, account.id] },
+            },
+          ],
+        }),
+      )
+      .expect(201);
+
+    expect(res.body.actions).toEqual([
+      { action: "requestReview", actionPayload: { userIds: [account.id] } },
+    ]);
+  });
+
+  test.for([
+    ["someone outside the project", null],
+    ["a malformed id", "not-an-id"],
+  ] as const)(
+    "refuses %s as a reviewer",
+    async ([, id], { webhook, token }) => {
+      const outsider = await factory.UserAccount.create({
+        userId: (await factory.User.create()).id,
+      });
+
+      const res = await request(app)
+        .post("/projects/acme/web/automation-rules")
+        .set("Authorization", `Bearer ${token}`)
+        .send(
+          ruleBody(webhook, {
+            actions: [
+              {
+                type: "requestReview",
+                payload: { userIds: [id ?? outsider.id] },
+              },
+            ],
+          }),
+        )
+        .expect(400);
+
+      expect(res.body.error).toBe("Reviewers must be members of the project.");
+    },
+  );
+
   test("403s when the user is not a project admin", async ({
     account,
     project,

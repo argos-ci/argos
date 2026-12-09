@@ -87,6 +87,7 @@ import {
 import type { Context } from "../context";
 import { assertTeamAuthMethodSatisfied } from "../services/account";
 import { deleteProject, getAdminProject } from "../services/project";
+import { getProjectMemberAccounts } from "../services/project-members";
 import { primeActiveTestMetrics } from "../services/test";
 import {
   assertAuth,
@@ -299,6 +300,8 @@ export const typeDefs = gql`
     buildNames: [String!]!
     "Contributors"
     contributors(after: Int = 0, first: Int = 30): ProjectContributorConnection!
+    "Users who can view the project, such as who an automation can ask for a review"
+    members: [User!]!
     "Automation rules"
     automationRules(after: Int = 0, first: Int = 30): AutomationRuleConnection!
     "Default user access level applied to members that are not contributors"
@@ -1111,6 +1114,7 @@ export const resolvers: IResolvers = {
       const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
       return getProjectBuildNames({ projectId: project.id, since });
     },
+    members: (project, _args, ctx) => getProjectMemberAccounts(project.id, ctx),
     contributors: async (project, args, ctx) => {
       const { first, after } = args;
       if (!ctx.auth) {

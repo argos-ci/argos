@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AutomationActionRunStatus } from "@/gql/graphql";
 
-import { AutomationChannelsContext } from "../ActionFields";
+import { AutomationTargetsContext } from "../ActionFields";
 import type {
   EditorAction,
   EditorBranchStep,
@@ -12,7 +12,7 @@ import type {
 } from "./graph";
 import { ActionPanel, BranchPanel, PathPanel, TriggerPanel } from "./NodePanel";
 import type { StepRunResult } from "./run-view";
-import { createStoryChannels } from "./story-channels";
+import { createStoryTargets } from "./story-targets";
 
 const projectBuildNames = ["default", "storybook"];
 
@@ -76,12 +76,12 @@ async function sendTest() {}
 function Action(props: {
   action: EditorAction;
   event?: string;
-  channels?: ReturnType<typeof createStoryChannels>;
+  targets?: ReturnType<typeof createStoryTargets>;
   run?: StepRunResult;
 }) {
-  const { action, event = "build.completed", channels, run } = props;
+  const { action, event = "build.completed", targets, run } = props;
   return (
-    <AutomationChannelsContext value={channels ?? createStoryChannels()}>
+    <AutomationTargetsContext value={targets ?? createStoryTargets()}>
       <Aside>
         <ActionPanel
           action={action}
@@ -94,7 +94,7 @@ function Action(props: {
           run={run}
         />
       </Aside>
-    </AutomationChannelsContext>
+    </AutomationTargetsContext>
   );
 }
 
@@ -118,7 +118,26 @@ export const SlackNotConnected: Story = {
   render: () => (
     <Action
       action={{ type: "sendSlackMessage", payload: { name: "", slackId: "" } }}
-      channels={createStoryChannels({ slackInstallation: null })}
+      targets={createStoryTargets({ slackInstallation: null })}
+    />
+  ),
+};
+
+export const RequestReviewAction: Story = {
+  render: () => (
+    <Action
+      action={{ type: "requestReview", payload: { userIds: ["ada", "alan"] } }}
+    />
+  ),
+};
+
+export const RequestReviewFromFormerMember: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "requestReview",
+        payload: { userIds: ["grace", "linus"] },
+      }}
     />
   ),
 };

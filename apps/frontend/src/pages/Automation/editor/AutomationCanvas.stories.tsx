@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AutomationActionRunStatus, AutomationRunStatus } from "@/gql/graphql";
 
+import { getTargetNames } from "../ActionFields";
 import { AutomationCanvas } from "./AutomationCanvas";
 import {
   createEmptyGraph,
@@ -12,8 +13,9 @@ import {
   type EditorStep,
 } from "./graph";
 import { getRunView, type EditorRun } from "./run-view";
+import { createStoryTargets } from "./story-targets";
 
-const channelNames = { teams: "Design reviews", discord: "releases" };
+const targetNames = getTargetNames(createStoryTargets());
 
 const slack: EditorStep = {
   id: "slack",
@@ -93,12 +95,8 @@ function StatefulCanvas(props: {
       <AutomationCanvas
         graph={graph}
         selectedId={selectedId}
-        problems={
-          getGraphProblems(graph, {
-            webhookIds: new Set(Object.keys(channelNames)),
-          }).nodes
-        }
-        channelNames={channelNames}
+        problems={getGraphProblems(graph, targetNames).nodes}
+        targetNames={targetNames}
         readOnly={readOnly}
         run={run ? getRunView(graph, run) : null}
         onSelect={setSelectedId}
@@ -256,7 +254,17 @@ export const ReviewConditions: Story = {
                   },
                 ],
               },
-              steps: [slack],
+              steps: [
+                slack,
+                {
+                  id: "request-review",
+                  type: "action",
+                  action: {
+                    type: "requestReview",
+                    payload: { userIds: ["ada", "grace", "alan"] },
+                  },
+                },
+              ],
             },
           ],
           otherwise: { id: "otherwise", steps: [discord] },
@@ -276,6 +284,11 @@ export const Problems: Story = {
           id: "incomplete",
           type: "action",
           action: { type: "sendDiscordMessage", payload: { webhookId: "" } },
+        },
+        {
+          id: "former-member",
+          type: "action",
+          action: { type: "requestReview", payload: { userIds: ["linus"] } },
         },
         {
           id: "branch",

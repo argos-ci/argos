@@ -1,39 +1,18 @@
 import { z } from "zod";
 
-export const AutomationSlackActionTypeSchema = z.literal("sendSlackMessage");
-
-export type AutomationSlackActionType = z.infer<
-  typeof AutomationSlackActionTypeSchema
->;
-
-export const AutomationMsTeamsActionTypeSchema =
-  z.literal("sendMsTeamsMessage");
-
-export type AutomationMsTeamsActionType = z.infer<
-  typeof AutomationMsTeamsActionTypeSchema
->;
-
-export const AutomationDiscordActionTypeSchema =
-  z.literal("sendDiscordMessage");
-
-export type AutomationDiscordActionType = z.infer<
-  typeof AutomationDiscordActionTypeSchema
->;
-
-export type AutomationActionType =
-  | AutomationSlackActionType
-  | AutomationMsTeamsActionType
-  | AutomationDiscordActionType;
+/** As many reviewers as a person would ask on one build. */
+const MAX_AUTOMATION_REVIEWERS = 20;
 
 const channelNameMessage = { message: "Must be 256 characters or less" };
 
 /**
  * An action as a client names its target, before the API resolves it: a
- * Slack channel by id or name, a Teams or Discord channel by webhook id.
+ * Slack channel by id or name, a Teams or Discord channel by webhook id,
+ * reviewers by their user id.
  */
 export const AutomationActionInputSchema = z.discriminatedUnion("type", [
   z.object({
-    type: AutomationSlackActionTypeSchema,
+    type: z.literal("sendSlackMessage"),
     payload: z.object({
       slackId: z.string().max(256, channelNameMessage).optional().default(""),
       name: z
@@ -43,15 +22,30 @@ export const AutomationActionInputSchema = z.discriminatedUnion("type", [
     }),
   }),
   z.object({
-    type: AutomationMsTeamsActionTypeSchema,
+    type: z.literal("sendMsTeamsMessage"),
     payload: z.object({
       webhookId: z.string().min(1, { message: "Choose a channel" }),
     }),
   }),
   z.object({
-    type: AutomationDiscordActionTypeSchema,
+    type: z.literal("sendDiscordMessage"),
     payload: z.object({
       webhookId: z.string().min(1, { message: "Choose a channel" }),
+    }),
+  }),
+  z.object({
+    type: z.literal("requestReview"),
+    payload: z.object({
+      userIds: z
+        .array(z.string())
+        .min(1, { message: "Choose a reviewer" })
+        .max(MAX_AUTOMATION_REVIEWERS, {
+          message: `Choose ${MAX_AUTOMATION_REVIEWERS} reviewers or fewer`,
+        })
+        .meta({
+          description:
+            "The users to ask: the `id` of a user as `listBuildReviewers` or `getMe` returns it. Each must be a member of the project.",
+        }),
     }),
   }),
 ]);

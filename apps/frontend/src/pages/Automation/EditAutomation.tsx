@@ -24,8 +24,8 @@ import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
 import {
-  useAutomationChannelsQuery,
-  usePrefetchAutomationChannels,
+  useAutomationTargetsQuery,
+  usePrefetchAutomationTargets,
 } from "./ActionFields";
 import { useAutomationParams } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
@@ -111,13 +111,13 @@ function EditAutomationForm(props: {
   const client = useApolloClient();
   const navigate = useNavigate();
   const listURL = `${getProjectURL(params)}/automations`;
-  const channels = useAutomationChannelsQuery();
+  const targets = useAutomationTargetsQuery();
   const testAction = useTestAction(project.id);
 
   return (
     <AutomationEditor
       projectBuildNames={project.buildNames}
-      channels={channels}
+      targets={targets}
       onTestAction={testAction}
       runs={{
         list: automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
@@ -170,7 +170,7 @@ function AutomationPage() {
   const [runId, setRunId] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
 
-  usePrefetchAutomationChannels(params.accountSlug);
+  usePrefetchAutomationTargets();
   const {
     data: { project, automationRule },
   } = useSuspenseQuery(AutomationRuleQuery, {

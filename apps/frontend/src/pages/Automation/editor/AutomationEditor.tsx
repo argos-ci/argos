@@ -13,8 +13,9 @@ import { FormSubmit } from "@/ui/FormSubmit";
 import { FormTextInput } from "@/ui/FormTextInput";
 
 import {
-  AutomationChannelsContext,
-  type AutomationChannels,
+  AutomationTargetsContext,
+  getTargetNames,
+  type AutomationTargets,
 } from "../ActionFields";
 import { AutomationCanvas } from "./AutomationCanvas";
 import {
@@ -67,8 +68,8 @@ const NO_PROBLEMS = new Map<string, string>();
  */
 export function AutomationEditor(props: {
   projectBuildNames: string[];
-  /** Where actions can post, loaded by the page. */
-  channels: AutomationChannels;
+  /** Where actions can post and who they can ask, loaded by the page. */
+  targets: AutomationTargets;
   defaultValues: AutomationEditorValues;
   readOnly: boolean;
   submitLabel: string;
@@ -86,7 +87,7 @@ export function AutomationEditor(props: {
 }) {
   const {
     projectBuildNames,
-    channels,
+    targets,
     defaultValues,
     readOnly,
     submitLabel,
@@ -106,22 +107,10 @@ export function AutomationEditor(props: {
     const run = runs.list.find((run) => run.id === runs.shownId);
     return run ? getRunView(graph, run) : null;
   }, [runs, graph]);
-  const channelNames = useMemo(
-    () =>
-      Object.fromEntries(
-        [
-          ...channels.account.msTeamsWebhooks,
-          ...channels.account.discordWebhooks,
-        ].map((webhook) => [webhook.id, webhook.name]),
-      ),
-    [channels.account],
-  );
+  const targetNames = useMemo(() => getTargetNames(targets), [targets]);
   const problems = useMemo(
-    () =>
-      getGraphProblems(graph, {
-        webhookIds: new Set(Object.keys(channelNames)),
-      }),
-    [graph, channelNames],
+    () => getGraphProblems(graph, targetNames),
+    [graph, targetNames],
   );
   const form = useForm({
     resolver: zodResolver(NameSchema),
@@ -265,7 +254,7 @@ export function AutomationEditor(props: {
   }
 
   return (
-    <AutomationChannelsContext value={channels}>
+    <AutomationTargetsContext value={targets}>
       <Card>
         <Form
           id={formId}
@@ -315,7 +304,7 @@ export function AutomationEditor(props: {
                 run={runView}
                 selectedId={selectedId}
                 problems={showErrors ? problems.nodes : NO_PROBLEMS}
-                channelNames={channelNames}
+                targetNames={targetNames}
                 readOnly={readOnly}
                 onSelect={setSelectedId}
                 onInsert={(slot, kind) => insert(slot, createStep(kind))}
@@ -361,6 +350,6 @@ export function AutomationEditor(props: {
           </CardFooterActions>
         </CardFooter>
       </Card>
-    </AutomationChannelsContext>
+    </AutomationTargetsContext>
   );
 }
