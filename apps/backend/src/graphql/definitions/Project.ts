@@ -1502,14 +1502,16 @@ export const resolvers: IResolvers = {
       if (!ctx.auth) {
         throw unauthenticated();
       }
-      const project = await getAdminProject({
-        id: args.input.projectId,
-        auth: ctx.auth,
-      });
-
-      return project
-        .$query()
-        .patchAndFetch({ prCommentEnabled: args.input.enabled });
+      try {
+        const project = await loadProjectById(args.input.projectId);
+        return await updateProjectService({
+          project,
+          auth: ctx.auth,
+          input: { prCommentEnabled: args.input.enabled },
+        });
+      } catch (error) {
+        throw toGraphQLError(error);
+      }
     },
     addOrUpdateProjectContributor: async (_root, args, ctx) => {
       if (!ctx.auth) {

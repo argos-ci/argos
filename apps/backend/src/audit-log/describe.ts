@@ -43,6 +43,7 @@ const FIELD_LABELS: Record<string, string> = {
   githubDeploymentEnabled: "GitHub deployments",
   githubActionsOidcEnabled: "GitHub Actions OIDC",
   tokenlessAuthEnabled: "tokenless authentication",
+  prCommentEnabled: "pull request comments",
   deploymentAuth: "the deployment protection",
   idpEntityId: "the IdP entity ID",
   ssoUrl: "the SSO URL",

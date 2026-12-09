@@ -550,6 +550,7 @@ export type UpdateProjectInput = {
   githubDeploymentEnabled?: boolean | undefined;
   githubActionsOidcEnabled?: boolean | undefined;
   tokenlessAuthEnabled?: boolean | undefined;
+  prCommentEnabled?: boolean | undefined;
 };
 
 /**
@@ -642,6 +643,13 @@ export async function updateProject(args: {
     project.tokenlessAuthEnabled !== input.tokenlessAuthEnabled
   ) {
     data.tokenlessAuthEnabled = input.tokenlessAuthEnabled;
+  }
+
+  if (
+    typeof input.prCommentEnabled === "boolean" &&
+    project.prCommentEnabled !== input.prCommentEnabled
+  ) {
+    data.prCommentEnabled = input.prCommentEnabled;
   }
 
   if (input.deploymentAuth != null) {
