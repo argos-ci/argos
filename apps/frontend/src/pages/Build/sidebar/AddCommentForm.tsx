@@ -9,13 +9,13 @@ import { DocumentType, graphql } from "@/gql";
 import { useProjectParams } from "@/pages/Project/ProjectParams";
 import { type EditorValue } from "@/ui/Editor/Editor";
 import { StandaloneEditor } from "@/ui/Editor/StandaloneEditor";
+import { PhoneButton } from "@/ui/PhoneUI";
 import { toast } from "@/ui/Toaster";
 import { Tooltip } from "@/ui/Tooltip";
 import { useAltKeyHeld } from "@/ui/useAltKeyHeld";
 import { getErrorMessage } from "@/util/error";
 
 import { useBuildDiffState } from "../BuildDiffState";
-import { PhoneButton } from "../phone/PhoneUI";
 import {
   ReviewCommentSubmitButton,
   useCanAddToReview,

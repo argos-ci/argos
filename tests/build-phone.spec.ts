@@ -1,38 +1,17 @@
-import { devices, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import { ScreenshotDiff } from "../apps/backend/src/database/models";
 import { loggedTest } from "./logged-test";
-import { ensureTeamOwner, screenshot } from "./util";
-
-const { defaultBrowserType: _, ...phone } = devices["iPhone 13"];
+import { ensureTeamOwner, phonePageScreenshot, withPhonePage } from "./util";
 
 loggedTest(
   "review a build on a phone",
   async ({ page, auth, team, project, builds }) => {
-    loggedTest.skip(
-      loggedTest.info().project.name !== "chromium",
-      "Only Chromium emulates a phone",
-    );
     await ensureTeamOwner({ team: team.team, user: auth.user });
-    const browser = page.context().browser();
-    if (!browser) {
-      throw new Error("The page should belong to a launched browser");
-    }
-    const context = await browser.newContext({
-      ...phone,
-      // The sheets spring from JS, which screenshots do not fast-forward as
-      // they do CSS animations: reduced, they land at once.
-      reducedMotion: "reduce",
-      storageState: await page.context().storageState(),
-    });
-    try {
-      const phonePage = await context.newPage();
+    await withPhonePage(page, async (phonePage) => {
       const capture = (target: Page, name: string) =>
-        screenshot(target, `build-phone-${name}`, {
+        phonePageScreenshot(target, `build-phone-${name}`, {
           fullPage: false,
-          // The context is a phone already: the viewport is stated so the
-          // helper does not capture the phone layout a second time.
-          viewports: [phone.viewport],
         });
 
       const number = builds.diffDetectedBuild.number;
@@ -43,8 +22,7 @@ loggedTest(
         name: "Browse test failures",
       });
       await expect(start).toBeVisible();
-      await screenshot(phonePage, "build-phone-overview", {
-        viewports: [phone.viewport],
+      await phonePageScreenshot(phonePage, "build-phone-overview", {
         replacements: { [team.account.slug]: "acme" },
       });
 
@@ -127,19 +105,13 @@ loggedTest(
         review.getByRole("button", { name: "Approve" }),
       ).toBeVisible();
       await capture(phonePage, "review");
-    } finally {
-      await context.close();
-    }
+    });
   },
 );
 
 loggedTest(
   "shows the only picture of a new or removed snapshot on a phone",
   async ({ page, auth, team, project, builds }) => {
-    loggedTest.skip(
-      loggedTest.info().project.name !== "chromium",
-      "Only Chromium emulates a phone",
-    );
     await ensureTeamOwner({ team: team.team, user: auth.user });
     const buildId = builds.diffDetectedBuild.id;
     const changed = await ScreenshotDiff.query()
@@ -155,17 +127,7 @@ loggedTest(
     const removed = await ScreenshotDiff.query()
       .findOne({ buildId, compareScreenshotId: null })
       .throwIfNotFound();
-    const browser = page.context().browser();
-    if (!browser) {
-      throw new Error("The page should belong to a launched browser");
-    }
-    const context = await browser.newContext({
-      ...phone,
-      reducedMotion: "reduce",
-      storageState: await page.context().storageState(),
-    });
-    try {
-      const phonePage = await context.newPage();
+    await withPhonePage(page, async (phonePage) => {
       const open = async (diffId: string) => {
         await phonePage.goto(
           `/${team.account.slug}/${project.name}/builds/${builds.diffDetectedBuild.number}/${diffId}`,
@@ -191,9 +153,8 @@ loggedTest(
       ).toBeVisible();
       await expect(sideMenu).toBeHidden();
       await expect(hold).toBeHidden();
-      await screenshot(phonePage, "build-phone-removed", {
+      await phonePageScreenshot(phonePage, "build-phone-removed", {
         fullPage: false,
-        viewports: [phone.viewport],
       });
 
       // The baseline picked on a changed snapshot does not hide a new one.
@@ -213,16 +174,13 @@ loggedTest(
       ).toBeVisible();
       await expect(sideMenu).toBeHidden();
       await expect(hold).toBeHidden();
-      await screenshot(phonePage, "build-phone-added", {
+      await phonePageScreenshot(phonePage, "build-phone-added", {
         fullPage: false,
-        viewports: [phone.viewport],
       });
 
       // The pick stays for the next snapshot that has both sides.
       await open(changed.id);
       await expect(sideMenu).toHaveAccessibleName("Side: Baseline");
-    } finally {
-      await context.close();
-    }
+    });
   },
 );

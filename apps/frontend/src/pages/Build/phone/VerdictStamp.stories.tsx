@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 
+import { PhoneIconButton } from "@/ui/PhoneUI";
+
 import { EvaluationStatus } from "../EvaluationStatus";
-import { PhoneIconButton } from "./PhoneUI";
 import { useVerdictStamp, VerdictStamp } from "./VerdictStamp";
 
 const meta = {

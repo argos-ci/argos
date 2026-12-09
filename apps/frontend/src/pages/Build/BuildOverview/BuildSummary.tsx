@@ -5,6 +5,7 @@ import { DocumentType, graphql } from "@/gql";
 import { BuildType } from "@/gql/graphql";
 import { Button } from "@/ui/Button";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
+import { PhoneButton } from "@/ui/PhoneUI";
 import { Progress } from "@/ui/Progress";
 import { ShortcutHint } from "@/ui/ShortcutHint";
 
@@ -12,7 +13,6 @@ import { useBuildDiffState, useGoToNextDiff } from "../BuildDiffState";
 import { useCanReviewBuild } from "../BuildReviewability";
 import { useReviewDialog } from "../BuildReviewDialog";
 import { getBrowserVersionChanges } from "../metadata/browser/browserVersionChange";
-import { PhoneButton } from "../phone/PhoneUI";
 import { useBuildReviewProgression } from "../ReviewProgressBadge";
 import { BrowserVersionNotice } from "./BrowserVersionNotice";
 import { BuildSummaryDescription } from "./BuildSummaryDescription";

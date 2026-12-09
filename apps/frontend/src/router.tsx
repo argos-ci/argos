@@ -181,10 +181,9 @@ export const router: ReturnType<typeof createBrowserRouter> =
           // Outside the app layout, and deliberately short: this URL is pasted
           // into pull requests and chat messages, and read by people who have
           // never signed in.
-          // Kept at the desktop width, like the build page whose viewer it
-          // shares.
           path: "/m/:shareToken",
           HydrateFallback,
+          handle: responsiveRouteHandle,
           lazy: () => import("./pages/MediaShare"),
         },
         {

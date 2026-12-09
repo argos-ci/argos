@@ -6,6 +6,7 @@ import { useLocation } from "react-router";
 
 import { useAuth } from "@/containers/Auth";
 import { useCommentTool } from "@/containers/Build/CommentTool";
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { CommentCard } from "@/containers/Comment/CommentCard";
 import {
   getCommentThreads,
@@ -138,6 +139,7 @@ export function MediaComments(props: {
   const { media, viewedVersionId, onOpenPinned } = props;
   // The instruction below is the armed tool's, so it reads the tool itself.
   const { mode } = useCommentTool();
+  const isPhone = useIsPhoneLayout();
   const client = useApolloClient();
   const roleScope = useCommentRoleScope();
   const [replyPending, setReplyPending] = useState(false);
@@ -178,7 +180,8 @@ export function MediaComments(props: {
       </PanelHeader>
 
       <div className="px-3">
-        {mode === "comment" && canComment ? (
+        {/* A phone names the armed tool in its dock, under the image. */}
+        {mode === "comment" && canComment && !isPhone ? (
           <p className="text-low bg-ui mb-3 rounded-md px-3 py-2 text-xs">
             Click a spot on the image, or drag over an area, to comment on it.
             Press Esc to cancel.

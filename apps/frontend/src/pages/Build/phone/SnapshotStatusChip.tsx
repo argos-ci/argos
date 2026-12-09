@@ -5,9 +5,8 @@ import {
   type DiffGroupName,
 } from "@/containers/Build/BuildDiffGroup";
 import { ScreenshotDiffStatus } from "@/gql/graphql";
+import { PhoneChipLabel } from "@/ui/PhoneUI";
 import { lowTextColorClassNames } from "@/util/colors";
-
-import { PhoneChipLabel } from "./PhoneUI";
 
 function getStatusLabel(group: DiffGroupName): string | null {
   switch (group) {

@@ -222,9 +222,9 @@ const PHONE_VIEWPORT = "iphone-x";
 
 /**
  * Whether the page renders at the device width on a phone, as
- * `ResponsiveViewport` sets the viewport. The build page, a test's page and a
- * shared media keep the desktop width there, so a narrow capture of them would
- * show a layout no phone ever gets.
+ * `ResponsiveViewport` sets the viewport. A test's page keeps the desktop
+ * width there, so a narrow capture of it would show a layout no phone ever
+ * gets.
  */
 function checkIsPhoneLayout(page: Page) {
   return page.evaluate(() =>
@@ -238,7 +238,7 @@ function checkIsPhoneLayout(page: Page) {
 
 /**
  * Whether the page's phone layout is another tree than its desktop one, the
- * build page's case. Resizing such a page to capture it remounts it, which
+ * build page's and the shared media's case. Resizing such a page to capture it remounts it, which
  * closes its menus and drops the focus the rest of a test goes on from: its
  * phone layout is captured by a spec of its own, on an emulated phone.
  */
@@ -301,6 +301,53 @@ export async function screenshot(
       viewports: [PHONE_VIEWPORT],
     });
   }
+}
+
+const { defaultBrowserType: _, ...phoneDevice } = devices["iPhone 13"];
+
+/**
+ * Runs `run` on a page opened in an emulated phone, signed in as `page` is:
+ * for a page whose phone layout is a tree of its own, tested in a spec of its
+ * own. Chromium only: Firefox cannot emulate one.
+ */
+export async function withPhonePage(
+  page: Page,
+  run: (phonePage: Page) => Promise<void>,
+) {
+  test.skip(
+    test.info().project.name !== "chromium",
+    "Only Chromium emulates a phone",
+  );
+  const browser = page.context().browser();
+  if (!browser) {
+    throw new Error("The page should belong to a launched browser");
+  }
+  const context = await browser.newContext({
+    ...phoneDevice,
+    // The sheets spring from JS, which screenshots do not fast-forward as they
+    // do CSS animations: reduced, they land at once.
+    reducedMotion: "reduce",
+    storageState: await page.context().storageState(),
+  });
+  try {
+    await run(await context.newPage());
+  } finally {
+    await context.close();
+  }
+}
+
+/** `screenshot` for a page opened by {@link withPhonePage}. */
+export function phonePageScreenshot(
+  phonePage: Page,
+  name: string,
+  options: Parameters<typeof screenshot>[2] = {},
+) {
+  return screenshot(phonePage, name, {
+    // The page is on a phone already: the viewport is stated so the helper
+    // does not capture the phone layout a second time.
+    viewports: [phoneDevice.viewport],
+    ...options,
+  });
 }
 
 /**

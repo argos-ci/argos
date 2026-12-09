@@ -1,6 +1,8 @@
 import { Toggle } from "@base-ui/react/toggle";
+import { clsx } from "clsx";
 import { CheckIcon } from "lucide-react";
 
+import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
 import { Time } from "@/ui/Time";
 
@@ -32,6 +34,7 @@ export function MediaVersions(props: {
   onSelect: (versionId: string) => void;
 }) {
   const { versions, selectedId, onSelect } = props;
+  const isPhone = useIsPhoneLayout();
 
   if (versions.length < 2) {
     return null;
@@ -53,9 +56,16 @@ export function MediaVersions(props: {
             // keeps it selected instead of leaving nothing on screen, which
             // is why the new pressed state is ignored.
             onPressedChange={() => onSelect(version.id)}
-            className="focus-ring group hover:bg-hover data-pressed:bg-ui flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs"
+            className={clsx(
+              "focus-ring group hover:bg-hover data-pressed:bg-ui flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left",
+              // A row a thumb can hit.
+              isPhone ? "min-h-14 py-2 text-sm" : "py-1.5 text-xs",
+            )}
           >
-            <MediaVersionThumbnail version={version} className="size-8" />
+            <MediaVersionThumbnail
+              version={version}
+              className={isPhone ? "size-10" : "size-8"}
+            />
             <span className="shrink-0 font-mono font-medium tabular-nums">
               v{version.number}
             </span>
