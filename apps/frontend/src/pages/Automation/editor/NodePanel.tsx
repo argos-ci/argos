@@ -1,7 +1,10 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { useApolloClient } from "@apollo/client/react";
 import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
-import { AutomationEvents } from "@argos/schemas/automation-event";
+import {
+  AutomationEvents,
+  type AutomationEvent,
+} from "@argos/schemas/automation-event";
 import {
   AutomationBranchPathConditionGroupInputSchema,
   AutomationBranchPathNameSchema,
@@ -115,11 +118,19 @@ function ConditionGroupSection(props: {
   schema: typeof AutomationConditionGroupSchema;
   when: ConditionGroup;
   projectBuildNames: string[];
+  events: AutomationEvent[];
   showErrors: boolean;
   onChange: (when: ConditionGroup) => void;
 }) {
-  const { title, schema, when, projectBuildNames, showErrors, onChange } =
-    props;
+  const {
+    title,
+    schema,
+    when,
+    projectBuildNames,
+    events,
+    showErrors,
+    onChange,
+  } = props;
   const form = useForm({
     resolver: zodResolver(schema),
     defaultValues: when,
@@ -132,7 +143,11 @@ function ConditionGroupSection(props: {
       title={title}
       action={conditionCount > 1 && <ConditionMatchField form={form} />}
     >
-      <ConditionGroupFields form={form} projectBuildNames={projectBuildNames} />
+      <ConditionGroupFields
+        form={form}
+        projectBuildNames={projectBuildNames}
+        events={events}
+      />
     </PanelSection>
   );
 }
@@ -178,6 +193,7 @@ export function TriggerPanel(props: {
         schema={AutomationConditionGroupSchema}
         when={trigger.when}
         projectBuildNames={projectBuildNames}
+        events={trigger.events}
         showErrors={showErrors}
         onChange={(when) => onChange({ when })}
       />
@@ -395,6 +411,8 @@ export function PathPanel(props: {
   path: EditorPath;
   canRemove: boolean;
   projectBuildNames: string[];
+  /** The trigger's events, which say what the conditions can test. */
+  events: AutomationEvent[];
   showErrors: boolean;
   readOnly: boolean;
   onChange: (changes: Partial<Pick<EditorPath, "name" | "when">>) => void;
@@ -404,6 +422,7 @@ export function PathPanel(props: {
     path,
     canRemove,
     projectBuildNames,
+    events,
     showErrors,
     readOnly,
     onChange,
@@ -433,6 +452,7 @@ export function PathPanel(props: {
         schema={AutomationBranchPathConditionGroupInputSchema}
         when={path.when}
         projectBuildNames={projectBuildNames}
+        events={events}
         showErrors={showErrors}
         onChange={(when) => onChange({ when })}
       />

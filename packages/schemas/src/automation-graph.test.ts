@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import type { AutomationCondition } from "./automation-condition";
 import {
   createAutomationGraphInputSchema,
   createAutomationGraphSchema,
@@ -35,7 +36,7 @@ function branch(
   options: {
     otherwise?: AutomationStep<string>[];
     name?: string;
-    conditions?: (typeof releaseBranch)[];
+    conditions?: AutomationCondition[];
   } = {},
 ): AutomationStep<string> {
   return {
@@ -250,6 +251,12 @@ describe("getAutomationGraphActions", () => {
 
 describe("createAutomationGraphInputSchema", () => {
   const InputSchema = createAutomationGraphInputSchema(z.string());
+  const approved: AutomationCondition = {
+    type: "review-state",
+    value: "approved",
+  };
+  const reviewMessage =
+    "Review conditions need Build Reviewed as the trigger's only event";
 
   it.each([
     [
@@ -280,6 +287,31 @@ describe("createAutomationGraphInputSchema", () => {
         },
       ],
     ],
+    [
+      "a review condition when the trigger has an event without a review",
+      {
+        version: 1,
+        trigger: {
+          events: ["build.completed", "build.reviewed"],
+          when: { match: "all", conditions: [approved] },
+        },
+        steps: [action("a")],
+      },
+      [{ message: reviewMessage, path: "trigger.when.conditions" }],
+    ],
+    [
+      "a negated review condition on a branch path",
+      {
+        version: 1,
+        trigger,
+        steps: [
+          branch("b", [[action("a")]], {
+            conditions: [{ not: { type: "review-by", value: "argos" } }],
+          }),
+        ],
+      },
+      [{ message: reviewMessage, path: "steps.0.paths.0.when.conditions" }],
+    ],
   ])("rejects %s", (_name, graph, issues) => {
     const result = InputSchema.safeParse(graph);
     expect(
@@ -288,6 +320,19 @@ describe("createAutomationGraphInputSchema", () => {
         path: issue.path.join("."),
       })),
     ).toEqual(issues);
+  });
+
+  it("accepts review conditions when the trigger only has Build Reviewed", () => {
+    expect(
+      InputSchema.safeParse({
+        version: 1,
+        trigger: {
+          events: ["build.reviewed"],
+          when: { match: "all", conditions: [approved] },
+        },
+        steps: [branch("b", [[action("a")]], { conditions: [approved] })],
+      }).success,
+    ).toBe(true);
   });
 
   it("accepts an event and an action in a branch", () => {

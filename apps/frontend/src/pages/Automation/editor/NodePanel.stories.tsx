@@ -198,6 +198,35 @@ export const TriggerWithConditions: Story = {
   ),
 };
 
+export const TriggerWithReviewConditions: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["build.reviewed"],
+          when: {
+            match: "all",
+            conditions: [
+              { type: "review-state", value: "rejected" },
+              { not: { type: "review-by", value: "argos" } },
+              {
+                type: "build-screenshot-count",
+                status: "changed",
+                operator: "gt",
+                value: 50,
+              },
+              { type: "build-merge-queue", value: false },
+            ],
+          },
+        }}
+        projectBuildNames={projectBuildNames}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
 export const TriggerWithErrors: Story = {
   render: () => (
     <Aside>
@@ -227,6 +256,7 @@ export const Path: Story = {
         path={releasePath}
         canRemove
         projectBuildNames={projectBuildNames}
+        events={trigger.events}
         showErrors={false}
         readOnly={false}
         onChange={noop}

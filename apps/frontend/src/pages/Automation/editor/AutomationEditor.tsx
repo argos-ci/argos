@@ -226,6 +226,7 @@ export function AutomationEditor(props: {
             path={path}
             canRemove={branch.paths.length > 1}
             projectBuildNames={projectBuildNames}
+            events={graph.trigger.events}
             showErrors={showErrors}
             readOnly={readOnly}
             onChange={(changes) =>

@@ -1,5 +1,8 @@
 import type { AutomationCondition } from "@argos/schemas/automation-condition";
-import { AutomationEvents } from "@argos/schemas/automation-event";
+import {
+  AutomationEvents,
+  type AutomationEvent,
+} from "@argos/schemas/automation-event";
 import type {
   AutomationConditionGroup,
   AutomationStep,
@@ -12,6 +15,7 @@ import {
   AutomationActionRun,
   AutomationRun,
   Build,
+  BuildReview,
   checkIsBuildScreenshotBucket,
   Project,
   SlackChannel,
@@ -62,11 +66,14 @@ describe("automation/triggerAutomation", () => {
     slackChannel = await factory.SlackChannel.create();
   });
 
-  function createSlackRule(conditions: AutomationCondition[]) {
+  function createSlackRule(
+    conditions: AutomationCondition[],
+    events: AutomationEvent[] = ["build.completed"],
+  ) {
     return factory.AutomationRule.create({
       projectId: project.id,
       graph: createLinearAutomationGraph({
-        events: ["build.completed"],
+        events,
         conditions,
         actions: [
           {
@@ -717,6 +724,142 @@ describe("automation/triggerAutomation", () => {
       });
 
       expect(await triggerAndGetChannelIds(rule.id)).toBeNull();
+    });
+  });
+
+  describe("conditions", () => {
+    const stats = {
+      added: 0,
+      removed: 2,
+      unchanged: 10,
+      changed: 60,
+      ignored: 0,
+      failure: 0,
+      retryFailure: 0,
+      total: 72,
+    };
+
+    async function getMessage(
+      event: AutomationEvent,
+      build: Build,
+      review: Partial<Pick<BuildReview, "automatic" | "agent">>,
+    ): Promise<AutomationMessage> {
+      switch (event) {
+        case AutomationEvents.BuildCompleted:
+          return getBuildCompletedMessage(build);
+        case AutomationEvents.BuildReviewed:
+          return {
+            event,
+            payload: {
+              build,
+              compareScreenshotBucket: await getCompareScreenshotBucket(build),
+              buildReview: await factory.BuildReview.create({
+                buildId: build.id,
+                state: "approved",
+                ...review,
+              }),
+            },
+          };
+      }
+    }
+
+    it.for<{
+      name: string;
+      event: AutomationEvent;
+      condition: AutomationCondition;
+      review?: Partial<Pick<BuildReview, "automatic" | "agent">>;
+      fires: boolean;
+    }>([
+      {
+        name: "more than 50 changed screenshots, with 60",
+        event: "build.completed",
+        condition: {
+          type: "build-screenshot-count",
+          status: "changed",
+          operator: "gt",
+          value: 50,
+        },
+        fires: true,
+      },
+      {
+        name: "fewer than 2 removed screenshots, with 2",
+        event: "build.completed",
+        condition: {
+          type: "build-screenshot-count",
+          status: "removed",
+          operator: "lt",
+          value: 2,
+        },
+        fires: false,
+      },
+      {
+        name: "a merge queue build",
+        event: "build.completed",
+        condition: { type: "build-merge-queue", value: true },
+        fires: true,
+      },
+      {
+        name: "a build outside a merge queue",
+        event: "build.completed",
+        condition: { type: "build-merge-queue", value: false },
+        fires: false,
+      },
+      {
+        name: "an approval",
+        event: "build.reviewed",
+        condition: { type: "review-state", value: "approved" },
+        fires: true,
+      },
+      {
+        name: "a rejection, on an approval",
+        event: "build.reviewed",
+        condition: { type: "review-state", value: "rejected" },
+        fires: false,
+      },
+      {
+        name: "a review by a person",
+        event: "build.reviewed",
+        condition: { type: "review-by", value: "person" },
+        fires: true,
+      },
+      {
+        name: "a review by a coding agent",
+        event: "build.reviewed",
+        condition: { type: "review-by", value: "agent" },
+        review: { agent: "claude-code" },
+        fires: true,
+      },
+      {
+        name: "a review by Argos, on an automatic approval",
+        event: "build.reviewed",
+        condition: { type: "review-by", value: "argos" },
+        review: { automatic: true },
+        fires: true,
+      },
+      {
+        name: "a review not by Argos, on an automatic approval",
+        event: "build.reviewed",
+        condition: { not: { type: "review-by", value: "argos" } },
+        review: { automatic: true },
+        fires: false,
+      },
+    ])("$name", async ({ event, condition, review = {}, fires }) => {
+      const build = await factory.Build.create({
+        projectId: project.id,
+        stats,
+        mergeQueue: true,
+      });
+      const rule = await createSlackRule([condition], [event]);
+
+      await triggerAutomation({
+        projectId: project.id,
+        message: await getMessage(event, build, review),
+      });
+
+      const runs = await AutomationRun.query().where({
+        automationRuleId: rule.id,
+      });
+      expect(runs.length > 0).toBe(fires);
     });
   });
 });

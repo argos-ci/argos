@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   AutomationConditionSchema,
+  checkConditionFitsEvents,
+  getBuildCondition,
   type AutomationCondition,
 } from "./automation-condition.js";
 import {
@@ -278,7 +280,34 @@ export function createAutomationGraphInputSchema<TAction>(
         path: ["trigger", "events", ...issue.path],
       });
     }
-    for (const { path, at } of getAutomationBranchPaths(graph.steps)) {
+    const branchPaths = getAutomationBranchPaths(graph.steps);
+    // With no event, the events issue says what to fix.
+    if (graph.trigger.events.length > 0) {
+      const groups = [
+        { when: graph.trigger.when, at: ["trigger", "when"] },
+        ...branchPaths.map(({ path, at }) => ({
+          when: path.when,
+          at: [...at, "when"],
+        })),
+      ];
+      for (const { when, at } of groups) {
+        const fits = when.conditions.every((condition) =>
+          checkConditionFitsEvents(
+            getBuildCondition(condition).type,
+            graph.trigger.events,
+          ),
+        );
+        if (!fits) {
+          ctx.addIssue({
+            code: "custom",
+            message:
+              "Review conditions need Build Reviewed as the trigger's only event",
+            path: [...at, "conditions"],
+          });
+        }
+      }
+    }
+    for (const { path, at } of branchPaths) {
       const when = AutomationBranchPathConditionGroupInputSchema.safeParse(
         path.when,
       );
