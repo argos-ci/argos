@@ -30,7 +30,6 @@ export class Webhook extends Model {
           events: {
             type: "array",
             items: { type: "string", enum: PROJECT_EVENTS },
-            minItems: 1,
             uniqueItems: true,
           },
           allProjects: { type: "boolean" },

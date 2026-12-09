@@ -1,4 +1,10 @@
-import { createContext, startTransition, use, useId } from "react";
+import {
+  createContext,
+  startTransition,
+  use,
+  useId,
+  type ReactNode,
+} from "react";
 import { useBackgroundQuery, useSuspenseQuery } from "@apollo/client/react";
 import type { AutomationActionInput } from "@argos/schemas/automation-action";
 import { assertNever } from "@argos/util/assertNever";
@@ -9,6 +15,7 @@ import { AccountAvatar } from "@/containers/AccountAvatar";
 import { useRefetchWhenActive } from "@/containers/Apollo";
 import { SlackInstallButton, SlackOwnerOnlyTooltip } from "@/containers/Slack";
 import { TeamOwnersPopover } from "@/containers/Team/TeamOwnersPopover";
+import { formatWebhookEvents } from "@/containers/Webhook/events";
 import { graphql, type DocumentType } from "@/gql";
 import { AccountPermission } from "@/gql/graphql";
 import { Button, LinkButton } from "@/ui/Button";
@@ -18,7 +25,12 @@ import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
-import { ListBox, ListBoxItem, ListBoxItemLabel } from "@/ui/ListBox";
+import {
+  ListBox,
+  ListBoxItem,
+  ListBoxItemDescription,
+  ListBoxItemLabel,
+} from "@/ui/ListBox";
 import {
   SelectButton,
   SelectField,
@@ -27,7 +39,11 @@ import {
 } from "@/ui/Select";
 
 import { useProjectParams } from "../Project/ProjectParams";
-import { formatChannelName, getActionDefinition } from "./editor/actions";
+import {
+  formatChannelName,
+  formatWebhookUrl,
+  getActionDefinition,
+} from "./editor/actions";
 import type { EditorAction, TargetNames } from "./editor/graph";
 
 export type ActionForm = UseFormReturn<
@@ -58,6 +74,11 @@ const AutomationTargetsQuery = graphql(`
     }
     project(accountSlug: $accountSlug, projectName: $projectName) {
       id
+      webhooks {
+        id
+        url
+        events
+      }
       members {
         id
         name
@@ -84,18 +105,24 @@ type AutomationTargetsData = DocumentType<typeof AutomationTargetsQuery>;
 
 /**
  * What actions reach: the account's Slack workspace and webhooks they post
- * to, and the project members they ask for a review.
+ * to or call, and the project members they ask for a review.
  */
 export type AutomationTargets = {
   account: NonNullable<AutomationTargetsData["account"]>;
   members: NonNullable<AutomationTargetsData["project"]>["members"];
+  /**
+   * The account's webhooks covering the project, which a rule can call. Null
+   * when the viewer can't see them: only administrators of the account can.
+   */
+  webhooks: NonNullable<AutomationTargetsData["project"]>["webhooks"];
   accountSlug: string;
   /** Read them again, once a channel may have been connected in another tab. */
   refetch: () => Promise<unknown>;
 };
 
-/** The names the editor shows for each channel and member actions reach. */
+/** The names the editor shows for what actions reach. */
 export function getTargetNames(targets: AutomationTargets): TargetNames {
+  const { webhooks } = targets;
   return {
     channels: Object.fromEntries(
       [
@@ -106,6 +133,11 @@ export function getTargetNames(targets: AutomationTargets): TargetNames {
     members: Object.fromEntries(
       targets.members.map((member) => [member.id, member.name || member.slug]),
     ),
+    webhooks:
+      webhooks &&
+      Object.fromEntries(
+        webhooks.map((webhook) => [webhook.id, formatWebhookUrl(webhook.url)]),
+      ),
   };
 }
 
@@ -128,6 +160,7 @@ export function useAutomationTargetsQuery(): AutomationTargets {
   return {
     account: data.account,
     members: data.project.members,
+    webhooks: data.project.webhooks,
     accountSlug: params.accountSlug,
     // In a transition: outside one, a refetch suspends the page, which swaps
     // the editor for its loading state until the targets are back.
@@ -239,6 +272,70 @@ function SendSlackMessageAction(props: { form: ActionForm }) {
 }
 
 /**
+ * A select of webhooks the account registered. One deleted since the rule
+ * was saved stays selected, named as deleted, until another is chosen.
+ */
+function WebhookSelectField(props: {
+  form: ActionForm;
+  /** What the webhook stands for: a chat channel, or the webhook itself. */
+  noun: "channel" | "webhook";
+  options: { id: string; label: string; description?: string }[];
+  icon: ReactNode;
+}) {
+  const { form, noun, options, icon } = props;
+  const webhookId = form.watch("action.payload.webhookId");
+  const isDeleted = Boolean(
+    webhookId && !options.some((option) => option.id === webhookId),
+  );
+  const id = useId();
+  return (
+    <div>
+      <Label htmlFor={id}>{noun === "channel" ? "Channel" : "Webhook"}</Label>
+      <SelectField
+        id={id}
+        control={form.control}
+        name="action.payload.webhookId"
+        placeholder={`Choose a ${noun}…`}
+        items={{
+          ...Object.fromEntries(
+            options.map((option) => [
+              option.id,
+              <SelectValueLabel key={option.id} icon={icon}>
+                {option.label}
+              </SelectValueLabel>,
+            ]),
+          ),
+          // Otherwise the button shows the deleted webhook's raw id.
+          ...(isDeleted && { [webhookId]: `Deleted ${noun}` }),
+        }}
+      >
+        <SelectButton className="w-full">
+          <SelectValue />
+        </SelectButton>
+        <FieldError />
+        <ListBox>
+          {options.map((option) => (
+            <ListBoxItem key={option.id} value={option.id} icon={icon}>
+              <ListBoxItemLabel>{option.label}</ListBoxItemLabel>
+              {option.description && (
+                <ListBoxItemDescription>
+                  {option.description}
+                </ListBoxItemDescription>
+              )}
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </SelectField>
+      {isDeleted && (
+        <ErrorMessage className="mt-2">
+          This {noun} was deleted. Choose another.
+        </ErrorMessage>
+      )}
+    </div>
+  );
+}
+
+/**
  * Channel picker for the webhook-based integrations.
  *
  * Teams and Discord differ only in wording and branding: both register one
@@ -259,12 +356,7 @@ function SendWebhookMessageAction(props: {
     type === "sendMsTeamsMessage"
       ? account.msTeamsWebhooks
       : account.discordWebhooks;
-  const webhookId = form.watch("action.payload.webhookId");
-  const isDeleted = Boolean(
-    webhookId && !webhooks.some((webhook) => webhook.id === webhookId),
-  );
   const Logo = getActionDefinition(type).icon;
-  const id = useId();
 
   // A webhook may have been added in another tab; pick it up on focus.
   useRefetchWhenActive({ refetch, skip: webhooks.length > 0 });
@@ -284,45 +376,70 @@ function SendWebhookMessageAction(props: {
   }
 
   return (
+    <WebhookSelectField
+      form={form}
+      noun="channel"
+      options={webhooks.map((webhook) => ({
+        id: webhook.id,
+        label: formatChannelName(webhook.name),
+      }))}
+      icon={<Logo />}
+    />
+  );
+}
+
+/** The account webhook to send the rule's event to. */
+function CallWebhookAction(props: { form: ActionForm }) {
+  const { form } = props;
+  const targets = useAutomationTargets();
+  const { webhooks } = targets;
+  const Icon = getActionDefinition("callWebhook").icon;
+
+  // A webhook may have been added in another tab; pick it up on focus.
+  useRefetchWhenActive({
+    refetch: targets.refetch,
+    skip: webhooks === null || webhooks.length > 0,
+  });
+
+  if (webhooks === null) {
+    return (
+      <p className="text-sm">
+        Only administrators of the team can choose a webhook: it receives the
+        events of its projects.
+      </p>
+    );
+  }
+
+  if (webhooks.length === 0) {
+    return (
+      <div className="flex flex-col items-start gap-3 text-sm">
+        <p>Add a webhook to call it from a rule.</p>
+        <LinkButton
+          href={`/${targets.accountSlug}/settings/webhooks`}
+          target="_blank"
+        >
+          Add a webhook
+        </LinkButton>
+      </div>
+    );
+  }
+
+  return (
     <div>
-      <Label htmlFor={id}>Channel</Label>
-      <SelectField
-        id={id}
-        control={form.control}
-        name="action.payload.webhookId"
-        placeholder="Choose a channel…"
-        items={{
-          ...Object.fromEntries(
-            webhooks.map((webhook) => [
-              webhook.id,
-              <SelectValueLabel key={webhook.id} icon={<Logo />}>
-                {formatChannelName(webhook.name)}
-              </SelectValueLabel>,
-            ]),
-          ),
-          // Otherwise the button shows the deleted channel's raw id.
-          ...(isDeleted && { [webhookId]: "Deleted channel" }),
-        }}
-      >
-        <SelectButton className="w-full">
-          <SelectValue />
-        </SelectButton>
-        <FieldError />
-        <ListBox>
-          {webhooks.map((webhook) => (
-            <ListBoxItem key={webhook.id} value={webhook.id} icon={<Logo />}>
-              <ListBoxItemLabel>
-                {formatChannelName(webhook.name)}
-              </ListBoxItemLabel>
-            </ListBoxItem>
-          ))}
-        </ListBox>
-      </SelectField>
-      {isDeleted && (
-        <ErrorMessage className="mt-2">
-          This channel was deleted. Choose another.
-        </ErrorMessage>
-      )}
+      <WebhookSelectField
+        form={form}
+        noun="webhook"
+        options={webhooks.map((webhook) => ({
+          id: webhook.id,
+          label: formatWebhookUrl(webhook.url),
+          description: formatWebhookEvents(webhook.events),
+        }))}
+        icon={<Icon />}
+      />
+      <p className="text-low mt-1.5 text-xs">
+        It receives the event that triggered the rule, once: a webhook
+        subscribed to that event already gets it.
+      </p>
     </div>
   );
 }
@@ -381,7 +498,7 @@ function RequestReviewAction(props: { form: ActionForm }) {
   );
 }
 
-/** The fields of one action: where it posts, or who it asks. */
+/** The fields of one action: where it posts or sends, or who it asks. */
 export function ActionFields(props: { form: ActionForm }) {
   const { form } = props;
   const type = form.watch("action.type");
@@ -406,6 +523,8 @@ export function ActionFields(props: { form: ActionForm }) {
           settingsHash="discord"
         />
       );
+    case "callWebhook":
+      return <CallWebhookAction form={form} />;
     case "requestReview":
       return <RequestReviewAction form={form} />;
     default:

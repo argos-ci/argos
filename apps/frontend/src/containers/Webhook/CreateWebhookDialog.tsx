@@ -24,7 +24,6 @@ import {
   DialogText,
   DialogTitle,
 } from "@/ui/Dialog";
-import { ErrorMessage } from "@/ui/ErrorMessage";
 import { Form } from "@/ui/Form";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormSubmit } from "@/ui/FormSubmit";
@@ -154,13 +153,6 @@ export function CreateWebhookForm(props: {
   });
 
   const onSubmit: SubmitHandler<Inputs> = async (data) => {
-    if (data.events.length === 0) {
-      form.setError("events", {
-        type: "validate",
-        message: "Select at least one event",
-      });
-      return;
-    }
     if (data.scope === "selected" && data.projectIds.length === 0) {
       form.setError("projectIds", {
         type: "validate",
@@ -182,7 +174,8 @@ export function CreateWebhookForm(props: {
           <DialogTitle>Add Webhook</DialogTitle>
           <DialogText>
             Argos sends a <Code>POST</Code> request with a JSON body to your
-            endpoint each time one of the selected events happens.
+            endpoint each time one of the selected events happens, or an
+            automation calls it.
           </DialogText>
           <div className="flex flex-col gap-4">
             <FormTextInput
@@ -213,7 +206,6 @@ export function CreateWebhookForm(props: {
 function EventsField(props: { control: Control<Inputs> }) {
   const { control } = props;
   const labelId = useId();
-  const { fieldState } = useController({ control, name: "events" });
   return (
     <div className="flex flex-col gap-2">
       <div id={labelId} className="text-sm font-semibold">
@@ -228,7 +220,6 @@ function EventsField(props: { control: Control<Inputs> }) {
           <Checkbox
             key={event.value}
             name={event.value}
-            invalid={Boolean(fieldState.error)}
             className="items-start"
           >
             <span className="text-sm">
@@ -240,9 +231,9 @@ function EventsField(props: { control: Control<Inputs> }) {
           </Checkbox>
         ))}
       </CheckboxGroupField>
-      {fieldState.error && (
-        <ErrorMessage>{fieldState.error.message}</ErrorMessage>
-      )}
+      <p className="text-low text-xs">
+        With none selected, only automations call it.
+      </p>
     </div>
   );
 }

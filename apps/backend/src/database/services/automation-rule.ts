@@ -38,6 +38,7 @@ import {
   normalizeChannelName,
 } from "@/slack/channel";
 import { boom } from "@/util/error";
+import { findProjectWebhook } from "@/webhook/manage";
 
 import { AutomationRule } from "../models/AutomationRule";
 import { DiscordWebhook } from "../models/DiscordWebhook";
@@ -120,8 +121,9 @@ async function getOrCreateSlackChannelBySlackId(input: {
  * A function resolving an action input into the payload the runner executes.
  *
  * Every lookup is scoped to the project's account, so a rule can never be
- * pointed at another account's webhook or Slack workspace, or ask someone
- * outside the project for a review.
+ * pointed at another account's webhook or Slack workspace, call a webhook
+ * that doesn't cover the project, or ask someone outside the project for a
+ * review.
  */
 function createAutomationActionResolver(project: Project) {
   // Resolved on first use: most rules use a single action kind.
@@ -201,6 +203,19 @@ function createAutomationActionResolver(project: Project) {
         return {
           action: "sendSlackMessage",
           actionPayload: { channelId: slackChannel.slackId },
+        };
+      }
+      case "callWebhook": {
+        const webhook = await findProjectWebhook(
+          project,
+          action.payload.webhookId,
+        );
+        if (!webhook) {
+          throw boom(400, "Webhook not found for the project.");
+        }
+        return {
+          action: "callWebhook",
+          actionPayload: { webhookId: webhook.id },
         };
       }
       case "requestReview": {
@@ -285,6 +300,7 @@ export async function getAutomationGraphInput(
         }
         case "sendMsTeamsMessage":
         case "sendDiscordMessage":
+        case "callWebhook":
           return { type: action.action, payload: action.actionPayload };
         // A case of its own: joined with the ones above, the payload's type
         // no longer follows the action's.

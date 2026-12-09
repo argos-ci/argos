@@ -82,8 +82,9 @@ const CreateWebhookBodySchema = z.object({
   url: z.string().meta({
     description: "The endpoint to post events to. It must use HTTPS.",
   }),
-  events: z.array(ProjectEventNameSchema).min(1).meta({
-    description: "The events to receive.",
+  events: z.array(ProjectEventNameSchema).meta({
+    description:
+      "The events to receive. Empty for a webhook that only automation rules call.",
   }),
   projects: z.array(ProjectName).min(1).nullable().default(null).meta({
     description:

@@ -1,4 +1,4 @@
-import { AccountPermission } from "@/gql/graphql";
+import { AccountPermission, WebhookEvent } from "@/gql/graphql";
 
 import type { AutomationTargets } from "../ActionFields";
 
@@ -29,8 +29,8 @@ const STORY_MEMBERS = [
 ] satisfies AutomationTargets["members"];
 
 /**
- * An account with Slack and a channel of each webhook kind, and a project with
- * a few members, for stories.
+ * An account with Slack and a channel of each webhook kind, and a project
+ * with a few members and webhooks, for stories.
  */
 export function createStoryTargets(
   overrides: Partial<StoryAccount> = {},
@@ -56,6 +56,20 @@ export function createStoryTargets(
       ...overrides,
     },
     members: STORY_MEMBERS,
+    webhooks: [
+      {
+        __typename: "Webhook",
+        id: "deploys",
+        url: "https://hooks.acme.dev/argos/deploys",
+        events: [],
+      },
+      {
+        __typename: "Webhook",
+        id: "ci",
+        url: "https://ci.acme.dev/webhooks/argos",
+        events: [WebhookEvent.BuildCompleted],
+      },
+    ],
     accountSlug: "acme",
     refetch: async () => {},
   };

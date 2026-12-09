@@ -110,6 +110,7 @@ export function createStep(kind: StepKind): EditorStep {
       };
     case "sendMsTeamsMessage":
     case "sendDiscordMessage":
+    case "callWebhook":
       return {
         id,
         type: "action",
@@ -377,6 +378,11 @@ export type TargetNames = {
   channels: Record<string, string>;
   /** The name of each project member, by user id. */
   members: Record<string, string>;
+  /**
+   * The endpoint of each webhook covering the project, by id. Null when the
+   * viewer can't see the account's webhooks.
+   */
+  webhooks: Record<string, string> | null;
 };
 
 /** Why the action can't run as it is, though its fields are complete. */
@@ -389,6 +395,12 @@ function getTargetProblem(action: EditorAction, names: TargetNames) {
       return action.payload.webhookId &&
         !Object.hasOwn(names.channels, action.payload.webhookId)
         ? "Channel deleted"
+        : null;
+    case "callWebhook":
+      return names.webhooks &&
+        action.payload.webhookId &&
+        !Object.hasOwn(names.webhooks, action.payload.webhookId)
+        ? "Webhook deleted"
         : null;
     case "requestReview":
       return action.payload.userIds.some(
@@ -403,8 +415,8 @@ function getTargetProblem(action: EditorAction, names: TargetNames) {
 
 /**
  * What stops the graph from being saved, where the person can fix it: the
- * checks the API runs, the Teams and Discord channels the account no longer
- * has, and the reviewers no longer in the project.
+ * checks the API runs, the channels and webhooks the account no longer has,
+ * and the reviewers no longer in the project.
  */
 export function getGraphProblems(
   graph: EditorGraph,

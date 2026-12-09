@@ -130,6 +130,15 @@ describe("webhooks API", () => {
     expect(created.body.projects).toBeNull();
   });
 
+  test("creates a webhook only automations call", async ({ call }) => {
+    const created = await call("owner", "post", "/webhooks", {
+      url: URL,
+      events: [],
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.events).toEqual([]);
+  });
+
   test("refuses members, unknown projects and invalid URLs", async ({
     account,
     call,

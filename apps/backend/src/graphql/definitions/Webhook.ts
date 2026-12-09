@@ -16,6 +16,7 @@ import {
   findAccountWebhook,
   findWebhookDelivery,
   listAccountWebhooks,
+  listProjectWebhooks,
   listWebhookDeliveries,
   loadAccountProjects,
   resendWebhookDelivery,
@@ -144,6 +145,11 @@ export const typeDefs = gql`
   extend type User {
     webhooks: [Webhook!]
     webhook(id: ID!): Webhook
+  }
+
+  extend type Project {
+    "The webhooks of the account covering the project, which its automation rules can call. Null when the viewer is not an administrator of the account."
+    webhooks: [Webhook!]
   }
 
   extend type Mutation {
@@ -290,6 +296,14 @@ export const resolvers: IResolvers = {
   },
   Team: accountResolvers,
   User: accountResolvers,
+  Project: {
+    webhooks: async (project, _args, ctx) => {
+      const account = await ctx.loaders.Account.load(project.accountId);
+      invariant(account, "A project has no account");
+      const isAdmin = await checkIsAccountAdmin(account, assertAuth(ctx.auth));
+      return isAdmin ? listProjectWebhooks(project) : null;
+    },
+  },
   Mutation: {
     createWebhook: async (_root, args, ctx) => {
       const auth = assertAuth(ctx.auth);

@@ -113,3 +113,7 @@ export const LongUrl: Story = {
     ],
   },
 };
+
+export const OnlyCalledByAutomations: Story = {
+  args: { webhooks: [{ ...webhook, events: [] }] },
+};

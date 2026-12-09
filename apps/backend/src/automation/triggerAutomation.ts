@@ -317,9 +317,11 @@ function planAutomation(
   return plan;
 }
 
-export type TriggerAutomationProps = {
+type TriggerAutomationProps = {
   projectId: string;
   message: AutomationMessage;
+  /** The event recorded for the message, null when recording it failed. */
+  projectEventId: string | null;
 };
 
 /**
@@ -328,7 +330,7 @@ export type TriggerAutomationProps = {
 export async function triggerAutomation(
   args: TriggerAutomationProps,
 ): Promise<AutomationActionRun[]> {
-  const { projectId, message } = args;
+  const { projectId, message, projectEventId } = args;
   const automationRules = await AutomationRule.query()
     .where("projectId", projectId)
     .where("active", true)
@@ -353,6 +355,7 @@ export async function triggerAutomation(
             "buildReview" in message.payload
               ? message.payload.buildReview.id
               : null,
+          projectEventId,
         });
 
         // A path can end without an action: the run still records that the

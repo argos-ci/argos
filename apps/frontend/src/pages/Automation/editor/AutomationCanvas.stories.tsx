@@ -267,7 +267,17 @@ export const ReviewConditions: Story = {
               ],
             },
           ],
-          otherwise: { id: "otherwise", steps: [discord] },
+          otherwise: {
+            id: "otherwise",
+            steps: [
+              discord,
+              {
+                id: "call-webhook",
+                type: "action",
+                action: { type: "callWebhook", payload: { webhookId: "ci" } },
+              },
+            ],
+          },
         },
       ],
     },
@@ -289,6 +299,11 @@ export const Problems: Story = {
           id: "former-member",
           type: "action",
           action: { type: "requestReview", payload: { userIds: ["linus"] } },
+        },
+        {
+          id: "deleted-webhook",
+          type: "action",
+          action: { type: "callWebhook", payload: { webhookId: "gone" } },
         },
         {
           id: "branch",

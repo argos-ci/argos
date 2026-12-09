@@ -1,6 +1,6 @@
 import type { AutomationActionInput } from "@argos/schemas/automation-action";
 import { invariant } from "@argos/util/invariant";
-import { UserPlusIcon } from "lucide-react";
+import { UserPlusIcon, WebhookIcon } from "lucide-react";
 
 import { DiscordLogo } from "@/containers/DiscordLogo";
 import { MsTeamsLogo } from "@/containers/MsTeamsLogo";
@@ -24,6 +24,13 @@ export const ACTIONS = [
     label: "Post in Discord",
     icon: DiscordLogo,
     testable: true,
+  },
+  {
+    type: "callWebhook",
+    label: "Call a webhook",
+    icon: WebhookIcon,
+    // A test would send a real event, which the endpoint would act on.
+    testable: false,
   },
   {
     type: "requestReview",
@@ -51,6 +58,11 @@ export function getActionLabel(actionName: string) {
   return (
     ACTIONS.find((action) => action.type === actionName)?.label ?? actionName
   );
+}
+
+/** A webhook's endpoint without its scheme. */
+export function formatWebhookUrl(url: string) {
+  return url.replace(/^https?:\/\//, "");
 }
 
 /**

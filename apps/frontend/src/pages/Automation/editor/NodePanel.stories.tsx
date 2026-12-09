@@ -142,6 +142,27 @@ export const RequestReviewFromFormerMember: Story = {
   ),
 };
 
+export const CallWebhookAction: Story = {
+  render: () => (
+    <Action action={{ type: "callWebhook", payload: { webhookId: "ci" } }} />
+  ),
+};
+
+export const CallWebhookNotAdmin: Story = {
+  render: () => (
+    <Action
+      action={{ type: "callWebhook", payload: { webhookId: "ci" } }}
+      targets={{ ...createStoryTargets(), webhooks: null }}
+    />
+  ),
+};
+
+export const CallDeletedWebhook: Story = {
+  render: () => (
+    <Action action={{ type: "callWebhook", payload: { webhookId: "gone" } }} />
+  ),
+};
+
 export const DiscordAction: Story = {
   render: () => <Action action={discordAction} />,
 };

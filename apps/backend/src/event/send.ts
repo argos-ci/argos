@@ -52,16 +52,15 @@ async function getEventProject(
 }
 
 /**
- * The webhooks subscribed to the event, either for every project of the
- * project's account or for this one.
+ * The webhooks covering the project: those of its account set for every
+ * project, or for this one.
  *
  * Matching on the project's current account is what keeps a transferred
  * project's events away from the webhooks of the account it left.
  */
-function querySubscribedWebhooks(project: Project, name: ProjectEventName) {
+export function queryProjectWebhooks(project: Project) {
   return Webhook.query()
     .where("webhooks.accountId", project.accountId)
-    .whereRaw(`"webhooks"."events" @> ?::jsonb`, [JSON.stringify([name])])
     .where((query) =>
       query
         .where("webhooks.allProjects", true)
@@ -71,6 +70,14 @@ function querySubscribedWebhooks(project: Project, name: ProjectEventName) {
             .where("webhook_projects.projectId", project.id),
         ),
     );
+}
+
+/** The webhooks covering the project and subscribed to the event. */
+function querySubscribedWebhooks(project: Project, name: ProjectEventName) {
+  return queryProjectWebhooks(project).whereRaw(
+    `"webhooks"."events" @> ?::jsonb`,
+    [JSON.stringify([name])],
+  );
 }
 
 /**
@@ -161,14 +168,15 @@ export async function sendProjectEvent(
 
 /**
  * Send the event of an action that already happened. A failure is reported
- * rather than thrown, so it cannot fail that action.
+ * rather than thrown, so it cannot fail that action: the event is then null.
  */
 export async function trySendProjectEvent(
   message: EventMessage,
-): Promise<void> {
+): Promise<ProjectEvent | null> {
   try {
-    await sendProjectEvent(message);
+    return await sendProjectEvent(message);
   } catch (error) {
     Sentry.captureException(error);
+    return null;
   }
 }

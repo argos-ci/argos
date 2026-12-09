@@ -21,6 +21,9 @@ export const WEBHOOK_EVENTS = PROJECT_EVENTS.map((name) => ({
 }));
 
 export function formatWebhookEvents(events: readonly WebhookEvent[]): string {
+  if (events.length === 0) {
+    return "Only called by automations";
+  }
   return WEBHOOK_EVENTS.filter((event) => events.includes(event.value))
     .map((event) => event.name)
     .join(", ");

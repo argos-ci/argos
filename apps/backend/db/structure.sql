@@ -364,7 +364,8 @@ CREATE TABLE public.automation_runs (
     event character varying(255) NOT NULL,
     "buildId" bigint,
     "buildReviewId" bigint,
-    "visitedNodeIds" jsonb
+    "visitedNodeIds" jsonb,
+    "projectEventId" bigint
 );
 
 
@@ -5760,6 +5761,13 @@ CREATE INDEX automation_runs_buildreviewid_index ON public.automation_runs USING
 
 
 --
+-- Name: automation_runs_projecteventid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_runs_projecteventid_index ON public.automation_runs USING btree ("projectEventId") WHERE ("projectEventId" IS NOT NULL);
+
+
+--
 -- Name: build_notification_subscriptions_userid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7059,6 +7067,14 @@ ALTER TABLE ONLY public.automation_runs
 
 ALTER TABLE ONLY public.automation_runs
     ADD CONSTRAINT automation_runs_buildreviewid_foreign FOREIGN KEY ("buildReviewId") REFERENCES public.build_reviews(id);
+
+
+--
+-- Name: automation_runs automation_runs_projecteventid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT automation_runs_projecteventid_foreign FOREIGN KEY ("projectEventId") REFERENCES public.project_events(id) ON DELETE SET NULL;
 
 
 --
@@ -8539,3 +8555,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208120000_automation-run-route.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208160000_automation-rule-drop-legacy-columns.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208160100_automation-runs-rule-id-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261209120000_automation-run-project-event.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261209120100_automation-runs-project-event-index.js', 1, NOW());

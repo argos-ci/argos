@@ -5,6 +5,7 @@ import {
   AutomationRule,
   AutomationRun,
   DiscordWebhook,
+  Webhook,
 } from "../apps/backend/src/database/models";
 import { loggedTest } from "./logged-test";
 import { ensureTeamOwner, screenshot } from "./util";
@@ -194,3 +195,28 @@ loggedTest(
     ).toHaveCount(1);
   },
 );
+
+loggedTest("automation calling a webhook", async ({ page, team, project }) => {
+  await Webhook.query().insert({
+    accountId: team.account.id,
+    url: "https://hooks.example.com/argos",
+    secret: "whsec_c2VjcmV0",
+    events: [],
+    allProjects: true,
+  });
+  await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
+  await page.getByLabel("Name").first().fill("Notify our deploy bot");
+  await page.getByRole("button", { name: "Add a step" }).click();
+  await page.getByRole("option", { name: "Call a webhook" }).click();
+  await page.getByRole("combobox").click();
+  await page
+    .getByRole("option", { name: /hooks\.example\.com\/argos/ })
+    .click();
+
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await page.getByRole("link", { name: /Notify our deploy bot/ }).click();
+  await page.getByRole("button", { name: /Call a webhook/ }).click();
+  await expect(page.getByRole("combobox")).toHaveText(
+    /hooks\.example\.com\/argos/,
+  );
+});
