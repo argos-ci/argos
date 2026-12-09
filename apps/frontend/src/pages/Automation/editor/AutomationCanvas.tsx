@@ -468,6 +468,15 @@ function describeAction(action: EditorAction, names: TargetNames) {
       const name = names.channels[action.payload.webhookId];
       return name ? formatChannelName(name) : "Deleted channel";
     }
+    case "callWebhook": {
+      if (!action.payload.webhookId) {
+        return "No webhook yet";
+      }
+      if (!names.webhooks) {
+        return "A webhook of the team";
+      }
+      return names.webhooks[action.payload.webhookId] ?? "Deleted webhook";
+    }
     case "requestReview": {
       const [first, ...others] = action.payload.userIds;
       if (!first) {

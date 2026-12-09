@@ -1,18 +1,47 @@
+import { assertNever } from "@argos/util/assertNever";
+
+import type { EventMessage } from "@/api/schema/primitives/event";
+import { trySendProjectEvent } from "@/event/send";
+
 import { testAutomationAction } from "./actions";
 import { type AutomationActionTypeDef } from "./actions/schema";
 import { job } from "./job";
-import { triggerAutomation, TriggerAutomationProps } from "./triggerAutomation";
+import { triggerAutomation } from "./triggerAutomation";
 import { type AutomationMessage } from "./types/events";
 
 export { checkIsTestableAction } from "./actions";
 
+function getProjectEventMessage(message: AutomationMessage): EventMessage {
+  switch (message.event) {
+    case "build.completed":
+      return { name: message.event, build: message.payload.build };
+    case "build.reviewed":
+      return {
+        name: message.event,
+        build: message.payload.build,
+        buildReview: message.payload.buildReview,
+      };
+    default:
+      return assertNever(message);
+  }
+}
+
 /**
- * Triggers an automation action based on the provided event and payload.
+ * Record a build event, which the webhooks subscribed to it receive, then run
+ * the project's automation rules on it. Recorded first: a rule calling a
+ * webhook sends that event.
  */
-export async function triggerAndRunAutomation(
-  args: TriggerAutomationProps,
-): Promise<void> {
-  const actionRuns = await triggerAutomation(args);
+export async function sendBuildEvent(args: {
+  projectId: string;
+  message: AutomationMessage;
+}): Promise<void> {
+  const projectEvent = await trySendProjectEvent(
+    getProjectEventMessage(args.message),
+  );
+  const actionRuns = await triggerAutomation({
+    ...args,
+    projectEventId: projectEvent?.id ?? null,
+  });
   if (actionRuns.length > 0) {
     await job.push(...actionRuns.map((run) => run.id));
   }

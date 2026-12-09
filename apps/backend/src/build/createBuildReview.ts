@@ -5,7 +5,7 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import type { JSONContent } from "@tiptap/core";
 
-import { triggerAndRunAutomation } from "@/automation";
+import { sendBuildEvent } from "@/automation";
 import { pushBuildNotification } from "@/build-notification/notifications";
 import { notifyReviewCommentsWentLive } from "@/comment/commentNotifications";
 import { renderCommentHtmlWithMentions } from "@/comment/mentions";
@@ -27,7 +27,6 @@ import {
 import { subscribeUserToCommentThread } from "@/database/services/comment-notification-subscription";
 import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
-import { trySendProjectEvent } from "@/event/send";
 import { sendNotification } from "@/notification";
 import { getProjectNotificationRecipients } from "@/project/members";
 import { boom } from "@/util/error";
@@ -269,14 +268,13 @@ export async function createBuildReview(input: {
           type: notificationType,
         })
       : Promise.resolve(),
-    triggerAndRunAutomation({
+    sendBuildEvent({
       projectId: build.projectId,
       message: {
         event: AutomationEvents.BuildReviewed,
         payload: { build, compareScreenshotBucket, buildReview },
       },
     }),
-    trySendProjectEvent({ name: "build.reviewed", build, buildReview }),
     // Automatic reviews are silent: the user didn't act, so don't subscribe
     // them to the build and don't email subscribers about the review.
     automatic

@@ -91,6 +91,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -130,6 +131,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -155,6 +157,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -186,6 +189,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -217,6 +221,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -250,6 +255,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -279,6 +285,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -308,6 +315,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -339,6 +347,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -366,6 +375,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -393,6 +403,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -418,6 +429,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -454,6 +466,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -536,6 +549,7 @@ describe("automation/triggerAutomation", () => {
     async function triggerAndGetChannelIds(automationRuleId: string) {
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
       const automationRun = await AutomationRun.query().findOne({
@@ -619,6 +633,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getBuildCompletedMessage(build),
       });
 
@@ -853,6 +868,7 @@ describe("automation/triggerAutomation", () => {
 
       await triggerAutomation({
         projectId: project.id,
+        projectEventId: null,
         message: await getMessage(event, build, review),
       });
 

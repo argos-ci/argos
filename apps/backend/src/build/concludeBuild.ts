@@ -4,11 +4,10 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
 
-import { triggerAndRunAutomation } from "@/automation";
+import { sendBuildEvent } from "@/automation";
 import { job as buildNotificationJob } from "@/build-notification/job";
 import { transaction } from "@/database";
 import { Build, BuildNotification } from "@/database/models";
-import { trySendProjectEvent } from "@/event/send";
 import { testRegressionJob } from "@/test-resolution/regression";
 import { redisLock } from "@/util/redis";
 import { getRedisClient } from "@/util/redis/client";
@@ -134,16 +133,12 @@ export async function concludeBuild(input: {
 
             await Promise.all([
               buildNotificationJob.push(buildNotification.id),
-              triggerAndRunAutomation({
+              sendBuildEvent({
                 projectId: build.projectId,
                 message: {
                   event: AutomationEvents.BuildCompleted,
                   payload: { build: updatedBuild, compareScreenshotBucket },
                 },
-              }),
-              trySendProjectEvent({
-                name: "build.completed",
-                build: updatedBuild,
               }),
               // Only reference builds feed flakiness, so only they can tell a
               // resolved test flaked again.

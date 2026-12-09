@@ -10,6 +10,7 @@ import {
   Project,
   User,
   UserAccessTokenScope,
+  WebhookProject,
 } from "@/database/models";
 import { hashToken } from "@/database/services/crypto";
 import { factory, setupDatabase } from "@/database/testing";
@@ -237,6 +238,68 @@ describe("createAutomationRule", () => {
       expect(res.body.error).toBe("Reviewers must be members of the project.");
     },
   );
+
+  describe("calling a webhook", () => {
+    function postRule(
+      token: string,
+      webhook: DiscordWebhook,
+      webhookId: string,
+    ) {
+      return request(app)
+        .post("/projects/acme/web/automation-rules")
+        .set("Authorization", `Bearer ${token}`)
+        .send(
+          ruleBody(webhook, {
+            actions: [{ type: "callWebhook", payload: { webhookId } }],
+          }),
+        );
+    }
+
+    test("stores one of the account's webhooks covering the project", async ({
+      account,
+      webhook,
+      token,
+    }) => {
+      const target = await factory.Webhook.create({
+        accountId: account.id,
+        events: [],
+        allProjects: true,
+      });
+
+      const res = await postRule(token, webhook, target.id).expect(201);
+
+      expect(res.body.actions).toEqual([
+        { action: "callWebhook", actionPayload: { webhookId: target.id } },
+      ]);
+    });
+
+    test("refuses a webhook not covering the project", async ({
+      account,
+      webhook,
+      token,
+    }) => {
+      const [otherAccount, otherProject] = await Promise.all([
+        factory.TeamAccount.create({ slug: "other" }),
+        factory.Project.create({ accountId: account.id, name: "docs" }),
+      ]);
+      const [ofOtherAccount, ofOtherProject] = await Promise.all([
+        factory.Webhook.create({
+          accountId: otherAccount.id,
+          allProjects: true,
+        }),
+        factory.Webhook.create({ accountId: account.id, allProjects: false }),
+      ]);
+      await WebhookProject.query().insert({
+        webhookId: ofOtherProject.id,
+        projectId: otherProject.id,
+      });
+
+      for (const target of [ofOtherAccount, ofOtherProject]) {
+        const res = await postRule(token, webhook, target.id).expect(400);
+        expect(res.body.error).toBe("Webhook not found for the project.");
+      }
+    });
+  });
 
   test("403s when the user is not a project admin", async ({
     account,

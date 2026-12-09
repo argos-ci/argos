@@ -12,6 +12,7 @@ import {
   type Account,
 } from "@/database/models";
 import { isValidPgBigInt } from "@/database/util/biginteger";
+import { queryProjectWebhooks } from "@/event/send";
 import { boom } from "@/util/error";
 import { redisLock } from "@/util/redis";
 
@@ -85,6 +86,27 @@ export async function findAccountWebhook(
   return webhook ?? null;
 }
 
+/** The webhooks covering the project, which its automation rules can call. */
+export async function listProjectWebhooks(
+  project: Project,
+): Promise<Webhook[]> {
+  return queryProjectWebhooks(project)
+    .orderBy("webhooks.createdAt", "desc")
+    .orderBy("webhooks.id", "desc");
+}
+
+/** A webhook covering the project, which an automation rule of it can call. */
+export async function findProjectWebhook(
+  project: Project,
+  id: string,
+): Promise<Webhook | null> {
+  if (!isValidPgBigInt(id)) {
+    return null;
+  }
+  const webhook = await queryProjectWebhooks(project).findById(id);
+  return webhook ?? null;
+}
+
 export async function findWebhookDelivery(
   webhook: Webhook,
   id: string,
@@ -140,9 +162,6 @@ export async function createWebhook(args: {
   });
 
   const events = [...new Set(args.events)];
-  if (events.length === 0) {
-    throw boom(400, "Select at least one event.", { field: "events" });
-  }
 
   const secret = generateWebhookSecret();
 
@@ -250,6 +269,53 @@ export async function listWebhookDeliveries(args: {
 }
 
 /**
+ * The lock serializing the deliveries created for one event and one webhook
+ * after the event was recorded: resends and automation calls.
+ */
+function lockEventDeliveries<T>(
+  webhookId: string,
+  eventId: string,
+  task: () => Promise<T>,
+): Promise<T> {
+  return redisLock.acquire(
+    ["resend-webhook-delivery", webhookId, eventId],
+    task,
+  );
+}
+
+async function createDelivery(
+  webhookId: string,
+  eventId: string,
+): Promise<WebhookDelivery> {
+  const delivery = await WebhookDelivery.query()
+    .insert({ webhookId, eventId, jobStatus: "pending" })
+    .returning("*");
+  await webhookDeliveryJob.push(delivery.id);
+  return delivery;
+}
+
+/**
+ * Send an event to a webhook unless it was already: a webhook subscribed to
+ * the event got it when the event was recorded, and an automation calling it
+ * twice must not send it twice.
+ */
+export async function sendEventToWebhookOnce(args: {
+  webhookId: string;
+  eventId: string;
+}): Promise<void> {
+  const { webhookId, eventId } = args;
+  await lockEventDeliveries(webhookId, eventId, async () => {
+    const existing = await WebhookDelivery.query().findOne({
+      webhookId,
+      eventId,
+    });
+    if (!existing) {
+      await createDelivery(webhookId, eventId);
+    }
+  });
+}
+
+/**
  * How long a delivery counts as still sending its event. Far past the retry
  * ladder, so one left behind by a job that died does not block resending.
  */
@@ -267,29 +333,23 @@ export async function resendWebhookDelivery(
   delivery: WebhookDelivery,
 ): Promise<{ delivery: WebhookDelivery; created: boolean }> {
   const { webhookId, eventId } = delivery;
-  return redisLock.acquire(
-    ["resend-webhook-delivery", webhookId, eventId],
-    async () => {
-      const inFlight = await WebhookDelivery.query()
-        .where({ webhookId, eventId })
-        .whereIn("jobStatus", ["pending", "progress"])
-        .where(
-          "createdAt",
-          ">",
-          new Date(Date.now() - IN_FLIGHT_DELIVERY_MS).toISOString(),
-        )
-        .orderBy("id", "desc")
-        .first();
-      if (inFlight) {
-        return { delivery: inFlight, created: false };
-      }
-      const resent = await WebhookDelivery.query()
-        .insert({ webhookId, eventId, jobStatus: "pending" })
-        .returning("*");
-      await webhookDeliveryJob.push(resent.id);
-      return { delivery: resent, created: true };
-    },
-  );
+  return lockEventDeliveries(webhookId, eventId, async () => {
+    const inFlight = await WebhookDelivery.query()
+      .where({ webhookId, eventId })
+      .whereIn("jobStatus", ["pending", "progress"])
+      .where(
+        "createdAt",
+        ">",
+        new Date(Date.now() - IN_FLIGHT_DELIVERY_MS).toISOString(),
+      )
+      .orderBy("id", "desc")
+      .first();
+    if (inFlight) {
+      return { delivery: inFlight, created: false };
+    }
+    const resent = await createDelivery(webhookId, eventId);
+    return { delivery: resent, created: true };
+  });
 }
 
 /**

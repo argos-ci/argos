@@ -7,8 +7,8 @@ const channelNameMessage = { message: "Must be 256 characters or less" };
 
 /**
  * An action as a client names its target, before the API resolves it: a
- * Slack channel by id or name, a Teams or Discord channel by webhook id,
- * reviewers by their user id.
+ * Slack channel by id or name, a Teams or Discord channel or a webhook by
+ * its id, reviewers by their user id.
  */
 export const AutomationActionInputSchema = z.discriminatedUnion("type", [
   z.object({
@@ -31,6 +31,12 @@ export const AutomationActionInputSchema = z.discriminatedUnion("type", [
     type: z.literal("sendDiscordMessage"),
     payload: z.object({
       webhookId: z.string().min(1, { message: "Choose a channel" }),
+    }),
+  }),
+  z.object({
+    type: z.literal("callWebhook"),
+    payload: z.object({
+      webhookId: z.string().min(1, { message: "Choose a webhook" }),
     }),
   }),
   z.object({

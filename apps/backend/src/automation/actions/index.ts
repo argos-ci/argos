@@ -4,6 +4,7 @@ import type { AutomationActionRun } from "@/database/models/AutomationActionRun"
 
 import type { AutomationAction } from "../defineAutomationAction";
 import type { AutomationMessage } from "../types/events";
+import * as callWebhook from "./callWebhook";
 import * as requestReview from "./requestReview";
 import type { AutomationActionTypeDef } from "./schema";
 import * as sendDiscordMessage from "./sendDiscordMessage";
@@ -29,6 +30,7 @@ const AUTOMATION_ACTIONS: {
   sendMsTeamsMessage: sendMsTeamsMessage.automationAction,
   sendDiscordMessage: sendDiscordMessage.automationAction,
   requestReview: requestReview.automationAction,
+  callWebhook: callWebhook.automationAction,
 };
 
 /**

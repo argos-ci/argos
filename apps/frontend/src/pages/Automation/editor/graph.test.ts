@@ -129,7 +129,16 @@ describe("getNewPathName", () => {
 });
 
 describe("getGraphProblems", () => {
-  const names = { channels: { "1": "releases" }, members: { ada: "Ada" } };
+  const names = {
+    channels: { "1": "releases" },
+    members: { ada: "Ada" },
+    webhooks: { hook: "hooks.acme.dev/argos" },
+  };
+  const callWebhook = (id: string, webhookId: string): EditorStep => ({
+    id,
+    type: "action",
+    action: { type: "callWebhook", payload: { webhookId } },
+  });
 
   it("has none for a complete graph", () => {
     expect(getGraphProblems(graphOf([discord("a")]), names)).toEqual({
@@ -166,6 +175,7 @@ describe("getGraphProblems", () => {
               when: { match: "all", conditions: [] },
               steps: [
                 discord("deleted", "2"),
+                callWebhook("gone", "unknown"),
                 {
                   id: "left",
                   type: "action",
@@ -188,8 +198,16 @@ describe("getGraphProblems", () => {
         ["path", "Complete the conditions"],
         ["no-condition", "Add a condition"],
         ["deleted", "Channel deleted"],
+        ["gone", "Webhook deleted"],
         ["left", "A reviewer left the project"],
       ]),
+    );
+  });
+
+  it("leaves webhooks the viewer can't see alone", () => {
+    const graph = graphOf([callWebhook("a", "hook"), callWebhook("b", "x")]);
+    expect(getGraphProblems(graph, { ...names, webhooks: null }).nodes).toEqual(
+      new Map(),
     );
   });
 

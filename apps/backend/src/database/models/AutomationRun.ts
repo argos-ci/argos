@@ -34,6 +34,7 @@ export class AutomationRun extends Model {
             type: ["array", "null"],
             items: { type: "string" },
           },
+          projectEventId: { type: ["string", "null"] },
         },
       },
     ],
@@ -48,6 +49,12 @@ export class AutomationRun extends Model {
    * order. Null for a run from before runs recorded it.
    */
   visitedNodeIds!: string[] | null;
+  /**
+   * The project event the run was triggered with, which a webhook call sends.
+   * Null when recording it failed, for a run from before runs recorded it, and
+   * once the retention purge deleted it.
+   */
+  projectEventId!: string | null;
 
   static override relationMappings = {
     automationRule: {
