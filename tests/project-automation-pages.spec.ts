@@ -170,3 +170,27 @@ loggedTest("new automation", async ({ page, team, project }) => {
     page.getByRole("button", { name: /Post in Discord/ }),
   ).toBeVisible();
 });
+
+loggedTest(
+  "automation requesting a review",
+  async ({ page, team, project }) => {
+    await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
+    await page.getByLabel("Name").first().fill("Ask for a review");
+    await page.getByRole("button", { name: "Add a step" }).click();
+    await page.getByRole("option", { name: "Request a review" }).click();
+    await page
+      .getByRole("group", { name: "Reviewers" })
+      .getByRole("checkbox")
+      .first()
+      .check();
+
+    await page.getByRole("button", { name: "Create rule" }).click();
+    await page.getByRole("link", { name: /Ask for a review/ }).click();
+    await page.getByRole("button", { name: /Request a review/ }).click();
+    await expect(
+      page.getByRole("group", { name: "Reviewers" }).getByRole("checkbox", {
+        checked: true,
+      }),
+    ).toHaveCount(1);
+  },
+);

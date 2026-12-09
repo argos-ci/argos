@@ -1,5 +1,6 @@
 import type { AutomationActionInput } from "@argos/schemas/automation-action";
 import { invariant } from "@argos/util/invariant";
+import { UserPlusIcon } from "lucide-react";
 
 import { DiscordLogo } from "@/containers/DiscordLogo";
 import { MsTeamsLogo } from "@/containers/MsTeamsLogo";
@@ -10,21 +11,33 @@ export const ACTIONS = [
     type: "sendSlackMessage",
     label: "Post in Slack",
     icon: SlackColoredLogo,
+    testable: true,
   },
   {
     type: "sendMsTeamsMessage",
     label: "Post in Microsoft Teams",
     icon: MsTeamsLogo,
+    testable: true,
   },
   {
     type: "sendDiscordMessage",
     label: "Post in Discord",
     icon: DiscordLogo,
+    testable: true,
+  },
+  {
+    type: "requestReview",
+    label: "Request a review",
+    icon: UserPlusIcon,
+    // A test request would be a real one, on a real build.
+    testable: false,
   },
 ] as const satisfies {
   type: AutomationActionInput["type"];
   label: string;
   icon: React.ComponentType;
+  /** Whether it can be sent once for the latest build, to try it. */
+  testable: boolean;
 }[];
 
 export function getActionDefinition(type: AutomationActionInput["type"]) {

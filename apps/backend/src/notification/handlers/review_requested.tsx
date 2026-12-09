@@ -13,6 +13,8 @@ export const handler = defineNotificationHandler({
     buildName: z.string().nullish(),
     buildUrl: z.url(),
     requesterName: z.string().nullish(),
+    /** Set when an automation rule asked, in place of a person. */
+    automationRuleName: z.string().nullish(),
   }),
   previewData: {
     accountSlug: "argos",
@@ -21,6 +23,7 @@ export const handler = defineNotificationHandler({
     buildName: "default",
     buildUrl: "https://app.argos-ci.com/argos/my-project/builds/42",
     requesterName: "Jane Doe",
+    automationRuleName: null,
   },
   email: (props) => {
     const {
@@ -30,12 +33,15 @@ export const handler = defineNotificationHandler({
       buildName,
       buildUrl,
       requesterName,
+      automationRuleName,
       ctx,
     } = props;
     const buildLabel = buildName
       ? `${buildName} #${buildNumber}`
       : `#${buildNumber}`;
-    const requester = requesterName || "Someone";
+    const requester = automationRuleName
+      ? `The ${automationRuleName} automation`
+      : requesterName || "Someone";
     return {
       subject: `[${accountSlug}/${projectName}] Your review is requested on build ${buildLabel}`,
       body: (
@@ -47,9 +53,9 @@ export const handler = defineNotificationHandler({
           <Hi name={ctx.user.name} />
           <Paragraph>
             <strong>{requester}</strong> requested your review on build{" "}
-            <Link href={buildUrl}>
+            <strong>
               {accountSlug}/{projectName} {buildLabel}
-            </Link>
+            </strong>
             .
           </Paragraph>
           <Paragraph>

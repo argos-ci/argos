@@ -141,7 +141,7 @@ export const addBuildReviewers: CreateAPIHandler = ({ post }) => {
       await addReviewers({
         build,
         accountIds: req.ctx.body.userIds,
-        requestedById: auth.user.id,
+        requester: { userId: auth.user.id },
       });
 
       res.send(await serializeReviewers(build.id));

@@ -6,7 +6,7 @@ import { AutomationRunStatus } from "@/gql/graphql";
 import { AutomationEditor } from "./AutomationEditor";
 import { createEmptyGraph, type EditorGraph } from "./graph";
 import type { EditorRun } from "./run-view";
-import { createStoryChannels } from "./story-channels";
+import { createStoryTargets } from "./story-targets";
 
 const graph: EditorGraph = {
   version: 1,
@@ -84,7 +84,7 @@ const meta = {
   component: AutomationEditor,
   args: {
     projectBuildNames: ["default", "storybook"],
-    channels: createStoryChannels(),
+    targets: createStoryTargets(),
     defaultValues: { name: "Notify visual changes", graph },
     readOnly: false,
     submitLabel: "Save changes",

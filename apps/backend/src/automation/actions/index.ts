@@ -1,7 +1,10 @@
+import { invariant } from "@argos/util/invariant";
+
 import type { AutomationActionRun } from "@/database/models/AutomationActionRun";
 
 import type { AutomationAction } from "../defineAutomationAction";
 import type { AutomationMessage } from "../types/events";
+import * as requestReview from "./requestReview";
 import type { AutomationActionTypeDef } from "./schema";
 import * as sendDiscordMessage from "./sendDiscordMessage";
 import * as sendMsTeamsMessage from "./sendMsTeamsMessage";
@@ -25,6 +28,7 @@ const AUTOMATION_ACTIONS: {
   sendSlackMessage: sendSlackMessage.automationAction,
   sendMsTeamsMessage: sendMsTeamsMessage.automationAction,
   sendDiscordMessage: sendDiscordMessage.automationAction,
+  requestReview: requestReview.automationAction,
 };
 
 /**
@@ -52,6 +56,11 @@ export async function processAutomationAction<Name extends ActionName>(args: {
   });
 }
 
+/** Whether an action can be sent once as a test. */
+export function checkIsTestableAction(action: AutomationActionTypeDef) {
+  return AUTOMATION_ACTIONS[action.action].test !== undefined;
+}
+
 /**
  * Run an action in test mode, without persisting an action run.
  */
@@ -60,8 +69,7 @@ export async function testAutomationAction<Name extends ActionName>(args: {
   message: AutomationMessage;
 }): Promise<void> {
   const { action, message } = args;
-  await AUTOMATION_ACTIONS[action.action].test({
-    payload: action.actionPayload,
-    message,
-  });
+  const { test } = AUTOMATION_ACTIONS[action.action];
+  invariant(test, `The ${action.action} action was tested, which it can't be`);
+  await test({ payload: action.actionPayload, message });
 }

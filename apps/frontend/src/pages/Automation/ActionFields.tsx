@@ -5,6 +5,7 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import type { UseFormReturn } from "react-hook-form";
 
+import { AccountAvatar } from "@/containers/AccountAvatar";
 import { useRefetchWhenActive } from "@/containers/Apollo";
 import { SlackInstallButton, SlackOwnerOnlyTooltip } from "@/containers/Slack";
 import { TeamOwnersPopover } from "@/containers/Team/TeamOwnersPopover";
@@ -12,6 +13,7 @@ import { graphql, type DocumentType } from "@/gql";
 import { AccountPermission } from "@/gql/graphql";
 import { Button, LinkButton } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
+import { CheckboxListField } from "@/ui/CheckboxListField";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
 import { FormTextInput } from "@/ui/FormTextInput";
@@ -24,9 +26,9 @@ import {
   SelectValueLabel,
 } from "@/ui/Select";
 
-import { useAccountParams } from "../Account/AccountParams";
+import { useProjectParams } from "../Project/ProjectParams";
 import { formatChannelName, getActionDefinition } from "./editor/actions";
-import type { EditorAction } from "./editor/graph";
+import type { EditorAction, TargetNames } from "./editor/graph";
 
 export type ActionForm = UseFormReturn<
   { action: EditorAction },
@@ -34,8 +36,8 @@ export type ActionForm = UseFormReturn<
   { action: AutomationActionInput }
 >;
 
-const AutomationChannelsQuery = graphql(`
-  query ActionFields_account($accountSlug: String!) {
+const AutomationTargetsQuery = graphql(`
+  query ActionFields_targets($accountSlug: String!, $projectName: String!) {
     account(slug: $accountSlug) {
       id
       slug
@@ -54,42 +56,81 @@ const AutomationChannelsQuery = graphql(`
         name
       }
     }
+    project(accountSlug: $accountSlug, projectName: $projectName) {
+      id
+      members {
+        id
+        name
+        slug
+        avatar {
+          ...AccountAvatarFragment
+        }
+      }
+    }
   }
 `);
 
 /**
- * Start loading the account's channels alongside the page's own query, so the
+ * Start loading what actions reach alongside the page's own query, so the
  * editor does not wait for one after the other.
  */
-export function usePrefetchAutomationChannels(accountSlug: string) {
-  useBackgroundQuery(AutomationChannelsQuery, { variables: { accountSlug } });
+export function usePrefetchAutomationTargets() {
+  const params = useProjectParams();
+  invariant(params, "Automation targets are read on a project page");
+  useBackgroundQuery(AutomationTargetsQuery, { variables: params });
 }
 
-/** The account's Slack workspace and webhooks, which actions post to. */
-export type AutomationChannels = {
-  account: NonNullable<DocumentType<typeof AutomationChannelsQuery>["account"]>;
+type AutomationTargetsData = DocumentType<typeof AutomationTargetsQuery>;
+
+/**
+ * What actions reach: the account's Slack workspace and webhooks they post
+ * to, and the project members they ask for a review.
+ */
+export type AutomationTargets = {
+  account: NonNullable<AutomationTargetsData["account"]>;
+  members: NonNullable<AutomationTargetsData["project"]>["members"];
   accountSlug: string;
-  /** Read them again, once one may have been connected in another tab. */
+  /** Read them again, once a channel may have been connected in another tab. */
   refetch: () => Promise<unknown>;
 };
 
-/** Set by the editor, from the channels its page loaded. */
-export const AutomationChannelsContext =
-  createContext<AutomationChannels | null>(null);
+/** The names the editor shows for each channel and member actions reach. */
+export function getTargetNames(targets: AutomationTargets): TargetNames {
+  return {
+    channels: Object.fromEntries(
+      [
+        ...targets.account.msTeamsWebhooks,
+        ...targets.account.discordWebhooks,
+      ].map((webhook) => [webhook.id, webhook.name]),
+    ),
+    members: Object.fromEntries(
+      targets.members.map((member) => [member.id, member.name || member.slug]),
+    ),
+  };
+}
 
-/** Load the channels, for a page to hand to the editor. */
-export function useAutomationChannelsQuery(): AutomationChannels {
-  const params = useAccountParams();
-  invariant(params, "Account params are required for automation channels");
-  const { data, refetch } = useSuspenseQuery(AutomationChannelsQuery, {
-    variables: { accountSlug: params.accountSlug },
+/** Set by the editor, from the targets its page loaded. */
+export const AutomationTargetsContext = createContext<AutomationTargets | null>(
+  null,
+);
+
+/** Load the targets, for a page to hand to the editor. */
+export function useAutomationTargetsQuery(): AutomationTargets {
+  const params = useProjectParams();
+  invariant(params, "Automation targets are read on a project page");
+  const { data, refetch } = useSuspenseQuery(AutomationTargetsQuery, {
+    variables: params,
   });
-  invariant(data.account, "Automation channels are read on an account page");
+  invariant(
+    data.account && data.project,
+    "Automation targets were read for a project that is not found",
+  );
   return {
     account: data.account,
+    members: data.project.members,
     accountSlug: params.accountSlug,
     // In a transition: outside one, a refetch suspends the page, which swaps
-    // the editor for its loading state until the channels are back.
+    // the editor for its loading state until the targets are back.
     refetch: () =>
       new Promise((resolve, reject) => {
         startTransition(() => {
@@ -99,15 +140,15 @@ export function useAutomationChannelsQuery(): AutomationChannels {
   };
 }
 
-function useAutomationChannels() {
-  const channels = use(AutomationChannelsContext);
-  invariant(channels, "Action fields were rendered outside an editor");
-  return channels;
+function useAutomationTargets() {
+  const targets = use(AutomationTargetsContext);
+  invariant(targets, "Action fields were rendered outside an editor");
+  return targets;
 }
 
 function SendSlackMessageAction(props: { form: ActionForm }) {
   const { form } = props;
-  const { account, accountSlug, refetch } = useAutomationChannels();
+  const { account, accountSlug, refetch } = useAutomationTargets();
   const slackInstallation = account.slackInstallation;
   // Project admins build automations, but only a team owner can connect Slack.
   const hasAdminPermission = account.permissions.includes(
@@ -213,7 +254,7 @@ function SendWebhookMessageAction(props: {
   settingsHash: string;
 }) {
   const { form, type, productName, settingsHash } = props;
-  const { account, accountSlug, refetch } = useAutomationChannels();
+  const { account, accountSlug, refetch } = useAutomationTargets();
   const webhooks =
     type === "sendMsTeamsMessage"
       ? account.msTeamsWebhooks
@@ -286,7 +327,61 @@ function SendWebhookMessageAction(props: {
   );
 }
 
-/** The fields of one action: where it posts. */
+/**
+ * The project members to ask for a review. Someone who left the project stays
+ * listed, ticked, until unticked: the API refuses them.
+ */
+function RequestReviewAction(props: { form: ActionForm }) {
+  const { form } = props;
+  const { members } = useAutomationTargets();
+  const userIds = form.watch("action.payload.userIds");
+  const labelId = useId();
+  const hintId = useId();
+  const formerMemberIds = userIds.filter(
+    (userId) => !members.some((member) => member.id === userId),
+  );
+
+  return (
+    <div>
+      <Label id={labelId}>Reviewers</Label>
+      <CheckboxListField
+        control={form.control}
+        name="action.payload.userIds"
+        aria-labelledby={labelId}
+        aria-describedby={hintId}
+        options={[
+          ...members.map((member) => ({
+            value: member.id,
+            label: (
+              <span className="flex items-center gap-2">
+                <AccountAvatar
+                  avatar={member.avatar}
+                  className="size-5 shrink-0"
+                  alt={member.name || member.slug}
+                />
+                {member.name || member.slug}
+              </span>
+            ),
+          })),
+          ...formerMemberIds.map((userId) => ({
+            value: userId,
+            label: <span className="text-low">Former member</span>,
+          })),
+        ]}
+      />
+      <p id={hintId} className="text-low mt-1.5 text-xs">
+        They get an email and show as reviewers on the build.
+      </p>
+      {formerMemberIds.length > 0 && (
+        <ErrorMessage className="mt-2">
+          A reviewer left the project. Untick them to save.
+        </ErrorMessage>
+      )}
+    </div>
+  );
+}
+
+/** The fields of one action: where it posts, or who it asks. */
 export function ActionFields(props: { form: ActionForm }) {
   const { form } = props;
   const type = form.watch("action.type");
@@ -311,6 +406,8 @@ export function ActionFields(props: { form: ActionForm }) {
           settingsHash="discord"
         />
       );
+    case "requestReview":
+      return <RequestReviewAction form={form} />;
     default:
       assertNever(type, "Unknown action type");
   }

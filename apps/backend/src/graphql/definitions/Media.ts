@@ -17,7 +17,6 @@ import {
 } from "@/media/serve";
 import { getMediaMarkdown, getMediaTableMarkdown } from "@/media/url";
 import { getLatestMediaVersion } from "@/media/version";
-import { getProjectMemberIds } from "@/project/members";
 
 import {
   IMediaDiffStatus,
@@ -25,6 +24,7 @@ import {
   type IResolvers,
 } from "../__generated__/resolver-types";
 import type { Context } from "../context";
+import { getProjectMemberAccounts } from "../services/project-members";
 
 const { gql } = gqlTag;
 
@@ -498,13 +498,7 @@ export const resolvers: IResolvers = {
       if (!permissions.includes("comment")) {
         return [];
       }
-      const userIds = await getProjectMemberIds(project);
-      const accounts = await Promise.all(
-        userIds.map((userId) =>
-          ctx.loaders.AccountFromRelation.load({ userId }),
-        ),
-      );
-      return accounts.filter((account) => account !== null);
+      return getProjectMemberAccounts(media.projectId, ctx);
     },
     unresolvedCommentCount: async (media, _args, ctx) => {
       const comments = await ctx.loaders.MediaComments.load({

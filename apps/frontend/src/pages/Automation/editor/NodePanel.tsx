@@ -335,7 +335,9 @@ export function ActionPanel(props: {
       {!readOnly && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap gap-2">
-            <TestActionButton form={form} event={event} onTest={onTest} />
+            {definition.testable && (
+              <TestActionButton form={form} event={event} onTest={onTest} />
+            )}
             <Button variant="secondary" onClick={onRemove}>
               <ButtonIcon>
                 <Trash2Icon />

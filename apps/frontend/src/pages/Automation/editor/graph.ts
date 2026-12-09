@@ -115,6 +115,12 @@ export function createStep(kind: StepKind): EditorStep {
         type: "action",
         action: { type: kind, payload: { webhookId: "" } },
       };
+    case "requestReview":
+      return {
+        id,
+        type: "action",
+        action: { type: kind, payload: { userIds: [] } },
+      };
     case "branch":
       return {
         id,
@@ -365,14 +371,44 @@ function getIssueMessage(issue: z.core.$ZodIssue) {
   return isInCondition ? "Complete the conditions" : issue.message;
 }
 
+/** The names of what actions reach, as the editor shows them. */
+export type TargetNames = {
+  /** The name of each Teams and Discord channel, by webhook id. */
+  channels: Record<string, string>;
+  /** The name of each project member, by user id. */
+  members: Record<string, string>;
+};
+
+/** Why the action can't run as it is, though its fields are complete. */
+function getTargetProblem(action: EditorAction, names: TargetNames) {
+  switch (action.type) {
+    case "sendSlackMessage":
+      return null;
+    case "sendMsTeamsMessage":
+    case "sendDiscordMessage":
+      return action.payload.webhookId &&
+        !Object.hasOwn(names.channels, action.payload.webhookId)
+        ? "Channel deleted"
+        : null;
+    case "requestReview":
+      return action.payload.userIds.some(
+        (userId) => !Object.hasOwn(names.members, userId),
+      )
+        ? "A reviewer left the project"
+        : null;
+    default:
+      assertNever(action);
+  }
+}
+
 /**
  * What stops the graph from being saved, where the person can fix it: the
- * checks the API runs, and the Teams and Discord channels the account no
- * longer has.
+ * checks the API runs, the Teams and Discord channels the account no longer
+ * has, and the reviewers no longer in the project.
  */
 export function getGraphProblems(
   graph: EditorGraph,
-  channels: { webhookIds: ReadonlySet<string> },
+  names: TargetNames,
 ): GraphProblems {
   const result = EditorGraphSchema.safeParse(graph);
   const problems: GraphProblems = { nodes: new Map(), graph: null };
@@ -387,13 +423,9 @@ export function getGraphProblems(
     }
   }
   for (const { id, action } of getActionSteps(graph.steps)) {
-    if (
-      action.type !== "sendSlackMessage" &&
-      action.payload.webhookId &&
-      !channels.webhookIds.has(action.payload.webhookId) &&
-      !problems.nodes.has(id)
-    ) {
-      problems.nodes.set(id, "Channel deleted");
+    const problem = getTargetProblem(action, names);
+    if (problem && !problems.nodes.has(id)) {
+      problems.nodes.set(id, problem);
     }
   }
   return problems;

@@ -31,6 +31,7 @@ import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
 import type { AutomationRuleGraph } from "@/automation/graph";
+import { resolveEligibleReviewerUserIds } from "@/build/requestedReviewers";
 import {
   getSlackChannelById,
   getSlackChannelByName,
@@ -119,7 +120,8 @@ async function getOrCreateSlackChannelBySlackId(input: {
  * A function resolving an action input into the payload the runner executes.
  *
  * Every lookup is scoped to the project's account, so a rule can never be
- * pointed at another account's webhook or Slack workspace.
+ * pointed at another account's webhook or Slack workspace, or ask someone
+ * outside the project for a review.
  */
 function createAutomationActionResolver(project: Project) {
   // Resolved on first use: most rules use a single action kind.
@@ -201,6 +203,17 @@ function createAutomationActionResolver(project: Project) {
           actionPayload: { channelId: slackChannel.slackId },
         };
       }
+      case "requestReview": {
+        const userIds = [...new Set(action.payload.userIds)];
+        const reviewerIds = await resolveEligibleReviewerUserIds({
+          project,
+          accountIds: userIds,
+        });
+        if (reviewerIds.length < userIds.length) {
+          throw boom(400, "Reviewers must be members of the project.");
+        }
+        return { action: "requestReview", actionPayload: { userIds } };
+      }
       default:
         assertNever(action);
     }
@@ -272,6 +285,10 @@ export async function getAutomationGraphInput(
         }
         case "sendMsTeamsMessage":
         case "sendDiscordMessage":
+          return { type: action.action, payload: action.actionPayload };
+        // A case of its own: joined with the ones above, the payload's type
+        // no longer follows the action's.
+        case "requestReview":
           return { type: action.action, payload: action.actionPayload };
         default:
           assertNever(action);

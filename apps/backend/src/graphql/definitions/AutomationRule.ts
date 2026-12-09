@@ -8,7 +8,7 @@ import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 import { z } from "zod";
 
-import { testAutomation } from "@/automation";
+import { checkIsTestableAction, testAutomation } from "@/automation";
 import {
   AutomationActionRun,
   AutomationRun,
@@ -335,6 +335,11 @@ export const resolvers: IResolvers = {
         project,
         input: parseAutomationActions(args.input.actions),
       });
+      if (!actions.every(checkIsTestableAction)) {
+        throw badUserInput("This action can't be sent as a test.", {
+          field: "actions",
+        });
+      }
 
       switch (automationEvent) {
         case "build.completed": {

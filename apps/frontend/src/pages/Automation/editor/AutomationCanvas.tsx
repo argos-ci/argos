@@ -57,6 +57,7 @@ import {
   ROOT_LIST_ID,
   TRIGGER_ID,
   type EditorAction,
+  type TargetNames,
   type EditorBranchStep,
   type EditorGraph,
   type EditorNode,
@@ -92,8 +93,7 @@ type CanvasState = {
   selectedId: string | null;
   /** The first problem of each node, by node id. */
   problems: Map<string, string>;
-  /** The name of each Teams and Discord channel, by webhook id. */
-  channelNames: Record<string, string>;
+  targetNames: TargetNames;
   /** Hides the buttons and the menus changing the graph. */
   readOnly?: boolean;
   /**
@@ -453,10 +453,7 @@ function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
   );
 }
 
-function describeAction(
-  action: EditorAction,
-  channelNames: Record<string, string>,
-) {
+function describeAction(action: EditorAction, names: TargetNames) {
   switch (action.type) {
     case "sendSlackMessage":
       if (action.payload.name) {
@@ -468,8 +465,16 @@ function describeAction(
       if (!action.payload.webhookId) {
         return "No channel yet";
       }
-      const name = channelNames[action.payload.webhookId];
+      const name = names.channels[action.payload.webhookId];
       return name ? formatChannelName(name) : "Deleted channel";
+    }
+    case "requestReview": {
+      const [first, ...others] = action.payload.userIds;
+      if (!first) {
+        return "No reviewer yet";
+      }
+      const name = names.members[first] ?? "Former member";
+      return others.length > 0 ? `${name} +${others.length}` : name;
     }
     default:
       assertNever(action);
@@ -478,7 +483,7 @@ function describeAction(
 
 function StepNode(props: { step: EditorStep }) {
   const { step } = props;
-  const { channelNames, run } = useCanvas();
+  const { targetNames, run } = useCanvas();
   switch (step.type) {
     case "action": {
       const definition = getActionDefinition(step.action.type);
@@ -490,7 +495,7 @@ function StepNode(props: { step: EditorStep }) {
             icon={<definition.icon />}
             eyebrow="Action"
             title={definition.label}
-            detail={describeAction(step.action, channelNames)}
+            detail={describeAction(step.action, targetNames)}
             status={
               actionRun && (
                 <ActionRunStatusIcon

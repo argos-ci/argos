@@ -4,13 +4,13 @@ import gqlTag from "graphql-tag";
 import { TestNotificationSubscription } from "@/database/models";
 import { queryTestChanges } from "@/database/services/test";
 import { getStartDateFromPeriod, getTestSeriesMetrics } from "@/metrics/test";
-import { getProjectMemberIds } from "@/project/members";
 import { formatTestId } from "@/util/test-id";
 
 import {
   type IResolvers,
   type ITestMetrics,
 } from "../__generated__/resolver-types";
+import { getProjectMemberAccounts } from "../services/project-members";
 import { paginateResult } from "./PageInfo";
 import type { TestChangeObject } from "./TestChange";
 
@@ -204,20 +204,8 @@ export const resolvers: IResolvers = {
       });
       return subscription?.isSubscribed() ?? false;
     },
-    members: async (test, _args, ctx) => {
-      if (!ctx.auth) {
-        return [];
-      }
-      const project = await ctx.loaders.Project.load(test.projectId);
-      invariant(project, "Project not found");
-      const userIds = await getProjectMemberIds(project);
-      const accounts = await Promise.all(
-        userIds.map((userId) =>
-          ctx.loaders.AccountFromRelation.load({ userId }),
-        ),
-      );
-      return accounts.filter((account) => account !== null);
-    },
+    members: (test, _args, ctx) =>
+      getProjectMemberAccounts(test.projectId, ctx),
   },
   AuditTrail: {
     user: async (auditTrail, _args, ctx) => {

@@ -4,6 +4,7 @@
 // that loads the models first, such as every Playwright spec.
 import { z } from "zod";
 
+import * as requestReview from "./requestReview/payload";
 import * as sendDiscordMessage from "./sendDiscordMessage/payload";
 import * as sendMsTeamsMessage from "./sendMsTeamsMessage/payload";
 import * as sendSlackMessage from "./sendSlackMessage/payload";
@@ -26,6 +27,7 @@ export const AutomationActionSchema = z.discriminatedUnion("action", [
   actionSchema(sendSlackMessage),
   actionSchema(sendMsTeamsMessage),
   actionSchema(sendDiscordMessage),
+  actionSchema(requestReview),
 ]);
 
 export type AutomationActionTypeDef = z.infer<typeof AutomationActionSchema>;

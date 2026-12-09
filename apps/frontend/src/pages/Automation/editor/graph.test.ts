@@ -129,10 +129,10 @@ describe("getNewPathName", () => {
 });
 
 describe("getGraphProblems", () => {
-  const channels = { webhookIds: new Set(["1"]) };
+  const names = { channels: { "1": "releases" }, members: { ada: "Ada" } };
 
   it("has none for a complete graph", () => {
-    expect(getGraphProblems(graphOf([discord("a")]), channels)).toEqual({
+    expect(getGraphProblems(graphOf([discord("a")]), names)).toEqual({
       nodes: new Map(),
       graph: null,
     });
@@ -164,26 +164,37 @@ describe("getGraphProblems", () => {
               id: "no-condition",
               name: "Everything else",
               when: { match: "all", conditions: [] },
-              steps: [discord("deleted", "2")],
+              steps: [
+                discord("deleted", "2"),
+                {
+                  id: "left",
+                  type: "action",
+                  action: {
+                    type: "requestReview",
+                    payload: { userIds: ["ada", "grace"] },
+                  },
+                },
+              ],
             },
           ],
           otherwise: { id: "otherwise", steps: [] },
         },
       ],
     };
-    expect(getGraphProblems(graph, channels).nodes).toEqual(
+    expect(getGraphProblems(graph, names).nodes).toEqual(
       new Map([
         [TRIGGER_ID, "Select at least one event"],
         ["a", "Choose a channel"],
         ["path", "Complete the conditions"],
         ["no-condition", "Add a condition"],
         ["deleted", "Channel deleted"],
+        ["left", "A reviewer left the project"],
       ]),
     );
   });
 
   it("reports a graph without any action as a whole", () => {
-    expect(getGraphProblems(graphOf([]), channels).graph).toBe(
+    expect(getGraphProblems(graphOf([]), names).graph).toBe(
       "Add at least one action",
     );
   });

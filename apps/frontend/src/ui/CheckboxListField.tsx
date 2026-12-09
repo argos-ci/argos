@@ -18,6 +18,7 @@ export function CheckboxListField<TFieldValues extends FieldValues>(props: {
   name: Path<TFieldValues>;
   options: { value: string; label: React.ReactNode }[];
   "aria-labelledby"?: string;
+  "aria-describedby"?: string;
 }) {
   const { control, name, options } = props;
   const { fieldState } = useController({ control, name });
@@ -28,6 +29,7 @@ export function CheckboxListField<TFieldValues extends FieldValues>(props: {
           control={control}
           name={name}
           aria-labelledby={props["aria-labelledby"]}
+          aria-describedby={props["aria-describedby"]}
         >
           {options.map((option) => (
             <Checkbox

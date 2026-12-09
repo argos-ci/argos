@@ -18,7 +18,8 @@ type ProcessAutomationArgs<Data> = {
 
 export type AutomationAction<Data> = {
   process: (args: ProcessAutomationArgs<Data>) => Promise<void>;
-  test: (args: TestAutomationArgs<Data>) => Promise<void>;
+  /** Absent when a test would act for real, as a review request would. */
+  test?: (args: TestAutomationArgs<Data>) => Promise<void>;
 };
 
 export function defineAutomationAction<TData>(

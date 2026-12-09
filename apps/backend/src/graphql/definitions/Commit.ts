@@ -1,4 +1,3 @@
-import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 
 import { getAccountAvatar, getTextAvatarColor } from "@/account/avatar";
@@ -7,6 +6,7 @@ import { parseGithubNoreplyEmail } from "@/github/noreply-email";
 
 import type { IResolvers } from "../__generated__/resolver-types";
 import type { Context } from "../context";
+import { loadProjectMemberIds } from "../services/project-members";
 
 const { gql } = gqlTag;
 
@@ -20,12 +20,6 @@ export const typeDefs = gql`
     authorAvatar: AccountAvatar
   }
 `;
-
-async function getProjectMemberIds(projectId: string, ctx: Context) {
-  const project = await ctx.loaders.Project.load(projectId);
-  invariant(project, "Project not found");
-  return ctx.loaders.ProjectMemberIds.load(project);
-}
 
 /**
  * The account of the project member the commit author's email belongs to.
@@ -43,7 +37,7 @@ async function getAuthorAccount(commit: Commit, ctx: Context) {
     githubUser
       ? ctx.loaders.UserIdByGithubUser.load(githubUser)
       : ctx.loaders.UserIdByVerifiedEmail.load(authorEmail),
-    getProjectMemberIds(commit.projectId, ctx),
+    loadProjectMemberIds(commit.projectId, ctx),
   ]);
   if (!userId || !memberIds.has(userId)) {
     return null;
