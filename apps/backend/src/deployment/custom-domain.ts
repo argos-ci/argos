@@ -447,13 +447,7 @@ async function unsafe_reconcileCustomDomain(
 
   if (isActive && !wasActive) {
     // The 404 from before the domain was serving is cached for five minutes.
-    // Best effort: a failed purge only delays going live.
-    await invalidateDeploymentCache(updated.domain).catch((error: unknown) => {
-      logger.error(
-        { error, domain: updated.domain },
-        "Failed to purge the deployment cache for a custom domain",
-      );
-    });
+    await invalidateDeploymentCache(updated.domain);
   }
 
   return updated;

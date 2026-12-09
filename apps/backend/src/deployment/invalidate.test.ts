@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import config from "@/config";
 
@@ -9,6 +9,12 @@ describe("invalidateDeploymentCache", () => {
   const originalZoneId = config.get("deployments.cloudflare.zoneId");
   const originalApiToken = config.get("deployments.cloudflare.apiToken");
 
+  beforeEach(() => {
+    config.set("deployments.cloudflare.zoneId", "zone-id");
+    config.set("deployments.cloudflare.apiToken", "api-token");
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     fetchMock.mockReset();
@@ -17,9 +23,6 @@ describe("invalidateDeploymentCache", () => {
   });
 
   it("purges both full-domain and slug resolution URLs for full domains", async () => {
-    config.set("deployments.cloudflare.zoneId", "zone-id");
-    config.set("deployments.cloudflare.apiToken", "api-token");
-    vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({ success: true }),
@@ -38,5 +41,13 @@ describe("invalidateDeploymentCache", () => {
         }),
       }),
     );
+  });
+
+  it("resolves when Cloudflare rejects the purge", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401 });
+
+    await expect(
+      invalidateDeploymentCache("marketing.dev.argos-ci.live"),
+    ).resolves.toBeUndefined();
   });
 });

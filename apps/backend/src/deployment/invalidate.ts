@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import config from "@/config";
 import { DeploymentAlias } from "@/database/models";
+import logger from "@/logger";
 
 const CloudflarePurgeResponseSchema = z.object({
   success: z.literal(true),
@@ -53,10 +54,21 @@ async function getProductionDeploymentAlias(
 /**
  * Invalidate deployment-domain resolution responses cached by Cloudflare.
  *
+ * Best effort: the edge cache expires on its own within minutes, and callers
+ * purge after their change is committed, so a failure is reported and never
+ * thrown.
+ */
+export async function invalidateDeploymentCache(alias: string): Promise<void> {
+  await purgeDeploymentCache(alias).catch((error: unknown) => {
+    logger.error({ error, alias }, "Failed to purge the deployment cache");
+  });
+}
+
+/**
  * No-ops when Cloudflare credentials are not configured, which keeps local
  * development and unconfigured environments working.
  */
-export async function invalidateDeploymentCache(alias: string): Promise<void> {
+async function purgeDeploymentCache(alias: string): Promise<void> {
   const zoneId = config.get("deployments.cloudflare.zoneId");
   const apiToken = config.get("deployments.cloudflare.apiToken");
 
