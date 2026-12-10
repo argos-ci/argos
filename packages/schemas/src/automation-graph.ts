@@ -1,9 +1,13 @@
 import { z } from "zod";
 
 import {
+  getActionEventsIssue,
+  type AutomationActionType,
+} from "./automation-action.js";
+import {
   AutomationConditionSchema,
-  checkConditionFitsEvents,
   getBuildCondition,
+  getConditionEventsIssue,
   type AutomationCondition,
 } from "./automation-condition.js";
 import {
@@ -264,13 +268,41 @@ function getAutomationBranchPaths<TAction>(
   });
 }
 
+/** Every action step of a graph, with its place in the graph. */
+function getAutomationActionSteps<TAction>(
+  steps: AutomationStep<TAction>[],
+  path: PropertyKey[] = ["steps"],
+): { action: TAction; at: PropertyKey[] }[] {
+  return steps.flatMap((step, index) => {
+    const stepPath = [...path, index];
+    if (step.type === "action") {
+      return [{ action: step.action, at: [...stepPath, "action"] }];
+    }
+    return [
+      ...step.paths.flatMap((branchPath, pathIndex) =>
+        getAutomationActionSteps(branchPath.steps, [
+          ...stepPath,
+          "paths",
+          pathIndex,
+          "steps",
+        ]),
+      ),
+      ...getAutomationActionSteps(step.otherwise.steps, [
+        ...stepPath,
+        "otherwise",
+        "steps",
+      ]),
+    ];
+  });
+}
+
 /**
  * The schema of a graph a person submits: on top of what a stored graph
  * checks, it needs an event, an action, and a condition on each branch path.
  */
-export function createAutomationGraphInputSchema<TAction>(
-  actionSchema: z.ZodType<TAction>,
-) {
+export function createAutomationGraphInputSchema<
+  TAction extends { type: AutomationActionType },
+>(actionSchema: z.ZodType<TAction>) {
   return createAutomationGraphSchema(actionSchema).superRefine((graph, ctx) => {
     const events = AutomationEventsInputSchema.safeParse(graph.trigger.events);
     for (const issue of events.error?.issues ?? []) {
@@ -281,6 +313,7 @@ export function createAutomationGraphInputSchema<TAction>(
       });
     }
     const branchPaths = getAutomationBranchPaths(graph.steps);
+    const actionSteps = getAutomationActionSteps(graph.steps);
     // With no event, the events issue says what to fix.
     if (graph.trigger.events.length > 0) {
       const groups = [
@@ -291,19 +324,26 @@ export function createAutomationGraphInputSchema<TAction>(
         })),
       ];
       for (const { when, at } of groups) {
-        const fits = when.conditions.every((condition) =>
-          checkConditionFitsEvents(
-            getBuildCondition(condition).type,
-            graph.trigger.events,
-          ),
-        );
-        if (!fits) {
+        const message = when.conditions
+          .map((condition) =>
+            getConditionEventsIssue(
+              getBuildCondition(condition).type,
+              graph.trigger.events,
+            ),
+          )
+          .find((issue) => issue !== null);
+        if (message) {
           ctx.addIssue({
             code: "custom",
-            message:
-              "Review conditions need Build Reviewed as the trigger's only event",
+            message,
             path: [...at, "conditions"],
           });
+        }
+      }
+      for (const { action, at } of actionSteps) {
+        const message = getActionEventsIssue(action.type, graph.trigger.events);
+        if (message) {
+          ctx.addIssue({ code: "custom", message, path: at });
         }
       }
     }
@@ -319,7 +359,7 @@ export function createAutomationGraphInputSchema<TAction>(
         });
       }
     }
-    if (getAutomationGraphActions(graph).length === 0) {
+    if (actionSteps.length === 0) {
       ctx.addIssue({
         code: "custom",
         message: "Add at least one action",
@@ -388,19 +428,7 @@ export function getLinearAutomationRule<TAction>(
 export function getAutomationGraphActions<TAction>(
   graph: AutomationGraph<TAction>,
 ): TAction[] {
-  const actions: TAction[] = [];
-  function visit(steps: AutomationStep<TAction>[]) {
-    for (const step of steps) {
-      if (step.type === "action") {
-        actions.push(step.action);
-      } else {
-        step.paths.forEach((path) => visit(path.steps));
-        visit(step.otherwise.steps);
-      }
-    }
-  }
-  visit(graph.steps);
-  return actions;
+  return getAutomationActionSteps(graph.steps).map(({ action }) => action);
 }
 
 /**

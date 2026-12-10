@@ -11,6 +11,7 @@ import {
   type BuildTypeCondition,
   type ReviewByCondition,
   type ReviewStateCondition,
+  type TestNameCondition,
 } from "@argos/schemas/automation-condition";
 import { AutomationEvents } from "@argos/schemas/automation-event";
 import type {
@@ -25,41 +26,17 @@ import {
   countBuildFlakyChanges,
   type FlakinessCounts,
 } from "@/build/flaky-changes";
-import { transaction } from "@/database";
+import { transaction, type TransactionOrKnex } from "@/database";
 import {
   AutomationActionRun,
   AutomationRule,
   AutomationRun,
   type BuildReview,
-  type BuildScreenshotBucket,
 } from "@/database/models";
 
 import type { AutomationActionTypeDef } from "./actions/schema";
 import type { AutomationRuleGraph } from "./graph";
 import type { AutomationMessage } from "./types/events";
-
-function getBuildFromPayload(message: AutomationMessage) {
-  const { event, payload } = message;
-  switch (event) {
-    case AutomationEvents.BuildCompleted:
-    case AutomationEvents.BuildReviewed: {
-      const build = payload.build;
-      return build;
-    }
-
-    default:
-      assertNever(
-        event,
-        `[AutomationEngine] Unsupported event type for build extraction: ${event}`,
-      );
-  }
-}
-
-function getCompareScreenshotBucketFromPayload(
-  message: AutomationMessage,
-): BuildScreenshotBucket {
-  return message.payload.compareScreenshotBucket;
-}
 
 /**
  * Checks if the build type matches the condition.
@@ -68,7 +45,7 @@ function checkBuildTypeCondition(
   condition: BuildTypeCondition,
   message: AutomationMessage,
 ): boolean {
-  const build = getBuildFromPayload(message);
+  const build = message.payload.build;
   return build.type === condition.value;
 }
 
@@ -79,7 +56,7 @@ function checkBuildConclusionCondition(
   condition: BuildConclusionCondition,
   message: AutomationMessage,
 ): boolean {
-  const build = getBuildFromPayload(message);
+  const build = message.payload.build;
   return build.conclusion === condition.value;
 }
 
@@ -90,7 +67,7 @@ function checkBuildModeCondition(
   condition: BuildModeCondition,
   message: AutomationMessage,
 ): boolean {
-  const build = getBuildFromPayload(message);
+  const build = message.payload.build;
   return build.mode === condition.value;
 }
 
@@ -101,7 +78,7 @@ function checkBuildNameCondition(
   condition: BuildNameCondition,
   message: AutomationMessage,
 ): boolean {
-  const build = getBuildFromPayload(message);
+  const build = message.payload.build;
   return build.name === condition.value;
 }
 
@@ -113,8 +90,7 @@ function checkBuildBranchCondition(
   message: AutomationMessage,
   options: { glob: boolean },
 ): boolean {
-  const compareScreenshotBucket =
-    getCompareScreenshotBucketFromPayload(message);
+  const { compareScreenshotBucket } = message.payload;
   return options.glob
     ? minimatch(compareScreenshotBucket.branch, condition.value)
     : compareScreenshotBucket.branch === condition.value;
@@ -124,7 +100,7 @@ function checkBuildMergeQueueCondition(
   condition: BuildMergeQueueCondition,
   message: AutomationMessage,
 ): boolean {
-  const build = getBuildFromPayload(message);
+  const build = message.payload.build;
   return build.mergeQueue === condition.value;
 }
 
@@ -145,7 +121,7 @@ async function getScreenshotCount(
     return (await facts.getFlakinessCounts())[status];
   }
   // A build concluded before stats were recorded has none to count.
-  return getBuildFromPayload(facts.message).stats?.[status] ?? null;
+  return facts.message.payload.build.stats?.[status] ?? null;
 }
 
 async function checkBuildScreenshotCountCondition(
@@ -197,6 +173,21 @@ function checkReviewByCondition(
   message: AutomationMessage,
 ): boolean {
   return getReviewBy(getReviewFromPayload(message)) === condition.value;
+}
+
+/**
+ * Saving a graph refuses a test name condition on a trigger listening to an
+ * event without a test.
+ */
+function checkTestNameCondition(
+  condition: TestNameCondition,
+  message: AutomationMessage,
+): boolean {
+  invariant(
+    message.event === AutomationEvents.TestRegressed,
+    `A test name condition was tested on ${message.event}, which has no test`,
+  );
+  return minimatch(message.payload.test.name, condition.value);
 }
 
 function unwrapCondition(condition: AutomationCondition): {
@@ -262,6 +253,10 @@ async function evaluateCondition(
 
       case "review-by": {
         return checkReviewByCondition(rawCondition, message);
+      }
+
+      case "test-name": {
+        return checkTestNameCondition(rawCondition, message);
       }
 
       default: {
@@ -356,20 +351,20 @@ async function planAutomation(
   return plan;
 }
 
-type TriggerAutomationProps = {
-  projectId: string;
+type PlannedAutomationRuns = {
   message: AutomationMessage;
-  /** The event recorded for the message, null when recording it failed. */
-  projectEventId: string | null;
+  rules: { automationRule: AutomationRule; plan: AutomationPlan }[];
 };
 
 /**
- * Triggers automation rules for a given project and event.
+ * What the project's rules run for a message. It only reads, so it can run
+ * ahead of the transaction recording what the message is about.
  */
-export async function triggerAutomation(
-  args: TriggerAutomationProps,
-): Promise<AutomationActionRun[]> {
-  const { projectId, message, projectEventId } = args;
+export async function planAutomationRuns(args: {
+  projectId: string;
+  message: AutomationMessage;
+}): Promise<PlannedAutomationRuns> {
+  const { projectId, message } = args;
   const automationRules = await AutomationRule.query()
     .where("projectId", projectId)
     .where("active", true)
@@ -381,11 +376,9 @@ export async function triggerAutomation(
   const facts: ConditionFacts = {
     message,
     getFlakinessCounts: () =>
-      (flakinessCounts ??= countBuildFlakyChanges(
-        getBuildFromPayload(message),
-      )),
+      (flakinessCounts ??= countBuildFlakyChanges(message.payload.build)),
   };
-  const plannedRules = (
+  const rules = (
     await Promise.all(
       automationRules.map(async (automationRule) => {
         const plan = await planAutomation(automationRule.graph, facts);
@@ -393,44 +386,101 @@ export async function triggerAutomation(
       }),
     )
   ).flat();
+  return { message, rules };
+}
 
-  return transaction(async (trx) => {
-    const automationActionRuns = await Promise.all(
-      plannedRules.map(async ({ automationRule, plan }) => {
-        const automationRun = await AutomationRun.query(trx).insertAndFetch({
-          automationRuleId: automationRule.id,
-          visitedNodeIds: plan.visitedNodeIds,
-          event: message.event,
-          buildId: "build" in message.payload ? message.payload.build.id : null,
-          buildReviewId:
-            "buildReview" in message.payload
-              ? message.payload.buildReview.id
-              : null,
-          projectEventId,
-        });
+/**
+ * Record the planned runs in the caller's transaction. Returns their ids, and
+ * their action runs to push to the automation job once it commits.
+ */
+export async function insertAutomationRuns(
+  planned: PlannedAutomationRuns,
+  options: {
+    /** The event recorded for the message, null when not recorded (yet). */
+    projectEventId: string | null;
+    trx: TransactionOrKnex;
+  },
+): Promise<{ runIds: string[]; actionRuns: AutomationActionRun[] }> {
+  const { message } = planned;
+  const { projectEventId, trx } = options;
+  const runs = await Promise.all(
+    planned.rules.map(async ({ automationRule, plan }) => {
+      const automationRun = await AutomationRun.query(trx).insert({
+        automationRuleId: automationRule.id,
+        visitedNodeIds: plan.visitedNodeIds,
+        event: message.event,
+        buildId: message.payload.build.id,
+        buildReviewId:
+          "buildReview" in message.payload
+            ? message.payload.buildReview.id
+            : null,
+        testResolutionId:
+          "testResolution" in message.payload
+            ? message.payload.testResolution.id
+            : null,
+        projectEventId,
+      });
 
-        // A path can end without an action: the run still records that the
-        // rule fired.
-        if (plan.actions.length === 0) {
-          return [];
-        }
+      // A path can end without an action: the run still records that the
+      // rule fired.
+      const actionRuns =
+        plan.actions.length === 0
+          ? []
+          : await AutomationActionRun.query(trx).insert(
+              plan.actions.map(({ stepId, action }) => ({
+                stepId,
+                conclusion: null,
+                failureReason: null,
+                automationRunId: automationRun.id,
+                action: action.action,
+                actionPayload: action.actionPayload,
+                processedAt: null,
+                completedAt: null,
+                jobStatus: "pending" as const,
+              })),
+            );
+      return { runId: automationRun.id, actionRuns };
+    }),
+  );
+  return {
+    runIds: runs.map((run) => run.runId),
+    actionRuns: runs.flatMap((run) => run.actionRuns),
+  };
+}
 
-        return AutomationActionRun.query(trx).insertAndFetch(
-          plan.actions.map(({ stepId, action }) => ({
-            stepId,
-            conclusion: null,
-            failureReason: null,
-            automationRunId: automationRun.id,
-            action: action.action,
-            actionPayload: action.actionPayload,
-            processedAt: null,
-            completedAt: null,
-            jobStatus: "pending" as const,
-          })),
-        );
-      }),
-    );
+/**
+ * Record the event runs were triggered with, once their transaction recorded
+ * it: a rule calling a webhook sends it.
+ */
+export async function setAutomationRunsEvent(input: {
+  runIds: string[];
+  projectEventId: string;
+  trx: TransactionOrKnex;
+}): Promise<void> {
+  const { runIds, projectEventId, trx } = input;
+  if (runIds.length > 0) {
+    await AutomationRun.query(trx)
+      .patch({ projectEventId })
+      .whereIn("id", runIds);
+  }
+}
 
-    return automationActionRuns.flat();
-  });
+/**
+ * Plan and record the runs of the project's rules for a message, in a
+ * transaction of their own.
+ */
+export async function triggerAutomation(args: {
+  projectId: string;
+  message: AutomationMessage;
+  /** The event recorded for the message, null when recording it failed. */
+  projectEventId: string | null;
+}): Promise<AutomationActionRun[]> {
+  const planned = await planAutomationRuns(args);
+  if (planned.rules.length === 0) {
+    return [];
+  }
+  const { actionRuns } = await transaction((trx) =>
+    insertAutomationRuns(planned, { projectEventId: args.projectEventId, trx }),
+  );
+  return actionRuns;
 }

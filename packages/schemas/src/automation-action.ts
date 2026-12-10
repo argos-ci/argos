@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  AUTOMATION_EVENT_LABELS,
+  AutomationEvents,
+  type AutomationEvent,
+} from "./automation-event.js";
+
 /** As many reviewers as a person would ask on one build. */
 const MAX_AUTOMATION_REVIEWERS = 20;
 
@@ -121,3 +127,41 @@ export const AutomationActionInputSchema = z.discriminatedUnion("type", [
 export type AutomationActionInput = z.output<
   typeof AutomationActionInputSchema
 >;
+
+export type AutomationActionType = AutomationActionInput["type"];
+
+/**
+ * The events an action runs on, or null for every event: an email and a review
+ * request are about a build to look at, which `test.regressed` doesn't have
+ * (its build is a reference build nobody reviews).
+ */
+function getActionEvents(
+  type: AutomationActionType,
+): readonly AutomationEvent[] | null {
+  switch (type) {
+    case "sendEmail":
+    case "requestReview":
+      return [AutomationEvents.BuildCompleted, AutomationEvents.BuildReviewed];
+    default:
+      return null;
+  }
+}
+
+/** Why an action can't run on every event of a trigger, or null when it can. */
+export function getActionEventsIssue(
+  type: AutomationActionType,
+  events: readonly AutomationEvent[],
+): string | null {
+  const supported = getActionEvents(type);
+  const unsupported = events.find((event) => !supported?.includes(event));
+  return supported && unsupported
+    ? `This action doesn't run on ${AUTOMATION_EVENT_LABELS[unsupported]}`
+    : null;
+}
+
+export function checkActionFitsEvents(
+  type: AutomationActionType,
+  events: readonly AutomationEvent[],
+) {
+  return getActionEventsIssue(type, events) === null;
+}

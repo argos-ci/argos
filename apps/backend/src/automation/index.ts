@@ -11,7 +11,10 @@ import { type AutomationMessage } from "./types/events";
 
 export { checkIsTestableAction } from "./actions";
 
-function getProjectEventMessage(message: AutomationMessage): EventMessage {
+/** The project event an automation message records. */
+export function getProjectEventMessage(
+  message: AutomationMessage,
+): EventMessage {
   switch (message.event) {
     case "build.completed":
       return { name: message.event, build: message.payload.build };
@@ -20,6 +23,14 @@ function getProjectEventMessage(message: AutomationMessage): EventMessage {
         name: message.event,
         build: message.payload.build,
         buildReview: message.payload.buildReview,
+      };
+    case "test.regressed":
+      return {
+        name: message.event,
+        build: message.payload.build,
+        test: message.payload.test,
+        resolution: message.payload.testResolution,
+        changeRate: message.payload.changeRate,
       };
     default:
       return assertNever(message);

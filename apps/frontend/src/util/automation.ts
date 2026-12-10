@@ -3,8 +3,10 @@ import {
   type AutomationInputGlobCondition,
   type AutomationInputNotCondition,
 } from "@argos/schemas/automation-condition";
-import { AutomationEvent } from "@argos/schemas/automation-event";
-import { assertNever } from "@argos/util/assertNever";
+import {
+  AUTOMATION_EVENT_LABELS,
+  type AutomationEvent,
+} from "@argos/schemas/automation-event";
 
 /**
  * Check if the condition is a "neq" one.
@@ -24,16 +26,7 @@ export function checkIsGlobCondition(
   return "glob" in condition && condition.glob !== undefined;
 }
 
-/**
- * Get the label for an automation event.
- */
+/** The label of an automation event. */
 export function getAutomationEventLabel(event: AutomationEvent): string {
-  switch (event) {
-    case "build.completed":
-      return "Build Completed";
-    case "build.reviewed":
-      return "Build Reviewed";
-    default:
-      assertNever(event);
-  }
+  return AUTOMATION_EVENT_LABELS[event];
 }

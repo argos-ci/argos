@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict O3yx6YAHJXB15u58fUDShN2bhLZiXoC5L2vIbhvfh3yzi6538l2uHjiwvULYLW6
+\restrict mf4TaTQgVcgj5mh8nhMELGSHndcPTkNmdpJarZCglFhXNqgJUx98iwSiTb2cPUK
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.6 (Homebrew)
@@ -405,7 +405,8 @@ CREATE TABLE public.automation_runs (
     "buildId" bigint,
     "buildReviewId" bigint,
     "visitedNodeIds" jsonb,
-    "projectEventId" bigint
+    "projectEventId" bigint,
+    "testResolutionId" bigint
 );
 
 
@@ -5839,6 +5840,13 @@ CREATE INDEX automation_runs_projecteventid_index ON public.automation_runs USIN
 
 
 --
+-- Name: automation_runs_testresolutionid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_runs_testresolutionid_index ON public.automation_runs USING btree ("testResolutionId") WHERE ("testResolutionId" IS NOT NULL);
+
+
+--
 -- Name: build_notification_subscriptions_userid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7157,6 +7165,14 @@ ALTER TABLE ONLY public.automation_runs
 
 
 --
+-- Name: automation_runs automation_runs_testresolutionid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT automation_runs_testresolutionid_foreign FOREIGN KEY ("testResolutionId") REFERENCES public.test_resolutions(id) ON DELETE SET NULL;
+
+
+--
 -- Name: build_merge_queue_gh_pull_requests build_merge_queue_gh_pull_requests_buildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8312,7 +8328,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict O3yx6YAHJXB15u58fUDShN2bhLZiXoC5L2vIbhvfh3yzi6538l2uHjiwvULYLW6
+\unrestrict mf4TaTQgVcgj5mh8nhMELGSHndcPTkNmdpJarZCglFhXNqgJUx98iwSiTb2cPUK
 
 -- Knex migrations
 
@@ -8637,3 +8653,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261209120000_automation-run-project-event.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261209120100_automation-runs-project-event-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261210120000_automation-email-subscriptions.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211120000_automation-run-test-resolution.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211120100_automation-runs-test-resolution-index.js', 1, NOW());

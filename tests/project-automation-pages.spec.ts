@@ -174,6 +174,39 @@ loggedTest("new automation", async ({ page, team, project }) => {
 });
 
 loggedTest(
+  "automation on a test regressing",
+  async ({ page, team, project }) => {
+    await createDiscordWebhook(team.account.id);
+    await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
+    await page.getByLabel("Name").first().fill("Checkout regressions");
+    await page.getByRole("checkbox", { name: "Build Completed" }).uncheck();
+    await page.getByRole("checkbox", { name: "Test Regressed" }).check();
+    await page
+      .getByRole("combobox")
+      .filter({ hasText: "Add condition" })
+      .click();
+    await page.getByRole("option", { name: "Test name" }).click();
+    await page.getByRole("textbox", { name: "Test name" }).fill("checkout/*");
+
+    await page.getByRole("button", { name: "Add a step" }).click();
+    // An email is about a build to look at: a regression has none.
+    await expect(
+      page.getByRole("option", { name: "Send an email" }),
+    ).toHaveCount(0);
+    await page.getByRole("option", { name: "Post in Discord" }).click();
+    await page.getByRole("combobox").last().click();
+    await page.getByRole("option", { name: "releases" }).click();
+
+    await page.getByRole("button", { name: "Create rule" }).click();
+    await page.getByRole("link", { name: /Checkout regressions/ }).click();
+    await expect(
+      page.getByRole("button", { name: /Test Regressed/ }),
+    ).toBeVisible();
+    await expect(page.getByText("checkout/*")).toBeVisible();
+  },
+);
+
+loggedTest(
   "automation requesting a review",
   async ({ page, team, project }) => {
     await page.goto(`/${team.account.slug}/${project.name}/automations/new`);

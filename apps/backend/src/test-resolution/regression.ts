@@ -5,6 +5,14 @@ import type { WithGraphModel } from "objection";
 
 import type { TestChangeRate } from "@/audit-log/data";
 import { recordAuditTrail } from "@/audit-log/record";
+import { getProjectEventMessage } from "@/automation";
+import { job as automationJob } from "@/automation/job";
+import {
+  insertAutomationRuns,
+  planAutomationRuns,
+  setAutomationRunsEvent,
+} from "@/automation/triggerAutomation";
+import type { AutomationMessage } from "@/automation/types/events";
 import { gitProviders } from "@/build/strategy/strategies/ci/base";
 import { knex, transaction } from "@/database";
 import {
@@ -13,6 +21,7 @@ import {
   ScreenshotDiff,
   Test,
   TestResolution,
+  type AutomationActionRun,
   type NotificationWorkflow,
   type Project,
   type WebhookDelivery,
@@ -339,11 +348,11 @@ async function getRegressionNotification(input: {
 
 /**
  * Mark a resolution as regressed, unless it changed since it was read (resolved
- * again, unresolved, or regressed by a concurrent build). The email and the
- * `test.regressed` event are written in the same transaction: a retry finds the
- * test already regressed and skips it, so anything written after would be lost
- * with the attempt that failed. Returns null when the resolution changed, else
- * what to send.
+ * again, unresolved, or regressed by a concurrent build). The email, the
+ * `test.regressed` event and the automation runs are written in the same
+ * transaction: a retry finds the test already regressed and skips it, so
+ * anything written after would be lost with the attempt that failed. Returns
+ * null when the resolution changed, else what to send.
  */
 async function markRegressed(input: {
   resolution: TestResolution;
@@ -354,6 +363,7 @@ async function markRegressed(input: {
 }): Promise<{
   workflow: NotificationWorkflow | null;
   deliveries: WebhookDelivery[];
+  actionRuns: AutomationActionRun[];
 } | null> {
   const { resolution, test, build, changeRate, notification } = input;
   const regressed = {
@@ -361,15 +371,20 @@ async function markRegressed(input: {
     regressedAt: new Date().toISOString(),
     regressedBuildId: build.id,
   };
-  const [botUserId, event] = await Promise.all([
-    getArgosBotUserId(),
-    prepareProjectEvent({
-      name: "test.regressed",
-      test,
-      resolution: resolution.$clone().$set(regressed),
+  const message: AutomationMessage = {
+    event: "test.regressed",
+    payload: {
       build,
+      compareScreenshotBucket: build.compareScreenshotBucket,
+      test,
+      testResolution: resolution.$clone().$set(regressed),
       changeRate,
-    }),
+    },
+  };
+  const [botUserId, event, automationRuns] = await Promise.all([
+    getArgosBotUserId(),
+    prepareProjectEvent(getProjectEventMessage(message)),
+    planAutomationRuns({ projectId: resolution.projectId, message }),
   ]);
   return transaction(async (trx) => {
     const updated = await TestResolution.query(trx).patch(regressed).where({
@@ -393,8 +408,22 @@ async function markRegressed(input: {
         data: changeRate ? { changeRate } : null,
       }),
     ]);
-    const { deliveries } = await insertProjectEvent(event, trx);
-    return { workflow, deliveries };
+    // Before the event, whose lock every event insert waits on: under it,
+    // only one statement sets the event on them.
+    const { runIds, actionRuns } = await insertAutomationRuns(automationRuns, {
+      projectEventId: null,
+      trx,
+    });
+    const { event: projectEvent, deliveries } = await insertProjectEvent(
+      event,
+      trx,
+    );
+    await setAutomationRunsEvent({
+      runIds,
+      projectEventId: projectEvent.id,
+      trx,
+    });
+    return { workflow, deliveries, actionRuns };
   });
 }
 
@@ -479,6 +508,9 @@ export async function detectTestRegressions(buildId: string): Promise<void> {
         ? notificationWorkflowJob.push(regression.workflow.id)
         : null,
       pushWebhookDeliveries(regression.deliveries),
+      regression.actionRuns.length > 0
+        ? automationJob.push(...regression.actionRuns.map((run) => run.id))
+        : null,
     ]);
   }
 }

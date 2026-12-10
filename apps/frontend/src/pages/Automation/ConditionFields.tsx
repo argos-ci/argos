@@ -163,6 +163,36 @@ function BuildBranchCondition(props: {
   );
 }
 
+const testNameOperatorLabels = { eq: "matches", neq: "doesn't match" };
+
+function TestNameCondition(props: {
+  form: ConditionGroupForm;
+  name: ConditionValueName;
+}) {
+  const { form, name } = props;
+  return (
+    <ConditionRow
+      label={<span>Test name</span>}
+      operator={
+        <OperatorSelector
+          form={form}
+          name={name}
+          labels={testNameOperatorLabels}
+        />
+      }
+    >
+      <FormTextInput
+        control={form.control}
+        {...form.register(name)}
+        hiddenLabel
+        label="Test name"
+        placeholder="checkout/*"
+        scale="sm"
+      />
+    </ConditionRow>
+  );
+}
+
 function BuildNameCondition(props: {
   projectBuildNames: string[];
   form: ConditionGroupForm;
@@ -584,6 +614,9 @@ function ConditionDetail(props: {
     case "build-screenshot-count":
       return <BuildScreenshotCountCondition form={form} name={name} />;
 
+    case "test-name":
+      return <TestNameCondition form={form} name={valueName} />;
+
     case "build-merge-queue":
       return (
         <BuildMergeQueueCondition
@@ -754,6 +787,7 @@ const conditionSubjects: Record<AutomationInputBuildCondition["type"], string> =
     "build-merge-queue": "Build",
     "review-state": "Review state",
     "review-by": "Reviewed by",
+    "test-name": "Test name",
   };
 
 /** In the menu adding a condition, out of context, a few need more words. */
@@ -814,6 +848,12 @@ export function describeCondition(condition: AutomationInputCondition): {
     }
     case "build-name":
       return { subject, operator: is, value: buildCondition.value || null };
+    case "test-name":
+      return {
+        subject,
+        operator: testNameOperatorLabels[negated ? "neq" : "eq"],
+        value: buildCondition.value || null,
+      };
     case "build-branch":
       return {
         subject,
@@ -852,6 +892,7 @@ function createCondition(
       return { type, value: null };
     case "build-branch":
     case "build-name":
+    case "test-name":
       return { type, value: "" };
     case "build-screenshot-count":
       return { type, status: "changed", operator: "gt", value: 0 };

@@ -777,6 +777,26 @@ describe("automation/triggerAutomation", () => {
               }),
             },
           };
+        case AutomationEvents.TestRegressed: {
+          const test = await factory.Test.create({
+            projectId: project.id,
+            name: "checkout/pay",
+          });
+          return {
+            event,
+            payload: {
+              build,
+              compareScreenshotBucket: await getCompareScreenshotBucket(build),
+              test,
+              testResolution: await factory.TestResolution.create({
+                testId: test.id,
+                projectId: project.id,
+                regressedBuildId: build.id,
+              }),
+              changeRate: null,
+            },
+          };
+        }
       }
     }
 
@@ -818,6 +838,18 @@ describe("automation/triggerAutomation", () => {
           operator: "lt",
           value: 2,
         },
+        fires: false,
+      },
+      {
+        name: "a test whose name matches the pattern",
+        event: "test.regressed",
+        condition: { type: "test-name", value: "checkout/*" },
+        fires: true,
+      },
+      {
+        name: "a test whose name doesn't match the pattern",
+        event: "test.regressed",
+        condition: { type: "test-name", value: "search/*" },
         fires: false,
       },
       {

@@ -6,6 +6,7 @@ import { Build } from "@/database/models";
 import { type SlackMessageBlock } from "@/slack/channel";
 
 import { type AutomationMessage } from "../../types/events";
+import { getRegressionSummary } from "../regression";
 import {
   buildReviewBlock,
   contextBlock,
@@ -13,6 +14,7 @@ import {
   labelBlock,
   projectBlock,
   testDisclaimerBlock,
+  testRegressedBlock,
 } from "./blocks";
 
 /**
@@ -74,6 +76,10 @@ export async function buildSlackMessage(args: {
         reviewerAccount: richBuildReview.user?.account ?? null,
       }),
     );
+  } else if (message.event === "test.regressed") {
+    blocks.push(
+      testRegressedBlock(await getRegressionSummary(message.payload)),
+    );
   }
 
   blocks.push({ type: "divider" });
@@ -93,6 +99,9 @@ export async function buildSlackMessage(args: {
       break;
     case "build.reviewed":
       text = `Build #${build.number} has been ${message.payload.buildReview.state}`;
+      break;
+    case "test.regressed":
+      text = `Test ${message.payload.test.name} regressed`;
       break;
     default:
       assertNever(message);

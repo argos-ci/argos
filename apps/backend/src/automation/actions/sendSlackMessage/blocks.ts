@@ -86,6 +86,21 @@ export function buildReviewBlock(props: {
   };
 }
 
+export function testRegressedBlock(props: {
+  testName: string;
+  testUrl: string;
+  reason: string;
+}): SlackMessageBlock {
+  const { testName, testUrl, reason } = props;
+  return {
+    type: "section",
+    text: {
+      type: "mrkdwn",
+      text: `🔁 Test <${testUrl}|${escapeSlackText(testName)}> regressed\n${escapeSlackText(reason)}`,
+    },
+  };
+}
+
 export function detailsBlock(props: {
   build: Build;
   project: Project;

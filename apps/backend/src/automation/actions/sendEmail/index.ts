@@ -15,6 +15,7 @@ import {
   getConfirmedEmailSubscriptions,
 } from "@/database/services/automation-email-subscription";
 import { sendEmailTemplate } from "@/email/send-email-template";
+import { UnretryableError } from "@/job-core";
 import { sendNotification } from "@/notification";
 import { resolveProjectMemberUserIds } from "@/project/members";
 
@@ -43,6 +44,10 @@ async function getHeadline(message: AutomationMessage): Promise<string> {
     }
     case "build.reviewed":
       return getReviewHeadline(message.payload.buildReview);
+    case "test.regressed":
+      throw new UnretryableError(
+        "An email was sent on Test Regressed, which saving its rule refuses",
+      );
     default:
       assertNever(message);
   }

@@ -220,6 +220,40 @@ export const Conditions: Story = {
   },
 };
 
+/** Regressions routed by test, the checkout ones to their own channel. */
+export const TestRegressed: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["test.regressed"],
+        when: {
+          match: "all",
+          conditions: [{ glob: { type: "build-branch", value: "main" } }],
+        },
+      },
+      steps: [
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "checkout",
+              name: "Checkout tests",
+              when: {
+                match: "all",
+                conditions: [{ type: "test-name", value: "checkout/*" }],
+              },
+              steps: [slack],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [discord] },
+        },
+      ],
+    },
+  },
+};
+
 export const ReviewConditions: Story = {
   args: {
     graph: {

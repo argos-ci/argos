@@ -1,10 +1,15 @@
+import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
 import { addDays, startOfDay } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { pMemoizeClear } from "p-memoize";
-import { test as base, describe, expect } from "vitest";
+import { test as base, describe, expect, vi } from "vitest";
 
+import { getAutomationMessage } from "@/automation/actions/message";
+import { job as automationJob } from "@/automation/job";
 import { knex } from "@/database";
 import {
+  AutomationActionRun,
+  AutomationRun,
   AuditTrail,
   NotificationWorkflow,
   NotificationWorkflowRecipient,
@@ -255,6 +260,75 @@ describe("detectTestRegressions", () => {
     expect(deliveries.map((delivery) => delivery.webhookId)).toEqual([
       webhook.id,
     ]);
+  });
+
+  test("runs the rules of Test Regressed whose conditions match", async ({
+    user,
+    project,
+    test,
+  }) => {
+    const push = vi.spyOn(automationJob, "push").mockResolvedValue();
+    const webhook = await factory.DiscordWebhook.create({
+      accountId: project.accountId,
+    });
+    const createRule = (testName: string) =>
+      factory.AutomationRule.create({
+        projectId: project.id,
+        graph: createLinearAutomationGraph({
+          events: ["test.regressed"],
+          conditions: [{ type: "test-name", value: testName }],
+          actions: [
+            {
+              action: "sendDiscordMessage",
+              actionPayload: { webhookId: webhook.id },
+            },
+          ],
+        }),
+      });
+    const [matching] = await Promise.all([
+      createRule("Head*"),
+      createRule("Footer"),
+    ]);
+    await resolveTest({
+      test,
+      userId: user.id,
+      actor: { type: "session", user },
+      commit: null,
+      pullRequest: null,
+    });
+    const build = await createChangedBuild({ project, test, occurrences: 2 });
+
+    await detectTestRegressions(build.id);
+
+    const [resolution, event, runs] = await Promise.all([
+      TestResolution.query().findOne({ testId: test.id }),
+      ProjectEvent.query().findOne({ name: "test.regressed" }),
+      AutomationRun.query(),
+    ]);
+    invariant(resolution && event, "The test didn't regress");
+    expect(runs).toMatchObject([
+      {
+        automationRuleId: matching.id,
+        event: "test.regressed",
+        buildId: build.id,
+        testResolutionId: resolution.id,
+        projectEventId: event.id,
+      },
+    ]);
+    const actionRuns = await AutomationActionRun.query();
+    expect(push.mock.calls).toEqual([actionRuns.map((run) => run.id)]);
+    invariant(actionRuns[0], "No action ran");
+    const message = await getAutomationMessage(actionRuns[0]);
+    expect(message).toMatchObject({
+      event: "test.regressed",
+      payload: {
+        build: { id: build.id },
+        test: { id: test.id, name: "Header" },
+        testResolution: { id: resolution.id, status: "regressed" },
+        changeRate: null,
+      },
+    });
+    push.mockRestore();
   });
 
   test("regresses once when two builds see the same change", async ({

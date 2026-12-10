@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { AutomationEvents, type AutomationEvent } from "./automation-event.js";
+import {
+  AUTOMATION_EVENT_LABELS,
+  AutomationEvents,
+  type AutomationEvent,
+} from "./automation-event.js";
 import type { BuildStats } from "./build-stats.js";
 import { BuildConclusionSchema } from "./build-status.js";
 import { BuildTypeSchema } from "./build-type.js";
@@ -130,6 +134,16 @@ const ReviewByConditionSchema = z.object({
 
 export type ReviewByCondition = z.output<typeof ReviewByConditionSchema>;
 
+const TestNameConditionSchema = z.object({
+  type: z.literal("test-name"),
+  value: z.string().nonempty({ error: "Required" }).meta({
+    description:
+      "A glob pattern the test's name matches, such as `checkout/*`.",
+  }),
+});
+
+export type TestNameCondition = z.output<typeof TestNameConditionSchema>;
+
 /**
  * The conditions comparing one value, which `not` negates. A count has its
  * own operators, and the merge queue is a yes or a no.
@@ -142,9 +156,10 @@ const NEGATABLE_CONDITION_SCHEMAS = [
   BuildTypeConditionSchema,
   ReviewByConditionSchema,
   ReviewStateConditionSchema,
+  TestNameConditionSchema,
 ] as const;
 
-/** Every condition, on the build or on its review. */
+/** Every condition, on the build, its review, or the test that regressed. */
 export const AutomationBuildConditionSchema = z.discriminatedUnion("type", [
   ...NEGATABLE_CONDITION_SCHEMAS,
   BuildMergeQueueConditionSchema,
@@ -200,18 +215,45 @@ export function getBuildCondition(
 }
 
 /**
- * Whether a condition can be tested on every event of a trigger: a review
- * condition needs a review, which only `build.reviewed` carries.
+ * The only event a condition can be tested on, named as its error says it, or
+ * null for every event: a review condition needs a review, which only
+ * `build.reviewed` carries, and a test name needs the test of `test.regressed`.
  */
+function getConditionEvent(
+  type: AutomationInputBuildCondition["type"],
+): { event: AutomationEvent; subject: string } | null {
+  switch (type) {
+    case "review-state":
+    case "review-by":
+      return { event: AutomationEvents.BuildReviewed, subject: "Review" };
+    case "test-name":
+      return { event: AutomationEvents.TestRegressed, subject: "Test name" };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Why a condition can't be tested on every event of a trigger, or null when
+ * it can.
+ */
+export function getConditionEventsIssue(
+  type: AutomationInputBuildCondition["type"],
+  events: readonly AutomationEvent[],
+): string | null {
+  const only = getConditionEvent(type);
+  if (
+    !only ||
+    (events.length > 0 && events.every((event) => event === only.event))
+  ) {
+    return null;
+  }
+  return `${only.subject} conditions need ${AUTOMATION_EVENT_LABELS[only.event]} as the trigger's only event`;
+}
+
 export function checkConditionFitsEvents(
   type: AutomationInputBuildCondition["type"],
   events: readonly AutomationEvent[],
 ) {
-  if (type !== "review-state" && type !== "review-by") {
-    return true;
-  }
-  return (
-    events.length > 0 &&
-    events.every((event) => event === AutomationEvents.BuildReviewed)
-  );
+  return getConditionEventsIssue(type, events) === null;
 }

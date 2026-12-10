@@ -1,5 +1,6 @@
 import {
   AutomationActionInputSchema,
+  getActionEventsIssue,
   type AutomationActionInput,
 } from "@argos/schemas/automation-action";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
@@ -9,11 +10,13 @@ import gqlTag from "graphql-tag";
 import { z } from "zod";
 
 import { checkIsTestableAction, testAutomation } from "@/automation";
+import { getTestRegressedPayload } from "@/automation/actions/message";
 import {
   AutomationActionRun,
   AutomationRun,
   BuildReview,
   Project,
+  TestResolution,
 } from "@/database/models";
 import {
   createAutomationRule,
@@ -340,6 +343,12 @@ export const resolvers: IResolvers = {
           field: "actions",
         });
       }
+      const eventIssue = actions
+        .map((action) => getActionEventsIssue(action.action, [automationEvent]))
+        .find((issue) => issue !== null);
+      if (eventIssue) {
+        throw badUserInput(eventIssue, { field: "actions" });
+      }
 
       switch (automationEvent) {
         case "build.completed": {
@@ -394,6 +403,28 @@ export const resolvers: IResolvers = {
                   lastBuildReview.build.compareScreenshotBucket,
                 buildReview: lastBuildReview,
               },
+            },
+          });
+          return true;
+        }
+        case "test.regressed": {
+          const testResolution = await TestResolution.query()
+            .withGraphFetched("[test, regressedBuild.compareScreenshotBucket]")
+            .where({ projectId: project.id, status: "regressed" })
+            .orderBy("regressedAt", "desc")
+            .first();
+          const build = testResolution?.regressedBuild;
+          if (!testResolution || !build) {
+            throw notFound(
+              "A test of the project must have regressed to test this automation.",
+            );
+          }
+
+          await testAutomation({
+            actions,
+            message: {
+              event: automationEvent,
+              payload: await getTestRegressedPayload({ build, testResolution }),
             },
           });
           return true;

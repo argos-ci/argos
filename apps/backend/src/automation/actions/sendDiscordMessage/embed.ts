@@ -29,6 +29,7 @@ import {
 } from "@/discord/embed";
 
 import { type AutomationMessage } from "../../types/events";
+import { getRegressionSummary } from "../regression";
 
 const TEST_DISCLAIMER =
   "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.";
@@ -191,6 +192,12 @@ export async function buildDiscordEmbed(args: {
           buildReview: message.payload.buildReview,
           reviewerAccount: richBuildReview.user?.account ?? null,
         });
+      }
+      case "test.regressed": {
+        const { testName, testUrl, reason } = await getRegressionSummary(
+          message.payload,
+        );
+        return `🔁 Test ${link(testName, testUrl)} regressed\n${escapeDiscordText(reason)}`;
       }
       default:
         assertNever(message);

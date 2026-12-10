@@ -12,6 +12,8 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import { checkActionFitsEvents } from "@argos/schemas/automation-action";
+import type { AutomationEvent } from "@argos/schemas/automation-event";
 import { MAX_AUTOMATION_BRANCH_PATHS } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
@@ -545,11 +547,19 @@ function Line(props: { className?: string }) {
   return <div className={clsx("w-px border-l", props.className)} />;
 }
 
-/** The menu rows adding a step. A function: menus read their rows by type. */
-function renderAddStepItems(onAdd: (kind: StepKind) => void) {
+/**
+ * The menu rows adding a step: the actions the trigger's events can run. A
+ * function: menus read their rows by type.
+ */
+function renderAddStepItems(
+  events: AutomationEvent[],
+  onAdd: (kind: StepKind) => void,
+) {
   return (
     <>
-      {ACTIONS.map((action) => (
+      {ACTIONS.filter((action) =>
+        checkActionFitsEvents(action.type, events),
+      ).map((action) => (
         <MenuItem
           key={action.type}
           icon={<action.icon />}
@@ -568,7 +578,7 @@ function renderAddStepItems(onAdd: (kind: StepKind) => void) {
 
 function AddStepMenu(props: { slot: StepSlot }) {
   const { slot } = props;
-  const { onInsert } = useCanvas();
+  const { onInsert, graph } = useCanvas();
   return (
     <MenuRoot>
       <Tooltip content="Add a step">
@@ -585,7 +595,9 @@ function AddStepMenu(props: { slot: StepSlot }) {
         </MenuTrigger>
       </Tooltip>
       <Menu aria-label="Add a step" className="min-w-56">
-        {renderAddStepItems((kind) => onInsert(slot, kind))}
+        {renderAddStepItems(graph.trigger.events, (kind) =>
+          onInsert(slot, kind),
+        )}
       </Menu>
     </MenuRoot>
   );
@@ -827,14 +839,16 @@ function NodeMenu(props: {
   onOpenChange: (open: boolean) => void;
 }) {
   const { target, open, onOpenChange } = props;
-  const { onInsert, onDuplicate, onRemove, onAddPath } = useCanvas();
+  const { graph, onInsert, onDuplicate, onRemove, onAddPath } = useCanvas();
 
   function renderAddStep(label: string, icon: ReactNode, slot: StepSlot) {
     return (
       <SubMenu>
         <MenuItem icon={icon}>{label}</MenuItem>
         <SubMenuContent>
-          {renderAddStepItems((kind) => onInsert(slot, kind))}
+          {renderAddStepItems(graph.trigger.events, (kind) =>
+            onInsert(slot, kind),
+          )}
         </SubMenuContent>
       </SubMenu>
     );
