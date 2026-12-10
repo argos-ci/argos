@@ -30,13 +30,12 @@ import {
   getSummaryCounts,
   getSummaryPeriod,
   SUMMARY_TEST_DISCLAIMER,
+  TEST_DISCLAIMER,
   SUMMARY_TITLE,
   type SummaryMessageArgs,
 } from "../summary";
 
-function testDisclaimerBlock(
-  text = "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.",
-): AdaptiveCardElement {
+function testDisclaimerBlock(text = TEST_DISCLAIMER): AdaptiveCardElement {
   return {
     type: "TextBlock",
     text,

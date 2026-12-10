@@ -164,7 +164,7 @@ describe("buildDiscordEmbed", () => {
         },
       });
 
-      expect(embed.footer?.text).toContain("test message");
+      expect(embed.footer?.text).toContain("This is a test.");
     });
   });
 

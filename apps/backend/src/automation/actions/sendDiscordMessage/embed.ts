@@ -34,12 +34,10 @@ import {
   getSummaryCounts,
   getSummaryPeriod,
   SUMMARY_TEST_DISCLAIMER,
+  TEST_DISCLAIMER,
   SUMMARY_TITLE,
   type SummaryMessageArgs,
 } from "../summary";
-
-const TEST_DISCLAIMER =
-  "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.";
 
 /**
  * Budget for a label before it is escaped and wrapped in a link.

@@ -17,6 +17,7 @@ import {
 } from "../summary";
 import {
   buildReviewBlock,
+  getReviewLabelParts,
   contextBlock,
   detailsBlock,
   labelBlock,
@@ -40,7 +41,6 @@ export async function buildSlackMessage(args: {
   const { build, compareScreenshotBucket } = message.payload;
 
   const blocks: SlackMessageBlock[] = [];
-  let text: string;
 
   if (isTestMessage) {
     blocks.push(testDisclaimerBlock());
@@ -74,24 +74,33 @@ export async function buildSlackMessage(args: {
   blocks.push(contextBlock({ build, buildUrl }));
   blocks.push(projectBlock({ project: richBuild.project }));
 
-  if (message.event === "build.completed") {
-    invariant(buildStatus, "build status not found");
-    blocks.push(labelBlock({ build, buildStatus }));
-  } else if (message.event === "build.reviewed") {
-    const richBuildReview = await message.payload.buildReview
-      .$clone()
-      .$fetchGraph("user.account");
-    blocks.push(
-      buildReviewBlock({
-        buildReview: message.payload.buildReview,
-        reviewerAccount: richBuildReview.user?.account ?? null,
-      }),
-    );
-  } else if (message.event === "test.regressed") {
-    blocks.push(
-      testRegressedBlock(await getRegressionSummary(message.payload)),
-    );
-  }
+  const text = await (async () => {
+    switch (message.event) {
+      case "build.completed": {
+        invariant(buildStatus, "build status not found");
+        blocks.push(labelBlock({ build, buildStatus }));
+        return `Build #${build.number} completed`;
+      }
+      case "build.reviewed": {
+        const { buildReview } = message.payload;
+        const { user } = await buildReview.$clone().$fetchGraph("user.account");
+        const label = getReviewLabelParts({
+          buildReview,
+          reviewerAccount: user?.account ?? null,
+        });
+        blocks.push(buildReviewBlock(label));
+        return `Build #${build.number}: ${label.text}`;
+      }
+      case "test.regressed": {
+        blocks.push(
+          testRegressedBlock(await getRegressionSummary(message.payload)),
+        );
+        return `Test ${escapeSlackText(message.payload.test.name)} regressed`;
+      }
+      default:
+        assertNever(message);
+    }
+  })();
 
   blocks.push({ type: "divider" });
   blocks.push(
@@ -103,20 +112,6 @@ export async function buildSlackMessage(args: {
       pullRequest: richBuild.pullRequest ?? richBuild.originPullRequest ?? null,
     }),
   );
-
-  switch (message.event) {
-    case "build.completed":
-      text = `Build #${build.number} completed`;
-      break;
-    case "build.reviewed":
-      text = `Build #${build.number} has been ${message.payload.buildReview.state}`;
-      break;
-    case "test.regressed":
-      text = `Test ${escapeSlackText(message.payload.test.name)} regressed`;
-      break;
-    default:
-      assertNever(message);
-  }
 
   return { blocks, text };
 }

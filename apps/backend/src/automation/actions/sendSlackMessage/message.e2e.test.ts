@@ -344,7 +344,7 @@ describe("buildSlackMessage", () => {
       ];
 
       expect(slackMessage.text).toMatchInlineSnapshot(
-        `"Build #1 has been approved"`,
+        `"Build #1: Approved by &lt;!channel&gt;"`,
       );
       expect(slackMessage.blocks).toMatchObject(expectedBlocks);
     });

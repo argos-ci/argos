@@ -20,9 +20,9 @@ import {
 import type { SlackMessageBlock } from "@/slack/channel";
 import { escapeSlackText } from "@/slack/message";
 
-export function testDisclaimerBlock(
-  text = "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.",
-): SlackMessageBlock {
+import { TEST_DISCLAIMER } from "../summary";
+
+export function testDisclaimerBlock(text = TEST_DISCLAIMER): SlackMessageBlock {
   return { type: "context", elements: [{ type: "plain_text", text }] };
 }
 
@@ -65,18 +65,25 @@ export function labelBlock(props: {
   };
 }
 
-export function buildReviewBlock(props: {
+/** "Approved by Jane", with the reviewer's name escaped: they choose it. */
+export function getReviewLabelParts(props: {
   buildReview: BuildReview;
   reviewerAccount: Account | null;
-}): SlackMessageBlock {
+}) {
   const { buildReview, reviewerAccount } = props;
-  const { emoji, text } = getBuildReviewLabelParts(
+  return getBuildReviewLabelParts(
     buildReview.state,
     escapeSlackText(reviewerAccount?.displayName ?? "Unknown"),
   );
+}
+
+export function buildReviewBlock(props: {
+  emoji: string;
+  text: string;
+}): SlackMessageBlock {
   return {
     type: "section",
-    text: { type: "mrkdwn", text: `${emoji} ${text}` },
+    text: { type: "mrkdwn", text: `${props.emoji} ${props.text}` },
   };
 }
 

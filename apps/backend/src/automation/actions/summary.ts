@@ -10,8 +10,12 @@ import {
 /** The period a test of a Schedule rule summarizes, up to now. */
 export const TEST_SUMMARY_DAYS = 7;
 
+/** Above a test message: a test uses the build of a recent event, not a real one. */
+export const TEST_DISCLAIMER =
+  "This is a test. It uses a recent build of your project and ignores the rule's conditions.";
+
 /** In place of the build disclaimer: a test of a Schedule rule has no build. */
-export const SUMMARY_TEST_DISCLAIMER = `This notification is a test message. It summarizes the last ${TEST_SUMMARY_DAYS} days of your project. This is for preview purposes only.`;
+export const SUMMARY_TEST_DISCLAIMER = `This is a test. It summarizes the last ${TEST_SUMMARY_DAYS} days of your project.`;
 
 export const SUMMARY_TITLE = "Activity summary";
 

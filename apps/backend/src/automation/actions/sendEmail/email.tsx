@@ -187,8 +187,8 @@ export function renderAutomationEmail(
         )}
         {recipient.unsubscribeUrl ? (
           <InfoText>
-            You get this email because you confirmed build emails from {project}{" "}
-            on Argos.
+            You get this email because you confirmed automation emails from{" "}
+            {project} on Argos.
           </InfoText>
         ) : null}
       </EmailLayout>
