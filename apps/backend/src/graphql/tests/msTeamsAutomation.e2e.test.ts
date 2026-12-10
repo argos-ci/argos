@@ -1,9 +1,11 @@
-import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
+import {
+  createLinearAutomationGraph,
+  getAutomationGraphActions,
+} from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { getFlatAutomationRule } from "@/automation/graph";
 import { AutomationRule, MsTeamsWebhook } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
@@ -113,7 +115,7 @@ describe("GraphQL Microsoft Teams automation", () => {
       .throwIfNotFound();
 
     expect(
-      getFlatAutomationRule(rule.graph).actions.map((action) => action.action),
+      getAutomationGraphActions(rule.graph).map((action) => action.action),
     ).toEqual(["sendMsTeamsMessage", "sendSlackMessage", "sendMsTeamsMessage"]);
   });
 

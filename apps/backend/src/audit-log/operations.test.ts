@@ -208,6 +208,7 @@ const NOT_AUDITED: Record<string, string> = {
   "api:subscribeMediaCommentThread": "notification preference",
   "api:subscribeTest": "notification preference",
   "api:subscribeTestCommentThread": "notification preference",
+  "api:testAutomationActions": "sends a test message",
   "api:unresolveBuildCommentThread": "comment",
   "api:unresolveMediaCommentThread": "comment",
   "api:unresolveTestCommentThread": "comment",
