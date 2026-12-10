@@ -302,8 +302,8 @@ export const typeDefs = gql`
     contributors(after: Int = 0, first: Int = 30): ProjectContributorConnection!
     "Users who can view the project, such as who an automation can ask for a review"
     members: [User!]!
-    "Automation rules"
-    automationRules(after: Int = 0, first: Int = 30): AutomationRuleConnection!
+    "Automation rules. Null when the viewer is not an administrator of the project."
+    automationRules(after: Int = 0, first: Int = 30): AutomationRuleConnection
     "Default user access level applied to members that are not contributors"
     defaultUserLevel: ProjectUserLevel
     "Ignore feature configuration"
@@ -1131,9 +1131,11 @@ export const resolvers: IResolvers = {
     },
     automationRules: async (project, args, ctx) => {
       const { first, after } = args;
-
-      if (!ctx.auth) {
-        throw unauthenticated();
+      // Their actions name channels, members and outside addresses: the same
+      // administrator's view as the REST API and `Query.automationRule`.
+      const permissions = await project.$getPermissions(ctx.auth);
+      if (!permissions.includes("admin")) {
+        return null;
       }
 
       const result = await AutomationRule.query()

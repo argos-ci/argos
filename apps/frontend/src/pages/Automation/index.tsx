@@ -77,8 +77,9 @@ type ProjectDocument = NonNullable<
   DocumentType<typeof ProjectQuery>["project"]
 >;
 
-export type AutomationRule =
-  ProjectDocument["automationRules"]["edges"][number];
+type AutomationRuleConnection = NonNullable<ProjectDocument["automationRules"]>;
+
+export type AutomationRule = AutomationRuleConnection["edges"][number];
 
 function AddAutomationButton(props: Omit<LinkButtonProps, "children">) {
   const { accountSlug, projectName } = useParams();
@@ -118,19 +119,25 @@ function PageContent(props: { params: ProjectParams }) {
 
   return (
     <PageContainer>
-      <PageContentFound project={project} />
+      <PageContentFound
+        projectId={project.id}
+        automationRules={automationRuleConnection}
+      />
     </PageContainer>
   );
 }
 
-function PageContentFound(props: { project: ProjectDocument }) {
-  const { project } = props;
+function PageContentFound(props: {
+  projectId: string;
+  automationRules: AutomationRuleConnection;
+}) {
+  const { projectId, automationRules } = props;
 
   const deleteAutomationState = useDeleteAutomationState();
 
   return (
     <>
-      {project.automationRules.pageInfo.totalCount === 0 ? (
+      {automationRules.pageInfo.totalCount === 0 ? (
         <EmptyState>
           <EmptyStateIllustration>
             <AutomationsIllustration />
@@ -191,14 +198,14 @@ function PageContentFound(props: { project: ProjectDocument }) {
               this box, which holds the screen width. */}
           <div className="relative flex-1 max-md:min-h-[75dvh] max-md:overflow-x-auto">
             <AutomationRulesList
-              automationRules={project.automationRules.edges}
+              automationRules={automationRules.edges}
               onDelete={deleteAutomationState.setDeletedId}
             />
           </div>
         </>
       )}
       {/* When we delete the last automation we want to preserve the animation*/}
-      <DeleteAutomation state={deleteAutomationState} projectId={project.id} />
+      <DeleteAutomation state={deleteAutomationState} projectId={projectId} />
     </>
   );
 }
