@@ -255,11 +255,7 @@ export const finalizeDeployment: CreateAPIHandler = ({ post }) => {
     });
 
     await Promise.all([
-      ...aliases.map((alias) =>
-        invalidateDeploymentCache(alias.alias).catch(() => {
-          // Non-blocking — best effort
-        }),
-      ),
+      ...aliases.map((alias) => invalidateDeploymentCache(alias.alias)),
       pushDeploymentNotification({
         deploymentId: deployment.id,
         type: "success",

@@ -20,6 +20,7 @@ import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 import { deleteDomainTenant } from "@/deployment/cloudfront";
 import { invalidateDeploymentCache } from "@/deployment/invalidate";
+import logger from "@/logger";
 import { sendNotification } from "@/notification";
 
 import { invalidId } from "../util";
@@ -193,12 +194,22 @@ export async function stampProjectDeleted(args: {
  * commits: neither rolls back with it. A CloudFront tenant is billed, and the
  * edge caches `/v2/deployments/resolve/{domain}` for minutes, so the deployment
  * stays publicly live until it is purged.
+ *
+ * Never throws: the deletion is committed, so a failure here is reported for
+ * someone to clean up rather than shown to the user who deleted.
  */
 export async function dropReleasedDomains(
   released: ReleasedDomains,
 ): Promise<void> {
   await Promise.all([
-    ...released.cloudfrontTenantIds.map((id) => deleteDomainTenant(id)),
+    ...released.cloudfrontTenantIds.map((tenantId) =>
+      deleteDomainTenant(tenantId).catch((error: unknown) => {
+        logger.error(
+          { error, tenantId },
+          "Failed to delete the CloudFront tenant of a released domain",
+        );
+      }),
+    ),
     ...released.domains.map((domain) => invalidateDeploymentCache(domain)),
   ]);
 }

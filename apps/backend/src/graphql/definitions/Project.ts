@@ -1582,11 +1582,7 @@ export const resolvers: IResolvers = {
       await Promise.all(
         [result.previousAlias, result.nextAlias]
           .filter((alias): alias is string => Boolean(alias))
-          .map((alias) =>
-            invalidateDeploymentCache(alias).catch(() => {
-              // Non-blocking — best effort
-            }),
-          ),
+          .map((alias) => invalidateDeploymentCache(alias)),
       );
 
       return project;
