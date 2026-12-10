@@ -1,15 +1,18 @@
+import type { Reference } from "@apollo/client";
 import { useApolloClient } from "@apollo/client/react";
 
 import { graphql } from "@/gql";
-import { Button } from "@/ui/Button";
 import {
   Dialog,
+  DialogActionButton,
   DialogBody,
   DialogDismiss,
   DialogFooter,
   DialogText,
   DialogTitle,
+  useOverlayTriggerState,
 } from "@/ui/Dialog";
+import { toast } from "@/ui/Toaster";
 
 const DeactivateAutomationRuleMutation = graphql(`
   mutation DeleteAutomation_deactivateAutomationRule($id: String!) {
@@ -19,42 +22,42 @@ const DeactivateAutomationRuleMutation = graphql(`
   }
 `);
 
-export function DeleteAutomationDialog(props: {
-  automationRuleId: string;
-  projectId: string;
-  onCompleted?: () => void;
-}) {
-  const { automationRuleId, projectId, onCompleted } = props;
-  const client = useApolloClient();
-  const deactivateAutomationRule = () =>
-    client
-      .mutate({
-        mutation: DeactivateAutomationRuleMutation,
-        variables: { id: automationRuleId },
-        update(cache, { data }) {
-          if (!data?.deactivateAutomationRule?.id) {
-            return;
-          }
-          const { id } = data.deactivateAutomationRule;
-          // Find the project id in the cache
-          const projectGqlID = cache.identify({
-            __typename: "Project",
-            id: projectId,
-          });
+/** The rule a delete dialog is about. */
+export type DeletedAutomationRule = { id: string; name: string };
 
-          if (projectGqlID) {
+export function DeleteAutomationDialog(props: {
+  automationRule: DeletedAutomationRule;
+  projectId: string;
+  /** Once deleted and the dialog closed, such as to leave the rule's page. */
+  onDeleted?: () => void;
+}) {
+  const { automationRule, projectId, onDeleted } = props;
+  const client = useApolloClient();
+  return (
+    <DeleteAutomationConfirmation
+      name={automationRule.name}
+      onDeleted={onDeleted}
+      onDelete={async () => {
+        await client.mutate({
+          mutation: DeactivateAutomationRuleMutation,
+          variables: { id: automationRule.id },
+          update(cache, { data }) {
+            const deleted = data?.deactivateAutomationRule;
+            if (!deleted) {
+              return;
+            }
             cache.modify({
-              id: projectGqlID,
+              id: cache.identify({ __typename: "Project", id: projectId }),
               fields: {
                 automationRules(existingAutomationRules = {}, { readField }) {
                   if (!existingAutomationRules.edges) {
                     return existingAutomationRules;
                   }
-
                   return {
                     ...existingAutomationRules,
                     edges: existingAutomationRules.edges.filter(
-                      (ruleRef: any) => readField("id", ruleRef) !== id,
+                      (ruleRef: Reference) =>
+                        readField("id", ruleRef) !== deleted.id,
                     ),
                     pageInfo: {
                       ...existingAutomationRules.pageInfo,
@@ -65,33 +68,42 @@ export function DeleteAutomationDialog(props: {
                 },
               },
             });
-          }
-        },
-      })
-      .then(() => {
-        onCompleted?.();
-      });
+          },
+        });
+      }}
+    />
+  );
+}
+
+export function DeleteAutomationConfirmation(props: {
+  name: string;
+  onDelete: () => Promise<void>;
+  onDeleted?: () => void;
+}) {
+  const { name, onDelete, onDeleted } = props;
+  const state = useOverlayTriggerState();
   return (
-    <Dialog size="medium">
+    <Dialog size="medium" role="alertdialog">
       <DialogBody>
-        <DialogTitle>Delete Automation</DialogTitle>
+        <DialogTitle>Delete {name}?</DialogTitle>
         <DialogText>
-          The automation rule will be permanently deleted. This action cannot be
-          undone.
+          Runs waiting on a review or a delay are cancelled. You can't undo
+          this.
         </DialogText>
       </DialogBody>
       <DialogFooter>
         <DialogDismiss>Cancel</DialogDismiss>
-        <Button
+        <DialogActionButton
           variant="destructive"
-          onClick={() => {
-            deactivateAutomationRule().catch((error) => {
-              console.error("Failed to delete automation rule:", error);
-            });
+          onAsyncAction={async () => {
+            await onDelete();
+            state.close();
+            toast.success("Automation deleted", { id: "automation-deleted" });
+            onDeleted?.();
           }}
         >
           Delete
-        </Button>
+        </DialogActionButton>
       </DialogFooter>
     </Dialog>
   );

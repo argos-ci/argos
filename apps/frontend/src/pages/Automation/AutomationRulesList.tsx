@@ -18,7 +18,10 @@ import { AutomationRule } from ".";
 import { Popover } from "../../ui/Popover";
 import { useProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
-import { DeleteAutomationDialog } from "./DeleteAutomation";
+import {
+  DeleteAutomationDialog,
+  type DeletedAutomationRule,
+} from "./DeleteAutomation";
 import { getActionLabel } from "./editor/actions";
 import { ActionRunStatus, RunIcon, RunOutcomeLabel } from "./editor/runs";
 
@@ -75,7 +78,7 @@ function LastTriggerStatusIcon(props: { automationRun: LastRun }) {
 
 type AutomationRowProps = {
   automationRule: AutomationRule;
-  onDelete: (id: string) => void;
+  onDelete: (automationRule: DeletedAutomationRule) => void;
 };
 
 function AutomationRow(props: AutomationRowProps) {
@@ -140,7 +143,7 @@ function AutomationRow(props: AutomationRowProps) {
             <MenuItem
               icon={<Trash2Icon />}
               variant="danger"
-              onAction={() => onDelete(automationRule.id)}
+              onAction={() => onDelete(automationRule)}
             >
               Delete
             </MenuItem>
@@ -152,13 +155,13 @@ function AutomationRow(props: AutomationRowProps) {
 }
 
 type DeleteAutomationState = {
-  deletedId: string | null;
-  setDeletedId: Dispatch<SetStateAction<string | null>>;
+  deleted: DeletedAutomationRule | null;
+  setDeleted: Dispatch<SetStateAction<DeletedAutomationRule | null>>;
 };
 
 export function useDeleteAutomationState(): DeleteAutomationState {
-  const [deletedId, setDeletedId] = useState<string | null>(null);
-  return { deletedId, setDeletedId };
+  const [deleted, setDeleted] = useState<DeletedAutomationRule | null>(null);
+  return { deleted, setDeleted };
 }
 
 export function DeleteAutomation(props: {
@@ -166,28 +169,26 @@ export function DeleteAutomation(props: {
   state: DeleteAutomationState;
 }) {
   const { projectId, state } = props;
-  const { deletedId, setDeletedId } = state;
-  const latestDeletedId = useLatestTruethyValue(deletedId);
+  const { deleted, setDeleted } = state;
+  // Kept while the dialog fades out.
+  const latestDeleted = useLatestTruethyValue(deleted);
 
-  if (!latestDeletedId) {
+  if (!latestDeleted) {
     return null;
   }
 
   return (
     <Modal
-      open={Boolean(deletedId)}
+      open={Boolean(deleted)}
       onOpenChange={(isOpen) => {
         if (!isOpen) {
-          setDeletedId(null);
+          setDeleted(null);
         }
       }}
     >
       <DeleteAutomationDialog
         projectId={projectId}
-        automationRuleId={latestDeletedId}
-        onCompleted={() => {
-          setDeletedId(null);
-        }}
+        automationRule={latestDeleted}
       />
     </Modal>
   );

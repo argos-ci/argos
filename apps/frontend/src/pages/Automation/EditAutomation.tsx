@@ -135,9 +135,9 @@ function EditAutomationForm(props: {
           </Button>
           <Modal>
             <DeleteAutomationDialog
-              automationRuleId={automationRule.id}
+              automationRule={automationRule}
               projectId={project.id}
-              onCompleted={() => navigate(page.listURL, { replace: true })}
+              onDeleted={() => navigate(page.listURL, { replace: true })}
             />
           </Modal>
         </DialogTrigger>

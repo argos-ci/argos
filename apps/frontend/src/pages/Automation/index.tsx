@@ -199,7 +199,7 @@ function PageContentFound(props: {
           <div className="relative flex-1 max-md:min-h-[75dvh] max-md:overflow-x-auto">
             <AutomationRulesList
               automationRules={automationRules.edges}
-              onDelete={deleteAutomationState.setDeletedId}
+              onDelete={deleteAutomationState.setDeleted}
             />
           </div>
         </>
