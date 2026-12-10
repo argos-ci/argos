@@ -41,7 +41,7 @@ export function createFixFlakinessPrompt(input: {
 
   return `Fix the flaky Argos visual test "${test.name}" in the ${accountSlug}/${projectName} project.
 
-A visual test is flaky when it keeps capturing a different screenshot while nothing in the UI actually changed. Here is what Argos measured over the ${periodLabel}. Builds that ran it: ${metrics.total}, changes: ${metrics.changes}, changes seen only once: ${metrics.uniqueChanges}, flakiness score: ${flakinessPercent}%.
+A visual test is flaky when it keeps capturing a different screenshot while nothing in the UI actually changed. Here is what Argos measured over the ${periodLabel}. Auto-approved builds that ran it: ${metrics.total}, changes: ${metrics.changes}, changes seen only once: ${metrics.uniqueChanges}, flakiness score: ${flakinessPercent}%.
 
 - Test id: ${test.id}
 - Build name: ${test.buildName}

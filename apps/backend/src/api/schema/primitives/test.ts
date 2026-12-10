@@ -49,7 +49,8 @@ const TestMetricsDataPointSchema = z
       description: "Start of the time bucket.",
     }),
     total: z.number().meta({
-      description: "Number of builds in which the test ran in this bucket.",
+      description:
+        "Number of auto-approved builds that compared the test in this bucket.",
     }),
     changes: z.number().meta({
       description: "Number of times the test changed in this bucket.",

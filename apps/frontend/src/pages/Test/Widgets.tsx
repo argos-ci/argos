@@ -72,10 +72,9 @@ export function ChangesCounter(props: { value: number; periodLabel: string }) {
 export function StabilityTooltip() {
   return (
     <>
-      Indicates how stable this test is by comparing the number of changes to
-      the total number of reference builds. A{" "}
-      <strong>lower stability rate</strong> means the test is more likely to be{" "}
-      <strong>flaky</strong>.
+      The share of <strong>auto-approved builds</strong> in which this test did
+      not change. A <strong>lower stability rate</strong> means the test is more
+      likely to be <strong>flaky</strong>.
     </>
   );
 }
@@ -97,10 +96,9 @@ export function StabilityCounter(props: { value: number }) {
 export function ConsistencyTooltip() {
   return (
     <>
-      Indicates how consistent is this test by comparing the number of one-off
-      changes to the total number of changes. A{" "}
-      <strong>lower consistency rate</strong> means the test is more likely to
-      be <strong>flaky</strong>.
+      The share of this test&apos;s changes that were one-offs. A{" "}
+      <strong>lower consistency rate</strong> means the same change keeps coming
+      back, so the test is more likely to be <strong>flaky</strong>.
     </>
   );
 }
