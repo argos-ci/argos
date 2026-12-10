@@ -1,7 +1,6 @@
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { Helmet } from "react-helmet";
-import { useNavigate } from "react-router";
 
 import { graphql, type DocumentType } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
@@ -16,14 +15,11 @@ import {
 
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
-import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import {
-  useAutomationTargetsQuery,
-  usePrefetchAutomationTargets,
-} from "./ActionFields";
+import { useProjectParams } from "../Project/ProjectParams";
+import { usePrefetchAutomationTargets } from "./ActionFields";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { createEmptyGraph } from "./editor/graph";
-import { useTestAction } from "./editor/NodePanel";
+import { useAutomationEditorPage } from "./useAutomationEditorPage";
 
 const ProjectQuery = graphql(`
   query ProjectNewAutomation_project(
@@ -107,25 +103,17 @@ function NewAutomationPage() {
 
 function NewAutomationForm(props: { project: ProjectDocument }) {
   const { project } = props;
-  const params = useProjectParams();
-  invariant(params, "Project params are required");
   const client = useApolloClient();
-  const navigate = useNavigate();
-
-  const listURL = `${getProjectURL(params)}/automations`;
-  const targets = useAutomationTargetsQuery();
-  const testAction = useTestAction(project.id);
+  const page = useAutomationEditorPage(project.id);
 
   return (
     <AutomationEditor
+      {...page.editorProps}
       projectBuildNames={project.buildNames}
-      targets={targets}
-      onTestAction={testAction}
       defaultValues={{ name: "", graph: createEmptyGraph() }}
       submitLabel="Create rule"
-      cancelHref={listURL}
       onSubmit={async ({ name, graph }) => {
-        await client.mutate({
+        const { data } = await client.mutate({
           mutation: CreateAutomationMutation,
           variables: { projectId: project.id, name, graph },
           update(cache, { data }) {
@@ -163,10 +151,8 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
             });
           },
         });
-        // Saving asked the rule's new addresses to confirm. Not awaited: the
-        // next visit to the rule shows it.
-        targets.refetch().catch(() => {});
-        navigate(listURL, { replace: true });
+        invariant(data, "A rule was created without the API returning it");
+        page.onCreated(data.createAutomationRule.id);
       }}
     />
   );

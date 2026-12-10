@@ -22,18 +22,14 @@ import { getScrollBehavior } from "@/util/motion";
 
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
-import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import {
-  useAutomationTargetsQuery,
-  usePrefetchAutomationTargets,
-} from "./ActionFields";
+import { usePrefetchAutomationTargets } from "./ActionFields";
 import { useAutomationParams } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { parseEditorGraph } from "./editor/graph";
-import { useTestAction } from "./editor/NodePanel";
 import { toEditorRun } from "./editor/run-view";
 import { RunHistory } from "./RunHistory";
+import { useAutomationEditorPage } from "./useAutomationEditorPage";
 
 const AutomationRuleQuery = graphql(`
   query ProjectEditAutomation_automationRule(
@@ -107,13 +103,9 @@ function EditAutomationForm(props: {
   onRunIdChange: (runId: string | null) => void;
 }) {
   const { automationRule, project, runId, onRunIdChange } = props;
-  const params = useProjectParams();
-  invariant(params, "Project params are required");
   const client = useApolloClient();
   const navigate = useNavigate();
-  const listURL = `${getProjectURL(params)}/automations`;
-  const targets = useAutomationTargetsQuery();
-  const testAction = useTestAction(project.id);
+  const page = useAutomationEditorPage(project.id);
   const runs = useMemo(
     () => automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
     [automationRule.runs],
@@ -121,9 +113,8 @@ function EditAutomationForm(props: {
 
   return (
     <AutomationEditor
+      {...page.editorProps}
       projectBuildNames={project.buildNames}
-      targets={targets}
-      onTestAction={testAction}
       runs={{
         list: runs,
         shownId: runId,
@@ -134,7 +125,6 @@ function EditAutomationForm(props: {
         graph: parseEditorGraph(automationRule.graph),
       }}
       submitLabel="Save changes"
-      cancelHref={listURL}
       footerStart={
         <DialogTrigger>
           <Button variant="destructive">
@@ -147,7 +137,7 @@ function EditAutomationForm(props: {
             <DeleteAutomationDialog
               automationRuleId={automationRule.id}
               projectId={project.id}
-              onCompleted={() => navigate(listURL, { replace: true })}
+              onCompleted={() => navigate(page.listURL, { replace: true })}
             />
           </Modal>
         </DialogTrigger>
@@ -157,10 +147,7 @@ function EditAutomationForm(props: {
           mutation: UpdateAutomationMutation,
           variables: { id: automationRule.id, name, graph },
         });
-        // Saving asked the rule's new addresses to confirm. Not awaited: the
-        // next visit to the rule shows it.
-        targets.refetch().catch(() => {});
-        navigate(listURL, { replace: true });
+        page.onUpdated();
       }}
     />
   );

@@ -164,7 +164,11 @@ loggedTest("new automation", async ({ page, team, project }) => {
   await page.getByRole("textbox", { name: "Branch" }).fill("release/*");
 
   await page.getByRole("button", { name: "Create rule" }).click();
-  await page.getByRole("link", { name: /Release notifications/ }).click();
+  // Created, the rule opens on its page.
+  await expect(page.getByText("Automation created")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Release notifications" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: /Release branches/ }),
   ).toBeVisible();
@@ -190,7 +194,9 @@ loggedTest(
     await page.getByRole("option", { name: "releases" }).click();
 
     await page.getByRole("button", { name: "Create rule" }).click();
-    await page.getByRole("link", { name: /Review reminder/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Review reminder" }),
+    ).toBeVisible();
     await expect(page.getByText("At most 2 days")).toBeVisible();
     await expect(page.getByText("Timed out")).toBeVisible();
     await expect(
@@ -218,7 +224,9 @@ loggedTest("automation on a schedule", async ({ page, team, project }) => {
   await page.getByRole("option", { name: "releases" }).click();
 
   await page.getByRole("button", { name: "Create rule" }).click();
-  await page.getByRole("link", { name: /Weekly summary/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Weekly summary" }),
+  ).toBeVisible();
   await expect(page.getByText("Mondays at 4:30 PM")).toBeVisible();
 });
 
@@ -247,7 +255,9 @@ loggedTest(
     await page.getByRole("option", { name: "releases" }).click();
 
     await page.getByRole("button", { name: "Create rule" }).click();
-    await page.getByRole("link", { name: /Checkout regressions/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Checkout regressions" }),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Test Regressed/ }),
     ).toBeVisible();
@@ -269,7 +279,9 @@ loggedTest(
       .check();
 
     await page.getByRole("button", { name: "Create rule" }).click();
-    await page.getByRole("link", { name: /Ask for a review/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Ask for a review" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: /Request a review/ }).click();
     await expect(
       page.getByRole("group", { name: "Reviewers" }).getByRole("checkbox", {
@@ -295,7 +307,9 @@ loggedTest("automation sending an email", async ({ page, team, project }) => {
   await page.getByLabel("Note").fill("Check the header on mobile.");
 
   await page.getByRole("button", { name: "Create rule" }).click();
-  await page.getByRole("link", { name: /Email design/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Email design" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: /Send an email/ }).click();
   await expect(
     page.getByRole("group", { name: "Recipients" }).getByRole("checkbox", {
@@ -360,7 +374,9 @@ loggedTest("automation calling a webhook", async ({ page, team, project }) => {
     .click();
 
   await page.getByRole("button", { name: "Create rule" }).click();
-  await page.getByRole("link", { name: /Notify our deploy bot/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Notify our deploy bot" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: /Call a webhook/ }).click();
   await expect(page.getByRole("combobox")).toHaveText(
     /hooks\.example\.com\/argos/,
