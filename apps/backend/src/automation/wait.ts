@@ -21,7 +21,7 @@ import { UnretryableError } from "@/job-core";
 
 import { getAutomationRunMessage, MESSAGE_GRAPH } from "./actions/message";
 import type { AutomationActionTypeDef } from "./actions/schema";
-import { job as automationJob } from "./job";
+import { pushAutomationActionRuns } from "./job";
 import {
   createConditionFacts,
   getWaitColumns,
@@ -165,9 +165,7 @@ async function resumeAutomationRun(input: {
       trx,
     });
   });
-  if (actionRuns.length > 0) {
-    await automationJob.push(...actionRuns.map((actionRun) => actionRun.id));
-  }
+  await pushAutomationActionRuns(actionRuns);
 }
 
 /**

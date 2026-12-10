@@ -67,3 +67,12 @@ export const job = createModelJob(
   AutomationActionRun,
   processAutomationActionRun,
 );
+
+/** Run the action runs a transaction recorded, once it commits. */
+export async function pushAutomationActionRuns(
+  actionRuns: AutomationActionRun[],
+): Promise<void> {
+  if (actionRuns.length > 0) {
+    await job.push(...actionRuns.map((actionRun) => actionRun.id));
+  }
+}

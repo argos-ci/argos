@@ -5,7 +5,7 @@ import { trySendProjectEvent } from "@/event/send";
 
 import { testAutomationAction } from "./actions";
 import { type AutomationActionTypeDef } from "./actions/schema";
-import { job } from "./job";
+import { pushAutomationActionRuns } from "./job";
 import { triggerAutomation } from "./triggerAutomation";
 import {
   type AutomationMessage,
@@ -61,9 +61,7 @@ export async function sendBuildEvent(args: {
     ...args,
     projectEventId: projectEvent?.id ?? null,
   });
-  if (actionRuns.length > 0) {
-    await job.push(...actionRuns.map((run) => run.id));
-  }
+  await pushAutomationActionRuns(actionRuns);
   switch (message.event) {
     case "build.completed":
       await cancelReplacedAutomationRunWaits(message.payload);

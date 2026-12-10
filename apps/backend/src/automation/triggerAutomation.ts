@@ -34,7 +34,9 @@ import {
   AutomationRun,
   Build,
   type BuildReview,
+  type WebhookDelivery,
 } from "@/database/models";
+import { insertProjectEvent, type PreparedProjectEvent } from "@/event/send";
 
 import type { AutomationActionTypeDef } from "./actions/schema";
 import type { AutomationRuleGraph } from "./graph";
@@ -584,10 +586,43 @@ export async function insertAutomationRuns(
 }
 
 /**
+ * Record the planned runs and the event they are about in the caller's
+ * transaction, the event last: its lock is held until that transaction
+ * commits, and every event insert across Argos waits on it. Push the action
+ * runs and the deliveries once it commits.
+ */
+export async function insertAutomationRunsWithEvent(
+  planned: PlannedAutomationRuns,
+  event: PreparedProjectEvent | null,
+  trx: TransactionOrKnex,
+): Promise<{
+  actionRuns: AutomationActionRun[];
+  deliveries: WebhookDelivery[];
+}> {
+  const { runIds, actionRuns } = await insertAutomationRuns(planned, {
+    projectEventId: null,
+    trx,
+  });
+  if (!event) {
+    return { actionRuns, deliveries: [] };
+  }
+  const { event: projectEvent, deliveries } = await insertProjectEvent(
+    event,
+    trx,
+  );
+  await setAutomationRunsEvent({
+    runIds,
+    projectEventId: projectEvent.id,
+    trx,
+  });
+  return { actionRuns, deliveries };
+}
+
+/**
  * Record the event runs were triggered with, once their transaction recorded
  * it: a rule calling a webhook sends it.
  */
-export async function setAutomationRunsEvent(input: {
+async function setAutomationRunsEvent(input: {
   runIds: string[];
   projectEventId: string;
   trx: TransactionOrKnex;
