@@ -20,42 +20,54 @@ import { useProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { getActionLabel } from "./editor/actions";
-import { ActionRunStatus, RunIcon } from "./editor/runs";
+import { ActionRunStatus, RunIcon, RunOutcomeLabel } from "./editor/runs";
 
-function LastTriggerStatusIcon({
-  automationRun,
-}: {
-  automationRun: AutomationRule["lastAutomationRun"];
-}) {
-  if (!automationRun) {
-    return null;
-  }
+type LastRun = NonNullable<AutomationRule["lastAutomationRun"]>;
 
+/**
+ * What a rule's last run did: each action and how it went, or how the run
+ * went when it ran none, worded as the run history words it.
+ */
+export function LastRunDetails(props: { run: LastRun }) {
+  const { run } = props;
+  return (
+    <div className="flex flex-col gap-2 p-3">
+      <div className="text-xs font-semibold">Last run</div>
+      {run.actionRuns.length === 0 ? (
+        <div className="flex items-center gap-1 border-t pt-2 text-xs whitespace-nowrap">
+          <RunOutcomeLabel run={run} iconClassName="size-3" />
+        </div>
+      ) : (
+        run.actionRuns.map((actionRun) => (
+          <div
+            key={actionRun.id}
+            className="flex items-center gap-6 border-t pt-2 text-sm whitespace-nowrap"
+          >
+            <div>{getActionLabel(actionRun.actionName)}</div>
+            <div className="flex items-center gap-1 text-xs">
+              <ActionRunStatus
+                status={actionRun.status}
+                iconClassName="size-3"
+              />
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function LastTriggerStatusIcon(props: { automationRun: LastRun }) {
+  const { automationRun } = props;
   return (
     <DialogTrigger>
-      <Tooltip content="View latest automation runs">
+      <Tooltip content="View the last run">
         <Button variant="secondary" iconOnly className="relative">
           <RunIcon run={automationRun} className="size-4" />
         </Button>
       </Tooltip>
       <Popover className="bg-app">
-        <div className="flex flex-col gap-2 p-3">
-          <div className="text-xs font-semibold">Runs</div>
-          {automationRun.actionRuns.map((actionRun) => (
-            <div
-              key={actionRun.id}
-              className="flex items-center gap-6 border-t pt-2 text-sm whitespace-nowrap"
-            >
-              <div>{getActionLabel(actionRun.actionName)}</div>
-              <div className="flex items-center gap-1 text-xs">
-                <ActionRunStatus
-                  status={actionRun.status}
-                  iconClassName="size-3"
-                />
-              </div>
-            </div>
-          ))}
-        </div>
+        <LastRunDetails run={automationRun} />
       </Popover>
     </DialogTrigger>
   );
