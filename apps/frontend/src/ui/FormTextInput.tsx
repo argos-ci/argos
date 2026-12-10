@@ -3,6 +3,7 @@ import { InfoIcon } from "lucide-react";
 import type { Control, FieldValues, Path } from "react-hook-form";
 
 import { ErrorMessage } from "./ErrorMessage";
+import { FieldHint } from "./FieldHint";
 import { Label } from "./Label";
 import {
   TextInput,
@@ -95,11 +96,7 @@ export function FormTextInput<
       ) : (
         input
       )}
-      {hint && (
-        <p id={hintId} className="text-low mt-1.5 text-xs">
-          {hint}
-        </p>
-      )}
+      {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       {typeof error?.message === "string" && (
         <ErrorMessage
           className={{ vertical: "mt-2", horizontal: "ml-2" }[orientation]}

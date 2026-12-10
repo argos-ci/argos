@@ -32,6 +32,7 @@ import { CheckboxListField } from "@/ui/CheckboxListField";
 import { Chip, type ChipColor } from "@/ui/Chip";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
+import { FieldHint } from "@/ui/FieldHint";
 import { FormTextarea } from "@/ui/FormTextarea";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
@@ -307,13 +308,15 @@ function WebhookSelectField(props: {
   noun: "channel" | "webhook";
   options: { id: string; label: string; description?: string }[];
   icon: ReactNode;
+  hint?: ReactNode;
 }) {
-  const { form, noun, options, icon } = props;
+  const { form, noun, options, icon, hint } = props;
   const webhookId = form.watch("action.payload.webhookId");
   const isDeleted = Boolean(
     webhookId && !options.some((option) => option.id === webhookId),
   );
   const id = useId();
+  const hintId = `${id}-hint`;
   return (
     <div>
       <Label htmlFor={id}>{noun === "channel" ? "Channel" : "Webhook"}</Label>
@@ -335,7 +338,10 @@ function WebhookSelectField(props: {
           ...(isDeleted && { [webhookId]: `Deleted ${noun}` }),
         }}
       >
-        <SelectButton className="w-full">
+        <SelectButton
+          className="w-full"
+          aria-describedby={hint ? hintId : undefined}
+        >
           <SelectValue />
         </SelectButton>
         <FieldError />
@@ -352,6 +358,7 @@ function WebhookSelectField(props: {
           ))}
         </ListBox>
       </SelectField>
+      {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       {isDeleted && (
         <ErrorMessage className="mt-2">
           This {noun} was deleted. Choose another.
@@ -451,22 +458,17 @@ function CallWebhookAction(props: { form: ActionForm }) {
   }
 
   return (
-    <div>
-      <WebhookSelectField
-        form={form}
-        noun="webhook"
-        options={webhooks.map((webhook) => ({
-          id: webhook.id,
-          label: formatWebhookUrl(webhook.url),
-          description: formatWebhookEvents(webhook.events),
-        }))}
-        icon={<Icon />}
-      />
-      <p className="text-low mt-1.5 text-xs">
-        It receives the event that triggered the rule, once: a webhook
-        subscribed to that event already gets it.
-      </p>
-    </div>
+    <WebhookSelectField
+      form={form}
+      noun="webhook"
+      options={webhooks.map((webhook) => ({
+        id: webhook.id,
+        label: formatWebhookUrl(webhook.url),
+        description: formatWebhookEvents(webhook.events),
+      }))}
+      icon={<Icon />}
+      hint="It receives the event that triggered the rule, once: a webhook subscribed to that event already gets it."
+    />
   );
 }
 
@@ -518,9 +520,7 @@ function MembersField(props: {
           })),
         ]}
       />
-      <p id={hintId} className="text-low mt-1.5 text-xs">
-        {hint}
-      </p>
+      <FieldHint id={hintId}>{hint}</FieldHint>
       {formerMemberIds.length > 0 && (
         <ErrorMessage className="mt-2">
           A {noun} left the project. Untick them to save.
@@ -627,10 +627,10 @@ function EmailAddressesField(props: { form: ActionForm }) {
           Add
         </Button>
       </div>
-      <p id={hintId} className="text-low mt-1.5 text-xs">
+      <FieldHint id={hintId}>
         For people outside the team. Each new address gets an email asking to
         confirm when you save, and build emails once it does.
-      </p>
+      </FieldHint>
       {errorMessage && (
         <ErrorMessage className="mt-2">{errorMessage}</ErrorMessage>
       )}

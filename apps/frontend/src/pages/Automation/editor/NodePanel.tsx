@@ -50,6 +50,7 @@ import { Checkbox } from "@/ui/Checkbox";
 import { CheckboxGroupField } from "@/ui/CheckboxGroup";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
+import { FieldHint } from "@/ui/FieldHint";
 import { handleFormError } from "@/ui/Form";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormTextInput } from "@/ui/FormTextInput";
@@ -758,11 +759,7 @@ function DurationField(props: {
           </ListBox>
         </SelectField>
       </div>
-      {hint && (
-        <p id={hintId} className="text-low mt-1.5 text-xs">
-          {hint}
-        </p>
-      )}
+      {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       {error?.message && (
         <ErrorMessage className="mt-2">{error.message}</ErrorMessage>
       )}
