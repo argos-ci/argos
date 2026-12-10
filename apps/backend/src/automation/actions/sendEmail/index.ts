@@ -10,6 +10,11 @@ import {
 import { getStatsMessage } from "@/build/stats";
 import { getBuildCommit } from "@/commit/read";
 import { Build, type BuildReview } from "@/database/models";
+import {
+  getAutomationEmailSubscriptionUrl,
+  getConfirmedEmailSubscriptions,
+} from "@/database/services/automation-email-subscription";
+import { sendEmailTemplate } from "@/email/send-email-template";
 import { sendNotification } from "@/notification";
 import { resolveProjectMemberUserIds } from "@/project/members";
 
@@ -45,15 +50,19 @@ async function getHeadline(message: AutomationMessage): Promise<string> {
 
 /**
  * Email a summary of the build to the recipients who are still members of the
- * project. Each can turn these emails off in their notification settings.
+ * project, and to the other addresses that confirmed they want it. Members
+ * turn these emails off in their notification settings, the other addresses
+ * from a link in each email.
  */
 async function sendBuildEmail(args: {
   message: AutomationMessage;
   payload: Payload;
   /** Null for a test, which a rule being edited sends. */
   automationRuleName: string | null;
+  /** Spares an address a second email when the job is retried. */
+  idempotencyKey?: string;
 }): Promise<void> {
-  const { message, payload, automationRuleName } = args;
+  const { message, payload, automationRuleName, idempotencyKey } = args;
   const { build, compareScreenshotBucket } = message.payload;
   const richBuild = await build
     .$clone()
@@ -62,58 +71,75 @@ async function sendBuildEmail(args: {
     );
   const { project } = richBuild;
 
-  const recipients = await resolveProjectMemberUserIds({
-    project,
-    accountIds: payload.userIds,
-  });
-  if (recipients.length === 0) {
+  const [recipients, subscriptions] = await Promise.all([
+    resolveProjectMemberUserIds({ project, accountIds: payload.userIds }),
+    getConfirmedEmailSubscriptions({ project, emails: payload.emails }),
+  ]);
+  if (recipients.length === 0 && subscriptions.length === 0) {
     throw new AutomationActionFailureError(
-      "None of the recipients is a member of the project anymore. Choose other recipients.",
+      "None of the recipients can get this email: they left the project, or haven't confirmed their address. Choose other recipients.",
     );
   }
 
-  const [headline, buildUrl, commit] = await Promise.all([
+  const [headline, buildUrl, commit, isPublic] = await Promise.all([
     getHeadline(message),
     richBuild.getUrl(),
     getBuildCommit({ build, compareScreenshotBucket }),
+    project.$checkIsPublic(),
   ]);
   const { branch } = compareScreenshotBucket;
   const pullRequest = richBuild.pullRequest ?? richBuild.originPullRequest;
 
-  await sendNotification({
-    type: "automation_email",
-    data: {
-      accountSlug: project.account.slug,
-      projectName: project.name,
-      buildNumber: build.number,
-      buildName: build.name,
-      buildUrl,
-      automationRuleName,
-      headline,
-      note: payload.note,
-      stats:
-        (build.stats &&
-          getStatsMessage(build.stats, { isSubsetBuild: build.subset })) ||
-        null,
-      branch: branch
-        ? { name: branch, url: getBranchUrl(project, branch) }
-        : null,
-      commit: {
-        sha: commit.sha,
-        title: commit.title,
-        authorName: commit.authorName,
-        url: getCommitUrl(project, commit.sha),
-      },
-      pullRequest: pullRequest
-        ? {
-            number: pullRequest.number,
-            title: pullRequest.title,
-            url: getPullRequestUrl(project, pullRequest),
-          }
-        : null,
+  const data = {
+    accountSlug: project.account.slug,
+    projectName: project.name,
+    buildNumber: build.number,
+    buildName: build.name,
+    buildUrl,
+    automationRuleName,
+    headline,
+    note: payload.note,
+    stats:
+      (build.stats &&
+        getStatsMessage(build.stats, { isSubsetBuild: build.subset })) ||
+      null,
+    branch: branch
+      ? { name: branch, url: getBranchUrl(project, branch) }
+      : null,
+    commit: {
+      sha: commit.sha,
+      title: commit.title,
+      authorName: commit.authorName,
+      url: getCommitUrl(project, commit.sha),
     },
-    recipients,
-  });
+    pullRequest: pullRequest
+      ? {
+          number: pullRequest.number,
+          title: pullRequest.title,
+          url: getPullRequestUrl(project, pullRequest),
+        }
+      : null,
+  };
+  // Before the members: a retry after a failure here would notify them again,
+  // while these sends are deduplicated by their key.
+  await Promise.all(
+    subscriptions.map((subscription) =>
+      sendEmailTemplate({
+        template: "automation_email",
+        to: [subscription.email],
+        data: {
+          ...data,
+          buildUrl: isPublic ? buildUrl : null,
+          unsubscribeUrl: getAutomationEmailSubscriptionUrl(subscription),
+        },
+        idempotencyKey:
+          idempotencyKey && `${idempotencyKey}:${subscription.id}`,
+      }),
+    ),
+  );
+  if (recipients.length > 0) {
+    await sendNotification({ type: "automation_email", data, recipients });
+  }
 }
 
 export const automationAction = defineAutomationAction<Payload>({
@@ -128,6 +154,7 @@ export const automationAction = defineAutomationAction<Payload>({
       message,
       payload: input.payload,
       automationRuleName: automationRun.automationRule.name,
+      idempotencyKey: `automation-email:${input.ctx.automationActionRun.id}`,
     });
   },
   test: async (input) => {

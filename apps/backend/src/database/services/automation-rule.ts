@@ -30,6 +30,7 @@ import { z } from "zod";
 import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
+import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import type { AutomationRuleGraph } from "@/automation/graph";
 import { resolveProjectMemberUserIds } from "@/project/members";
 import {
@@ -48,6 +49,7 @@ import { SlackChannel } from "../models/SlackChannel";
 import type { SlackInstallation } from "../models/SlackInstallation";
 import { transaction } from "../transaction";
 import { isValidPgBigInt } from "../util/biginteger";
+import { insertEmailSubscriptions } from "./automation-email-subscription";
 import { assertProjectAdmin, loadProjectById } from "./project";
 
 /**
@@ -245,7 +247,11 @@ function createAutomationActionResolver(project: Project) {
         );
         return {
           action: "sendEmail",
-          actionPayload: { userIds, note: action.payload.note },
+          actionPayload: {
+            userIds,
+            emails: [...new Set(action.payload.emails)],
+            note: action.payload.note,
+          },
         };
       }
       default:
@@ -385,6 +391,14 @@ async function buildAutomationRuleData(args: {
   return parsed.data;
 }
 
+/** The addresses outside the team that the rule emails. */
+function getRuleEmails(graph: AutomationRuleGraph): string[] {
+  const emails = getAutomationGraphActions(graph).flatMap((action) =>
+    action.action === "sendEmail" ? action.actionPayload.emails : [],
+  );
+  return [...new Set(emails)];
+}
+
 /**
  * Build the query listing a project's automation rules, most recent first.
  * Callers paginate.
@@ -463,10 +477,15 @@ export async function createAutomationRule(args: {
   const project = await loadProjectById(args.projectId);
   await assertProjectAdmin({ project, auth: args.auth });
   const data = await buildAutomationRuleData({ project, input: args.input });
-  return transaction(async (trx) => {
+  const { automationRule, subscriptionIds } = await transaction(async (trx) => {
     const automationRule = await AutomationRule.query(trx).insertAndFetch({
       ...data,
       active: true,
+    });
+    const subscriptionIds = await insertEmailSubscriptions({
+      project,
+      emails: getRuleEmails(automationRule.graph),
+      trx,
     });
     await recordAuditTrail({
       trx,
@@ -476,8 +495,12 @@ export async function createAutomationRule(args: {
       projectId: project.id,
       data: { name: automationRule.name },
     });
-    return automationRule;
+    return { automationRule, subscriptionIds };
   });
+  if (subscriptionIds.length > 0) {
+    await automationEmailConfirmationJob.push(...subscriptionIds);
+  }
+  return automationRule;
 }
 
 export async function updateAutomationRule(args: {
@@ -500,10 +523,15 @@ export async function updateAutomationRule(args: {
     project,
     input: args.input,
   });
-  return transaction(async (trx) => {
+  const { updated, subscriptionIds } = await transaction(async (trx) => {
     // Again on the locked row: the rule may have changed since it was read.
     args.assertReplaceable?.(await automationRule.$query(trx).forUpdate());
     const updated = await automationRule.$query(trx).patchAndFetch(data);
+    const subscriptionIds = await insertEmailSubscriptions({
+      project,
+      emails: getRuleEmails(updated.graph),
+      trx,
+    });
     await recordAuditTrail({
       trx,
       actor: args.auth,
@@ -512,8 +540,12 @@ export async function updateAutomationRule(args: {
       projectId: project.id,
       data: { name: updated.name },
     });
-    return updated;
+    return { updated, subscriptionIds };
   });
+  if (subscriptionIds.length > 0) {
+    await automationEmailConfirmationJob.push(...subscriptionIds);
+  }
+  return updated;
 }
 
 /**

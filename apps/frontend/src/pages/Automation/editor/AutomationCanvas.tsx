@@ -454,13 +454,16 @@ function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
 }
 
 /** "Ada Lovelace +2", or null for nobody. */
-function describeMembers(userIds: string[], names: TargetNames) {
-  const [first, ...others] = userIds;
+function describeList(labels: string[]) {
+  const [first, ...others] = labels;
   if (!first) {
     return null;
   }
-  const name = names.members[first] ?? "Former member";
-  return others.length > 0 ? `${name} +${others.length}` : name;
+  return others.length > 0 ? `${first} +${others.length}` : first;
+}
+
+function getMemberNames(userIds: string[], names: TargetNames) {
+  return userIds.map((userId) => names.members[userId] ?? "Former member");
 }
 
 function describeAction(action: EditorAction, names: TargetNames) {
@@ -489,11 +492,15 @@ function describeAction(action: EditorAction, names: TargetNames) {
     }
     case "requestReview":
       return (
-        describeMembers(action.payload.userIds, names) ?? "No reviewer yet"
+        describeList(getMemberNames(action.payload.userIds, names)) ??
+        "No reviewer yet"
       );
     case "sendEmail":
       return (
-        describeMembers(action.payload.userIds, names) ?? "No recipient yet"
+        describeList([
+          ...getMemberNames(action.payload.userIds, names),
+          ...(action.payload.emails ?? []),
+        ]) ?? "No recipient yet"
       );
     default:
       assertNever(action);

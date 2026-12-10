@@ -4,6 +4,7 @@ import * as Account from "./Account";
 import * as AccountSubscription from "./AccountSubscription";
 import * as Agent from "./Agent";
 import * as AuditLog from "./AuditLog";
+import * as AutomationEmailSubscription from "./AutomationEmailSubscription";
 import * as AutomationRule from "./AutomationRule";
 import * as Build from "./Build";
 import * as BuildNotificationSubscription from "./BuildNotificationSubscription";
@@ -72,6 +73,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   AccountSubscription,
   Agent,
   AuditLog,
+  AutomationEmailSubscription,
   AutomationRule,
   Build,
   BuildNotificationSubscription,

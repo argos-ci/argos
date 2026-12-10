@@ -42,6 +42,8 @@ const config: CodegenConfig = {
           AcquisitionChannel: "../../attribution/channel.js#AcquisitionChannel",
           AuditLogAuthType: "@argos/schemas/audit-log#AuditLogAuthType",
           AuditLogSource: "../../agent/request.js#RequestSource",
+          AutomationEmailSubscriptionStatus:
+            "../../database/models/index.js#AutomationEmailSubscriptionStatus",
           SignupSource: "../../database/models/index.js#SignupSource",
         },
         mappers: {
@@ -52,6 +54,8 @@ const config: CodegenConfig = {
           AuditLogEntry: "../../audit-log/list.js#AuditLogEntry",
           DiffConfig: "@argos/schemas/diff#DiffConfig",
           AuthorizedApp: "../../database/models/index.js#OAuthGrant",
+          AutomationEmailSubscription:
+            "../../database/models/index.js#AutomationEmailSubscription",
           AutomationRule: "../../database/models/index.js#AutomationRule",
           AutomationRun: "../../database/models/index.js#AutomationRun",
           AutomationActionRun:

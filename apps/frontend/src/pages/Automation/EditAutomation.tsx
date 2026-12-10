@@ -155,6 +155,9 @@ function EditAutomationForm(props: {
           mutation: UpdateAutomationMutation,
           variables: { id: automationRule.id, name, graph },
         });
+        // Saving asked the rule's new addresses to confirm. Not awaited: the
+        // next visit to the rule shows it.
+        targets.refetch().catch(() => {});
         navigate(listURL, { replace: true });
       }}
     />

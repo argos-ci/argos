@@ -1,5 +1,5 @@
 import { invariant } from "@argos/util/invariant";
-import { test as base, describe, expect } from "vitest";
+import { test as base, describe, expect, vi } from "vitest";
 
 import {
   NotificationWorkflow,
@@ -8,6 +8,7 @@ import {
   type Build,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import * as emailTemplate from "@/email/send-email-template";
 
 import { automationAction } from ".";
 
@@ -42,8 +43,18 @@ const test = base.extend<{
   },
 });
 
+// Emails are already inert in tests (no Resend key); spy on the sender only to
+// assert what would have been sent.
+const sendEmailTemplate = vi
+  .spyOn(emailTemplate, "sendEmailTemplate")
+  .mockResolvedValue(undefined);
+
 /** Run the action of a rule named "Email design" on the build. */
-async function sendEmail(build: Build, userIds: string[]) {
+async function sendEmail(
+  build: Build,
+  userIds: string[],
+  emails: string[] = [],
+) {
   const automationRule = await factory.AutomationRule.create({
     projectId: build.projectId,
     name: "Email design",
@@ -52,7 +63,7 @@ async function sendEmail(build: Build, userIds: string[]) {
     automationRuleId: automationRule.id,
     buildId: build.id,
   });
-  const payload = { userIds, note: "Check the header." };
+  const payload = { userIds, emails, note: "Check the header." };
   const automationActionRun = await factory.AutomationActionRun.create({
     automationRunId: automationRun.id,
     action: "sendEmail",
@@ -93,9 +104,61 @@ describe("sendEmail", () => {
     build,
   }) => {
     await expect(sendEmail(build, [outsider.id])).rejects.toThrow(
-      "None of the recipients is a member of the project anymore",
+      "None of the recipients can get this email",
     );
 
     expect(await NotificationWorkflow.query()).toEqual([]);
+  });
+
+  test("emails the other addresses that confirmed, and only them", async ({
+    build,
+  }) => {
+    sendEmailTemplate.mockClear();
+    const now = new Date().toISOString();
+    const [confirmed] = await factory.AutomationEmailSubscription.createMany(
+      3,
+      [
+        { email: "confirmed@example.com", subscribedAt: now },
+        { email: "pending@example.com" },
+        { email: "gone@example.com", subscribedAt: now, unsubscribedAt: now },
+      ].map((subscription) => ({
+        ...subscription,
+        projectId: build.projectId,
+      })),
+    );
+    invariant(confirmed, "No subscription was created");
+
+    await sendEmail(
+      build,
+      [],
+      ["confirmed@example.com", "pending@example.com", "gone@example.com"],
+    );
+
+    expect(sendEmailTemplate).toHaveBeenCalledTimes(1);
+    expect(sendEmailTemplate.mock.calls[0]?.[0]).toMatchObject({
+      template: "automation_email",
+      to: ["confirmed@example.com"],
+      data: {
+        automationRuleName: "Email design",
+        unsubscribeUrl: expect.stringContaining(confirmed.secret),
+      },
+    });
+    expect(await NotificationWorkflow.query()).toEqual([]);
+  });
+
+  test("fails when no address confirmed and no member is left", async ({
+    build,
+  }) => {
+    sendEmailTemplate.mockClear();
+    await factory.AutomationEmailSubscription.create({
+      projectId: build.projectId,
+      email: "pending@example.com",
+    });
+
+    await expect(sendEmail(build, [], ["pending@example.com"])).rejects.toThrow(
+      "None of the recipients can get this email",
+    );
+
+    expect(sendEmailTemplate).not.toHaveBeenCalled();
   });
 });

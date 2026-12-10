@@ -269,7 +269,11 @@ export const ReviewConditions: Story = {
                   type: "action",
                   action: {
                     type: "sendEmail",
-                    payload: { userIds: ["grace"], note: "" },
+                    payload: {
+                      userIds: ["grace"],
+                      emails: ["design@agency.dev"],
+                      note: "",
+                    },
                   },
                 },
               ],

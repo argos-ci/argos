@@ -117,6 +117,8 @@ const NOT_AUDITED: Record<string, string> = {
   "graphql:authenticateWithEmail": "sign-in",
   "graphql:authenticateWithPasskey": "sign-in",
   "graphql:authorizeOAuthConsent": "personal account",
+  "graphql:setAutomationEmailSubscription":
+    "an address outside the team, acting on its own emails",
   "graphql:checkProjectCustomDomain": "reads the domain status",
   "graphql:createBuildReview": "kept by the build review",
   "graphql:createPasskeyAuthenticationOptions": "sign-in",

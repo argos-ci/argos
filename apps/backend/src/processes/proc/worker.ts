@@ -2,6 +2,7 @@ import "../setup";
 import { teamAvatarJob } from "@/account/domain-avatar";
 import { processInactiveAccounts } from "@/account/inactivity";
 import { checkExpiringSamlCertificates } from "@/auth/saml-certificate-expiration";
+import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import { job as automationActionRunJob } from "@/automation/job";
 import { job as buildJob } from "@/build";
 import { job as buildNotificationJob } from "@/build-notification";
@@ -93,6 +94,7 @@ scheduleCron("project-purge", "*/10 * * * *", (context) =>
 // re-pushing the old ones would send an email twice.
 const requeuedJobs = [
   automationActionRunJob,
+  automationEmailConfirmationJob,
   buildJob,
   buildNotificationJob,
   commitJob,
@@ -147,6 +149,7 @@ scheduleCron("monthly-report", "0 8 * * *", async () => {
 
 createJobWorker(
   automationActionRunJob,
+  automationEmailConfirmationJob,
   buildJob,
   buildNotificationJob,
   commitJob,

@@ -193,6 +193,14 @@ export const router: ReturnType<typeof createBrowserRouter> =
           lazy: () => import("./pages/VerifyEmail"),
         },
         {
+          // Under `~/`, like the welcome page: it can never collide with an
+          // account slug. Opened from an email by people with no account.
+          path: "/~/automation-emails/:token",
+          HydrateFallback,
+          handle: responsiveRouteHandle,
+          lazy: () => import("./pages/AutomationEmails"),
+        },
+        {
           path: "/account/delete",
           HydrateFallback,
           handle: responsiveRouteHandle,

@@ -507,6 +507,19 @@ export const AutomationRun = defineFactory(models.AutomationRun, () => ({
   buildId: Build.associate("id") as unknown as string,
 }));
 
+export const AutomationEmailSubscription = defineFactory(
+  models.AutomationEmailSubscription,
+  () => ({
+    projectId: Project.associate("id") as unknown as string,
+    email: FactoryGirl.sequence(
+      "automationEmailSubscription.email",
+      (n) => `recipient-${n}@example.com`,
+    ) as unknown as string,
+    secret: models.AutomationEmailSubscription.generateSecret(),
+    jobStatus: "complete" as const,
+  }),
+);
+
 export const Media = defineFactory(models.Media, () => ({
   projectId: Project.associate("id") as unknown as string,
   // A sequence, because a media's identity is its name within its pull request:

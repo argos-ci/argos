@@ -149,6 +149,7 @@ export const SendEmailAction: Story = {
         type: "sendEmail",
         payload: {
           userIds: ["ada", "grace"],
+          emails: [],
           note: "Check the header on mobile before merging.",
         },
       }}
@@ -159,7 +160,31 @@ export const SendEmailAction: Story = {
 export const SendEmailToFormerMember: Story = {
   render: () => (
     <Action
-      action={{ type: "sendEmail", payload: { userIds: ["linus"], note: "" } }}
+      action={{
+        type: "sendEmail",
+        payload: { userIds: ["linus"], emails: [], note: "" },
+      }}
+    />
+  ),
+};
+
+/** One address of each status, and one the rule doesn't save yet. */
+export const SendEmailToOtherAddresses: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: {
+          userIds: ["ada"],
+          emails: [
+            "design@agency.dev",
+            "client@example.com",
+            "former@example.com",
+            "new@example.com",
+          ],
+          note: "",
+        },
+      }}
     />
   ),
 };

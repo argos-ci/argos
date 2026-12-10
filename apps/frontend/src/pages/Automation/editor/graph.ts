@@ -126,7 +126,7 @@ export function createStep(kind: StepKind): EditorStep {
       return {
         id,
         type: "action",
-        action: { type: kind, payload: { userIds: [], note: "" } },
+        action: { type: kind, payload: { userIds: [], emails: [], note: "" } },
       };
     case "branch":
       return {

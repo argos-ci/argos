@@ -238,6 +238,16 @@ export function Signature() {
   );
 }
 
+function FooterLink(props: { href: string; children: React.ReactNode }) {
+  return (
+    <Text className="mt-2 text-xs text-gray-500">
+      <Link className="text-xs text-gray-500 underline" href={props.href}>
+        {props.children}
+      </Link>
+    </Text>
+  );
+}
+
 export function EmailLayout(props: {
   children: React.ReactNode;
   centered?: boolean;
@@ -251,10 +261,22 @@ export function EmailLayout(props: {
    * When set, a link to the notification preferences is rendered in the footer.
    */
   preferencesUrl?: string | null;
+  /**
+   * When set, a link to stop these emails is rendered in the footer, for a
+   * recipient with no account and so no notification preferences.
+   */
+  unsubscribeUrl?: string | null;
   /** Shown right of the logo, above a rule. */
   header?: React.ReactNode;
 }) {
-  const { footer = true, children, centered, preview, preferencesUrl } = props;
+  const {
+    footer = true,
+    children,
+    centered,
+    preview,
+    preferencesUrl,
+    unsubscribeUrl,
+  } = props;
   const logo = (
     <Img
       src={
@@ -306,14 +328,14 @@ export function EmailLayout(props: {
                   Argos
                 </Link>
                 {preferencesUrl ? (
-                  <Text className="mt-2 text-xs text-gray-500">
-                    <Link
-                      className="text-xs text-gray-500 underline"
-                      href={preferencesUrl}
-                    >
-                      Manage your notification preferences
-                    </Link>
-                  </Text>
+                  <FooterLink href={preferencesUrl}>
+                    Manage your notification preferences
+                  </FooterLink>
+                ) : null}
+                {unsubscribeUrl ? (
+                  <FooterLink href={unsubscribeUrl}>
+                    Unsubscribe from these emails
+                  </FooterLink>
                 ) : null}
               </>
             )}
