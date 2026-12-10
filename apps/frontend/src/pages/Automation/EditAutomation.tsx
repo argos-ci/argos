@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { Trash2Icon } from "lucide-react";
@@ -114,6 +114,10 @@ function EditAutomationForm(props: {
   const listURL = `${getProjectURL(params)}/automations`;
   const targets = useAutomationTargetsQuery();
   const testAction = useTestAction(project.id);
+  const runs = useMemo(
+    () => automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
+    [automationRule.runs],
+  );
 
   return (
     <AutomationEditor
@@ -121,7 +125,7 @@ function EditAutomationForm(props: {
       targets={targets}
       onTestAction={testAction}
       runs={{
-        list: automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
+        list: runs,
         shownId: runId,
         onShow: onRunIdChange,
       }}

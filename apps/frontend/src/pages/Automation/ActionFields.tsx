@@ -3,6 +3,7 @@ import {
   startTransition,
   use,
   useId,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -180,25 +181,32 @@ export function useAutomationTargetsQuery(): AutomationTargets {
   const { data, refetch } = useSuspenseQuery(AutomationTargetsQuery, {
     variables: params,
   });
+  const { account, project } = data;
   invariant(
-    data.account && data.project,
+    account && project,
     "Automation targets were read for a project that is not found",
   );
-  return {
-    account: data.account,
-    members: data.project.members,
-    webhooks: data.project.webhooks,
-    emailSubscriptions: data.project.automationEmailSubscriptions,
-    accountSlug: params.accountSlug,
-    // In a transition: outside one, a refetch suspends the page, which swaps
-    // the editor for its loading state until the targets are back.
-    refetch: () =>
-      new Promise((resolve, reject) => {
-        startTransition(() => {
-          refetch().then(resolve, reject);
-        });
-      }),
-  };
+  const { accountSlug } = params;
+  // The same object until the targets change, so what the editor works out
+  // of them isn't worked out again on every render of the page.
+  return useMemo(
+    () => ({
+      account,
+      members: project.members,
+      webhooks: project.webhooks,
+      emailSubscriptions: project.automationEmailSubscriptions,
+      accountSlug,
+      // In a transition: outside one, a refetch suspends the page, which
+      // swaps the editor for its loading state until the targets are back.
+      refetch: () =>
+        new Promise((resolve, reject) => {
+          startTransition(() => {
+            refetch().then(resolve, reject);
+          });
+        }),
+    }),
+    [account, project, accountSlug, refetch],
+  );
 }
 
 function useAutomationTargets() {

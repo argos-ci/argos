@@ -12,6 +12,7 @@ import { Form } from "@/ui/Form";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormSubmit } from "@/ui/FormSubmit";
 import { FormTextInput } from "@/ui/FormTextInput";
+import { useEventCallback } from "@/ui/useEventCallback";
 
 import {
   AutomationTargetsContext,
@@ -41,6 +42,7 @@ import {
   type EditorGraph,
   type EditorNode,
   type EditorStep,
+  type StepKind,
   type StepSlot,
 } from "./graph";
 import {
@@ -107,13 +109,12 @@ export function AutomationEditor(props: {
   const formId = useId();
   const [graph, setGraph] = useState(defaultValues.graph);
   const [selectedId, setSelectedId] = useState(TRIGGER_ID);
+  const runList = runs?.list;
+  const shownRunId = runs?.shownId;
   const runView = useMemo(() => {
-    if (!runs) {
-      return null;
-    }
-    const run = runs.list.find((run) => run.id === runs.shownId);
+    const run = runList?.find((run) => run.id === shownRunId);
     return run ? getRunView(graph, run) : null;
-  }, [runs, graph]);
+  }, [runList, shownRunId, graph]);
   const targetNames = useMemo(() => getTargetNames(targets), [targets]);
   const problems = useMemo(
     () => getGraphProblems(graph, targetNames),
@@ -165,6 +166,21 @@ export function AutomationEditor(props: {
     setGraph((graph) => addPath(graph, branch.id, path));
     setSelectedId(path.id);
   }
+
+  // Stable, so the canvas keeps its nodes as they were while a panel changes.
+  const handleCanvasInsert = useEventCallback(
+    (slot: StepSlot, kind: StepKind) => insert(slot, createStep(kind)),
+  );
+  const handleCanvasDuplicate = useEventCallback(duplicate);
+  const handleCanvasRemove = useEventCallback(remove);
+  const handleCanvasAddPath = useEventCallback((branchId: string) => {
+    const node = findNode(graph, branchId);
+    invariant(
+      node?.kind === "step" && node.step.type === "branch",
+      "Added a path to a node that is not a branch",
+    );
+    addPathTo(node.step);
+  });
 
   function renderStepPanel(step: EditorStep) {
     switch (step.type) {
@@ -335,17 +351,10 @@ export function AutomationEditor(props: {
                 problems={showErrors ? problems.nodes : NO_PROBLEMS}
                 targetNames={targetNames}
                 onSelect={setSelectedId}
-                onInsert={(slot, kind) => insert(slot, createStep(kind))}
-                onDuplicate={duplicate}
-                onRemove={remove}
-                onAddPath={(branchId) => {
-                  const node = findNode(graph, branchId);
-                  invariant(
-                    node?.kind === "step" && node.step.type === "branch",
-                    "Added a path to a node that is not a branch",
-                  );
-                  addPathTo(node.step);
-                }}
+                onInsert={handleCanvasInsert}
+                onDuplicate={handleCanvasDuplicate}
+                onRemove={handleCanvasRemove}
+                onAddPath={handleCanvasAddPath}
               />
             </div>
           </div>

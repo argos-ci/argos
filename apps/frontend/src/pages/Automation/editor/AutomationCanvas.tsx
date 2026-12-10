@@ -1,6 +1,8 @@
 import {
   createContext,
+  memo,
   use,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -17,6 +19,7 @@ import type { AutomationEvent } from "@argos/schemas/automation-event";
 import {
   AUTOMATION_REVIEW_OUTCOMES,
   checkAutomationStepEndsPath,
+  getAutomationStepPaths,
   MAX_AUTOMATION_BRANCH_DEPTH,
   MAX_AUTOMATION_BRANCH_PATHS,
   MAX_AUTOMATION_STEPS,
@@ -60,6 +63,7 @@ import {
 } from "@/ui/menu-kit";
 import { getSurfaceClassName } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
+import { useEventCallback } from "@/ui/useEventCallback";
 import { getAutomationEventLabel } from "@/util/automation";
 import { buildReviewDescriptors } from "@/util/build-review";
 import { getScrollBehavior } from "@/util/motion";
@@ -110,11 +114,12 @@ const ENTER_TRANSITION = {
 /** Conditions shown on a node before "Show more". */
 const VISIBLE_CONDITIONS = 2;
 
-type CanvasState = {
+type CanvasProps = {
+  graph: EditorGraph;
   /** The trigger, step or path whose panel is open. */
   selectedId: string | null;
   /** The first problem of each node, by node id. */
-  problems: Map<string, string>;
+  problems: ReadonlyMap<string, string>;
   targetNames: TargetNames;
   /**
    * A run laid over the graph: what it did not go through fades, and each
@@ -130,18 +135,14 @@ type CanvasState = {
   onAddPath: (branchId: string) => void;
 };
 
-type CanvasContextValue = CanvasState & {
-  graph: EditorGraph;
+type CanvasContextValue = CanvasProps & {
   /** Set once the canvas first rendered: what it drew then does not fade in. */
   hasMounted: RefObject<boolean>;
   /** How deep each list of steps is, by list id. */
   listDepths: ReadonlyMap<string, number>;
   stepCount: number;
-  /**
-   * A new object whenever items may move: the graph changed, or a node
-   * showed more or fewer conditions.
-   */
-  layoutKey: object;
+  /** Changes whenever items may move: see `getLayoutKey`. */
+  layoutKey: string;
   /** The nodes showing all of their conditions. */
   expandedIds: ReadonlySet<string>;
   toggleExpanded: (id: string) => void;
@@ -157,12 +158,69 @@ function useCanvas() {
 }
 
 /**
+ * What moves items on the canvas: the steps and paths, the lines that wrap
+ * (conditions, a path's problem) or come and go (a node's problem, the
+ * trigger's line under its title). A field the canvas doesn't draw, or draws
+ * cut to one line such as a channel or a path's name, moves nothing, so
+ * typing in it measures no node.
+ */
+function getLayoutKey(
+  graph: EditorGraph,
+  expandedIds: ReadonlySet<string>,
+  problems: ReadonlyMap<string, string>,
+) {
+  function describeGroup(when: ConditionGroup) {
+    return [
+      when.match,
+      when.conditions.map((condition) =>
+        Object.values(describeCondition(condition)),
+      ),
+    ];
+  }
+  function describeSteps(steps: EditorStep[]): unknown[] {
+    return steps.map((step) => [
+      step.id,
+      step.type,
+      step.type === "branch"
+        ? step.paths.map((path) => [path.id, describeGroup(path.when)])
+        : [],
+      getAutomationStepPaths(step).map(({ path }) => [
+        path.id,
+        describeSteps(path.steps),
+      ]),
+    ]);
+  }
+  const { trigger } = graph;
+  return JSON.stringify([
+    trigger.events,
+    Boolean(trigger.schedule),
+    describeGroup(trigger.when),
+    describeSteps(graph.steps),
+    [...expandedIds],
+    [...problems],
+  ]);
+}
+
+/**
  * A rule drawn as a tree: the trigger at the top, steps flowing down, and
  * branches splitting into side-by-side paths. The layout follows the graph:
  * nothing is dragged or positioned.
  */
-export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
-  const { graph, selectedId, onSelect } = props;
+export const AutomationCanvas = memo(function AutomationCanvas(
+  props: CanvasProps,
+) {
+  const {
+    graph,
+    selectedId,
+    problems,
+    targetNames,
+    run,
+    onSelect,
+    onInsert,
+    onDuplicate,
+    onRemove,
+    onAddPath,
+  } = props;
   const hasMounted = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const revealedId = useRef(selectedId);
@@ -170,8 +228,8 @@ export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
     () => new Set(),
   );
   const layoutKey = useMemo(
-    () => ({ graph, expandedIds }),
-    [graph, expandedIds],
+    () => getLayoutKey(graph, expandedIds, problems),
+    [graph, expandedIds, problems],
   );
   const listDepths = useMemo(() => getListDepths(graph), [graph]);
   const stepCount = useMemo(() => countSteps(graph), [graph]);
@@ -211,38 +269,69 @@ export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
     }
   }, [selectedId]);
 
-  function toggleExpanded(id: string) {
+  const toggleExpanded = useCallback((id: string) => {
     setExpandedIds((ids) =>
       ids.has(id) ? ids.difference(new Set([id])) : ids.union(new Set([id])),
     );
-  }
+  }, []);
 
-  function openMenu(id: string, event: MouseEvent<HTMLElement>) {
-    event.preventDefault();
-    const node = findNode(graph, id);
-    invariant(node, "A menu was opened on a node missing from the graph");
-    onSelect(id);
-    setMenuTarget({
-      node,
-      slot: node.kind === "step" ? findStepSlot(graph, id) : null,
-      anchor: getMenuAnchor(event),
-    });
-    setIsMenuOpen(true);
-  }
+  const openMenu = useEventCallback(
+    (id: string, event: MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      const node = findNode(graph, id);
+      invariant(node, "A menu was opened on a node missing from the graph");
+      onSelect(id);
+      setMenuTarget({
+        node,
+        slot: node.kind === "step" ? findStepSlot(graph, id) : null,
+        anchor: getMenuAnchor(event),
+      });
+      setIsMenuOpen(true);
+    },
+  );
+
+  const canvas = useMemo(
+    (): CanvasContextValue => ({
+      graph,
+      selectedId,
+      problems,
+      targetNames,
+      run,
+      onSelect,
+      onInsert,
+      onDuplicate,
+      onRemove,
+      onAddPath,
+      hasMounted,
+      listDepths,
+      stepCount,
+      layoutKey,
+      expandedIds,
+      toggleExpanded,
+      openMenu,
+    }),
+    [
+      graph,
+      selectedId,
+      problems,
+      targetNames,
+      run,
+      onSelect,
+      onInsert,
+      onDuplicate,
+      onRemove,
+      onAddPath,
+      listDepths,
+      stepCount,
+      layoutKey,
+      expandedIds,
+      toggleExpanded,
+      openMenu,
+    ],
+  );
 
   return (
-    <CanvasContext
-      value={{
-        ...props,
-        hasMounted,
-        listDepths,
-        stepCount,
-        layoutKey,
-        expandedIds,
-        toggleExpanded,
-        openMenu,
-      }}
-    >
+    <CanvasContext value={canvas}>
       <MotionConfig reducedMotion="user" transition={TRANSITION}>
         <motion.div
           ref={scrollRef}
@@ -262,7 +351,7 @@ export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
       />
     </CanvasContext>
   );
-}
+});
 
 /**
  * Anything drawn on the canvas. When the graph changes, it glides from where
