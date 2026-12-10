@@ -1,6 +1,7 @@
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useState,
   type ComponentProps,
   type ReactNode,
@@ -9,6 +10,7 @@ import { useApolloClient } from "@apollo/client/react";
 import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import {
   AutomationEvents,
+  BUILD_AUTOMATION_EVENTS,
   type AutomationEvent,
 } from "@argos/schemas/automation-event";
 import {
@@ -19,7 +21,12 @@ import {
   MAX_AUTOMATION_BRANCH_PATHS,
   MAX_AUTOMATION_WAIT_MINUTES,
 } from "@argos/schemas/automation-graph";
+import {
+  AutomationScheduleSchema,
+  type AutomationSchedule,
+} from "@argos/schemas/automation-schedule";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { clsx } from "clsx";
 import {
   CheckIcon,
   ClockIcon,
@@ -29,7 +36,12 @@ import {
   Trash2Icon,
   ZapIcon,
 } from "lucide-react";
-import { useForm, type FieldValues, type UseFormReturn } from "react-hook-form";
+import {
+  useForm,
+  type Control,
+  type FieldValues,
+  type UseFormReturn,
+} from "react-hook-form";
 import { z } from "zod/v4";
 
 import { graphql } from "@/gql";
@@ -43,6 +55,7 @@ import { FormRootError } from "@/ui/FormRootError";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
 import { ListBox, ListBoxItem } from "@/ui/ListBox";
+import { RadioOption, RadioOptionGroup } from "@/ui/RadioOption";
 import { SelectButton, SelectField, SelectValue } from "@/ui/Select";
 import { TextInput } from "@/ui/TextInput";
 import { toast } from "@/ui/Toaster";
@@ -71,6 +84,15 @@ import {
 } from "./graph";
 import type { StepRunResult } from "./run-view";
 import { ActionRunResult, WaitRunResult } from "./runs";
+import {
+  createSchedule,
+  DAY_LABELS,
+  formatNextScheduleTime,
+  formatScheduleTime,
+  FREQUENCY_LABELS,
+  getTimeZoneLabels,
+  SCHEDULE_TIMES,
+} from "./schedule";
 
 /**
  * Keep a node's form and the graph in step: every change to the form is
@@ -115,6 +137,8 @@ function NodePanelHeader(props: {
 
 function PanelSection(props: {
   title: string;
+  /** For a control the title names, by `aria-labelledby`. */
+  titleId?: string;
   /** A small control beside the title, such as the conditions' match. */
   action?: ReactNode;
   children: ReactNode;
@@ -123,7 +147,9 @@ function PanelSection(props: {
     <section className="flex flex-col gap-2">
       {/* As tall as a small control, so one appearing moves nothing. */}
       <div className="flex h-7 items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">{props.title}</h3>
+        <h3 id={props.titleId} className="text-sm font-medium">
+          {props.title}
+        </h3>
         {props.action}
       </div>
       {props.children}
@@ -178,7 +204,96 @@ function ConditionGroupSection(props: {
 
 type Trigger = EditorGraph["trigger"];
 
-export function TriggerPanel(props: {
+const SCHEDULE_TIME_LABELS = Object.fromEntries(
+  SCHEDULE_TIMES.map((time) => [time, formatScheduleTime(time)]),
+);
+
+function ScheduleSelect(props: {
+  control: Control<AutomationSchedule>;
+  name: keyof AutomationSchedule;
+  label: string;
+  items: Record<string, string>;
+  className?: string;
+}) {
+  const { control, name, label, items, className } = props;
+  const id = useId();
+  return (
+    <div className={clsx("flex flex-col gap-1.5", className)}>
+      <Label htmlFor={id}>{label}</Label>
+      <SelectField control={control} name={name} id={id} items={items}>
+        <SelectButton className="w-full">
+          <SelectValue />
+        </SelectButton>
+        <ListBox>
+          {Object.entries(items).map(([value, itemLabel]) => (
+            <ListBoxItem key={value} value={value}>
+              {itemLabel}
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </SelectField>
+    </div>
+  );
+}
+
+function ScheduleSection(props: {
+  schedule: AutomationSchedule;
+  showErrors: boolean;
+  onChange: (schedule: AutomationSchedule) => void;
+}) {
+  const { schedule, showErrors, onChange } = props;
+  const form = useForm({
+    resolver: zodResolver(AutomationScheduleSchema),
+    defaultValues: schedule,
+    mode: "onChange",
+  });
+  useSyncForm(form, onChange, showErrors);
+  const values = form.watch();
+  const nextRun = AutomationScheduleSchema.safeParse(values);
+  return (
+    <PanelSection title="Schedule">
+      <div className="grid grid-cols-2 gap-3">
+        <ScheduleSelect
+          control={form.control}
+          name="frequency"
+          label="Repeats"
+          items={FREQUENCY_LABELS}
+          className={values.frequency === "weekly" ? undefined : "col-span-2"}
+        />
+        {values.frequency === "weekly" && (
+          <ScheduleSelect
+            control={form.control}
+            name="day"
+            label="On"
+            items={DAY_LABELS}
+          />
+        )}
+        <ScheduleSelect
+          control={form.control}
+          name="time"
+          label="At"
+          items={SCHEDULE_TIME_LABELS}
+        />
+        <ScheduleSelect
+          control={form.control}
+          name="timeZone"
+          label="Time zone"
+          items={getTimeZoneLabels()}
+        />
+      </div>
+      {nextRun.success && (
+        <p className="text-low text-xs">
+          Next run{" "}
+          <span data-visual-test="transparent">
+            {formatNextScheduleTime(nextRun.data)}
+          </span>
+        </p>
+      )}
+    </PanelSection>
+  );
+}
+
+function EventTriggerSections(props: {
   trigger: Trigger;
   projectBuildNames: string[];
   showErrors: boolean;
@@ -191,12 +306,8 @@ export function TriggerPanel(props: {
     mode: "onChange",
   });
   useSyncForm(eventsForm, ({ events }) => onChange({ events }), showErrors);
-
   return (
     <>
-      <NodePanelHeader icon={<ZapIcon />} title="Trigger">
-        Runs the steps below when one of these events happens.
-      </NodePanelHeader>
       <PanelSection title="Events">
         <CheckboxGroupField
           control={eventsForm.control}
@@ -204,7 +315,7 @@ export function TriggerPanel(props: {
           aria-label="Events"
           className="text-sm"
         >
-          {Object.values(AutomationEvents).map((event) => (
+          {BUILD_AUTOMATION_EVENTS.map((event) => (
             <Checkbox key={event} value={event}>
               {getAutomationEventLabel(event)}
             </Checkbox>
@@ -221,6 +332,72 @@ export function TriggerPanel(props: {
         showErrors={showErrors}
         onChange={(when) => onChange({ when })}
       />
+    </>
+  );
+}
+
+export function TriggerPanel(props: {
+  trigger: Trigger;
+  projectBuildNames: string[];
+  showErrors: boolean;
+  onChange: (changes: Partial<Trigger>) => void;
+}) {
+  const { trigger, projectBuildNames, showErrors, onChange } = props;
+  const runsId = useId();
+  const { schedule } = trigger;
+  return (
+    <>
+      <NodePanelHeader icon={<ZapIcon />} title="Trigger">
+        {schedule
+          ? "Runs the steps below on a schedule, with a summary of the project's activity since its previous run. A period without activity sends nothing."
+          : "Runs the steps below when one of these events happens."}
+      </NodePanelHeader>
+      <PanelSection title="Runs" titleId={runsId}>
+        <RadioOptionGroup
+          aria-labelledby={runsId}
+          value={schedule ? "schedule" : "events"}
+          onValueChange={(value) =>
+            onChange(
+              value === "schedule"
+                ? {
+                    events: [AutomationEvents.Schedule],
+                    schedule: createSchedule(),
+                    // No condition runs on a schedule, which has no build.
+                    when: { match: "all", conditions: [] },
+                  }
+                : {
+                    events: [AutomationEvents.BuildCompleted],
+                    schedule: undefined,
+                  },
+            )
+          }
+        >
+          <RadioOption
+            value="events"
+            label="When an event happens"
+            description="A build completes or is reviewed, or a test regresses."
+          />
+          <RadioOption
+            value="schedule"
+            label="On a schedule"
+            description="Every day, weekday or week, with the project's activity."
+          />
+        </RadioOptionGroup>
+      </PanelSection>
+      {schedule ? (
+        <ScheduleSection
+          schedule={schedule}
+          showErrors={showErrors}
+          onChange={(next) => onChange({ schedule: next })}
+        />
+      ) : (
+        <EventTriggerSections
+          trigger={trigger}
+          projectBuildNames={projectBuildNames}
+          showErrors={showErrors}
+          onChange={onChange}
+        />
+      )}
     </>
   );
 }

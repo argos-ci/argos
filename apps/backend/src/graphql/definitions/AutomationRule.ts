@@ -5,12 +5,18 @@ import {
 } from "@argos/schemas/automation-action";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
+import { addDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 import { z } from "zod";
 
 import { checkIsTestableAction, testAutomation } from "@/automation";
 import { getTestRegressedPayload } from "@/automation/actions/message";
+import { TEST_SUMMARY_DAYS } from "@/automation/actions/summary";
+import {
+  checkIsActivitySummaryEmpty,
+  getActivitySummary,
+} from "@/automation/summary";
 import {
   AutomationActionRun,
   AutomationRun,
@@ -71,6 +77,8 @@ export const typeDefs = gql`
     success
     failed
     cancelled
+    "A scheduled run with no activity to send"
+    skipped
   }
 
   "Why a run's wait was cancelled"
@@ -205,8 +213,9 @@ function getAutomationActionRunStatus(
 }
 
 /**
- * A run's actions say how it went; a wait says it isn't over, or ended early.
- * A failed action outweighs both.
+ * A run's actions say how it went; a wait says it isn't over, or ended early,
+ * and a scheduled run with no activity sent nothing. A failed action outweighs
+ * them all.
  */
 function getAutomationRunStatus(
   automationRun: AutomationRun,
@@ -235,6 +244,12 @@ function getAutomationRunStatus(
   }
   if (automationRun.cancelReason) {
     return IAutomationRunStatus.Cancelled;
+  }
+  if (
+    automationRun.summary &&
+    checkIsActivitySummaryEmpty(automationRun.summary)
+  ) {
+    return IAutomationRunStatus.Skipped;
   }
   return IAutomationRunStatus.Success;
 }
@@ -454,6 +469,26 @@ export const resolvers: IResolvers = {
             message: {
               event: automationEvent,
               payload: await getTestRegressedPayload({ build, testResolution }),
+            },
+          });
+          return true;
+        }
+        case "schedule": {
+          const to = new Date();
+          const [projectWithAccount, summary] = await Promise.all([
+            project.$fetchGraph("account"),
+            getActivitySummary({
+              project,
+              from: addDays(to, -TEST_SUMMARY_DAYS),
+              to,
+              timeZone: "UTC",
+            }),
+          ]);
+          await testAutomation({
+            actions,
+            message: {
+              event: automationEvent,
+              payload: { project: projectWithAccount, summary },
             },
           });
           return true;

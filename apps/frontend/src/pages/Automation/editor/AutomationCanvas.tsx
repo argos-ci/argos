@@ -28,6 +28,7 @@ import {
   ArrowDownToLineIcon,
   ArrowUpToLineIcon,
   CircleAlertIcon,
+  CalendarClockIcon,
   ClockIcon,
   CopyIcon,
   HourglassIcon,
@@ -62,7 +63,7 @@ import { getAutomationEventLabel } from "@/util/automation";
 import { buildReviewDescriptors } from "@/util/build-review";
 import { getScrollBehavior } from "@/util/motion";
 
-import { describeCondition } from "../ConditionFields";
+import { checkHasConditionsFor, describeCondition } from "../ConditionFields";
 import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
 import { formatWaitDuration } from "./duration";
 import {
@@ -84,6 +85,7 @@ import {
 } from "./graph";
 import { getStepWaitRun, type EditorRunWait, type RunView } from "./run-view";
 import { ActionRunStatusIcon, RunStatusIcon } from "./runs";
+import { describeSchedule } from "./schedule";
 
 /**
  * A quick fade and a slightly longer glide, the timing the comment threads
@@ -446,6 +448,19 @@ function ConditionSummary(props: { id: string; when: ConditionGroup }) {
 function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
   const { trigger } = props;
   const hasConditions = trigger.when.conditions.length > 0;
+  if (trigger.schedule) {
+    return (
+      <CanvasItem>
+        <CanvasNode
+          id={TRIGGER_ID}
+          icon={<CalendarClockIcon />}
+          eyebrow="Trigger"
+          title="Schedule"
+          detail={describeSchedule(trigger.schedule)}
+        />
+      </CanvasItem>
+    );
+  }
   return (
     <CanvasItem>
       <CanvasNode
@@ -618,9 +633,11 @@ function renderAddStepItems(
         </MenuItem>
       ))}
       <MenuSeparator />
-      <MenuItem icon={<SplitIcon />} onAction={() => onAdd("branch")}>
-        Branch
-      </MenuItem>
+      {checkHasConditionsFor(events) && (
+        <MenuItem icon={<SplitIcon />} onAction={() => onAdd("branch")}>
+          Branch
+        </MenuItem>
+      )}
       <MenuItem icon={<ClockIcon />} onAction={() => onAdd("delay")}>
         Delay
       </MenuItem>

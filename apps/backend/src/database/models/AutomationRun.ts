@@ -3,6 +3,8 @@ import {
   AutomationEvents,
 } from "@argos/schemas/automation-event";
 
+import type { ActivitySummary } from "@/automation/types/summary";
+
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
 import { AutomationRule } from "./AutomationRule";
@@ -27,7 +29,7 @@ export class AutomationRun extends Model {
   static override tableName = "automation_runs";
 
   static override get jsonAttributes() {
-    return ["visitedNodeIds"];
+    return ["visitedNodeIds", "summary"];
   }
 
   static override jsonSchema = {
@@ -51,6 +53,7 @@ export class AutomationRun extends Model {
           projectEventId: { type: ["string", "null"] },
           testResolutionId: { type: ["string", "null"] },
           waitStepId: { type: ["string", "null"] },
+          summary: { type: ["object", "null"] },
           waitUntil: { type: ["string", "null"] },
           cancelReason: {
             type: ["string", "null"],
@@ -84,6 +87,8 @@ export class AutomationRun extends Model {
   waitUntil?: string | null;
   /** Why its wait was cancelled: set, the run stopped there for good. */
   cancelReason?: AutomationRunCancelReason | null;
+  /** What a run of a Schedule trigger sends, in place of a build. */
+  summary?: ActivitySummary | null;
 
   static override relationMappings = {
     automationRule: {

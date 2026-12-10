@@ -30,6 +30,12 @@ describe("#formatDate", () => {
     expect(formatDate(date, "preciseWeekday")).toBe(
       "Fri, Sep 4, 2026, 15:04:05",
     );
+    expect(formatDate(date, "time")).toBe("3:04 PM");
+    expect(
+      formatDate(new Date("2026-09-04T13:04:05Z"), "weekdayTimeZone", {
+        timeZone: "Europe/Paris",
+      }),
+    ).toBe("Fri, Sep 4, 3:04 PM GMT+2");
   });
 
   it("uses a 24-hour clock for the precise presets", () => {

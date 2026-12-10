@@ -26,11 +26,20 @@ import {
 
 import { type AutomationMessage } from "../../types/events";
 import { getRegressionSummary } from "../regression";
+import {
+  getSummaryCounts,
+  getSummaryPeriod,
+  SUMMARY_TEST_DISCLAIMER,
+  SUMMARY_TITLE,
+  type SummaryMessageArgs,
+} from "../summary";
 
-function testDisclaimerBlock(): AdaptiveCardElement {
+function testDisclaimerBlock(
+  text = "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.",
+): AdaptiveCardElement {
   return {
     type: "TextBlock",
-    text: "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.",
+    text,
     wrap: true,
     size: "small",
     isSubtle: true,
@@ -38,16 +47,12 @@ function testDisclaimerBlock(): AdaptiveCardElement {
 }
 
 function titleBlock(props: {
-  build: Build;
-  buildUrl: string;
+  title: string;
+  url: string;
 }): AdaptiveCardElement {
-  const { build, buildUrl } = props;
-  const title = `Build #${build.number}${
-    build.name !== "default" ? ` (${build.name})` : ""
-  }`;
   return {
     type: "TextBlock",
-    text: link(title, buildUrl),
+    text: link(props.title, props.url),
     wrap: true,
     size: "medium",
     weight: "bolder",
@@ -159,6 +164,9 @@ export async function buildMsTeamsCard(args: {
   isTestMessage: boolean;
 }): Promise<AdaptiveCard> {
   const { message, isTestMessage } = args;
+  if (message.event === "schedule") {
+    return buildMsTeamsSummaryCard({ ...message.payload, isTestMessage });
+  }
   const { build, compareScreenshotBucket } = message.payload;
 
   const body: AdaptiveCardElement[] = [];
@@ -192,7 +200,12 @@ export async function buildMsTeamsCard(args: {
       : [null],
   ]);
 
-  body.push(titleBlock({ build, buildUrl }));
+  body.push(
+    titleBlock({
+      title: `Build #${build.number}${build.name !== "default" ? ` (${build.name})` : ""}`,
+      url: buildUrl,
+    }),
+  );
   body.push(projectBlock({ project: richBuild.project }));
 
   if (message.event === "build.completed") {
@@ -237,5 +250,37 @@ export async function buildMsTeamsCard(args: {
     version: "1.5",
     body,
     actions: [{ type: "Action.OpenUrl", title: "View build", url: buildUrl }],
+  };
+}
+
+async function buildMsTeamsSummaryCard(
+  args: SummaryMessageArgs,
+): Promise<AdaptiveCard> {
+  const { project, summary, isTestMessage } = args;
+  const projectUrl = await project.getUrl();
+  const body: AdaptiveCardElement[] = [];
+  if (isTestMessage) {
+    body.push(testDisclaimerBlock(SUMMARY_TEST_DISCLAIMER));
+  }
+  body.push(
+    titleBlock({ title: SUMMARY_TITLE, url: projectUrl }),
+    projectBlock({ project }),
+    statusBlock({ text: escapeMsTeamsText(getSummaryPeriod(summary)) }),
+    {
+      type: "FactSet",
+      facts: getSummaryCounts(summary).map(({ label, value }) => ({
+        title: label,
+        value: String(value),
+      })),
+    },
+  );
+  return {
+    type: "AdaptiveCard",
+    $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+    version: "1.5",
+    body,
+    actions: [
+      { type: "Action.OpenUrl", title: "View builds", url: projectUrl },
+    ],
   };
 }

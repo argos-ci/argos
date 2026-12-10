@@ -365,7 +365,8 @@ CREATE TABLE public.automation_rules (
     active boolean DEFAULT true NOT NULL,
     name character varying(255) NOT NULL,
     "projectId" bigint NOT NULL,
-    graph jsonb NOT NULL
+    graph jsonb NOT NULL,
+    "nextScheduledAt" timestamp with time zone
 );
 
 
@@ -410,6 +411,7 @@ CREATE TABLE public.automation_runs (
     "waitStepId" character varying(64),
     "waitUntil" timestamp with time zone,
     "cancelReason" text,
+    summary jsonb,
     CONSTRAINT "automation_runs_cancelReason_check" CHECK (("cancelReason" = ANY (ARRAY['replaced'::text, 'ruleDeactivated'::text, 'stepRemoved'::text, 'sourceGone'::text])))
 );
 
@@ -5816,6 +5818,13 @@ CREATE INDEX automation_action_runs_pending_createdat_index ON public.automation
 
 
 --
+-- Name: automation_rules_nextscheduledat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_rules_nextscheduledat_index ON public.automation_rules USING btree ("nextScheduledAt") WHERE ("nextScheduledAt" IS NOT NULL);
+
+
+--
 -- Name: automation_runs_automationruleid_id_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8668,3 +8677,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211120100_automation-runs-test-resolution-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211130000_automation-run-wait.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211130100_automation-runs-wait-until-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100000_automation-schedule.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100100_automation-rules-next-scheduled-at-index.js', 1, NOW());

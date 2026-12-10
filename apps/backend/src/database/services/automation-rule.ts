@@ -32,6 +32,7 @@ import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
 import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import type { AutomationRuleGraph } from "@/automation/graph";
+import { getNextScheduledAt } from "@/automation/schedule";
 import { cancelAutomationRuleWaits } from "@/automation/wait";
 import { resolveProjectMemberUserIds } from "@/project/members";
 import {
@@ -389,7 +390,10 @@ async function buildAutomationRuleData(args: {
     throw getValidationError(parsed.error);
   }
 
-  return parsed.data;
+  return {
+    ...parsed.data,
+    nextScheduledAt: getNextScheduledAt(parsed.data.graph),
+  };
 }
 
 /** The addresses outside the team that the rule emails. */
@@ -566,7 +570,7 @@ export async function deactivateAutomationRule(args: {
   return transaction(async (trx) => {
     const updated = await automationRule
       .$query(trx)
-      .patchAndFetch({ active: false });
+      .patchAndFetch({ active: false, nextScheduledAt: null });
     await cancelAutomationRuleWaits({
       automationRuleId: automationRule.id,
       trx,

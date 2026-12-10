@@ -743,6 +743,64 @@ describe("rules as graphs", () => {
   );
 });
 
+describe("a Schedule rule", () => {
+  test("runs at its next time until deactivated", async ({
+    webhook,
+    token,
+  }) => {
+    const graph = {
+      version: 1,
+      trigger: {
+        events: ["schedule"],
+        when: { match: "all", conditions: [] },
+        schedule: {
+          frequency: "weekly",
+          day: "monday",
+          time: "09:00",
+          timeZone: "Europe/Paris",
+        },
+      },
+      steps: [
+        {
+          id: "post",
+          type: "action",
+          action: {
+            type: "sendDiscordMessage",
+            payload: { webhookId: webhook.id },
+          },
+        },
+      ],
+    };
+    const created = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ name: "Weekly summary", graph })
+      .expect(201);
+    expect(created.body).toMatchObject({ linear: false, graph });
+    const rule = await AutomationRule.query().findById(created.body.id);
+    invariant(rule, "The rule was not created");
+    expect(rule.nextScheduledAt).not.toBeNull();
+
+    await request(app)
+      .post(`/projects/acme/web/automation-rules/${created.body.id}/deactivate`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect((await rule.$query()).nextScheduledAt).toBeNull();
+  });
+
+  test("400s on a schedule event without its time", async ({
+    webhook,
+    token,
+  }) => {
+    const res = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send(ruleBody(webhook, { events: ["schedule"], conditions: [] }))
+      .expect(400);
+    expect(res.body.error).toBe("Choose when it runs");
+  });
+});
+
 describe("deactivateAutomationRule", () => {
   test("deactivates without deleting", async ({ webhook, token }) => {
     const created = await request(app)

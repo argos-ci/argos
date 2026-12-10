@@ -1,6 +1,3 @@
-import { invariant } from "@argos/util/invariant";
-
-import { UnretryableError } from "@/job-core";
 import { findProjectWebhook, sendEventToWebhookOnce } from "@/webhook/manage";
 
 import { AutomationActionFailureError } from "../../automationActionError";
@@ -13,11 +10,11 @@ import { type Payload } from "./payload";
  */
 export const automationAction = defineAutomationAction<Payload>({
   process: async (input) => {
+    // Through the rule: a scheduled run has no build.
     const { automationRun } = await input.ctx.automationActionRun.$fetchGraph(
-      "automationRun.build.project",
+      "automationRun.automationRule.project",
     );
-    const { build, projectEventId } = automationRun;
-    invariant(build, "build relation not found", UnretryableError);
+    const { automationRule, projectEventId } = automationRun;
     if (!projectEventId) {
       throw new AutomationActionFailureError(
         "The event was not recorded, so there was nothing to send.",
@@ -25,7 +22,7 @@ export const automationAction = defineAutomationAction<Payload>({
     }
 
     const webhook = await findProjectWebhook(
-      build.project,
+      automationRule.project,
       input.payload.webhookId,
     );
     if (!webhook) {

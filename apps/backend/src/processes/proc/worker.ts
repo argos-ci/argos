@@ -4,6 +4,7 @@ import { processInactiveAccounts } from "@/account/inactivity";
 import { checkExpiringSamlCertificates } from "@/auth/saml-certificate-expiration";
 import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import { job as automationActionRunJob } from "@/automation/job";
+import { runScheduledAutomationRules } from "@/automation/schedule";
 import { resumeDueAutomationRuns } from "@/automation/wait";
 import { job as buildJob } from "@/build";
 import { job as buildNotificationJob } from "@/build-notification";
@@ -115,6 +116,12 @@ scheduleCron("stalled-job-requeue", "*/10 * * * *", async (context) => {
 // Waits end on the minute: a delay or a review timeout is at least one.
 scheduleCron("automation-wait-resume", "* * * * *", (context) =>
   resumeDueAutomationRuns(context.date),
+);
+
+// Schedules run on the hour or half hour, read every minute so a time missed
+// by a busy worker runs a minute late.
+scheduleCron("automation-schedule", "* * * * *", (context) =>
+  runScheduledAutomationRules(context.date),
 );
 
 // Anonymous client registrations nobody authorized. Hourly, so an abandoned

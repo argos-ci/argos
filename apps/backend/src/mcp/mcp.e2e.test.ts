@@ -631,6 +631,7 @@ describe.for([
         }),
       );
       expect(list.events.map((event) => event.name)).toEqual([
+        "activity.summarized",
         "build.completed",
         "build.reviewed",
         "deployment.created",

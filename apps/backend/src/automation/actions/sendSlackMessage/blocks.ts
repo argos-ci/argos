@@ -20,16 +20,10 @@ import {
 import type { SlackMessageBlock } from "@/slack/channel";
 import { escapeSlackText } from "@/slack/message";
 
-export function testDisclaimerBlock(): SlackMessageBlock {
-  return {
-    type: "context",
-    elements: [
-      {
-        type: "plain_text",
-        text: "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.",
-      },
-    ],
-  };
+export function testDisclaimerBlock(
+  text = "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.",
+): SlackMessageBlock {
+  return { type: "context", elements: [{ type: "plain_text", text }] };
 }
 
 export function contextBlock(props: {

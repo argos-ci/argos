@@ -7,8 +7,10 @@ import type { WithGraphModel } from "objection";
 import { z } from "zod";
 
 import { TestChangeRateSchema, type TestChangeRate } from "@/audit-log/data";
+import type { ActivitySummary } from "@/automation/types/summary";
 import {
   getTestUrl,
+  type AutomationRule,
   type Build,
   type BuildReview,
   type Deployment,
@@ -75,6 +77,34 @@ const TestRegressedEventDataSchema = z.object({
   }),
 });
 
+const ActivitySummarizedEventDataSchema = z.object({
+  project: EventProjectSchema,
+  automationRule: z
+    .object({ id: z.string(), name: z.string() })
+    .meta({ description: "The automation rule whose schedule ran." }),
+  summary: z.object({
+    from: z.iso.datetime().meta({
+      description: "Start of the period: the schedule's previous run.",
+    }),
+    to: z.iso.datetime().meta({
+      description: "End of the period: when the schedule ran.",
+    }),
+    builds: z.number().int().meta({
+      description: "Builds created in the period.",
+    }),
+    approvedBuilds: z.number().int().meta({
+      description:
+        "Builds approved in the period, approvals Argos made itself left out.",
+    }),
+    rejectedBuilds: z.number().int().meta({
+      description: "Builds rejected in the period.",
+    }),
+    regressedTests: z.number().int().meta({
+      description: "Tests that regressed in the period.",
+    }),
+  }),
+});
+
 function createEventSchema<
   TName extends ProjectEventName,
   TData extends z.ZodObject,
@@ -99,6 +129,11 @@ function createEventSchema<
  * the MCP events extension all describe events from here.
  */
 export const EVENT_SCHEMAS = {
+  "activity.summarized": createEventSchema(
+    "activity.summarized",
+    ActivitySummarizedEventDataSchema,
+    "ActivitySummarizedEvent",
+  ),
   "build.completed": createEventSchema(
     "build.completed",
     BuildEventDataSchema,
@@ -128,6 +163,7 @@ export const EVENT_SCHEMAS = {
 
 export const EventSchema = z
   .discriminatedUnion("type", [
+    EVENT_SCHEMAS["activity.summarized"],
     EVENT_SCHEMAS["build.completed"],
     EVENT_SCHEMAS["build.reviewed"],
     EVENT_SCHEMAS["deployment.created"],
@@ -140,6 +176,12 @@ export const EventSchema = z
   });
 
 export type EventMessage =
+  | {
+      name: "activity.summarized";
+      project: WithGraphModel<Project, "account">;
+      automationRule: AutomationRule;
+      summary: ActivitySummary;
+    }
   | { name: "build.completed"; build: Build }
   | { name: "build.reviewed"; build: Build; buildReview: BuildReview }
   | {
@@ -179,6 +221,15 @@ export async function serializeEventData(
 ): Promise<EventData> {
   const projectData = await serializeEventProject(project);
   switch (message.name) {
+    case "activity.summarized": {
+      const { automationRule } = message;
+      const { timeZone: _timeZone, ...summary } = message.summary;
+      return {
+        project: projectData,
+        automationRule: { id: automationRule.id, name: automationRule.name },
+        summary,
+      } satisfies z.infer<typeof ActivitySummarizedEventDataSchema>;
+    }
     case "build.completed":
       return {
         project: projectData,
@@ -255,6 +306,7 @@ export function omitEventUsers(
   event: z.infer<typeof EventSchema>,
 ): z.infer<typeof EventSchema> {
   switch (event.type) {
+    case "activity.summarized":
     case "build.completed":
     case "deployment.created":
     case "deployment.ready":

@@ -30,6 +30,13 @@ import {
 
 import { type AutomationMessage } from "../../types/events";
 import { getRegressionSummary } from "../regression";
+import {
+  getSummaryCounts,
+  getSummaryPeriod,
+  SUMMARY_TEST_DISCLAIMER,
+  SUMMARY_TITLE,
+  type SummaryMessageArgs,
+} from "../summary";
 
 const TEST_DISCLAIMER =
   "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.";
@@ -151,6 +158,9 @@ export async function buildDiscordEmbed(args: {
   isTestMessage: boolean;
 }): Promise<DiscordEmbed> {
   const { message, isTestMessage } = args;
+  if (message.event === "schedule") {
+    return buildDiscordSummaryEmbed({ ...message.payload, isTestMessage });
+  }
   const { build, compareScreenshotBucket } = message.payload;
 
   const [buildUrl, commit, richBuild, [buildStatus]] = await Promise.all([
@@ -231,5 +241,26 @@ export async function buildDiscordEmbed(args: {
     description: truncate(description, EMBED_LIMITS.description),
     fields,
     ...(isTestMessage ? { footer: { text: TEST_DISCLAIMER } } : {}),
+  };
+}
+
+async function buildDiscordSummaryEmbed(
+  args: SummaryMessageArgs,
+): Promise<DiscordEmbed> {
+  const { project, summary, isTestMessage } = args;
+  return {
+    title: SUMMARY_TITLE,
+    url: await project.getUrl(),
+    color: EMBED_COLOR,
+    author: {
+      name: truncate(`Project: ${project.name}`, EMBED_LIMITS.authorName),
+    },
+    description: getSummaryPeriod(summary),
+    fields: getSummaryCounts(summary).map(({ label, value }) => ({
+      name: label,
+      value: String(value),
+      inline: true,
+    })),
+    ...(isTestMessage ? { footer: { text: SUMMARY_TEST_DISCLAIMER } } : {}),
   };
 }

@@ -1,10 +1,10 @@
 import { getAutomationStepPaths } from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 
-import type {
-  AutomationActionRunStatus,
-  AutomationRunCancelReason,
+import {
   AutomationRunStatus,
+  type AutomationActionRunStatus,
+  type AutomationRunCancelReason,
 } from "@/gql/graphql";
 
 import type { EditorGraph, EditorStep } from "./graph";
@@ -123,9 +123,11 @@ export function getRunView(graph: EditorGraph, run: EditorRun): RunView {
   const visitedIds = new Set(run.visitedNodeIds);
   const nodeStates = new Map<string, NodeRunState>();
   const graphIds = new Set<string>();
+  // A scheduled run without activity to send went through no step.
+  const isSkipped = run.status === AutomationRunStatus.Skipped;
   function visit(steps: EditorStep[], isEntered: boolean) {
     // Past the step where the run waits or stopped, nothing ran yet.
-    let isReached = true;
+    let isReached = !isSkipped;
     for (const step of steps) {
       graphIds.add(step.id);
       const isVisited = visitedIds.has(step.id);
@@ -171,6 +173,7 @@ export type StepRunResult =
   | EditorActionRun
   | "skipped"
   | "added"
+  | "noActivity"
   | EditorRunWait["state"];
 
 export function getStepRunResult(view: RunView, stepId: string): StepRunResult {
@@ -182,6 +185,9 @@ export function getStepRunResult(view: RunView, stepId: string): StepRunResult {
     case "added":
       return "added";
     case "unreached":
+      if (view.run.status === AutomationRunStatus.Skipped) {
+        return "noActivity";
+      }
       invariant(view.run.wait, "A run left a step unreached without a wait");
       return view.run.wait.state;
     default:

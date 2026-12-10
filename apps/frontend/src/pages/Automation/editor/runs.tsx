@@ -9,6 +9,7 @@ import {
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleDotIcon,
+  CircleMinusIcon,
   HistoryIcon,
   HourglassIcon,
   XCircleIcon,
@@ -62,6 +63,11 @@ const runStatuses: Record<AutomationRunStatus, StatusDescriptor> = {
   [AutomationRunStatus.Cancelled]: {
     label: "Cancelled",
     icon: BanIcon,
+    color: "neutral",
+  },
+  [AutomationRunStatus.Skipped]: {
+    label: "Skipped",
+    icon: CircleMinusIcon,
     color: "neutral",
   },
 };
@@ -225,6 +231,8 @@ const NOT_RUN_REASONS = {
   added: "Not run: this step was added after the run.",
   waiting: "Not run yet: this run waits at an earlier step.",
   cancelled: "Not run: this run was cancelled at an earlier step.",
+  noActivity:
+    "Not run: nothing happened in the project since the previous run.",
 };
 
 /** What an action did in the run shown, in its panel. */

@@ -1,13 +1,20 @@
-import type { AutomationEvent } from "@argos/schemas/automation-event";
+import type {
+  AutomationEvent,
+  BuildAutomationEvent,
+} from "@argos/schemas/automation-event";
+import type { WithGraphModel } from "objection";
 
 import type { TestChangeRate } from "@/audit-log/data";
 import type {
   Build,
   BuildReview,
   BuildScreenshotBucket,
+  Project,
   Test,
   TestResolution,
 } from "@/database/models";
+
+import type { ActivitySummary } from "./summary";
 
 type BuildPayload = {
   build: Build;
@@ -24,8 +31,23 @@ export type AutomationEventPayloads = {
     /** Null when the test regressed on a change seen before its fix. */
     changeRate: TestChangeRate | null;
   };
+  /** No build: the rule runs at a time, on the project's activity. */
+  schedule: {
+    project: WithGraphModel<Project, "account">;
+    summary: ActivitySummary;
+  };
 };
 
 export type AutomationMessage = {
   [E in AutomationEvent]: { event: E; payload: AutomationEventPayloads[E] };
 }[AutomationEvent];
+
+export type BuildAutomationMessage = Extract<
+  AutomationMessage,
+  { event: BuildAutomationEvent }
+>;
+
+export type ScheduleAutomationMessage = Extract<
+  AutomationMessage,
+  { event: "schedule" }
+>;

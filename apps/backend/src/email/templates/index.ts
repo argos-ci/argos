@@ -3,6 +3,7 @@ import * as account_deleted from "./account_deleted";
 import * as account_deletion_request from "./account_deletion_request";
 import * as automation_email from "./automation_email";
 import * as automation_email_confirmation from "./automation_email_confirmation";
+import * as automation_summary_email from "./automation_summary_email";
 import * as email_verification from "./email_verification";
 import * as monthly_report from "./monthly_report";
 import * as signin_attempt from "./signin_attempt";
@@ -16,6 +17,7 @@ export const emailTemplates = [
   account_deletion_request.handler,
   automation_email.handler,
   automation_email_confirmation.handler,
+  automation_summary_email.handler,
   email_verification.handler,
   signin_attempt.handler,
   signin_verification.handler,

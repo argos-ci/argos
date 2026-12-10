@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const PROJECT_EVENTS = [
+  "activity.summarized",
   "build.completed",
   "build.reviewed",
   "deployment.created",
@@ -17,6 +18,8 @@ export type ProjectEventName = z.infer<typeof ProjectEventNameSchema>;
  * reference and MCP describe events the same way.
  */
 export const PROJECT_EVENT_DESCRIPTIONS: Record<ProjectEventName, string> = {
+  "activity.summarized":
+    "An automation rule on a schedule summarizes the project's activity since its previous run.",
   "build.completed": "A build finishes comparing its screenshots.",
   "build.reviewed": "A build receives a review.",
   "deployment.created": "A deployment starts uploading its files.",

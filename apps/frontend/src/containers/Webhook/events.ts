@@ -7,6 +7,7 @@ import {
 import { WebhookEvent } from "@/gql/graphql";
 
 const GRAPHQL_EVENTS = {
+  "activity.summarized": WebhookEvent.ActivitySummarized,
   "build.completed": WebhookEvent.BuildCompleted,
   "build.reviewed": WebhookEvent.BuildReviewed,
   "deployment.created": WebhookEvent.DeploymentCreated,
