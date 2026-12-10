@@ -564,6 +564,28 @@ function getAllSteps(steps: EditorStep[]): EditorStep[] {
   ]);
 }
 
+export function countSteps(graph: EditorGraph) {
+  return getAllSteps(graph.steps).length;
+}
+
+/**
+ * How deep each list of steps is, by list id: the steps under the trigger
+ * are at 0, those in the paths of one of them at 1.
+ */
+export function getListDepths(graph: EditorGraph) {
+  const depths = new Map<string, number>([[ROOT_LIST_ID, 0]]);
+  function visit(steps: EditorStep[], depth: number) {
+    for (const step of steps) {
+      for (const { path } of getAutomationStepPaths(step)) {
+        depths.set(path.id, depth + 1);
+        visit(path.steps, depth + 1);
+      }
+    }
+  }
+  visit(graph.steps, 0);
+  return depths;
+}
+
 function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
   return getAllSteps(steps).filter((step) => step.type === "action");
 }

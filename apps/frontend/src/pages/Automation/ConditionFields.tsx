@@ -776,11 +776,6 @@ const CONDITION_TYPES = Object.keys(conditionSubjects).filter(
     Object.hasOwn(conditionSubjects, key),
 );
 
-/** Whether a condition can be tested on these events: a branch path needs one. */
-export function checkHasConditionsFor(events: readonly AutomationEvent[]) {
-  return CONDITION_TYPES.some((type) => checkConditionFitsEvents(type, events));
-}
-
 function getOptionLabel(options: IconOption[], value: string | null) {
   return options.find((option) => option.value === value)?.label ?? null;
 }

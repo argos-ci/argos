@@ -12,13 +12,13 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import { checkActionFitsEvents } from "@argos/schemas/automation-action";
 import type { AutomationEvent } from "@argos/schemas/automation-event";
 import {
   AUTOMATION_REVIEW_OUTCOMES,
   checkAutomationStepEndsPath,
-  checkReviewWaitFitsEvents,
+  MAX_AUTOMATION_BRANCH_DEPTH,
   MAX_AUTOMATION_BRANCH_PATHS,
+  MAX_AUTOMATION_STEPS,
   type AutomationReviewOutcome,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
@@ -63,13 +63,16 @@ import { getAutomationEventLabel } from "@/util/automation";
 import { buildReviewDescriptors } from "@/util/build-review";
 import { getScrollBehavior } from "@/util/motion";
 
-import { checkHasConditionsFor, describeCondition } from "../ConditionFields";
+import { describeCondition } from "../ConditionFields";
 import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
 import { formatWaitDuration } from "./duration";
 import {
+  countSteps,
   findNode,
   findStepSlot,
+  getListDepths,
   getPathName,
+  getStepMisfit,
   ROOT_LIST_ID,
   TRIGGER_ID,
   type EditorAction,
@@ -130,6 +133,9 @@ type CanvasContextValue = CanvasState & {
   graph: EditorGraph;
   /** Set once the canvas first rendered: what it drew then does not fade in. */
   hasMounted: RefObject<boolean>;
+  /** How deep each list of steps is, by list id. */
+  listDepths: ReadonlyMap<string, number>;
+  stepCount: number;
   /**
    * A new object whenever items may move: the graph changed, or a node
    * showed more or fewer conditions.
@@ -166,6 +172,8 @@ export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
     () => ({ graph, expandedIds }),
     [graph, expandedIds],
   );
+  const listDepths = useMemo(() => getListDepths(graph), [graph]);
+  const stepCount = useMemo(() => countSteps(graph), [graph]);
   const [menuTarget, setMenuTarget] = useState<NodeMenuTarget | null>(null);
   // Apart from the target, which the menu keeps showing while it fades out.
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -226,6 +234,8 @@ export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
       value={{
         ...props,
         hasMounted,
+        listDepths,
+        stepCount,
         layoutKey,
         expandedIds,
         toggleExpanded,
@@ -605,51 +615,83 @@ function Line(props: { className?: string }) {
   return <div className={clsx("w-px border-l", props.className)} />;
 }
 
+/** Where a step would be added: what can go there depends on it. */
+type AddStepPlace = {
+  events: AutomationEvent[];
+  /** How deep the list the step goes in is. */
+  depth: number;
+  stepCount: number;
+};
+
+/** Why a step can't be added there, or null when it can. */
+function getAddStepBlocker(kind: StepKind, place: AddStepPlace) {
+  if (place.stepCount >= MAX_AUTOMATION_STEPS) {
+    return `An automation has ${MAX_AUTOMATION_STEPS} steps at most`;
+  }
+  const misfit = getStepMisfit(kind, place.events);
+  if (misfit) {
+    return misfit;
+  }
+  const hasPaths = kind === "branch" || kind === "waitForReview";
+  if (hasPaths && place.depth >= MAX_AUTOMATION_BRANCH_DEPTH) {
+    return `Paths can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`;
+  }
+  return null;
+}
+
 /**
- * The menu rows adding a step: the actions and steps the trigger's events can
- * run. A function: menus read their rows by type.
+ * The menu rows adding a step, each disabled with the reason when it can't go
+ * there. A function: menus read their rows by type.
  */
 function renderAddStepItems(
-  events: AutomationEvent[],
+  place: AddStepPlace,
   onAdd: (kind: StepKind) => void,
 ) {
+  function renderItem(kind: StepKind, icon: ReactNode, label: string) {
+    const blocker = getAddStepBlocker(kind, place);
+    return (
+      <MenuItem
+        key={kind}
+        icon={icon}
+        disabled={blocker !== null}
+        subtitle={blocker}
+        onAction={() => onAdd(kind)}
+      >
+        {label}
+      </MenuItem>
+    );
+  }
   return (
     <>
-      {ACTIONS.filter((action) =>
-        checkActionFitsEvents(action.type, events),
-      ).map((action) => (
-        <MenuItem
-          key={action.type}
-          icon={<action.icon />}
-          onAction={() => onAdd(action.type)}
-        >
-          {action.label}
-        </MenuItem>
-      ))}
+      {ACTIONS.map((action) =>
+        renderItem(action.type, <action.icon />, action.label),
+      )}
       <MenuSeparator />
-      {checkHasConditionsFor(events) && (
-        <MenuItem icon={<SplitIcon />} onAction={() => onAdd("branch")}>
-          Branch
-        </MenuItem>
-      )}
-      <MenuItem icon={<ClockIcon />} onAction={() => onAdd("delay")}>
-        Delay
-      </MenuItem>
-      {checkReviewWaitFitsEvents(events) && (
-        <MenuItem
-          icon={<HourglassIcon />}
-          onAction={() => onAdd("waitForReview")}
-        >
-          Wait for review
-        </MenuItem>
-      )}
+      {renderItem("branch", <SplitIcon />, "Branch")}
+      {renderItem("delay", <ClockIcon />, "Delay")}
+      {renderItem("waitForReview", <HourglassIcon />, "Wait for review")}
     </>
   );
 }
 
+/** Where a step added in a list goes, for the menu adding it. */
+function getAddStepPlace(
+  canvas: Pick<CanvasContextValue, "graph" | "listDepths" | "stepCount">,
+  listId: string,
+): AddStepPlace {
+  const depth = canvas.listDepths.get(listId);
+  invariant(depth !== undefined, "A step was added to a list not in the graph");
+  return {
+    events: canvas.graph.trigger.events,
+    depth,
+    stepCount: canvas.stepCount,
+  };
+}
+
 function AddStepMenu(props: { slot: StepSlot }) {
   const { slot } = props;
-  const { onInsert, graph } = useCanvas();
+  const canvas = useCanvas();
+  const place = getAddStepPlace(canvas, slot.listId);
   return (
     <MenuRoot>
       <Tooltip content="Add a step">
@@ -666,9 +708,7 @@ function AddStepMenu(props: { slot: StepSlot }) {
         </MenuTrigger>
       </Tooltip>
       <Menu aria-label="Add a step" className="min-w-56">
-        {renderAddStepItems(graph.trigger.events, (kind) =>
-          onInsert(slot, kind),
-        )}
+        {renderAddStepItems(place, (kind) => canvas.onInsert(slot, kind))}
       </Menu>
     </MenuRoot>
   );
@@ -966,16 +1006,16 @@ function NodeMenu(props: {
   onOpenChange: (open: boolean) => void;
 }) {
   const { target, open, onOpenChange } = props;
-  const { graph, onInsert, onDuplicate, onRemove, onAddPath } = useCanvas();
+  const canvas = useCanvas();
+  const { onInsert, onDuplicate, onRemove, onAddPath } = canvas;
 
   function renderAddStep(label: string, icon: ReactNode, slot: StepSlot) {
+    const place = getAddStepPlace(canvas, slot.listId);
     return (
       <SubMenu>
         <MenuItem icon={icon}>{label}</MenuItem>
         <SubMenuContent>
-          {renderAddStepItems(graph.trigger.events, (kind) =>
-            onInsert(slot, kind),
-          )}
+          {renderAddStepItems(place, (kind) => onInsert(slot, kind))}
         </SubMenuContent>
       </SubMenu>
     );

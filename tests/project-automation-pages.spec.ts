@@ -209,10 +209,10 @@ loggedTest("automation on a schedule", async ({ page, team, project }) => {
 
   await page.getByRole("button", { name: "Add a step" }).click();
   // A summary has no build: nothing to branch on or to review.
-  await expect(page.getByRole("option", { name: "Branch" })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "Branch" })).toBeDisabled();
   await expect(
     page.getByRole("option", { name: "Request a review" }),
-  ).toHaveCount(0);
+  ).toBeDisabled();
   await page.getByRole("option", { name: "Post in Discord" }).click();
   await page.getByRole("combobox").last().click();
   await page.getByRole("option", { name: "releases" }).click();
@@ -241,7 +241,7 @@ loggedTest(
     // An email is about a build to look at: a regression has none.
     await expect(
       page.getByRole("option", { name: "Send an email" }),
-    ).toHaveCount(0);
+    ).toBeDisabled();
     await page.getByRole("option", { name: "Post in Discord" }).click();
     await page.getByRole("combobox").last().click();
     await page.getByRole("option", { name: "releases" }).click();

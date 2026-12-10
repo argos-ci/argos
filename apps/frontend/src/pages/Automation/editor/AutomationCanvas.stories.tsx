@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { invariant } from "@argos/util/invariant";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { screen } from "storybook/test";
 
 import { AutomationActionRunStatus, AutomationRunStatus } from "@/gql/graphql";
+import { openOverlayParameters } from "@/ui/storyOverlay";
 
 import { getTargetNames } from "../ActionFields";
 import { AutomationCanvas } from "./AutomationCanvas";
@@ -268,6 +271,21 @@ export const Schedule: Story = {
       },
       steps: [slack, discord],
     },
+  },
+};
+
+/** The steps a schedule can't run are in the menu, disabled, with why. */
+export const AddStepOnSchedule: Story = {
+  args: Schedule.args,
+  parameters: openOverlayParameters,
+  play: async ({ userEvent }) => {
+    const buttons = await screen.findAllByRole("button", {
+      name: "Add a step",
+    });
+    const last = buttons.at(-1);
+    invariant(last, "The canvas has a button adding a step");
+    await userEvent.click(last);
+    await screen.findByRole("listbox", { name: "Add a step" });
   },
 };
 
