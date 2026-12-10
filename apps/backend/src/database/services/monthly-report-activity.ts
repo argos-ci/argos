@@ -1,4 +1,4 @@
-import { FLAKY_THRESHOLD } from "@argos/util/flakiness";
+import { checkIsFlakyTest } from "@argos/util/flakiness";
 import { invariant } from "@argos/util/invariant";
 import { sumBy } from "lodash-es";
 
@@ -255,7 +255,7 @@ async function getFlakyTests(account: Account, window: Window) {
   );
   return result.rows
     .map((row) => ({ row, metrics: computeTestMetrics(row.metrics) }))
-    .filter(({ metrics }) => metrics.flakiness >= FLAKY_THRESHOLD)
+    .filter(({ metrics }) => checkIsFlakyTest(metrics.flakiness))
     .sort((a, b) => b.metrics.flakiness - a.metrics.flakiness);
 }
 

@@ -1,11 +1,11 @@
 import { useMemo } from "react";
+import { checkIsFlakyTest } from "@argos/util/flakiness";
 import { invariant } from "@argos/util/invariant";
 import { SparklesIcon } from "lucide-react";
 
 import { config } from "@/config";
 import { AiPromptButton } from "@/containers/AiPromptButton";
 import { createFixFlakinessPrompt } from "@/containers/Test/FixFlakinessPrompt";
-import { isFlaky } from "@/containers/Test/Flakiness";
 import { graphql, type DocumentType } from "@/gql";
 import { MetricsPeriod } from "@/gql/graphql";
 import { Details, Summary } from "@/ui/Details";
@@ -51,7 +51,7 @@ export function FixFlakinessSection(props: {
   const { test, period, periodLabel } = props;
   const params = useTestParams();
   invariant(params, "Can't be used outside of a test route");
-  const flaky = isFlaky(test.metrics.all.flakiness);
+  const flaky = checkIsFlakyTest(test.metrics.all.flakiness);
 
   const prompt = useMemo(
     () =>

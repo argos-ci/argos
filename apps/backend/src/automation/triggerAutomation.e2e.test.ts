@@ -8,9 +8,11 @@ import type {
   AutomationStep,
 } from "@argos/schemas/automation-graph";
 import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
+import { addDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { knex } from "@/database";
 import {
   AutomationActionRun,
   AutomationRun,
@@ -797,6 +799,17 @@ describe("automation/triggerAutomation", () => {
         fires: true,
       },
       {
+        name: "fewer than 1 ignored screenshot, with none",
+        event: "build.completed",
+        condition: {
+          type: "build-screenshot-count",
+          status: "ignored",
+          operator: "lt",
+          value: 1,
+        },
+        fires: true,
+      },
+      {
         name: "fewer than 2 removed screenshots, with 2",
         event: "build.completed",
         condition: {
@@ -870,6 +883,118 @@ describe("automation/triggerAutomation", () => {
         projectId: project.id,
         projectEventId: null,
         message: await getMessage(event, build, review),
+      });
+
+      const runs = await AutomationRun.query().where({
+        automationRuleId: rule.id,
+      });
+      expect(runs.length > 0).toBe(fires);
+    });
+  });
+
+  describe("flaky changes", () => {
+    /**
+     * Four changes: one seen before (flaky), one of a flaky test (flaky), one
+     * stable, one without a test (neither has a history, so not flaky). An
+     * ignored change and an unchanged screenshot count in neither.
+     */
+    beforeEach(async () => {
+      const [recurring, flakyTest, stable] = await factory.Test.createMany(3, {
+        projectId: project.id,
+      });
+      invariant(recurring && flakyTest && stable, "Tests were not created");
+      const yesterday = addDays(new Date(), -1).toISOString();
+      await knex("test_stats_builds").insert({
+        testId: flakyTest.id,
+        date: yesterday,
+        value: 10,
+      });
+      await knex("test_stats_fingerprints").insert([
+        {
+          testId: recurring.id,
+          fingerprint: "seen",
+          date: yesterday,
+          value: 2,
+        },
+        // Eight different changes in ten builds: a flakiness of 0.4.
+        ...Array.from({ length: 8 }, (_, index) => ({
+          testId: flakyTest.id,
+          fingerprint: `other-${index}`,
+          date: yesterday,
+          value: 1,
+        })),
+      ]);
+      await build.$query().patch({
+        stats: {
+          added: 0,
+          removed: 0,
+          unchanged: 1,
+          changed: 4,
+          ignored: 1,
+          failure: 0,
+          retryFailure: 0,
+          total: 6,
+        },
+      });
+      const change = { buildId: build.id, score: 0.1 };
+      await factory.ScreenshotDiff.createMany(6, [
+        { ...change, testId: recurring.id, fingerprint: "seen" },
+        { ...change, testId: flakyTest.id, fingerprint: "new" },
+        { ...change, testId: stable.id, fingerprint: "new" },
+        { ...change, testId: null, fingerprint: null },
+        { ...change, testId: stable.id, fingerprint: "seen", ignored: true },
+        { buildId: build.id, score: 0, testId: stable.id },
+      ]);
+    });
+
+    it.for<{ name: string; condition: AutomationCondition; fires: boolean }>([
+      {
+        name: "more than 1 flaky change, with 2",
+        condition: {
+          type: "build-screenshot-count",
+          status: "flaky",
+          operator: "gt",
+          value: 1,
+        },
+        fires: true,
+      },
+      {
+        name: "more than 2 flaky changes, with 2",
+        condition: {
+          type: "build-screenshot-count",
+          status: "flaky",
+          operator: "gt",
+          value: 2,
+        },
+        fires: false,
+      },
+      {
+        name: "fewer than 3 changes that aren't flaky, with 2",
+        condition: {
+          type: "build-screenshot-count",
+          status: "not-flaky",
+          operator: "lt",
+          value: 3,
+        },
+        fires: true,
+      },
+      {
+        name: "more than 2 changes that aren't flaky, with 2",
+        condition: {
+          type: "build-screenshot-count",
+          status: "not-flaky",
+          operator: "gt",
+          value: 2,
+        },
+        fires: false,
+      },
+    ])("$name", async ({ condition, fires }) => {
+      const rule = await createSlackRule([condition]);
+
+      await triggerAutomation({
+        projectId: project.id,
+        projectEventId: null,
+        message: await getBuildCompletedMessage(build),
       });
 
       const runs = await AutomationRun.query().where({

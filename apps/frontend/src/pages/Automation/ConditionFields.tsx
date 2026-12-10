@@ -17,6 +17,7 @@ import {
   TowerControlIcon,
   Trash2Icon,
   UserIcon,
+  WavesIcon,
 } from "lucide-react";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import type { z } from "zod/v4";
@@ -300,33 +301,40 @@ const buildTypeOptions: IconOption[] = Object.values(BuildType).map((type) => {
   };
 });
 
-const screenshotCountDiffStatuses: Record<
-  ScreenshotCountStatus,
-  DiffGroupName
-> = {
-  changed: ScreenshotDiffStatus.Changed,
-  added: ScreenshotDiffStatus.Added,
-  removed: ScreenshotDiffStatus.Removed,
-  failure: ScreenshotDiffStatus.Failure,
-};
-
-/** Counted screenshots, named as the build page groups them. */
-function getScreenshotCountLabel(status: ScreenshotCountStatus) {
-  const { label } = getDiffGroupDefinition(screenshotCountDiffStatuses[status]);
-  // "Framework test failures" already says what it counts.
-  return status === "failure" ? label : `${label} screenshots`;
+/** A group of the build page, as the screenshots it counts. */
+function getScreenshotsDefinition(group: DiffGroupName) {
+  const definition = getDiffGroupDefinition(group);
+  return { ...definition, label: `${definition.label} screenshots` };
 }
+
+/**
+ * Counted screenshots, named as the build page groups them. Flaky changes are
+ * named as its sidebar calls them.
+ */
+const screenshotCountDefinitions: Record<
+  ScreenshotCountStatus,
+  ReturnType<typeof getDiffGroupDefinition>
+> = {
+  changed: getScreenshotsDefinition(ScreenshotDiffStatus.Changed),
+  added: getScreenshotsDefinition(ScreenshotDiffStatus.Added),
+  removed: getScreenshotsDefinition(ScreenshotDiffStatus.Removed),
+  // "Framework test failures" already says what it counts.
+  failure: getDiffGroupDefinition(ScreenshotDiffStatus.Failure),
+  ignored: getScreenshotsDefinition(ScreenshotDiffStatus.Ignored),
+  flaky: { label: "Flaky changes", color: "danger", icon: WavesIcon },
+  "not-flaky": {
+    ...getDiffGroupDefinition(ScreenshotDiffStatus.Changed),
+    label: "Changes that aren't flaky",
+  },
+};
 
 const screenshotCountOptions: IconOption[] = SCREENSHOT_COUNT_STATUSES.map(
   (status) => {
-    const definition = getDiffGroupDefinition(
-      screenshotCountDiffStatuses[status],
-    );
-    const Icon = definition.icon;
+    const { label, color, icon: Icon } = screenshotCountDefinitions[status];
     return {
       value: status,
-      label: getScreenshotCountLabel(status),
-      icon: <Icon className={lowTextColorClassNames[definition.color]} />,
+      label,
+      icon: <Icon className={lowTextColorClassNames[color]} />,
     };
   },
 );
@@ -814,7 +822,7 @@ export function describeCondition(condition: AutomationInputCondition): {
       };
     case "build-screenshot-count":
       return {
-        subject: getScreenshotCountLabel(buildCondition.status),
+        subject: screenshotCountDefinitions[buildCondition.status].label,
         operator: countOperatorLabels[buildCondition.operator],
         value: Number.isNaN(buildCondition.value)
           ? null

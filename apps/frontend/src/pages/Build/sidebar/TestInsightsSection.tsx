@@ -1,10 +1,10 @@
+import { checkIsFlakyChange } from "@argos/util/flakiness";
 import { invariant } from "@argos/util/invariant";
 import clsx from "clsx";
 
 import { config } from "@/config";
 import { AiPromptButton } from "@/containers/AiPromptButton";
 import { createFixFlakinessPrompt } from "@/containers/Test/FixFlakinessPrompt";
-import { isFlaky } from "@/containers/Test/Flakiness";
 import { FlakinessCircleIndicator } from "@/containers/Test/FlakinessCircleIndicator";
 import { graphql, type DocumentType } from "@/gql";
 import { MetricsPeriod } from "@/gql/graphql";
@@ -138,10 +138,10 @@ function checkIsFlakySnapshot(
   if (!diff.test) {
     return false;
   }
-  return (
-    diff.last7daysOccurrences > 1 ||
-    isFlaky(diff.test.last7daysMetrics.all.flakiness)
-  );
+  return checkIsFlakyChange({
+    occurrences: diff.last7daysOccurrences,
+    flakiness: diff.test.last7daysMetrics.all.flakiness,
+  });
 }
 
 /**
