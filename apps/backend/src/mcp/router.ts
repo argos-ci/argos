@@ -9,6 +9,8 @@
  *   MCP clients at the Authorization Server (the OAuth discovery handshake).
  * - `GET /.well-known/mcp/server-card.json` — SEP-1649 Server Card for
  *   pre-connection discovery.
+ * - `GET /.well-known/openai-apps-challenge` — proves to OpenAI that we own
+ *   this host, for the Argos CI listing in the ChatGPT plugin directory.
  *
  * Requests are authenticated with a personal access token or an OAuth access
  * token. Unauthenticated requests get a `401` with a `WWW-Authenticate` header
@@ -65,6 +67,15 @@ router.get("/.well-known/oauth-authorization-server", (_req, res) => {
 // transport and OAuth entry point.
 router.get("/.well-known/mcp/server-card.json", (_req, res) => {
   res.json(getServerCard());
+});
+
+// Public token from the OpenAI plugins portal (Smooth Code organization,
+// "Argos CI" plugin). Not a secret: OpenAI only checks that we serve it.
+const OPENAI_APPS_CHALLENGE_TOKEN =
+  "7NPlZpcGuEyt3qCDdq3Sk67ejbAzl8k8jmBAgjNIoVA";
+
+router.get("/.well-known/openai-apps-challenge", (_req, res) => {
+  res.type("text/plain").send(OPENAI_APPS_CHALLENGE_TOKEN);
 });
 
 // Humans and non-MCP clients land here (the MCP protocol only POSTs).
