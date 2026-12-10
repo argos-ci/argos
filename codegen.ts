@@ -44,6 +44,8 @@ const config: CodegenConfig = {
           AuditLogSource: "../../agent/request.js#RequestSource",
           AutomationEmailSubscriptionStatus:
             "../../database/models/index.js#AutomationEmailSubscriptionStatus",
+          AutomationRunCancelReason:
+            "../../database/models/index.js#AutomationRunCancelReason",
           SignupSource: "../../database/models/index.js#SignupSource",
         },
         mappers: {

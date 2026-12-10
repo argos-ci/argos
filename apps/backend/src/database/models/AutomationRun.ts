@@ -10,6 +10,19 @@ import { Build } from "./Build";
 import { BuildReview } from "./BuildReview";
 import { TestResolution } from "./TestResolution";
 
+const AUTOMATION_RUN_CANCEL_REASONS = [
+  /** A newer build of the pull request replaced the run's build. */
+  "replaced",
+  "ruleDeactivated",
+  /** The rule was edited and no longer has the step the run waited at. */
+  "stepRemoved",
+  /** What triggered the run is gone: its build or review was deleted, or its test is no longer regressed. */
+  "sourceGone",
+] as const;
+
+export type AutomationRunCancelReason =
+  (typeof AUTOMATION_RUN_CANCEL_REASONS)[number];
+
 export class AutomationRun extends Model {
   static override tableName = "automation_runs";
 
@@ -37,6 +50,12 @@ export class AutomationRun extends Model {
           },
           projectEventId: { type: ["string", "null"] },
           testResolutionId: { type: ["string", "null"] },
+          waitStepId: { type: ["string", "null"] },
+          waitUntil: { type: ["string", "null"] },
+          cancelReason: {
+            type: ["string", "null"],
+            enum: [...AUTOMATION_RUN_CANCEL_REASONS, null],
+          },
         },
       },
     ],
@@ -59,6 +78,12 @@ export class AutomationRun extends Model {
   projectEventId!: string | null;
   /** The resolution that regressed, for a run of `test.regressed`. */
   testResolutionId?: string | null;
+  /** The Delay or Wait for review step the run waits at, or was cancelled at. */
+  waitStepId?: string | null;
+  /** When a waiting run goes on at the latest: null once it went on. */
+  waitUntil?: string | null;
+  /** Why its wait was cancelled: set, the run stopped there for good. */
+  cancelReason?: AutomationRunCancelReason | null;
 
   static override relationMappings = {
     automationRule: {

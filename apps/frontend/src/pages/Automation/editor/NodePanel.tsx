@@ -1,4 +1,10 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { useApolloClient } from "@apollo/client/react";
 import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import {
@@ -11,10 +17,13 @@ import {
   AutomationConditionGroupSchema,
   AutomationEventsInputSchema,
   MAX_AUTOMATION_BRANCH_PATHS,
+  MAX_AUTOMATION_WAIT_MINUTES,
 } from "@argos/schemas/automation-graph";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CheckIcon,
+  ClockIcon,
+  HourglassIcon,
   SendIcon,
   SplitIcon,
   Trash2Icon,
@@ -27,26 +36,41 @@ import { graphql } from "@/gql";
 import { Button, ButtonIcon } from "@/ui/Button";
 import { Checkbox } from "@/ui/Checkbox";
 import { CheckboxGroupField } from "@/ui/CheckboxGroup";
+import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
 import { handleFormError } from "@/ui/Form";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormTextInput } from "@/ui/FormTextInput";
+import { Label } from "@/ui/Label";
+import { ListBox, ListBoxItem } from "@/ui/ListBox";
+import { SelectButton, SelectField, SelectValue } from "@/ui/Select";
+import { TextInput } from "@/ui/TextInput";
 import { toast } from "@/ui/Toaster";
 import { Tooltip } from "@/ui/Tooltip";
+import { useFormFieldState } from "@/ui/useFormFieldState";
 import { getAutomationEventLabel } from "@/util/automation";
 
 import { ActionFields, type ActionForm } from "../ActionFields";
 import { ConditionGroupFields, ConditionMatchField } from "../ConditionFields";
 import { getActionDefinition } from "./actions";
 import {
+  DURATION_UNITS,
+  formatWaitDuration,
+  getUnitName,
+  toDuration,
+  toMinutes,
+} from "./duration";
+import {
   getPathName,
+  getWaitMinutes,
   type EditorAction,
   type EditorBranchStep,
   type EditorGraph,
   type EditorPath,
+  type EditorWaitStep,
 } from "./graph";
 import type { StepRunResult } from "./run-view";
-import { ActionRunResult } from "./runs";
+import { ActionRunResult, WaitRunResult } from "./runs";
 
 /**
  * Keep a node's form and the graph in step: every change to the form is
@@ -474,6 +498,153 @@ export function PathPanel(props: {
               Remove path and its steps
             </Button>
           </Tooltip>
+        </div>
+      )}
+    </>
+  );
+}
+
+// The graph's schema checks the minutes with the same messages; this one
+// says them about the number typed, in whichever unit.
+const DurationFormSchema = z
+  .object({
+    amount: z
+      .number({ error: "Enter a number" })
+      .int({ error: "Enter a whole number" })
+      .min(1, { error: "Must be 1 or more" }),
+    unit: z.enum(DURATION_UNITS),
+  })
+  .refine((duration) => toMinutes(duration) <= MAX_AUTOMATION_WAIT_MINUTES, {
+    error: `Must be ${formatWaitDuration(MAX_AUTOMATION_WAIT_MINUTES)} or less`,
+    path: ["amount"],
+  });
+
+/**
+ * A number of minutes, typed as a whole number of minutes, hours or days.
+ * It opens in the largest unit dividing the minutes evenly.
+ */
+function DurationField(props: {
+  label: string;
+  hint?: ReactNode;
+  minutes: number;
+  showErrors: boolean;
+  onChange: (minutes: number) => void;
+}) {
+  const { label, hint, minutes, showErrors, onChange } = props;
+  const form = useForm({
+    resolver: zodResolver(DurationFormSchema),
+    defaultValues: toDuration(minutes),
+    mode: "onChange",
+  });
+  useSyncForm(form, (duration) => onChange(toMinutes(duration)), showErrors);
+  const { id, hintId, error, invalid } = useFormFieldState({
+    control: form.control,
+    name: "amount",
+  });
+  const amount = form.watch("amount");
+  const unitNames = Object.fromEntries(
+    DURATION_UNITS.map((unit) => [unit, getUnitName(unit, amount)]),
+  );
+  return (
+    <div className="flex flex-col">
+      <Label htmlFor={id} invalid={invalid}>
+        {label}
+      </Label>
+      <div className="flex gap-2">
+        <TextInput
+          id={id}
+          {...form.register("amount", { valueAsNumber: true })}
+          type="number"
+          min={1}
+          step={1}
+          autoComplete="off"
+          aria-invalid={invalid ? "true" : undefined}
+          aria-describedby={hint ? hintId : undefined}
+          className="min-w-0 flex-1"
+        />
+        <SelectField
+          control={form.control}
+          name="unit"
+          aria-label="Unit"
+          items={unitNames}
+          className="w-28 shrink-0"
+        >
+          <SelectButton className="w-full">
+            <SelectValue />
+          </SelectButton>
+          <ListBox>
+            {DURATION_UNITS.map((unit) => (
+              <ListBoxItem key={unit} value={unit}>
+                {unitNames[unit]}
+              </ListBoxItem>
+            ))}
+          </ListBox>
+        </SelectField>
+      </div>
+      {hint && (
+        <p id={hintId} className="text-low mt-1.5 text-xs">
+          {hint}
+        </p>
+      )}
+      {error?.message && (
+        <ErrorMessage className="mt-2">{error.message}</ErrorMessage>
+      )}
+    </div>
+  );
+}
+
+const WAIT_PANELS = {
+  delay: {
+    icon: <ClockIcon />,
+    title: "Delay",
+    description: "Holds the run, then goes on with the steps below.",
+    label: "Duration",
+    hint: undefined,
+    removeLabel: "Remove step",
+  },
+  waitForReview: {
+    icon: <HourglassIcon />,
+    title: "Wait for review",
+    description:
+      "Runs Approved or Rejected once the build is reviewed, or Timed out when no review comes in time.",
+    label: "Timeout",
+    hint: "Waits for an approval or a rejection: a comment doesn't end the wait. A newer build on the pull request cancels it.",
+    removeLabel: "Remove wait for review and its steps",
+  },
+} satisfies Record<EditorWaitStep["type"], unknown>;
+
+export function WaitPanel(props: {
+  step: EditorWaitStep;
+  showErrors: boolean;
+  readOnly: boolean;
+  onChange: (minutes: number) => void;
+  onRemove: () => void;
+  /** The run shown on the canvas, when it waits here or was cancelled here. */
+  waitRun?: ComponentProps<typeof WaitRunResult> | null;
+}) {
+  const { step, showErrors, readOnly, onChange, onRemove, waitRun } = props;
+  const panel = WAIT_PANELS[step.type];
+  return (
+    <>
+      <NodePanelHeader icon={panel.icon} title={panel.title}>
+        {panel.description}
+      </NodePanelHeader>
+      {waitRun && <WaitRunResult {...waitRun} />}
+      <DurationField
+        label={panel.label}
+        hint={panel.hint}
+        minutes={getWaitMinutes(step)}
+        showErrors={showErrors}
+        onChange={onChange}
+      />
+      {!readOnly && (
+        <div>
+          <Button variant="secondary" onClick={onRemove}>
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
+            {panel.removeLabel}
+          </Button>
         </div>
       )}
     </>

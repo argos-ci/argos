@@ -67,8 +67,21 @@ export const typeDefs = gql`
 
   enum AutomationRunStatus {
     running
+    waiting
     success
     failed
+    cancelled
+  }
+
+  "Why a run's wait was cancelled"
+  enum AutomationRunCancelReason {
+    "A newer build of the pull request replaced the run's build"
+    replaced
+    ruleDeactivated
+    "The rule no longer has the step the run waited at"
+    stepRemoved
+    "The run's build or review was deleted, or its test is no longer regressed"
+    sourceGone
   }
 
   type AutomationRun implements Node {
@@ -82,6 +95,11 @@ export const typeDefs = gql`
     status: AutomationRunStatus!
     "The steps and branch paths it went through, in order. Null for a run from before runs recorded it."
     visitedNodeIds: [String!]
+    "The Delay or Wait for review step it waits at, or was cancelled at"
+    waitStepId: String
+    "When a waiting run goes on at the latest"
+    waitUntil: DateTime
+    cancelReason: AutomationRunCancelReason
   }
 
   type AutomationRule implements Node {
@@ -186,7 +204,12 @@ function getAutomationActionRunStatus(
   }
 }
 
+/**
+ * A run's actions say how it went; a wait says it isn't over, or ended early.
+ * A failed action outweighs both.
+ */
 function getAutomationRunStatus(
+  automationRun: AutomationRun,
   actionRuns: AutomationActionRun[],
 ): IAutomationRunStatus {
   const statuses = actionRuns.map(getAutomationActionRunStatus);
@@ -202,12 +225,18 @@ function getAutomationRunStatus(
   }
 
   if (
-    statuses.every((status) => status === IAutomationActionRunStatus.Success)
+    !statuses.every((status) => status === IAutomationActionRunStatus.Success)
   ) {
-    return IAutomationRunStatus.Success;
+    return IAutomationRunStatus.Failed;
   }
 
-  return IAutomationRunStatus.Failed;
+  if (automationRun.waitUntil) {
+    return IAutomationRunStatus.Waiting;
+  }
+  if (automationRun.cancelReason) {
+    return IAutomationRunStatus.Cancelled;
+  }
+  return IAutomationRunStatus.Success;
 }
 
 export const resolvers: IResolvers = {
@@ -232,7 +261,7 @@ export const resolvers: IResolvers = {
       const actionRuns = await ctx.loaders.AutomationRunActionRuns.load(
         automationRun.id,
       );
-      return getAutomationRunStatus(actionRuns);
+      return getAutomationRunStatus(automationRun, actionRuns);
     },
   },
   AutomationRule: {

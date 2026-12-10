@@ -5,6 +5,7 @@ import type { WithGraphModel } from "objection";
 import {
   AuditTrail,
   type AutomationActionRun,
+  type AutomationRun,
   type Build,
   type TestResolution,
 } from "@/database/models";
@@ -38,6 +39,10 @@ export async function getTestRegressedPayload(input: {
   };
 }
 
+/** The relations a run's message is rebuilt from. */
+export const MESSAGE_GRAPH =
+  "[build.compareScreenshotBucket,buildReview,testResolution.test]";
+
 /**
  * Rebuild the `AutomationMessage` an action run was created for.
  *
@@ -47,12 +52,16 @@ export async function getTestRegressedPayload(input: {
 export async function getAutomationMessage(
   actionRun: AutomationActionRun,
 ): Promise<AutomationMessage> {
-  const richActionRun = await actionRun.$fetchGraph(
-    "automationRun.[build.compareScreenshotBucket,buildReview,testResolution.test]",
+  const { automationRun } = await actionRun.$fetchGraph(
+    `automationRun.${MESSAGE_GRAPH}`,
   );
+  return getAutomationRunMessage(automationRun);
+}
 
-  const { automationRun } = richActionRun;
-
+/** Rebuild the `AutomationMessage` a run was triggered with. */
+export async function getAutomationRunMessage(
+  automationRun: WithGraphModel<AutomationRun, typeof MESSAGE_GRAPH>,
+): Promise<AutomationMessage> {
   switch (automationRun.event) {
     case "build.completed": {
       invariant(

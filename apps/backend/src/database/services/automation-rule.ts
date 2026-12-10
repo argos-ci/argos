@@ -32,6 +32,7 @@ import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
 import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import type { AutomationRuleGraph } from "@/automation/graph";
+import { cancelAutomationRuleWaits } from "@/automation/wait";
 import { resolveProjectMemberUserIds } from "@/project/members";
 import {
   getSlackChannelById,
@@ -566,6 +567,10 @@ export async function deactivateAutomationRule(args: {
     const updated = await automationRule
       .$query(trx)
       .patchAndFetch({ active: false });
+    await cancelAutomationRuleWaits({
+      automationRuleId: automationRule.id,
+      trx,
+    });
     await recordAuditTrail({
       trx,
       actor: args.auth,

@@ -1,7 +1,9 @@
+import { getAutomationStepPaths } from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 
 import type {
   AutomationActionRunStatus,
+  AutomationRunCancelReason,
   AutomationRunStatus,
 } from "@/gql/graphql";
 
@@ -15,6 +17,11 @@ type EditorActionRun = {
   completedAt: string | null;
 };
 
+/** The Delay or Wait for review step a run waits at, or was cancelled at. */
+export type EditorRunWait =
+  | { stepId: string; state: "waiting"; until: string }
+  | { stepId: string; state: "cancelled"; reason: AutomationRunCancelReason };
+
 /** A recent run of the rule, with the route it took. */
 export type EditorRun = {
   id: string;
@@ -24,16 +31,37 @@ export type EditorRun = {
   visitedNodeIds: string[];
   build: { number: number; branch: string | null } | null;
   actionRuns: EditorActionRun[];
+  wait: EditorRunWait | null;
 };
 
 /** A recent run of the rule, as the API returns it. */
-export type ApiRun = Omit<EditorRun, "visitedNodeIds" | "actionRuns"> & {
+export type ApiRun = Omit<
+  EditorRun,
+  "visitedNodeIds" | "actionRuns" | "wait"
+> & {
   visitedNodeIds: string[] | null;
   actionRuns: (Omit<EditorActionRun, "stepId"> & {
     stepId: string | null;
     actionName: string;
   })[];
+  waitStepId: string | null;
+  waitUntil: string | null;
+  cancelReason: AutomationRunCancelReason | null;
 };
+
+/** A resumed run keeps no wait step; a cancelled one keeps it, with why. */
+function getRunWait(
+  run: Pick<ApiRun, "waitStepId" | "waitUntil" | "cancelReason">,
+): EditorRunWait | null {
+  const { waitStepId: stepId, waitUntil, cancelReason } = run;
+  if (stepId && waitUntil) {
+    return { stepId, state: "waiting", until: waitUntil };
+  }
+  if (stepId && cancelReason) {
+    return { stepId, state: "cancelled", reason: cancelReason };
+  }
+  return null;
+}
 
 /**
  * Whether the canvas can show a run: one from before runs recorded their
@@ -50,10 +78,18 @@ export function toEditorRun(run: ApiRun): EditorRun | null {
   if (!canShowRun(run)) {
     return null;
   }
-  const { visitedNodeIds, actionRuns, ...rest } = run;
+  const {
+    visitedNodeIds,
+    actionRuns,
+    waitStepId,
+    waitUntil,
+    cancelReason,
+    ...rest
+  } = run;
   return {
     ...rest,
     visitedNodeIds,
+    wait: getRunWait({ waitStepId, waitUntil, cancelReason }),
     // Written in the same insert as the route.
     actionRuns: actionRuns.map(({ stepId, ...actionRun }) => {
       invariant(
@@ -67,10 +103,11 @@ export function toEditorRun(run: ApiRun): EditorRun | null {
 
 /**
  * Where a node stands in a run: it went through it, took another path past
- * it, or the node was added to a list the run went through, after the run.
- * A node with no state sits inside one that has.
+ * it, the node was added to a list the run went through, after the run, or
+ * comes after the step where the run waits, or stopped. A node with no state
+ * sits inside one that has.
  */
-type NodeRunState = "visited" | "skipped" | "added";
+type NodeRunState = "visited" | "skipped" | "added" | "unreached";
 
 /** A run laid over the graph. */
 export type RunView = {
@@ -87,23 +124,32 @@ export function getRunView(graph: EditorGraph, run: EditorRun): RunView {
   const nodeStates = new Map<string, NodeRunState>();
   const graphIds = new Set<string>();
   function visit(steps: EditorStep[], isEntered: boolean) {
+    // Past the step where the run waits or stopped, nothing ran yet.
+    let isReached = true;
     for (const step of steps) {
       graphIds.add(step.id);
       const isVisited = visitedIds.has(step.id);
       if (isEntered) {
         // A run goes through every step of a list it enters.
-        nodeStates.set(step.id, isVisited ? "visited" : "added");
+        nodeStates.set(
+          step.id,
+          !isReached ? "unreached" : isVisited ? "visited" : "added",
+        );
       }
-      if (step.type === "action") {
-        continue;
-      }
-      for (const list of [...step.paths, step.otherwise]) {
+      const isStop = isVisited && step.id === run.wait?.stepId;
+      for (const { path: list } of getAutomationStepPaths(step)) {
         graphIds.add(list.id);
         const isTaken = visitedIds.has(list.id);
         if (isVisited) {
-          nodeStates.set(list.id, isTaken ? "visited" : "skipped");
+          nodeStates.set(
+            list.id,
+            isStop ? "unreached" : isTaken ? "visited" : "skipped",
+          );
         }
         visit(list.steps, isTaken);
+      }
+      if (isStop) {
+        isReached = false;
       }
     }
   }
@@ -121,11 +167,30 @@ export function getRunView(graph: EditorGraph, run: EditorRun): RunView {
 }
 
 /** What an action did in a run, or why it did nothing. */
-export type StepRunResult = EditorActionRun | "skipped" | "added";
+export type StepRunResult =
+  | EditorActionRun
+  | "skipped"
+  | "added"
+  | EditorRunWait["state"];
 
 export function getStepRunResult(view: RunView, stepId: string): StepRunResult {
-  return (
-    view.actionRuns.get(stepId) ??
-    (view.nodeStates.get(stepId) === "added" ? "added" : "skipped")
-  );
+  const actionRun = view.actionRuns.get(stepId);
+  if (actionRun) {
+    return actionRun;
+  }
+  switch (view.nodeStates.get(stepId)) {
+    case "added":
+      return "added";
+    case "unreached":
+      invariant(view.run.wait, "A run left a step unreached without a wait");
+      return view.run.wait.state;
+    default:
+      return "skipped";
+  }
+}
+
+/** The run's wait, when it waits at this step or was cancelled there. */
+export function getStepWaitRun(view: RunView, stepId: string) {
+  const { wait, event } = view.run;
+  return wait?.stepId === stepId ? { wait, event } : null;
 }

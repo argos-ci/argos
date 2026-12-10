@@ -60,6 +60,9 @@ const AutomationRuleQuery = graphql(`
         event
         status
         visitedNodeIds
+        waitStepId
+        waitUntil
+        cancelReason
         build {
           id
           number

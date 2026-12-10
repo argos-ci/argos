@@ -16,6 +16,9 @@ const meta = {
         event: "build.completed",
         status: AutomationRunStatus.Failed,
         visitedNodeIds: ["slack", "branch", "release", "discord"],
+        waitStepId: null,
+        waitUntil: null,
+        cancelReason: null,
         build: { number: 482, branch: "release/2.4" },
         actionRuns: [
           {
@@ -43,6 +46,9 @@ const meta = {
         event: "build.reviewed",
         status: AutomationRunStatus.Running,
         visitedNodeIds: ["slack"],
+        waitStepId: null,
+        waitUntil: null,
+        cancelReason: null,
         build: { number: 481, branch: "main" },
         actionRuns: [
           {
@@ -61,6 +67,9 @@ const meta = {
         event: "build.completed",
         status: AutomationRunStatus.Success,
         visitedNodeIds: ["branch", "otherwise"],
+        waitStepId: null,
+        waitUntil: null,
+        cancelReason: null,
         build: { number: 480, branch: "main" },
         actionRuns: [],
       },
@@ -71,6 +80,9 @@ const meta = {
         status: AutomationRunStatus.Success,
         // From before runs recorded their route: nothing to show.
         visitedNodeIds: null,
+        waitStepId: null,
+        waitUntil: null,
+        cancelReason: null,
         build: { number: 470, branch: "main" },
         actionRuns: [
           {

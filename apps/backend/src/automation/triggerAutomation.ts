@@ -104,7 +104,7 @@ function checkBuildMergeQueueCondition(
   return build.mergeQueue === condition.value;
 }
 
-type ConditionFacts = {
+export type ConditionFacts = {
   message: AutomationMessage;
   /**
    * Counted once, the first time a condition asks: it reads the test stats of
@@ -298,28 +298,29 @@ async function evaluateConditionGroup(
   return !decisive;
 }
 
+type AutomationStepDef = AutomationStep<AutomationActionTypeDef>;
+
 type AutomationPlan = {
-  /** The steps and branch paths the run goes through, in order. */
+  /** The steps and paths the run goes through, in order. */
   visitedNodeIds: string[];
   /** The actions it runs, in order, with the step each comes from. */
   actions: { stepId: string; action: AutomationActionTypeDef }[];
+  /** Where it stops to wait, and for how long at most; null to the end. */
+  wait: { stepId: string; minutes: number } | null;
 };
 
 /**
- * What a rule runs for a message, or null when its trigger does not match.
- * Every condition is about the message, so each branch can be decided before
- * anything runs.
+ * What a run goes through from `steps` on, up to its first wait. Every
+ * condition is about the message, so each branch is decided before anything
+ * runs.
  */
-async function planAutomation(
-  graph: AutomationRuleGraph,
+export async function planSteps(
+  steps: AutomationStepDef[],
   facts: ConditionFacts,
-): Promise<AutomationPlan | null> {
-  if (!(await evaluateConditionGroup(graph.trigger.when, facts))) {
-    return null;
-  }
-  const plan: AutomationPlan = { visitedNodeIds: [], actions: [] };
+): Promise<AutomationPlan> {
+  const plan: AutomationPlan = { visitedNodeIds: [], actions: [], wait: null };
   async function findPath(
-    step: Extract<AutomationStep<AutomationActionTypeDef>, { type: "branch" }>,
+    step: Extract<AutomationStepDef, { type: "branch" }>,
   ) {
     for (const path of step.paths) {
       if (await evaluateConditionGroup(path.when, facts)) {
@@ -328,8 +329,11 @@ async function planAutomation(
     }
     return step.otherwise;
   }
-  async function visit(steps: AutomationStep<AutomationActionTypeDef>[]) {
+  async function visit(steps: AutomationStepDef[]) {
     for (const step of steps) {
+      if (plan.wait) {
+        return;
+      }
       plan.visitedNodeIds.push(step.id);
       switch (step.type) {
         case "action": {
@@ -342,13 +346,84 @@ async function planAutomation(
           await visit(path.steps);
           break;
         }
+        case "delay": {
+          plan.wait = { stepId: step.id, minutes: step.minutes };
+          break;
+        }
+        case "waitForReview": {
+          plan.wait = { stepId: step.id, minutes: step.timeoutMinutes };
+          break;
+        }
         default:
           assertNever(step);
       }
     }
   }
-  await visit(graph.steps);
+  await visit(steps);
   return plan;
+}
+
+/** What conditions test a message against. */
+export function createConditionFacts(
+  message: AutomationMessage,
+): ConditionFacts {
+  let flakinessCounts: Promise<FlakinessCounts> | null = null;
+  return {
+    message,
+    getFlakinessCounts: () =>
+      (flakinessCounts ??= countBuildFlakyChanges(message.payload.build)),
+  };
+}
+
+/**
+ * What a rule runs for a message, or null when its trigger does not match.
+ */
+async function planAutomation(
+  graph: AutomationRuleGraph,
+  facts: ConditionFacts,
+): Promise<AutomationPlan | null> {
+  if (!(await evaluateConditionGroup(graph.trigger.when, facts))) {
+    return null;
+  }
+  return planSteps(graph.steps, facts);
+}
+
+/** When a wait of `minutes` ends at the latest, starting now. */
+export function getWaitUntil(minutes: number): string {
+  return new Date(Date.now() + minutes * 60_000).toISOString();
+}
+
+/** Where a run stops to wait, and until when at the latest. */
+export function getWaitColumns(wait: AutomationPlan["wait"]) {
+  return {
+    waitStepId: wait?.stepId ?? null,
+    waitUntil: wait ? getWaitUntil(wait.minutes) : null,
+  };
+}
+
+/** Record a plan's actions for a run, to push once the transaction commits. */
+export async function insertActionRuns(input: {
+  automationRunId: string;
+  actions: AutomationPlan["actions"];
+  trx: TransactionOrKnex;
+}): Promise<AutomationActionRun[]> {
+  const { automationRunId, actions, trx } = input;
+  if (actions.length === 0) {
+    return [];
+  }
+  return AutomationActionRun.query(trx).insert(
+    actions.map(({ stepId, action }) => ({
+      stepId,
+      conclusion: null,
+      failureReason: null,
+      automationRunId,
+      action: action.action,
+      actionPayload: action.actionPayload,
+      processedAt: null,
+      completedAt: null,
+      jobStatus: "pending" as const,
+    })),
+  );
 }
 
 type PlannedAutomationRuns = {
@@ -372,12 +447,7 @@ export async function planAutomationRuns(args: {
       JSON.stringify([message.event]),
     ]);
 
-  let flakinessCounts: Promise<FlakinessCounts> | null = null;
-  const facts: ConditionFacts = {
-    message,
-    getFlakinessCounts: () =>
-      (flakinessCounts ??= countBuildFlakyChanges(message.payload.build)),
-  };
+  const facts = createConditionFacts(message);
   const rules = (
     await Promise.all(
       automationRules.map(async (automationRule) => {
@@ -419,26 +489,15 @@ export async function insertAutomationRuns(
             ? message.payload.testResolution.id
             : null,
         projectEventId,
+        ...getWaitColumns(plan.wait),
       });
-
       // A path can end without an action: the run still records that the
       // rule fired.
-      const actionRuns =
-        plan.actions.length === 0
-          ? []
-          : await AutomationActionRun.query(trx).insert(
-              plan.actions.map(({ stepId, action }) => ({
-                stepId,
-                conclusion: null,
-                failureReason: null,
-                automationRunId: automationRun.id,
-                action: action.action,
-                actionPayload: action.actionPayload,
-                processedAt: null,
-                completedAt: null,
-                jobStatus: "pending" as const,
-              })),
-            );
+      const actionRuns = await insertActionRuns({
+        automationRunId: automationRun.id,
+        actions: plan.actions,
+        trx,
+      });
       return { runId: automationRun.id, actionRuns };
     }),
   );

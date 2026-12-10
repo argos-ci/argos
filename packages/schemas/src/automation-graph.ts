@@ -11,6 +11,8 @@ import {
   type AutomationCondition,
 } from "./automation-condition.js";
 import {
+  AUTOMATION_EVENT_LABELS,
+  AutomationEvents,
   AutomationEventSchema,
   type AutomationEvent,
 } from "./automation-event.js";
@@ -18,6 +20,27 @@ import {
 export const MAX_AUTOMATION_STEPS = 50;
 export const MAX_AUTOMATION_BRANCH_DEPTH = 5;
 export const MAX_AUTOMATION_BRANCH_PATHS = 10;
+const MAX_AUTOMATION_WAIT_DAYS = 30;
+/** A delay or a review timeout. */
+export const MAX_AUTOMATION_WAIT_MINUTES = MAX_AUTOMATION_WAIT_DAYS * 24 * 60;
+
+/** The paths of a Wait for review, in the order the editor shows them. */
+export const AUTOMATION_REVIEW_OUTCOMES = [
+  "approved",
+  "rejected",
+  "timedOut",
+] as const;
+
+export type AutomationReviewOutcome =
+  (typeof AUTOMATION_REVIEW_OUTCOMES)[number];
+
+const AutomationWaitMinutesSchema = z
+  .number({ error: "Enter a number" })
+  .int({ error: "Enter a whole number" })
+  .min(1, { error: "Must be 1 minute or more" })
+  .max(MAX_AUTOMATION_WAIT_MINUTES, {
+    error: `Must be ${MAX_AUTOMATION_WAIT_DAYS} days or less`,
+  });
 
 const AutomationNodeIdSchema = z
   .string()
@@ -81,7 +104,8 @@ export type AutomationBranchPath<TAction, TCondition = AutomationCondition> = {
   steps: AutomationStep<TAction, TCondition>[];
 };
 
-type AutomationOtherwisePath<TAction, TCondition = AutomationCondition> = {
+/** A path of steps alone: a branch's Otherwise, an outcome of a review. */
+type AutomationStepsPath<TAction, TCondition = AutomationCondition> = {
   id: string;
   steps: AutomationStep<TAction, TCondition>[];
 };
@@ -94,12 +118,107 @@ export type AutomationBranchStep<TAction, TCondition = AutomationCondition> = {
   id: string;
   type: "branch";
   paths: AutomationBranchPath<TAction, TCondition>[];
-  otherwise: AutomationOtherwisePath<TAction, TCondition>;
+  otherwise: AutomationStepsPath<TAction, TCondition>;
 };
+
+/** Holds the run for `minutes`, then goes on with the steps after it. */
+export type AutomationDelayStep = {
+  id: string;
+  type: "delay";
+  minutes: number;
+};
+
+/**
+ * Holds the run until its build is approved or rejected, then takes that
+ * path; after `timeoutMinutes` without either, takes `timedOut`. Like a
+ * branch, nothing follows it: the steps after it live in its paths.
+ */
+export type AutomationReviewWaitStep<
+  TAction,
+  TCondition = AutomationCondition,
+> = {
+  id: string;
+  type: "waitForReview";
+  timeoutMinutes: number;
+} & Record<AutomationReviewOutcome, AutomationStepsPath<TAction, TCondition>>;
 
 export type AutomationStep<TAction, TCondition = AutomationCondition> =
   | AutomationActionStep<TAction>
-  | AutomationBranchStep<TAction, TCondition>;
+  | AutomationBranchStep<TAction, TCondition>
+  | AutomationDelayStep
+  | AutomationReviewWaitStep<TAction, TCondition>;
+
+/** The paths a step holds, with their place under it. */
+export function getAutomationStepPaths<TAction, TCondition>(
+  step: AutomationStep<TAction, TCondition>,
+): { path: AutomationStepsPath<TAction, TCondition>; at: PropertyKey[] }[] {
+  switch (step.type) {
+    case "action":
+    case "delay":
+      return [];
+    case "branch":
+      return [
+        ...step.paths.map((path, index) => ({ path, at: ["paths", index] })),
+        { path: step.otherwise, at: ["otherwise"] },
+      ];
+    case "waitForReview":
+      return AUTOMATION_REVIEW_OUTCOMES.map((outcome) => ({
+        path: step[outcome],
+        at: [outcome],
+      }));
+  }
+}
+
+/** A branch or a Wait for review: nothing follows it, its paths carry on. */
+export function checkAutomationStepEndsPath<TAction, TCondition>(
+  step: AutomationStep<TAction, TCondition>,
+) {
+  return getAutomationStepPaths(step).length > 0;
+}
+
+/** The step with the steps of each of its paths replaced by what `fn` returns. */
+export function mapAutomationStepPaths<TFrom, TTo, TCondition>(
+  step: Exclude<AutomationStep<TFrom, TCondition>, AutomationActionStep<TFrom>>,
+  fn: (
+    path: AutomationStepsPath<TFrom, TCondition>,
+  ) => AutomationStep<TTo, TCondition>[],
+): AutomationStep<TTo, TCondition> {
+  switch (step.type) {
+    case "delay":
+      return step;
+    case "branch":
+      return {
+        ...step,
+        paths: step.paths.map((path) => ({ ...path, steps: fn(path) })),
+        otherwise: { ...step.otherwise, steps: fn(step.otherwise) },
+      };
+    case "waitForReview":
+      return {
+        ...step,
+        approved: { ...step.approved, steps: fn(step.approved) },
+        rejected: { ...step.rejected, steps: fn(step.rejected) },
+        timedOut: { ...step.timedOut, steps: fn(step.timedOut) },
+      };
+  }
+}
+
+/**
+ * Why a Wait for review can't run on every event of a trigger, or null when
+ * it can: a review ends the wait, and only Build Completed has a build that
+ * isn't reviewed yet.
+ */
+function getReviewWaitEventsIssue(events: readonly AutomationEvent[]) {
+  const unsupported = events.find(
+    (event) => event !== AutomationEvents.BuildCompleted,
+  );
+  return unsupported
+    ? `Wait for review doesn't run on ${AUTOMATION_EVENT_LABELS[unsupported]}`
+    : null;
+}
+
+export function checkReviewWaitFitsEvents(events: readonly AutomationEvent[]) {
+  return getReviewWaitEventsIssue(events) === null;
+}
 
 /**
  * A rule as a tree: a trigger, then steps run in order. `TAction` is the
@@ -134,39 +253,30 @@ function checkAutomationGraph<TAction>(
       const stepPath = [...path, index];
       stepCount++;
       checkId(step.id, [...stepPath, "id"]);
-      switch (step.type) {
-        case "action": {
-          return;
-        }
-        case "branch": {
-          if (index !== steps.length - 1) {
-            ctx.addIssue({
-              code: "custom",
-              message:
-                "Nothing can follow a branch. Add the steps to its paths.",
-              path: stepPath,
-            });
-          }
-          if (depth === MAX_AUTOMATION_BRANCH_DEPTH) {
-            ctx.addIssue({
-              code: "custom",
-              message: `Branches can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`,
-              path: stepPath,
-            });
-          }
-          step.paths.forEach((branchPath, pathIndex) => {
-            const branchPathPath = [...stepPath, "paths", pathIndex];
-            checkId(branchPath.id, [...branchPathPath, "id"]);
-            visit(branchPath.steps, [...branchPathPath, "steps"], depth + 1);
-          });
-          checkId(step.otherwise.id, [...stepPath, "otherwise", "id"]);
-          visit(
-            step.otherwise.steps,
-            [...stepPath, "otherwise", "steps"],
-            depth + 1,
-          );
-          return;
-        }
+      const stepPaths = getAutomationStepPaths(step);
+      if (stepPaths.length === 0) {
+        return;
+      }
+      if (index !== steps.length - 1) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            step.type === "branch"
+              ? "Nothing can follow a branch. Add the steps to its paths."
+              : "Nothing can follow a Wait for review. Add the steps to its paths.",
+          path: stepPath,
+        });
+      }
+      if (depth === MAX_AUTOMATION_BRANCH_DEPTH) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Paths can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`,
+          path: stepPath,
+        });
+      }
+      for (const { path: stepsPath, at } of stepPaths) {
+        checkId(stepsPath.id, [...stepPath, ...at, "id"]);
+        visit(stepsPath.steps, [...stepPath, ...at, "steps"], depth + 1);
       }
     });
   }
@@ -198,14 +308,41 @@ export function createAutomationGraphSchema<TAction>(
   } = {},
 ): z.ZodType<AutomationGraph<TAction>> {
   const steps = z.lazy(() =>
-    z.discriminatedUnion("type", [ActionStepSchema, BranchStepSchema]),
+    z.discriminatedUnion("type", [
+      ActionStepSchema,
+      BranchStepSchema,
+      DelayStepSchema,
+      ReviewWaitStepSchema,
+    ]),
   );
   const StepSchema: z.ZodType<AutomationStep<TAction>> = options.stepId
     ? steps.meta({
         id: options.stepId,
-        description: "An action, or a branch splitting into paths.",
+        description:
+          "An action, a branch splitting into paths, a delay, or a wait for the build's review splitting into its outcomes.",
       })
     : steps;
+  const StepsPathSchema = z.object({
+    id: AutomationNodeIdSchema,
+    steps: z.array(StepSchema),
+  });
+  const DelayStepSchema = z.object({
+    id: AutomationNodeIdSchema,
+    type: z.literal("delay"),
+    minutes: AutomationWaitMinutesSchema.meta({
+      description: "How long to wait before the steps after it.",
+    }),
+  });
+  const ReviewWaitStepSchema = z.object({
+    id: AutomationNodeIdSchema,
+    type: z.literal("waitForReview"),
+    timeoutMinutes: AutomationWaitMinutesSchema.meta({
+      description: "How long to wait for an approval or a rejection.",
+    }),
+    approved: StepsPathSchema,
+    rejected: StepsPathSchema,
+    timedOut: StepsPathSchema,
+  });
   const ActionStepSchema = z.object({
     id: AutomationNodeIdSchema,
     type: z.literal("action"),
@@ -227,10 +364,7 @@ export function createAutomationGraphSchema<TAction>(
       .max(MAX_AUTOMATION_BRANCH_PATHS, {
         error: `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
       }),
-    otherwise: z.object({
-      id: AutomationNodeIdSchema,
-      steps: z.array(StepSchema),
-    }),
+    otherwise: StepsPathSchema,
   });
   return z
     .object({
@@ -241,59 +375,46 @@ export function createAutomationGraphSchema<TAction>(
     .superRefine(checkAutomationGraph);
 }
 
+/** Every step of a graph, on all its paths, in order, with its place. */
+function getAutomationStepsAt<TAction>(
+  steps: AutomationStep<TAction>[],
+  path: PropertyKey[] = ["steps"],
+): { step: AutomationStep<TAction>; at: PropertyKey[] }[] {
+  return steps.flatMap((step, index) => {
+    const at = [...path, index];
+    return [
+      { step, at },
+      ...getAutomationStepPaths(step).flatMap((stepPath) =>
+        getAutomationStepsAt(stepPath.path.steps, [
+          ...at,
+          ...stepPath.at,
+          "steps",
+        ]),
+      ),
+    ];
+  });
+}
+
 /** Every branch path of a graph, with its place in the graph. */
 function getAutomationBranchPaths<TAction>(
   steps: AutomationStep<TAction>[],
-  path: PropertyKey[] = ["steps"],
 ): { path: AutomationBranchPath<TAction>; at: PropertyKey[] }[] {
-  return steps.flatMap((step, index) => {
-    if (step.type === "action") {
-      return [];
-    }
-    const stepPath = [...path, index];
-    return [
-      ...step.paths.flatMap((branchPath, pathIndex) => {
-        const at = [...stepPath, "paths", pathIndex];
-        return [
-          { path: branchPath, at },
-          ...getAutomationBranchPaths(branchPath.steps, [...at, "steps"]),
-        ];
-      }),
-      ...getAutomationBranchPaths(step.otherwise.steps, [
-        ...stepPath,
-        "otherwise",
-        "steps",
-      ]),
-    ];
-  });
+  return getAutomationStepsAt(steps).flatMap(({ step, at }) =>
+    step.type === "branch"
+      ? step.paths.map((path, index) => ({ path, at: [...at, "paths", index] }))
+      : [],
+  );
 }
 
 /** Every action step of a graph, with its place in the graph. */
 function getAutomationActionSteps<TAction>(
   steps: AutomationStep<TAction>[],
-  path: PropertyKey[] = ["steps"],
 ): { action: TAction; at: PropertyKey[] }[] {
-  return steps.flatMap((step, index) => {
-    const stepPath = [...path, index];
-    if (step.type === "action") {
-      return [{ action: step.action, at: [...stepPath, "action"] }];
-    }
-    return [
-      ...step.paths.flatMap((branchPath, pathIndex) =>
-        getAutomationActionSteps(branchPath.steps, [
-          ...stepPath,
-          "paths",
-          pathIndex,
-          "steps",
-        ]),
-      ),
-      ...getAutomationActionSteps(step.otherwise.steps, [
-        ...stepPath,
-        "otherwise",
-        "steps",
-      ]),
-    ];
-  });
+  return getAutomationStepsAt(steps).flatMap(({ step, at }) =>
+    step.type === "action"
+      ? [{ action: step.action, at: [...at, "action"] }]
+      : [],
+  );
 }
 
 /**
@@ -344,6 +465,18 @@ export function createAutomationGraphInputSchema<
         const message = getActionEventsIssue(action.type, graph.trigger.events);
         if (message) {
           ctx.addIssue({ code: "custom", message, path: at });
+        }
+      }
+      const reviewWaitIssue = getReviewWaitEventsIssue(graph.trigger.events);
+      if (reviewWaitIssue) {
+        for (const { step, at } of getAutomationStepsAt(graph.steps)) {
+          if (step.type === "waitForReview") {
+            ctx.addIssue({
+              code: "custom",
+              message: reviewWaitIssue,
+              path: at,
+            });
+          }
         }
       }
     }
@@ -439,29 +572,23 @@ export async function mapAutomationGraphActions<TFrom, TTo>(
   graph: AutomationGraph<TFrom>,
   fn: (action: TFrom) => Promise<TTo>,
 ): Promise<AutomationGraph<TTo>> {
-  async function mapSteps(
-    steps: AutomationStep<TFrom>[],
-  ): Promise<AutomationStep<TTo>[]> {
-    const mapped: AutomationStep<TTo>[] = [];
-    for (const step of steps) {
-      if (step.type === "action") {
-        mapped.push({ ...step, action: await fn(step.action) });
-        continue;
-      }
-      const paths: AutomationBranchPath<TTo>[] = [];
-      for (const path of step.paths) {
-        paths.push({ ...path, steps: await mapSteps(path.steps) });
-      }
-      mapped.push({
-        ...step,
-        paths,
-        otherwise: {
-          ...step.otherwise,
-          steps: await mapSteps(step.otherwise.steps),
-        },
-      });
+  const mapped = new Map<AutomationActionStep<TFrom>, { action: TTo }>();
+  for (const { step } of getAutomationStepsAt(graph.steps)) {
+    if (step.type === "action") {
+      mapped.set(step, { action: await fn(step.action) });
     }
-    return mapped;
   }
-  return { ...graph, steps: await mapSteps(graph.steps) };
+  function mapSteps(steps: AutomationStep<TFrom>[]): AutomationStep<TTo>[] {
+    return steps.map((step) => {
+      if (step.type !== "action") {
+        return mapAutomationStepPaths(step, (path) => mapSteps(path.steps));
+      }
+      const entry = mapped.get(step);
+      if (!entry) {
+        throw new Error("An action step of the graph was not mapped");
+      }
+      return { ...step, action: entry.action };
+    });
+  }
+  return { ...graph, steps: mapSteps(graph.steps) };
 }

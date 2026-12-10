@@ -174,6 +174,32 @@ loggedTest("new automation", async ({ page, team, project }) => {
 });
 
 loggedTest(
+  "automation waiting for a review",
+  async ({ page, team, project }) => {
+    await createDiscordWebhook(team.account.id);
+    await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
+    await page.getByLabel("Name").first().fill("Review reminder");
+    await page.getByRole("button", { name: "Add a step" }).click();
+    await page.getByRole("option", { name: "Wait for review" }).click();
+    await page.getByRole("spinbutton", { name: "Timeout" }).fill("2");
+
+    // The last "+" is the one of Timed out, the last path.
+    await page.getByRole("button", { name: "Add a step" }).last().click();
+    await page.getByRole("option", { name: "Post in Discord" }).click();
+    await page.getByRole("combobox").last().click();
+    await page.getByRole("option", { name: "releases" }).click();
+
+    await page.getByRole("button", { name: "Create rule" }).click();
+    await page.getByRole("link", { name: /Review reminder/ }).click();
+    await expect(page.getByText("At most 2 days")).toBeVisible();
+    await expect(page.getByText("Timed out")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Post in Discord/ }),
+    ).toBeVisible();
+  },
+);
+
+loggedTest(
   "automation on a test regressing",
   async ({ page, team, project }) => {
     await createDiscordWebhook(team.account.id);
