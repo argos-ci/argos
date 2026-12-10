@@ -134,7 +134,7 @@ function ExpiredBuildDescription(props: { build: Build }) {
           <Link
             external
             target="_blank"
-            href="https://argos-ci.com/docs/learn/how-to-guides/ci-pipelines/parallel-testing-sharding#modes"
+            href="https://argos-ci.com/docs/learn/how-to-guides/ci-pipelines/parallel-testing-sharding#choosing-a-mode"
           >
             How to finalize in manual mode
           </Link>

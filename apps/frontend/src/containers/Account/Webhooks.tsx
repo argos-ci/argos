@@ -59,7 +59,10 @@ export function AccountWebhooks(props: {
       <CardFooter className="flex items-center justify-between gap-4">
         <div>
           Learn more about{" "}
-          <Link href="https://argos-ci.com/docs/webhooks" target="_blank">
+          <Link
+            href="https://argos-ci.com/docs/learn/integrations/webhooks"
+            target="_blank"
+          >
             webhooks
           </Link>
           .

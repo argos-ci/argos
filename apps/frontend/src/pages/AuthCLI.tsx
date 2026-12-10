@@ -35,7 +35,7 @@ export function Component() {
           <Pre code={UPDATE_COMMAND} className="w-full text-sm" />
 
           <Link
-            href="https://argos-ci.com/docs/sdks-reference/argos-command-line-interface-cli"
+            href="https://argos-ci.com/docs/reference/argos-command-line-interface-cli"
             target="_blank"
             className="text-sm"
           >

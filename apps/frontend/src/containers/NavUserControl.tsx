@@ -136,7 +136,7 @@ function UserMenu(props: { account: AuthAccount }) {
         )}
         <MenuItem
           icon={<FileTextIcon />}
-          href="https://argos-ci.com/docs/open-source"
+          href="https://argos-ci.com/docs/learn/billing-and-subscription/open-source"
           target="_blank"
         >
           Documentation

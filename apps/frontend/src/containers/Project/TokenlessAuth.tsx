@@ -81,7 +81,7 @@ export function ProjectTokenlessAuth(props: {
     <>
       Learn more about{" "}
       <Link
-        href="https://argos-ci.com/docs/learn/integrations/github-tokenless-authentication"
+        href="https://argos-ci.com/docs/learn/integrations/github-actions-authentication#tokenless-authentication"
         target="_blank"
       >
         tokenless authentication
