@@ -18,7 +18,11 @@ export const AUTOMATION_SCHEDULE_DAYS = [
 
 type AutomationScheduleDay = (typeof AUTOMATION_SCHEDULE_DAYS)[number];
 
+/** An IANA name: `Intl` also takes offsets ("+02:00"), which aren't zones. */
 function checkIsTimeZone(value: string) {
+  if (/^[+-]/.test(value)) {
+    return false;
+  }
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });
     return true;
@@ -72,11 +76,17 @@ type WallClock = {
   minute: number;
 };
 
-/** A time computation formats a few instants per candidate day: keep one each. */
+/**
+ * A time computation formats a few instants per candidate day: keep one each.
+ * Keyed in lower case: `Intl` takes any casing of a name, and each formatter
+ * holds about 30 KB of native memory, so a key per casing would let anyone
+ * saving a rule grow the cache without bound.
+ */
 const wallClockFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function getWallClock(date: Date, timeZone: string): WallClock {
-  let formatter = wallClockFormatters.get(timeZone);
+  const key = timeZone.toLowerCase();
+  let formatter = wallClockFormatters.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat("en-US", {
       timeZone,
@@ -87,7 +97,7 @@ function getWallClock(date: Date, timeZone: string): WallClock {
       hour: "numeric",
       minute: "numeric",
     });
-    wallClockFormatters.set(timeZone, formatter);
+    wallClockFormatters.set(key, formatter);
   }
   const parts = formatter.formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) =>

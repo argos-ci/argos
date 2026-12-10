@@ -120,6 +120,7 @@ describe("AutomationScheduleSchema", () => {
       { timeZone: "Mars/Olympus" },
       "Choose a time zone",
     ],
+    ["an offset", { timeZone: "+02:00" }, "Choose a time zone"],
   ])("refuses %s", (_name, overrides, message) => {
     const result = AutomationScheduleSchema.safeParse(schedule(overrides));
     expect(result.error?.issues[0]?.message).toBe(message);
