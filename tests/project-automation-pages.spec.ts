@@ -336,14 +336,14 @@ loggedTest(
     });
     await page.goto(`/~/automation-emails/${subscription.secret}`);
     await expect(
-      page.getByRole("heading", { name: "Confirm build emails" }),
+      page.getByRole("heading", { name: "Confirm automation emails" }),
     ).toBeVisible();
     await screenshot(page, "automation-email-confirm");
 
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect(
       page.getByRole("heading", {
-        name: `Build emails from ${team.account.slug}/${project.name}`,
+        name: `Automation emails from ${team.account.slug}/${project.name}`,
       }),
     ).toBeVisible();
 

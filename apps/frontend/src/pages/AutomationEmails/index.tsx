@@ -46,7 +46,7 @@ export function Component() {
     <Layout>
       <StandalonePage className="max-w-xl gap-4 text-center text-balance">
         <Helmet>
-          <title>Build Emails</title>
+          <title>Automation emails</title>
         </Helmet>
         {error ? (
           <p className="text-danger-low">{getErrorMessage(error)}</p>
@@ -56,7 +56,7 @@ export function Component() {
           <SubscriptionPanel
             subscription={data.automationEmailSubscription}
             pending={mutation.loading}
-            error={mutation.error ? getErrorMessage(mutation.error) : null}
+            failed={Boolean(mutation.error)}
             onSubscribedChange={(subscribed) => {
               setSubscription({
                 variables: { input: { token, subscribed } },

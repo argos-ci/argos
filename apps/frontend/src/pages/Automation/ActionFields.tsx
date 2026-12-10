@@ -716,7 +716,7 @@ function EmailAddressesField(props: { form: ActionForm }) {
       </div>
       <FieldHint id={hintId}>
         For people outside the team. Each new address gets an email asking to
-        confirm when you save, and build emails once it does.
+        confirm when you save, and automation emails once it does.
       </FieldHint>
       {errorMessage && (
         <ErrorMessage className="mt-2">{errorMessage}</ErrorMessage>

@@ -18,7 +18,7 @@ const meta = {
   args: {
     subscription,
     pending: false,
-    error: null,
+    failed: false,
     onSubscribedChange: () => {},
   },
   decorators: [
@@ -57,6 +57,7 @@ export const InvalidLink: Story = {
   args: { subscription: null },
 };
 
+/** Confirming failed: the address was removed, or the link replaced. */
 export const Failed: Story = {
-  args: { error: "This link is invalid." },
+  args: { failed: true },
 };
