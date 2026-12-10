@@ -9,6 +9,7 @@ import {
 import { useBackgroundQuery, useSuspenseQuery } from "@apollo/client/react";
 import {
   AutomationEmailAddressSchema,
+  checkIsTestableActionType,
   type AutomationActionInput,
 } from "@argos/schemas/automation-action";
 import { assertNever } from "@argos/util/assertNever";
@@ -204,6 +205,84 @@ function useAutomationTargets() {
   const targets = use(AutomationTargetsContext);
   invariant(targets, "Action fields were rendered outside an editor");
   return targets;
+}
+
+/** Where a test of an action goes, as its button says. */
+type ActionTest = {
+  label: string;
+  /** Why there is nowhere to send it, when there isn't. */
+  blockedReason: string | null;
+  hint: string | null;
+};
+
+const DEFAULT_TEST_LABEL = "Send test notification";
+
+function getChannelTest(name: string): ActionTest {
+  return {
+    label: name
+      ? `Send test to ${formatChannelName(name)}`
+      : DEFAULT_TEST_LABEL,
+    blockedReason: null,
+    hint: null,
+  };
+}
+
+function getBlockedTest(blockedReason: string): ActionTest {
+  return { label: DEFAULT_TEST_LABEL, blockedReason, hint: null };
+}
+
+/**
+ * Where a test of the action goes, named when the panel knows it, or null for
+ * an action no test can send.
+ */
+export function useActionTest(action: EditorAction): ActionTest | null {
+  const { account } = useAutomationTargets();
+  if (!checkIsTestableActionType(action.type)) {
+    return null;
+  }
+  switch (action.type) {
+    case "sendSlackMessage": {
+      const installation = account.slackInstallation;
+      if (!installation) {
+        return getBlockedTest("Connect Slack to send a test.");
+      }
+      if (!installation.isUpToDate) {
+        return getBlockedTest("Reconnect Slack to send a test.");
+      }
+      return getChannelTest(action.payload.name);
+    }
+    case "sendMsTeamsMessage":
+    case "sendDiscordMessage": {
+      const isTeams = action.type === "sendMsTeamsMessage";
+      const webhooks = isTeams
+        ? account.msTeamsWebhooks
+        : account.discordWebhooks;
+      if (webhooks.length === 0) {
+        return getBlockedTest(
+          `Connect ${isTeams ? "Microsoft Teams" : "Discord"} to send a test.`,
+        );
+      }
+      const { webhookId } = action.payload;
+      if (!webhookId) {
+        return getChannelTest("");
+      }
+      const webhook = webhooks.find((webhook) => webhook.id === webhookId);
+      return webhook
+        ? getChannelTest(webhook.name)
+        : getBlockedTest("Choose another channel to send a test.");
+    }
+    case "sendEmail":
+      return {
+        label: "Send test email",
+        blockedReason: null,
+        hint: "Goes to every recipient, outside addresses included.",
+      };
+    case "callWebhook":
+    case "requestReview":
+      return null;
+    default:
+      assertNever(action);
+  }
 }
 
 function SendSlackMessageAction(props: { form: ActionForm }) {

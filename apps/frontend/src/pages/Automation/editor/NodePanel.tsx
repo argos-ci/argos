@@ -68,7 +68,7 @@ import { Tooltip } from "@/ui/Tooltip";
 import { useFormFieldState } from "@/ui/useFormFieldState";
 import { getAutomationEventLabel } from "@/util/automation";
 
-import { ActionFields, type ActionForm } from "../ActionFields";
+import { ActionFields, useActionTest, type ActionForm } from "../ActionFields";
 import { ConditionGroupFields, ConditionMatchField } from "../ConditionFields";
 import { getActionDefinition } from "./actions";
 import {
@@ -522,9 +522,13 @@ export function useTestAction(projectId: string): TestAction {
 function TestActionButton(props: {
   form: ActionForm;
   event: string | undefined;
+  label: string;
+  disabled: boolean;
+  /** The id of what the button's hint says, under the buttons. */
+  hintId: string | undefined;
   onTest: TestAction;
 }) {
-  const { form, event, onTest } = props;
+  const { form, event, label, disabled, hintId, onTest } = props;
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
 
   useEffect(() => {
@@ -555,11 +559,12 @@ function TestActionButton(props: {
     }
   }
 
-  const button = (
+  return (
     <Button
       variant="secondary"
-      disabled={!event}
+      disabled={disabled}
       pending={status === "sending"}
+      aria-describedby={hintId}
       onClick={() => void send()}
     >
       {/* Always one icon, the button's spinner while sending, so the button
@@ -573,16 +578,9 @@ function TestActionButton(props: {
           )}
         </ButtonIcon>
       )}
-      Send test notification
+      {label}
     </Button>
   );
-
-  if (!event) {
-    return (
-      <Tooltip content="Select an event in the trigger first">{button}</Tooltip>
-    );
-  }
-  return button;
 }
 
 export function ActionPanel(props: {
@@ -616,6 +614,13 @@ export function ActionPanel(props: {
     mode: "onChange",
   });
   useSyncForm(form, (values) => onChange(values.action), showErrors);
+  const test = useActionTest(form.watch("action"));
+  const testHintId = useId();
+  const testBlockedReason =
+    test &&
+    (test.blockedReason ??
+      (event ? null : "Select an event in the trigger to send a test."));
+  const testHint = testBlockedReason ?? test?.hint;
 
   return (
     <>
@@ -623,11 +628,21 @@ export function ActionPanel(props: {
       <NodeProblems problems={problems} />
       {run && <ActionRunResult result={run} />}
       <ActionFields form={form} />
+      {test && (
+        <div>
+          <TestActionButton
+            form={form}
+            event={event}
+            label={test.label}
+            disabled={Boolean(testBlockedReason)}
+            hintId={testHint ? testHintId : undefined}
+            onTest={onTest}
+          />
+          {testHint && <FieldHint id={testHintId}>{testHint}</FieldHint>}
+        </div>
+      )}
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
-          {definition.testable && (
-            <TestActionButton form={form} event={event} onTest={onTest} />
-          )}
           <DuplicateButton onDuplicate={onDuplicate} />
           <Button variant="secondary" onClick={onRemove}>
             <ButtonIcon>

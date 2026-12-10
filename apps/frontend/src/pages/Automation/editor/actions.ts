@@ -7,50 +7,20 @@ import { MsTeamsLogo } from "@/containers/MsTeamsLogo";
 import { SlackColoredLogo } from "@/containers/Slack";
 
 export const ACTIONS = [
-  {
-    type: "sendSlackMessage",
-    label: "Post in Slack",
-    icon: SlackColoredLogo,
-    testable: true,
-  },
+  { type: "sendSlackMessage", label: "Post in Slack", icon: SlackColoredLogo },
   {
     type: "sendMsTeamsMessage",
     label: "Post in Microsoft Teams",
     icon: MsTeamsLogo,
-    testable: true,
   },
-  {
-    type: "sendDiscordMessage",
-    label: "Post in Discord",
-    icon: DiscordLogo,
-    testable: true,
-  },
-  {
-    type: "callWebhook",
-    label: "Call a webhook",
-    icon: WebhookIcon,
-    // A test would send a real event, which the endpoint would act on.
-    testable: false,
-  },
-  {
-    type: "requestReview",
-    label: "Request a review",
-    icon: UserPlusIcon,
-    // A test request would be a real one, on a real build.
-    testable: false,
-  },
-  {
-    type: "sendEmail",
-    label: "Send an email",
-    icon: MailIcon,
-    testable: true,
-  },
+  { type: "sendDiscordMessage", label: "Post in Discord", icon: DiscordLogo },
+  { type: "callWebhook", label: "Call a webhook", icon: WebhookIcon },
+  { type: "requestReview", label: "Request a review", icon: UserPlusIcon },
+  { type: "sendEmail", label: "Send an email", icon: MailIcon },
 ] as const satisfies {
   type: AutomationActionType;
   label: string;
   icon: React.ComponentType;
-  /** Whether it can be sent once for the latest build, to try it. */
-  testable: boolean;
 }[];
 
 export function getActionDefinition(type: AutomationActionType) {
