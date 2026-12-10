@@ -197,7 +197,7 @@ describe("GraphQL Microsoft Teams automation", () => {
       });
 
     expect(res.body.errors[0].message).toMatch(
-      /Microsoft Teams webhook not found/,
+      /Microsoft Teams channel not found/,
     );
     expect(res.body.errors[0].extensions.code).toBe("BAD_USER_INPUT");
   });
