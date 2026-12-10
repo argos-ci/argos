@@ -590,7 +590,7 @@ function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
   return getAllSteps(steps).filter((step) => step.type === "action");
 }
 
-export function getStepKind(step: EditorStep): StepKind {
+function getStepKind(step: EditorStep): StepKind {
   return step.type === "action" ? step.action.type : step.type;
 }
 
