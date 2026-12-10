@@ -1,11 +1,21 @@
-import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import {
+  AutomationActionInputSchema,
+  checkActionFitsEvents,
+} from "@argos/schemas/automation-action";
+import {
+  checkConditionFitsEvents,
   getBuildCondition,
   getConditionEventsIssue,
   type AutomationInputCondition,
 } from "@argos/schemas/automation-condition";
-import type { AutomationEvent } from "@argos/schemas/automation-event";
 import {
+  AUTOMATION_EVENT_LABELS,
+  AutomationEvents,
+  BUILD_AUTOMATION_EVENTS,
+  type AutomationEvent,
+} from "@argos/schemas/automation-event";
+import {
+  checkReviewWaitFitsEvents,
   createAutomationGraphInputSchema,
   createAutomationGraphSchema,
   getAutomationStepPaths,
@@ -544,14 +554,145 @@ function checkIsStepFieldIssue(step: EditorStep, field: PropertyKey[]) {
   }
 }
 
+/** Every step, on every path, in the order the canvas draws them. */
+function getAllSteps(steps: EditorStep[]): EditorStep[] {
+  return steps.flatMap((step) => [
+    step,
+    ...getAutomationStepPaths(step).flatMap(({ path }) =>
+      getAllSteps(path.steps),
+    ),
+  ]);
+}
+
 function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
-  return steps.flatMap((step) =>
-    step.type === "action"
-      ? [step]
-      : getAutomationStepPaths(step).flatMap(({ path }) =>
-          getActionSteps(path.steps),
-        ),
+  return getAllSteps(steps).filter((step) => step.type === "action");
+}
+
+export function getStepKind(step: EditorStep): StepKind {
+  return step.type === "action" ? step.action.type : step.type;
+}
+
+function checkStepFitsEvent(kind: StepKind, event: AutomationEvent) {
+  switch (kind) {
+    case "branch":
+      // A branch tests conditions, and a branch condition fits every event
+      // with a build.
+      return checkConditionFitsEvents("build-branch", [event]);
+    case "delay":
+      return true;
+    case "waitForReview":
+      return checkReviewWaitFitsEvents([event]);
+    default:
+      return checkActionFitsEvents(kind, [event]);
+  }
+}
+
+/** The first of the trigger's events a step can't run on, if any. */
+function getStepMisfitEvent(
+  kind: StepKind,
+  events: readonly AutomationEvent[],
+) {
+  return events.find((event) => !checkStepFitsEvent(kind, event)) ?? null;
+}
+
+/** "a schedule", or the event's name, as a sentence ends with it. */
+export function formatEventPlace(event: AutomationEvent) {
+  return event === AutomationEvents.Schedule
+    ? "a schedule"
+    : AUTOMATION_EVENT_LABELS[event];
+}
+
+/**
+ * Why a step can't run on the trigger's events, short enough for its node
+ * and the menu adding it, or null when it can.
+ */
+export function getStepMisfit(
+  kind: StepKind,
+  events: readonly AutomationEvent[],
+): string | null {
+  const event = getStepMisfitEvent(kind, events);
+  if (!event) {
+    return null;
+  }
+  if (kind === "waitForReview") {
+    return `Needs ${AUTOMATION_EVENT_LABELS[AutomationEvents.BuildCompleted]} only`;
+  }
+  return `Doesn't run on ${formatEventPlace(event)}`;
+}
+
+/** A step the trigger's events can't run, and the first event it can't. */
+export type StepMisfit = { step: EditorStep; event: AutomationEvent };
+
+/** The steps the trigger's events can't run, in the order the canvas draws them. */
+export function getMisfitSteps(graph: EditorGraph): StepMisfit[] {
+  return getAllSteps(graph.steps).flatMap((step) => {
+    const event = getStepMisfitEvent(getStepKind(step), graph.trigger.events);
+    return event ? [{ step, event }] : [];
+  });
+}
+
+/**
+ * Why the trigger's events can't test a group's conditions, short enough for
+ * its node, or null when they can. Like the API, nothing is checked against
+ * a trigger without events.
+ */
+function getConditionsMisfit(
+  when: ConditionGroup,
+  events: readonly AutomationEvent[],
+) {
+  if (events.length === 0) {
+    return null;
+  }
+  const type = when.conditions
+    .map((condition) => getBuildCondition(condition).type)
+    .find((type) => !checkConditionFitsEvents(type, events));
+  if (!type) {
+    return null;
+  }
+  if (events.includes(AutomationEvents.Schedule)) {
+    return "No conditions on a schedule";
+  }
+  const [only, ...others] = BUILD_AUTOMATION_EVENTS.filter((event) =>
+    checkConditionFitsEvents(type, [event]),
   );
+  return only && others.length === 0
+    ? `Needs ${AUTOMATION_EVENT_LABELS[only]} only`
+    : getConditionEventsIssue(type, events);
+}
+
+/**
+ * What the trigger's events can't run, by node id: a short message for the
+ * node, and one for its panel when the API has none to say about the node.
+ */
+function getEventMisfits(graph: EditorGraph) {
+  const { trigger } = graph;
+  const misfits = new Map<string, { node: string; panel: string | null }>();
+  const triggerMisfit = getConditionsMisfit(trigger.when, trigger.events);
+  if (triggerMisfit) {
+    misfits.set(TRIGGER_ID, { node: triggerMisfit, panel: null });
+  }
+  for (const step of getAllSteps(graph.steps)) {
+    const kind = getStepKind(step);
+    const misfit = getStepMisfit(kind, trigger.events);
+    if (misfit) {
+      misfits.set(step.id, {
+        node: misfit,
+        panel:
+          kind === "branch"
+            ? "A branch doesn't run on a schedule, which has no build to test."
+            : null,
+      });
+    }
+    if (step.type === "branch") {
+      for (const path of step.paths) {
+        const pathMisfit = getConditionsMisfit(path.when, trigger.events);
+        if (pathMisfit) {
+          misfits.set(path.id, { node: pathMisfit, panel: null });
+        }
+      }
+    }
+  }
+  return misfits;
 }
 
 /** A condition's own problem reads "Required": the node names its group. */
@@ -623,6 +764,13 @@ export function getGraphProblems(
     panels: new Map(),
     graph: null,
   };
+  // First, in a few words: the trigger, or the step, is what to change.
+  for (const [id, misfit] of getEventMisfits(graph)) {
+    problems.nodes.set(id, misfit.node);
+    if (misfit.panel) {
+      problems.panels.set(id, [misfit.panel]);
+    }
+  }
   for (const issue of result.error?.issues ?? []) {
     const at = findNodeFieldAt(graph, issue.path);
     if (!at) {

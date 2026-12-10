@@ -28,6 +28,7 @@ import {
   findNodeIdAt,
   findStepSlot,
   getGraphProblems,
+  getMisfitSteps,
   getNewPathName,
   insertStep,
   removePath,
@@ -226,6 +227,7 @@ export function AutomationEditor(props: {
           <TriggerPanel
             trigger={graph.trigger}
             projectBuildNames={projectBuildNames}
+            misfitSteps={getMisfitSteps(graph)}
             showErrors={showErrors}
             problems={nodeProblems}
             onChange={(changes) =>

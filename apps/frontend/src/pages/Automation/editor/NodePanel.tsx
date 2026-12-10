@@ -25,6 +25,7 @@ import {
   AutomationScheduleSchema,
   type AutomationSchedule,
 } from "@argos/schemas/automation-schedule";
+import { assertNever } from "@argos/util/assertNever";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { clsx } from "clsx";
 import {
@@ -46,6 +47,7 @@ import { z } from "zod/v4";
 
 import { graphql } from "@/gql";
 import { Button, ButtonIcon } from "@/ui/Button";
+import { Callout } from "@/ui/Callout";
 import { Checkbox } from "@/ui/Checkbox";
 import { CheckboxGroupField } from "@/ui/CheckboxGroup";
 import { ErrorMessage } from "@/ui/ErrorMessage";
@@ -75,13 +77,16 @@ import {
   toMinutes,
 } from "./duration";
 import {
+  formatEventPlace,
   getPathName,
   getWaitMinutes,
   type EditorAction,
   type EditorBranchStep,
   type EditorGraph,
   type EditorPath,
+  type EditorStep,
   type EditorWaitStep,
+  type StepMisfit,
 } from "./graph";
 import type { StepRunResult } from "./run-view";
 import { ActionRunResult, WaitRunResult } from "./runs";
@@ -351,15 +356,63 @@ function EventTriggerSections(props: {
   );
 }
 
+function getStepLabel(step: EditorStep) {
+  switch (step.type) {
+    case "action":
+      return getActionDefinition(step.action.type).label;
+    case "branch":
+      return "Branch";
+    case "delay":
+      return "Delay";
+    case "waitForReview":
+      return "Wait for review";
+    default:
+      assertNever(step);
+  }
+}
+
+/** The steps the trigger's events no longer run, as soon as they change. */
+function MisfitStepsCallout(props: { misfits: readonly StepMisfit[] }) {
+  const { misfits } = props;
+  if (misfits.length === 0) {
+    return null;
+  }
+  const [event, ...otherEvents] = new Set(
+    misfits.map((misfit) => misfit.event),
+  );
+  const place =
+    event && otherEvents.length === 0
+      ? formatEventPlace(event)
+      : "all of these events";
+  const labels = new Set(misfits.map((misfit) => getStepLabel(misfit.step)));
+  return (
+    <Callout>
+      {misfits.length === 1
+        ? "1 step doesn't"
+        : `${misfits.length} steps don't`}{" "}
+      run on {place}: {[...labels].join(", ")}.
+    </Callout>
+  );
+}
+
 export function TriggerPanel(props: {
   trigger: Trigger;
   projectBuildNames: string[];
+  /** The steps the trigger's events can't run. */
+  misfitSteps: readonly StepMisfit[];
   showErrors: boolean;
   /** What stops saving that no field of the panel shows, once a save failed. */
   problems?: readonly string[];
   onChange: (changes: Partial<Trigger>) => void;
 }) {
-  const { trigger, projectBuildNames, showErrors, problems, onChange } = props;
+  const {
+    trigger,
+    projectBuildNames,
+    misfitSteps,
+    showErrors,
+    problems,
+    onChange,
+  } = props;
   const runsId = useId();
   const { schedule } = trigger;
   return (
@@ -416,6 +469,7 @@ export function TriggerPanel(props: {
           onChange={onChange}
         />
       )}
+      <MisfitStepsCallout misfits={misfitSteps} />
     </>
   );
 }

@@ -59,6 +59,17 @@ const branch: EditorBranchStep = {
   otherwise: { id: "otherwise", steps: [] },
 };
 
+const delay: EditorWaitStep = { id: "delay", type: "delay", minutes: 120 };
+
+const reviewWait: EditorWaitStep = {
+  id: "wait",
+  type: "waitForReview",
+  timeoutMinutes: 24 * 60,
+  approved: { id: "approved", steps: [] },
+  rejected: { id: "rejected", steps: [] },
+  timedOut: { id: "timed-out", steps: [] },
+};
+
 /** The editor's side panel, as wide as on the page. */
 function Aside(props: { children: ReactNode }) {
   return (
@@ -283,6 +294,7 @@ export const Trigger: Story = {
       <TriggerPanel
         trigger={trigger}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -305,6 +317,72 @@ export const ScheduleTrigger: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
+/** Switched to a schedule: two steps need a build. */
+export const ScheduleTriggerWithMisfitSteps: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["schedule"],
+          when: { match: "all", conditions: [] },
+          schedule: {
+            frequency: "weekly",
+            day: "monday",
+            time: "09:00",
+            timeZone: "Europe/Paris",
+          },
+        }}
+        projectBuildNames={projectBuildNames}
+        misfitSteps={[
+          {
+            step: {
+              id: "request-review",
+              type: "action",
+              action: { type: "requestReview", payload: { userIds: ["ada"] } },
+            },
+            event: "schedule",
+          },
+          { step: reviewWait, event: "schedule" },
+        ]}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
+/** Test Regressed added: an email and a wait for review no longer run. */
+export const TriggerWithMisfitSteps: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["build.completed", "test.regressed"],
+          when: { match: "all", conditions: [] },
+        }}
+        projectBuildNames={projectBuildNames}
+        misfitSteps={[
+          {
+            step: {
+              id: "email",
+              type: "action",
+              action: {
+                type: "sendEmail",
+                payload: { userIds: ["ada"], emails: [], note: "" },
+              },
+            },
+            event: "test.regressed",
+          },
+          { step: reviewWait, event: "test.regressed" },
+        ]}
         showErrors={false}
         onChange={noop}
       />
@@ -328,6 +406,7 @@ export const TriggerWithConditions: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -357,6 +436,7 @@ export const TriggerWithReviewConditions: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -381,6 +461,7 @@ export const TriggerWithTestNameCondition: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -420,6 +501,7 @@ export const TriggerWithFlakyChangeConditions: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -442,6 +524,7 @@ export const TriggerWithErrors: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors
         onChange={noop}
       />
@@ -476,17 +559,6 @@ export const Branch: Story = {
       />
     </Aside>
   ),
-};
-
-const delay: EditorWaitStep = { id: "delay", type: "delay", minutes: 120 };
-
-const reviewWait: EditorWaitStep = {
-  id: "wait",
-  type: "waitForReview",
-  timeoutMinutes: 24 * 60,
-  approved: { id: "approved", steps: [] },
-  rejected: { id: "rejected", steps: [] },
-  timedOut: { id: "timed-out", steps: [] },
 };
 
 export const Delay: Story = {

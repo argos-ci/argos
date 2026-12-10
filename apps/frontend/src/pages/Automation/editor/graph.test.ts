@@ -318,7 +318,9 @@ describe("getGraphProblems", () => {
         },
       ],
     };
-    expect(getGraphProblems(graph, names).panels).toEqual(
+    const problems = getGraphProblems(graph, names);
+    expect(problems.nodes.get("tests")).toBe("Needs Test Regressed only");
+    expect(problems.panels).toEqual(
       new Map([
         [
           "tests",
@@ -431,7 +433,7 @@ describe("getGraphProblems", () => {
       ],
     };
     expect(getGraphProblems(graph, names).nodes).toEqual(
-      new Map([["email", "This action doesn't run on Test Regressed"]]),
+      new Map([["email", "Doesn't run on Test Regressed"]]),
     );
   });
 
@@ -454,9 +456,53 @@ describe("getGraphProblems", () => {
     expect(getGraphProblems(graph, names).nodes).toEqual(
       new Map([
         ["delay", "Must be 30 days or less"],
-        ["wait", "Wait for review doesn't run on Build Reviewed"],
+        ["wait", "Needs Build Completed only"],
       ]),
     );
+  });
+
+  it("marks a branch on a schedule, and the conditions of its paths", () => {
+    const graph: EditorGraph = {
+      ...createEmptyGraph(),
+      trigger: {
+        events: ["schedule"],
+        when: { match: "all", conditions: [] },
+        schedule: {
+          frequency: "daily",
+          day: "monday",
+          time: "09:00",
+          timeZone: "Europe/Paris",
+        },
+      },
+      steps: [
+        {
+          id: "x",
+          type: "branch",
+          paths: [
+            {
+              id: "x-path",
+              name: "Release",
+              when: {
+                match: "all",
+                conditions: [{ type: "build-branch", value: "release/*" }],
+              },
+              steps: [discord("a")],
+            },
+          ],
+          otherwise: { id: "x-otherwise", steps: [] },
+        },
+      ],
+    };
+    const problems = getGraphProblems(graph, names);
+    expect(problems.nodes).toEqual(
+      new Map([
+        ["x", "Doesn't run on a schedule"],
+        ["x-path", "No conditions on a schedule"],
+      ]),
+    );
+    expect(problems.panels.get("x")).toEqual([
+      "A branch doesn't run on a schedule, which has no build to test.",
+    ]);
   });
 
   it("reports a graph without any action as a whole", () => {
