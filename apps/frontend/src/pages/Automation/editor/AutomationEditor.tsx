@@ -177,6 +177,7 @@ export function AutomationEditor(props: {
             onTest={onTestAction}
             run={runView && getStepRunResult(runView, step.id)}
             problems={nodeProblems}
+            onDuplicate={() => duplicate(step.id)}
             onChange={(action) =>
               setGraph((graph) =>
                 updateStep(graph, step.id, (step) =>
@@ -204,6 +205,7 @@ export function AutomationEditor(props: {
             step={step}
             waitRun={runView && getStepWaitRun(runView, step.id)}
             problems={nodeProblems}
+            onDuplicate={() => duplicate(step.id)}
             showErrors={showErrors}
             onChange={(minutes) =>
               setGraph((graph) =>

@@ -18,6 +18,7 @@ import {
   AutomationBranchPathNameSchema,
   AutomationConditionGroupSchema,
   AutomationEventsInputSchema,
+  checkAutomationStepEndsPath,
   MAX_AUTOMATION_BRANCH_PATHS,
   MAX_AUTOMATION_WAIT_MINUTES,
 } from "@argos/schemas/automation-graph";
@@ -31,6 +32,7 @@ import { clsx } from "clsx";
 import {
   CheckIcon,
   ClockIcon,
+  CopyIcon,
   HourglassIcon,
   SendIcon,
   SplitIcon,
@@ -152,6 +154,18 @@ function NodeProblems(props: { problems: readonly string[] | undefined }) {
         <ErrorMessage key={problem}>{problem}</ErrorMessage>
       ))}
     </div>
+  );
+}
+
+/** A copy of the step, right after it: the right-click menu's, by a press. */
+function DuplicateButton(props: { onDuplicate: () => void }) {
+  return (
+    <Button variant="secondary" onClick={props.onDuplicate}>
+      <ButtonIcon>
+        <CopyIcon />
+      </ButtonIcon>
+      Duplicate
+    </Button>
   );
 }
 
@@ -577,6 +591,7 @@ export function ActionPanel(props: {
   showErrors: boolean;
   onChange: (action: EditorAction) => void;
   onTest: TestAction;
+  onDuplicate: () => void;
   onRemove: () => void;
   /** What the action did in the run shown on the canvas. */
   run?: StepRunResult | null;
@@ -589,6 +604,7 @@ export function ActionPanel(props: {
     showErrors,
     onChange,
     onTest,
+    onDuplicate,
     onRemove,
     run,
     problems,
@@ -612,6 +628,7 @@ export function ActionPanel(props: {
           {definition.testable && (
             <TestActionButton form={form} event={event} onTest={onTest} />
           )}
+          <DuplicateButton onDuplicate={onDuplicate} />
           <Button variant="secondary" onClick={onRemove}>
             <ButtonIcon>
               <Trash2Icon />
@@ -858,13 +875,22 @@ export function WaitPanel(props: {
   step: EditorWaitStep;
   showErrors: boolean;
   onChange: (minutes: number) => void;
+  onDuplicate: () => void;
   onRemove: () => void;
   /** The run shown on the canvas, when it waits here or was cancelled here. */
   waitRun?: ComponentProps<typeof WaitRunResult> | null;
   /** What stops saving that no field of the panel shows, once a save failed. */
   problems?: readonly string[];
 }) {
-  const { step, showErrors, onChange, onRemove, waitRun, problems } = props;
+  const {
+    step,
+    showErrors,
+    onChange,
+    onDuplicate,
+    onRemove,
+    waitRun,
+    problems,
+  } = props;
   const panel = WAIT_PANELS[step.type];
   return (
     <>
@@ -880,7 +906,11 @@ export function WaitPanel(props: {
         showErrors={showErrors}
         onChange={onChange}
       />
-      <div>
+      <div className="flex flex-wrap gap-2">
+        {/* A Wait for review ends its path: a copy couldn't follow it. */}
+        {!checkAutomationStepEndsPath(step) && (
+          <DuplicateButton onDuplicate={onDuplicate} />
+        )}
         <Button variant="secondary" onClick={onRemove}>
           <ButtonIcon>
             <Trash2Icon />

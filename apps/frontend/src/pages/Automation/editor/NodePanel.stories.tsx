@@ -109,6 +109,7 @@ function Action(props: {
           showErrors={false}
           onChange={noop}
           onTest={sendTest}
+          onDuplicate={noop}
           onRemove={noop}
           run={run}
           problems={problems}
@@ -565,6 +566,7 @@ export const Delay: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={delay}
         showErrors={false}
         onChange={noop}
@@ -578,6 +580,7 @@ export const DelayTooLong: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={{ ...delay, minutes: 45 * 24 * 60 }}
         showErrors
         onChange={noop}
@@ -592,6 +595,7 @@ export const DelayWaitingRun: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={delay}
         showErrors={false}
         onChange={noop}
@@ -614,6 +618,7 @@ export const WaitForReviewCancelledRun: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={reviewWait}
         showErrors={false}
         onChange={noop}
@@ -636,6 +641,7 @@ export const WaitForReviewNotOnTriggerEvent: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={reviewWait}
         showErrors
         onChange={noop}
@@ -650,6 +656,7 @@ export const WaitForReview: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={reviewWait}
         showErrors={false}
         onChange={noop}
