@@ -153,6 +153,21 @@ function getActionEvents(
   }
 }
 
+/**
+ * Whether a rule being edited can send an action once, as a test. A webhook
+ * call would send a real event the endpoint acts on, and a review request
+ * would be a real one, on a real build.
+ */
+export function checkIsTestableActionType(type: AutomationActionType): boolean {
+  switch (type) {
+    case "callWebhook":
+    case "requestReview":
+      return false;
+    default:
+      return true;
+  }
+}
+
 /** Why an action can't run on every event of a trigger, or null when it can. */
 export function getActionEventsIssue(
   type: AutomationActionType,
