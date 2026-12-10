@@ -83,7 +83,7 @@ export function ProjectGitHubActionsOIDC(props: {
     <>
       Learn more about{" "}
       <Link
-        href="https://argos-ci.com/docs/learn/integrations/github-oidc-authentication"
+        href="https://argos-ci.com/docs/learn/integrations/github-actions-authentication#oidc"
         target="_blank"
       >
         GitHub Actions OIDC

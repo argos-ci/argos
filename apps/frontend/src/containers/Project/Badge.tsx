@@ -68,7 +68,7 @@ export const ProjectBadge = (props: {
       <CardFooter>
         If your project is Open Source, read{" "}
         <Link
-          href="https://argos-ci.com/docs/learn/billing-and-subscription/subscription/open-source"
+          href="https://argos-ci.com/docs/learn/billing-and-subscription/open-source"
           target="_blank"
         >
           Argos documentation
