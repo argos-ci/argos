@@ -220,7 +220,7 @@ export const zodSchema = {
       name: "Tests",
       parent: "Visual testing",
       description:
-        "Inspect a test's flakiness (how often it changed and how erratically), list the changes that keep coming back, and ignore the ones that are only noise.",
+        "Inspect a test's flakiness (how often it changed and whether the same change keeps coming back), list the changes that keep coming back, and ignore the ones that are only noise.",
       "x-page-icon": "flask",
     },
     {

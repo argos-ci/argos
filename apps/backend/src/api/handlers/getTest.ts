@@ -26,7 +26,7 @@ export const getTestOperation = {
   operationId: "getTest",
   summary: "Get a test and its flakiness metrics",
   description:
-    "Get a test with its flakiness metrics over a period: how many builds ran it, how many times it changed, and how stable and consistent those changes were. The metrics also come bucketed over time, so you can tell a test that has always been flaky from one that started recently. Pair it with `listTestChanges` to see what actually keeps changing.",
+    "Get a test with its flakiness metrics over a period: how many auto-approved builds ran it, how many times it changed, and whether the same change keeps coming back. The metrics also come bucketed over time, so you can tell a test that has always been flaky from one that started recently. Pair it with `listTestChanges` to see what actually keeps changing.",
   tags: ["Tests"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {

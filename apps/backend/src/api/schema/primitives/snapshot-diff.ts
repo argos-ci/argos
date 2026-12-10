@@ -33,27 +33,27 @@ const TestMetricsSchema = z
   .object({
     total: z.number().meta({
       description:
-        "Number of builds in which this test ran over the metrics period.",
+        "Number of auto-approved builds that compared this test over the metrics period. Pull request builds don't count.",
     }),
     changes: z.number().meta({
       description:
-        "Number of times the test changed (produced a diff) over the metrics period.",
+        "Number of those builds in which the test changed (produced a diff), ignored changes included. `changes / total` is the test's change rate.",
     }),
     uniqueChanges: z.number().meta({
       description:
-        "Number of changes that were seen only once over the metrics period. A high ratio of unique changes is a strong flakiness signal.",
+        "Number of one-off changes: distinct changes seen on a single day of the metrics period. A change made on purpose is usually one, since it becomes the baseline once merged.",
     }),
     stability: z.number().meta({
       description:
-        "Ratio of builds without a change, between 0 and 1. `1` means the test never changed.",
+        "Share of builds in which the test did not change (`1 - changes / total`), between 0 and 1. `1` means the test never changed.",
     }),
     consistency: z.number().meta({
       description:
-        "How consistent the changes are, between 0 and 1. `1` means changes repeat the same way; a low value means changes are erratic.",
+        "Share of changes that were one-offs (`uniqueChanges / changes`), between 0 and 1. `1` when every change was seen once or the test never changed. A low value means the same change keeps coming back, a strong flakiness signal.",
     }),
     flakiness: z.number().meta({
       description:
-        "Overall flakiness score between 0 and 1, derived from stability and consistency. `0` means stable, `1` means highly flaky.",
+        "Flakiness score between 0 and 1: `1 - (stability + consistency) / 2`. `0` means stable, and Argos flags a test as flaky from `0.35`. A score, not a rate: for the share of builds in which the test changed, use `changes / total`.",
     }),
   })
   .meta({

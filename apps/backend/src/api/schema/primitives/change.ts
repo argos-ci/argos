@@ -12,7 +12,7 @@ export const ChangeSchema = z
     }),
     occurrences: z.number().meta({
       description:
-        "Number of times this change has been seen over the metrics period. A high count for a recurring change is a strong flakiness signal.",
+        "Number of auto-approved builds that saw this change over the metrics period. A high count for a recurring change is a strong flakiness signal.",
     }),
   })
   .meta({
