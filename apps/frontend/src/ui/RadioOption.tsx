@@ -4,9 +4,9 @@ import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
 import { clsx } from "clsx";
 
 /**
- * A bordered list of options, one chosen at a time, each with a label and a
- * line of description: how a set of presets is offered (e.g. the permissions
- * of an OAuth application or of a project token).
+ * A bordered list of options, one chosen at a time, each with a label and
+ * usually a line of description: how a set of presets is offered (e.g. the
+ * permissions of an OAuth application or of a project token).
  */
 export function RadioOptionGroup(props: {
   value: string;
@@ -31,7 +31,7 @@ export function RadioOptionGroup(props: {
 export function RadioOption(props: {
   value: string;
   label: string;
-  description: string;
+  description?: string;
 }) {
   const { value, label, description } = props;
   const labelId = useId();
@@ -43,7 +43,7 @@ export function RadioOption(props: {
       <Radio.Root
         value={value}
         aria-labelledby={labelId}
-        aria-describedby={descriptionId}
+        aria-describedby={description ? descriptionId : undefined}
         className={clsx(
           "group/option flex w-full cursor-default items-start gap-3 px-4 py-3 select-none",
           "data-checked:bg-primary-subtle not-data-checked:hover:bg-subtle",
@@ -63,9 +63,11 @@ export function RadioOption(props: {
           <span id={labelId} className="text-sm font-medium">
             {label}
           </span>
-          <span id={descriptionId} className="text-low text-xs">
-            {description}
-          </span>
+          {description && (
+            <span id={descriptionId} className="text-low text-xs">
+              {description}
+            </span>
+          )}
         </span>
       </Radio.Root>
     </div>

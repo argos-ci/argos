@@ -120,7 +120,7 @@ function AutomationRow(props: AutomationRowProps) {
             />
           </div>
         ) : (
-          "Not triggered yet"
+          "No runs yet"
         )}
       </div>
       <div

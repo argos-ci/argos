@@ -21,9 +21,7 @@ export function RunHistory(props: {
   const { runs, onShow } = props;
 
   if (runs.length === 0) {
-    return (
-      <EmptyStateDescription>This rule has not run yet.</EmptyStateDescription>
-    );
+    return <EmptyStateDescription>No runs yet</EmptyStateDescription>;
   }
 
   return (

@@ -753,15 +753,18 @@ function EmailAddressesField(props: { form: ActionForm }) {
   );
 }
 
-/** Who to email a summary of the build, and a note. */
-function SendEmailAction(props: { form: ActionForm }) {
-  const { form } = props;
+/**
+ * Who to email a summary of the build, or of the project's activity on a
+ * schedule, and a note.
+ */
+function SendEmailAction(props: { form: ActionForm; isScheduled: boolean }) {
+  const { form, isScheduled } = props;
   return (
     <div className="flex flex-col gap-4">
       <MembersField
         form={form}
         label="Recipients"
-        hint="Each gets an email with the build's status, changes and commit. They can turn these off in their notification settings."
+        hint={`Each gets ${isScheduled ? "a summary of the project's activity since the previous run" : "an email with the build's status, changes and commit"}. They can turn these off in their notification settings.`}
         noun="recipient"
       />
       <EmailAddressesField form={form} />
@@ -770,16 +773,28 @@ function SendEmailAction(props: { form: ActionForm }) {
         {...form.register("action.payload.note")}
         label="Note"
         rows={3}
-        placeholder="Check the header on mobile before merging."
-        hint="Optional. Shown above the build summary."
+        placeholder={
+          isScheduled
+            ? "Review the week's changes before Friday's release."
+            : "Check the header on mobile before merging."
+        }
+        hint={
+          isScheduled
+            ? "Optional. Shown above the summary."
+            : "Optional. Shown above the build summary."
+        }
       />
     </div>
   );
 }
 
 /** The fields of one action: where it posts or sends, or who it asks or emails. */
-export function ActionFields(props: { form: ActionForm }) {
-  const { form } = props;
+export function ActionFields(props: {
+  form: ActionForm;
+  /** The trigger runs on a schedule, with no build to be about. */
+  isScheduled: boolean;
+}) {
+  const { form, isScheduled } = props;
   const type = form.watch("action.type");
   switch (type) {
     case "sendSlackMessage":
@@ -807,7 +822,7 @@ export function ActionFields(props: { form: ActionForm }) {
     case "requestReview":
       return <RequestReviewAction form={form} />;
     case "sendEmail":
-      return <SendEmailAction form={form} />;
+      return <SendEmailAction form={form} isScheduled={isScheduled} />;
     default:
       assertNever(type, "Unknown action type");
   }

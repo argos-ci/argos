@@ -433,8 +433,8 @@ export function TriggerPanel(props: {
     <>
       <NodePanelHeader icon={<ZapIcon />} title="Trigger">
         {schedule
-          ? "Runs the steps below on a schedule, with a summary of the project's activity since its previous run. A period without activity sends nothing."
-          : "Runs the steps below when one of these events happens."}
+          ? "Starts the rule on a schedule, with a summary of the project's activity since its previous run. A period without activity sends nothing."
+          : "Starts the rule when one of these events happens."}
       </NodePanelHeader>
       <NodeProblems problems={problems} />
       <PanelSection title="Runs" titleId={runsId}>
@@ -457,11 +457,8 @@ export function TriggerPanel(props: {
             )
           }
         >
-          <RadioOption
-            value="events"
-            label="When an event happens"
-            description="A build completes or is reviewed, or a test regresses."
-          />
+          {/* The events' checkboxes below say which. */}
+          <RadioOption value="events" label="When an event happens" />
           <RadioOption
             value="schedule"
             label="On a schedule"
@@ -627,7 +624,10 @@ export function ActionPanel(props: {
       <NodePanelHeader icon={<definition.icon />} title={definition.label} />
       <NodeProblems problems={problems} />
       {run && <ActionRunResult result={run} />}
-      <ActionFields form={form} />
+      <ActionFields
+        form={form}
+        isScheduled={event === AutomationEvents.Schedule}
+      />
       {test && (
         <div>
           <TestActionButton
@@ -757,7 +757,7 @@ export function PathPanel(props: {
         placeholder="Release branches"
       />
       <ConditionGroupSection
-        title="Runs when"
+        title="Only when"
         schema={AutomationBranchPathConditionGroupInputSchema}
         when={path.when}
         projectBuildNames={projectBuildNames}

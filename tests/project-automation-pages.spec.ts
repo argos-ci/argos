@@ -78,7 +78,7 @@ loggedTest("automations", async ({ page, team, project }) => {
 
   await page.goto(`/${team.account.slug}/${project.name}/automations`);
   await expect(
-    page.getByRole("heading", { name: "Automations Rules" }),
+    page.getByRole("heading", { name: "Automations", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: /Notify visual changes/ }),
@@ -141,7 +141,7 @@ loggedTest("new automation", async ({ page, team, project }) => {
   await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
   await expect(page.getByRole("tab", { name: "Deployments" })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "New Automation Rule" }),
+    page.getByRole("heading", { name: "New automation" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: /Build Completed/ }),

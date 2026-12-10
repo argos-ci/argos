@@ -15,7 +15,10 @@ import {
   type Ref,
   type RefObject,
 } from "react";
-import type { AutomationEvent } from "@argos/schemas/automation-event";
+import {
+  AutomationEvents,
+  type AutomationEvent,
+} from "@argos/schemas/automation-event";
 import {
   AUTOMATION_REVIEW_OUTCOMES,
   checkAutomationStepEndsPath,
@@ -69,7 +72,12 @@ import { buildReviewDescriptors } from "@/util/build-review";
 import { getScrollBehavior } from "@/util/motion";
 
 import { describeCondition } from "../ConditionFields";
-import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
+import {
+  ACTIONS,
+  formatChannelName,
+  getActionDefinition,
+  getActionNodeLabel,
+} from "./actions";
 import { formatWaitDuration } from "./duration";
 import {
   countSteps,
@@ -556,6 +564,14 @@ function ConditionSummary(props: {
   );
 }
 
+/** What a trigger or a path without conditions runs on. */
+function getEveryRunLabel(events: AutomationEvent[]) {
+  return events.length > 0 &&
+    events.every((event) => event === AutomationEvents.TestRegressed)
+    ? "Every regression"
+    : "Every build";
+}
+
 function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
   const { trigger } = props;
   const hasConditions = trigger.when.conditions.length > 0;
@@ -580,11 +596,19 @@ function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
         icon={<ZapIcon />}
         eyebrow="Trigger"
         title={
-          trigger.events.length > 0
-            ? trigger.events.map(getAutomationEventLabel).join(" or ")
-            : "Choose an event"
+          trigger.events.length > 1
+            ? `${trigger.events.length} events`
+            : trigger.events[0]
+              ? getAutomationEventLabel(trigger.events[0])
+              : "Choose an event"
         }
-        detail={hasConditions ? undefined : "Every build"}
+        detail={
+          trigger.events.length > 1
+            ? trigger.events.map(getAutomationEventLabel).join(", ")
+            : hasConditions
+              ? undefined
+              : getEveryRunLabel(trigger.events)
+        }
         childrenId={hasConditions ? conditionsId : undefined}
       >
         {hasConditions && (
@@ -668,7 +692,7 @@ function StepNode(props: { step: EditorStep }) {
             id={step.id}
             icon={<definition.icon />}
             eyebrow="Action"
-            title={definition.label}
+            title={getActionNodeLabel(step.action.type)}
             detail={describeAction(step.action, targetNames)}
             status={
               actionRun && (
@@ -896,7 +920,7 @@ function StepList(props: { listId: string; steps: EditorStep[] }) {
 function PathCard(props: { path: EditorPath }) {
   const { path } = props;
   const name = getPathName(path);
-  const { problems } = useCanvas();
+  const { graph, problems } = useCanvas();
   const problem = problems.get(path.id);
   const problemId = useId();
   const detailId = useId();
@@ -926,7 +950,7 @@ function PathCard(props: { path: EditorPath }) {
           <ConditionSummary id={path.id} listId={detailId} when={path.when} />
         ) : (
           <div id={detailId} className="text-low leading-5">
-            Every build
+            {getEveryRunLabel(graph.trigger.events)}
           </div>
         )}
       </div>

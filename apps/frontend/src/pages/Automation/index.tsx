@@ -91,7 +91,7 @@ function AddAutomationButton(props: Omit<LinkButtonProps, "children">) {
       <ButtonIcon>
         <PlusCircleIcon />
       </ButtonIcon>
-      New Automation
+      New automation
     </LinkButton>
   );
 }
@@ -157,24 +157,19 @@ function PageContentFound(props: {
               step="When"
               title="Pick a trigger"
             >
-              Start from a build event: a review submitted, a build failing, an
-              auto-approved build finishing.
+              A build completes or is reviewed, a test regresses, or on a
+              schedule.
             </EmptyStateStep>
             <EmptyStateStep
               icon={<FilterIcon />}
               step="If"
               title="Narrow it down"
             >
-              Add conditions so the rule only fires on the branches or build
-              names you actually care about.
+              Conditions on branch, build name and more.
             </EmptyStateStep>
-            <EmptyStateStep
-              icon={<SendIcon />}
-              step="Then"
-              title="Send it somewhere"
-            >
-              Post to Slack or Microsoft Teams, so the right channel hears about
-              it the moment it happens.
+            <EmptyStateStep icon={<SendIcon />} step="Then" title="Act on it">
+              Post in Slack, Teams or Discord, send an email, call a webhook or
+              request a review.
             </EmptyStateStep>
           </EmptyStateSteps>
         </EmptyState>
@@ -182,7 +177,7 @@ function PageContentFound(props: {
         <>
           <PageHeader>
             <PageHeaderContent>
-              <Heading>Automations Rules</Heading>
+              <Heading>Automations</Heading>
               <PageHeaderHeadline>
                 Set up rules to trigger actions or notifications when specific
                 events happen in your project.

@@ -255,6 +255,20 @@ export const TestRegressed: Story = {
   },
 };
 
+/** Every regression, posted as it happens. */
+export const EveryRegression: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["test.regressed"],
+        when: { match: "all", conditions: [] },
+      },
+      steps: [slack],
+    },
+  },
+};
+
 export const Schedule: Story = {
   args: {
     graph: {

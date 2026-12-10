@@ -80,13 +80,13 @@ function NewAutomationPage() {
     <Page>
       <Helmet>
         <title>
-          New Automation Rule • {params.accountSlug}/{params.projectName}
+          New automation • {params.accountSlug}/{params.projectName}
         </title>
       </Helmet>
       <PageContainer>
         <PageHeader>
           <PageHeaderContent>
-            <Heading>New Automation Rule</Heading>
+            <Heading>New automation</Heading>
             <PageHeaderHeadline>
               Choose what triggers the rule, then add the steps it runs.
             </PageHeaderHeadline>

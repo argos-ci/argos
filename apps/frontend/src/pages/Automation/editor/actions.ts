@@ -29,6 +29,13 @@ export function getActionDefinition(type: AutomationActionType) {
   return definition;
 }
 
+/** An action as its node names it: a node has less room than a menu. */
+export function getActionNodeLabel(type: AutomationActionType) {
+  return type === "sendMsTeamsMessage"
+    ? "Post in Teams"
+    : getActionDefinition(type).label;
+}
+
 /** An action as its runs name it, which may be one this page predates. */
 export function getActionLabel(actionName: string) {
   return (

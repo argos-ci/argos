@@ -189,6 +189,19 @@ export const SendEmailToFormerMember: Story = {
   ),
 };
 
+/** On a schedule, the email is a summary of the project's activity. */
+export const SendEmailOnSchedule: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: ["ada"], emails: [], note: "" },
+      }}
+      event="schedule"
+    />
+  ),
+};
+
 /** One address of each status, and one the rule doesn't save yet. */
 export const SendEmailToOtherAddresses: Story = {
   render: () => (
