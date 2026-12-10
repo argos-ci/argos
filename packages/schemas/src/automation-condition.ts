@@ -64,19 +64,41 @@ export type BuildMergeQueueCondition = z.output<
   typeof BuildMergeQueueConditionSchema
 >;
 
-export const SCREENSHOT_COUNT_STATUSES = [
+const BUILD_STATS_COUNT_STATUSES = [
   "changed",
   "added",
   "removed",
   "failure",
+  "ignored",
 ] as const satisfies (keyof BuildStats)[];
 
+/**
+ * The changed screenshots, split by whether Argos considers the change flaky
+ * (`checkIsFlakyChange`). Only counted when a rule counts them: it reads the
+ * test stats of every change.
+ */
+const FLAKINESS_COUNT_STATUSES = ["flaky", "not-flaky"] as const;
+
+export type FlakinessCountStatus = (typeof FLAKINESS_COUNT_STATUSES)[number];
+
+export const SCREENSHOT_COUNT_STATUSES = [
+  ...BUILD_STATS_COUNT_STATUSES,
+  ...FLAKINESS_COUNT_STATUSES,
+] as const;
+
 export type ScreenshotCountStatus = (typeof SCREENSHOT_COUNT_STATUSES)[number];
+
+export function checkIsFlakinessCountStatus(
+  status: ScreenshotCountStatus,
+): status is FlakinessCountStatus {
+  return FLAKINESS_COUNT_STATUSES.some((flakiness) => flakiness === status);
+}
 
 const BuildScreenshotCountConditionSchema = z.object({
   type: z.literal("build-screenshot-count"),
   status: z.enum(SCREENSHOT_COUNT_STATUSES).meta({
-    description: "The screenshots counted, by how they compare.",
+    description:
+      "The screenshots counted, by how they compare. `flaky` and `not-flaky` split the changed ones: a change is flaky when Argos saw it more than once over the last 7 days, or its test's flakiness over them is 0.35 or more.",
   }),
   operator: z.enum(["gt", "lt"]).meta({
     description: "`gt`: more than `value`. `lt`: fewer than `value`.",

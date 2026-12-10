@@ -8,7 +8,7 @@ import {
   ScreenshotDiff,
   type File as FileModel,
 } from "@/database/models";
-import { getChangesTotalOccurrences, getTestAllMetrics } from "@/metrics/test";
+import { getChangeKey, getDiffsChanges, getDiffsMetrics } from "@/metrics/test";
 import { getCdnUrl, getPublicFileUrl, getPublicUrl } from "@/storage";
 import { formatTestChangeId, formatTestId } from "@/util/test-id";
 
@@ -177,14 +177,6 @@ export async function getSnapshotDiffUrl(diff: ScreenshotDiff) {
 }
 
 /**
- * The key of a test change, used to look up per-change data (ignore state,
- * occurrences) that is shared by every diff of the same change.
- */
-function getChangeKey(testId: string, fingerprint: string): string {
-  return `${testId}|${fingerprint}`;
-}
-
-/**
  * Batch-load the test-level and change-level enrichment for a page of diffs:
  * flakiness metrics per test, and the ignore state + occurrence count per
  * change. Returns lookup maps keyed by test id / change key.
@@ -194,57 +186,26 @@ async function loadDiffsEnrichment(
   options: { projectId: string; metricsFrom: Date },
 ) {
   const { projectId, metricsFrom } = options;
-
-  const testIds = [
-    ...new Set(
-      diffs
-        .map((diff) => diff.testId)
-        .filter((testId): testId is string => testId !== null),
-    ),
-  ];
-
-  // A change is a diff that carries both a test and a fingerprint. Several diffs
-  // in the page can point to the same change, so we deduplicate before querying.
-  const changePairsByKey = new Map<
-    string,
-    { testId: string; fingerprint: string }
-  >();
-  for (const diff of diffs) {
-    if (diff.testId && diff.fingerprint) {
-      changePairsByKey.set(getChangeKey(diff.testId, diff.fingerprint), {
-        testId: diff.testId,
-        fingerprint: diff.fingerprint,
-      });
-    }
-  }
-  const changePairs = [...changePairsByKey.values()];
-
-  const [metrics, occurrences, ignoredChanges] = await Promise.all([
-    getTestAllMetrics(testIds, { from: metricsFrom }),
-    getChangesTotalOccurrences(changePairs, { from: metricsFrom }),
-    changePairs.length > 0
-      ? IgnoredChange.query().whereIn(
-          ["projectId", "testId", "fingerprint"],
-          changePairs.map((pair) => [projectId, pair.testId, pair.fingerprint]),
-        )
-      : [],
-  ]);
-
-  const metricsByTestId = new Map(
-    testIds.map((testId, index) => [testId, metrics[index]]),
-  );
-  const occurrencesByChangeKey = new Map(
-    changePairs.map((pair, index) => [
-      getChangeKey(pair.testId, pair.fingerprint),
-      occurrences[index] ?? 0,
-    ]),
-  );
+  const changes = getDiffsChanges(diffs);
+  const [{ metricsByTestId, occurrencesByChangeKey }, ignoredChanges] =
+    await Promise.all([
+      getDiffsMetrics(diffs, { from: metricsFrom }),
+      changes.length > 0
+        ? IgnoredChange.query().whereIn(
+            ["projectId", "testId", "fingerprint"],
+            changes.map((change) => [
+              projectId,
+              change.testId,
+              change.fingerprint,
+            ]),
+          )
+        : [],
+    ]);
   const ignoredChangeKeys = new Set(
     ignoredChanges.map((change) =>
       getChangeKey(change.testId, change.fingerprint),
     ),
   );
-
   return { metricsByTestId, occurrencesByChangeKey, ignoredChangeKeys };
 }
 

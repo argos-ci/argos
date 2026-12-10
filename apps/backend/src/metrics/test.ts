@@ -256,6 +256,9 @@ async function queryTestAllMetrics(
  *
  * Returns a result aligned to the input order (`0` when a change has no
  * recorded occurrence in the period).
+ *
+ * `testId` is compared as a bigint: cast to text, it can't use the index on
+ * `(testId, date)` and the query reads the whole table.
  */
 export async function getChangesTotalOccurrences(
   changes: { testId: string; fingerprint: string }[],
@@ -273,8 +276,8 @@ export async function getChangesTotalOccurrences(
     `
     SELECT tsf."testId", tsf."fingerprint", sum(tsf.value) as total
     FROM test_stats_fingerprints tsf
-    WHERE (tsf."testId"::text, tsf."fingerprint") IN (
-      SELECT * FROM unnest(:testIds::text[], :fingerprints::text[]) AS t("testId", "fingerprint")
+    WHERE (tsf."testId", tsf."fingerprint") IN (
+      SELECT * FROM unnest(:testIds::bigint[], :fingerprints::text[]) AS t("testId", "fingerprint")
     )
       AND tsf."date" >= :from::timestamp
     GROUP BY tsf."testId", tsf."fingerprint"
@@ -296,6 +299,59 @@ export async function getChangesTotalOccurrences(
   return changes.map(
     (change) => totalByKey.get(`${change.testId}|${change.fingerprint}`) ?? 0,
   );
+}
+
+/** The key of a test change, the same for every diff of it. */
+export function getChangeKey(testId: string, fingerprint: string): string {
+  return `${testId}|${fingerprint}`;
+}
+
+/**
+ * The changes of diffs (a diff with both a test and a fingerprint), each once.
+ */
+export function getDiffsChanges(
+  diffs: { testId: string | null; fingerprint: string | null }[],
+): { testId: string; fingerprint: string }[] {
+  const changesByKey = new Map<
+    string,
+    { testId: string; fingerprint: string }
+  >();
+  for (const { testId, fingerprint } of diffs) {
+    if (testId && fingerprint) {
+      changesByKey.set(getChangeKey(testId, fingerprint), {
+        testId,
+        fingerprint,
+      });
+    }
+  }
+  return [...changesByKey.values()];
+}
+
+/**
+ * The metrics of the diffs' tests and the occurrences of their changes over a
+ * period: what tells whether a change is flaky.
+ */
+export async function getDiffsMetrics(
+  diffs: { testId: string | null; fingerprint: string | null }[],
+  options: { from: Date },
+) {
+  const testIds = [...new Set(diffs.flatMap((diff) => diff.testId ?? []))];
+  const changes = getDiffsChanges(diffs);
+  const [metrics, occurrences] = await Promise.all([
+    getTestAllMetrics(testIds, options),
+    getChangesTotalOccurrences(changes, options),
+  ]);
+  return {
+    metricsByTestId: new Map(
+      testIds.map((testId, index) => [testId, metrics[index]]),
+    ),
+    occurrencesByChangeKey: new Map(
+      changes.map((change, index) => [
+        getChangeKey(change.testId, change.fingerprint),
+        occurrences[index] ?? 0,
+      ]),
+    ),
+  };
 }
 
 /**

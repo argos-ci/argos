@@ -1,15 +1,16 @@
-import type {
-  AutomationBuildCondition,
-  AutomationCondition,
-  BuildBranchCondition,
-  BuildConclusionCondition,
-  BuildMergeQueueCondition,
-  BuildModeCondition,
-  BuildNameCondition,
-  BuildScreenshotCountCondition,
-  BuildTypeCondition,
-  ReviewByCondition,
-  ReviewStateCondition,
+import {
+  checkIsFlakinessCountStatus,
+  type AutomationBuildCondition,
+  type AutomationCondition,
+  type BuildBranchCondition,
+  type BuildConclusionCondition,
+  type BuildMergeQueueCondition,
+  type BuildModeCondition,
+  type BuildNameCondition,
+  type BuildScreenshotCountCondition,
+  type BuildTypeCondition,
+  type ReviewByCondition,
+  type ReviewStateCondition,
 } from "@argos/schemas/automation-condition";
 import { AutomationEvents } from "@argos/schemas/automation-event";
 import type {
@@ -20,6 +21,10 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { minimatch } from "minimatch";
 
+import {
+  countBuildFlakyChanges,
+  type FlakinessCounts,
+} from "@/build/flaky-changes";
 import { transaction } from "@/database";
 import {
   AutomationActionRun,
@@ -123,16 +128,34 @@ function checkBuildMergeQueueCondition(
   return build.mergeQueue === condition.value;
 }
 
-function checkBuildScreenshotCountCondition(
-  condition: BuildScreenshotCountCondition,
-  message: AutomationMessage,
-): boolean {
-  const { stats } = getBuildFromPayload(message);
+type ConditionFacts = {
+  message: AutomationMessage;
+  /**
+   * Counted once, the first time a condition asks: it reads the test stats of
+   * every change.
+   */
+  getFlakinessCounts: () => Promise<FlakinessCounts>;
+};
+
+async function getScreenshotCount(
+  status: BuildScreenshotCountCondition["status"],
+  facts: ConditionFacts,
+): Promise<number | null> {
+  if (checkIsFlakinessCountStatus(status)) {
+    return (await facts.getFlakinessCounts())[status];
+  }
   // A build concluded before stats were recorded has none to count.
-  if (!stats) {
+  return getBuildFromPayload(facts.message).stats?.[status] ?? null;
+}
+
+async function checkBuildScreenshotCountCondition(
+  condition: BuildScreenshotCountCondition,
+  facts: ConditionFacts,
+): Promise<boolean> {
+  const count = await getScreenshotCount(condition.status, facts);
+  if (count === null) {
     return false;
   }
-  const count = stats[condition.status];
   switch (condition.operator) {
     case "gt":
       return count > condition.value;
@@ -194,15 +217,16 @@ function unwrapCondition(condition: AutomationCondition): {
 /**
  * Evaluates a single automation condition.
  */
-function evaluateCondition(
+async function evaluateCondition(
   condition: AutomationCondition,
-  message: AutomationMessage,
-): boolean {
+  facts: ConditionFacts,
+): Promise<boolean> {
   const { glob, negative, rawCondition } = unwrapCondition(condition);
+  const { message } = facts;
 
   const conditionType = rawCondition.type;
 
-  const result = (() => {
+  const result = await (() => {
     switch (conditionType) {
       case "build-branch": {
         return checkBuildBranchCondition(rawCondition, message, { glob });
@@ -229,7 +253,7 @@ function evaluateCondition(
       }
 
       case "build-screenshot-count": {
-        return checkBuildScreenshotCountCondition(rawCondition, message);
+        return checkBuildScreenshotCountCondition(rawCondition, facts);
       }
 
       case "review-state": {
@@ -250,25 +274,33 @@ function evaluateCondition(
 }
 
 /**
- * A group without conditions always matches, `any` included.
+ * A group without conditions always matches, `any` included. Conditions are
+ * tested in order and stop at the first that decides, so a costly one after a
+ * cheap one that fails is never tested.
  */
-function evaluateConditionGroup(
+async function evaluateConditionGroup(
   group: AutomationConditionGroup,
-  message: AutomationMessage,
-): boolean {
+  facts: ConditionFacts,
+): Promise<boolean> {
   if (group.conditions.length === 0) {
     return true;
   }
-  const check = (condition: AutomationCondition) =>
-    evaluateCondition(condition, message);
-  switch (group.match) {
-    case "all":
-      return group.conditions.every(check);
-    case "any":
-      return group.conditions.some(check);
-    default:
-      assertNever(group.match);
+  const decisive = (() => {
+    switch (group.match) {
+      case "all":
+        return false;
+      case "any":
+        return true;
+      default:
+        assertNever(group.match);
+    }
+  })();
+  for (const condition of group.conditions) {
+    if ((await evaluateCondition(condition, facts)) === decisive) {
+      return decisive;
+    }
   }
+  return !decisive;
 }
 
 type AutomationPlan = {
@@ -283,15 +315,25 @@ type AutomationPlan = {
  * Every condition is about the message, so each branch can be decided before
  * anything runs.
  */
-function planAutomation(
+async function planAutomation(
   graph: AutomationRuleGraph,
-  message: AutomationMessage,
-): AutomationPlan | null {
-  if (!evaluateConditionGroup(graph.trigger.when, message)) {
+  facts: ConditionFacts,
+): Promise<AutomationPlan | null> {
+  if (!(await evaluateConditionGroup(graph.trigger.when, facts))) {
     return null;
   }
   const plan: AutomationPlan = { visitedNodeIds: [], actions: [] };
-  function visit(steps: AutomationStep<AutomationActionTypeDef>[]) {
+  async function findPath(
+    step: Extract<AutomationStep<AutomationActionTypeDef>, { type: "branch" }>,
+  ) {
+    for (const path of step.paths) {
+      if (await evaluateConditionGroup(path.when, facts)) {
+        return path;
+      }
+    }
+    return step.otherwise;
+  }
+  async function visit(steps: AutomationStep<AutomationActionTypeDef>[]) {
     for (const step of steps) {
       plan.visitedNodeIds.push(step.id);
       switch (step.type) {
@@ -300,12 +342,9 @@ function planAutomation(
           break;
         }
         case "branch": {
-          const path =
-            step.paths.find((path) =>
-              evaluateConditionGroup(path.when, message),
-            ) ?? step.otherwise;
+          const path = await findPath(step);
           plan.visitedNodeIds.push(path.id);
-          visit(path.steps);
+          await visit(path.steps);
           break;
         }
         default:
@@ -313,7 +352,7 @@ function planAutomation(
       }
     }
   }
-  visit(graph.steps);
+  await visit(graph.steps);
   return plan;
 }
 
@@ -338,10 +377,22 @@ export async function triggerAutomation(
       JSON.stringify([message.event]),
     ]);
 
-  const plannedRules = automationRules.flatMap((automationRule) => {
-    const plan = planAutomation(automationRule.graph, message);
-    return plan ? [{ automationRule, plan }] : [];
-  });
+  let flakinessCounts: Promise<FlakinessCounts> | null = null;
+  const facts: ConditionFacts = {
+    message,
+    getFlakinessCounts: () =>
+      (flakinessCounts ??= countBuildFlakyChanges(
+        getBuildFromPayload(message),
+      )),
+  };
+  const plannedRules = (
+    await Promise.all(
+      automationRules.map(async (automationRule) => {
+        const plan = await planAutomation(automationRule.graph, facts);
+        return plan ? [{ automationRule, plan }] : [];
+      }),
+    )
+  ).flat();
 
   return transaction(async (trx) => {
     const automationActionRuns = await Promise.all(

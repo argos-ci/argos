@@ -314,6 +314,45 @@ export const TriggerWithReviewConditions: Story = {
   ),
 };
 
+/** "Post only when a build has changes that aren't flaky." */
+export const TriggerWithFlakyChangeConditions: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["build.completed"],
+          when: {
+            match: "all",
+            conditions: [
+              {
+                type: "build-screenshot-count",
+                status: "not-flaky",
+                operator: "gt",
+                value: 0,
+              },
+              {
+                type: "build-screenshot-count",
+                status: "flaky",
+                operator: "lt",
+                value: 10,
+              },
+              {
+                type: "build-screenshot-count",
+                status: "ignored",
+                operator: "lt",
+                value: 5,
+              },
+            ],
+          },
+        }}
+        projectBuildNames={projectBuildNames}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
 export const TriggerWithErrors: Story = {
   render: () => (
     <Aside>
