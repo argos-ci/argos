@@ -8,6 +8,7 @@ import * as callWebhook from "./callWebhook";
 import * as requestReview from "./requestReview";
 import type { AutomationActionTypeDef } from "./schema";
 import * as sendDiscordMessage from "./sendDiscordMessage";
+import * as sendEmail from "./sendEmail";
 import * as sendMsTeamsMessage from "./sendMsTeamsMessage";
 import * as sendSlackMessage from "./sendSlackMessage";
 
@@ -31,6 +32,7 @@ const AUTOMATION_ACTIONS: {
   sendDiscordMessage: sendDiscordMessage.automationAction,
   requestReview: requestReview.automationAction,
   callWebhook: callWebhook.automationAction,
+  sendEmail: sendEmail.automationAction,
 };
 
 /**

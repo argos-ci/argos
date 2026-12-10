@@ -1,5 +1,6 @@
 export * from "./Account";
 export * from "./AutomationActionRun";
+export * from "./AutomationEmailSubscription";
 export * from "./AutomationRule";
 export * from "./AutomationRun";
 export * from "./AuditTrail";

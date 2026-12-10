@@ -164,6 +164,9 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
             });
           },
         });
+        // Saving asked the rule's new addresses to confirm. Not awaited: the
+        // next visit to the rule shows it.
+        targets.refetch().catch(() => {});
         navigate(listURL, { replace: true });
       }}
     />

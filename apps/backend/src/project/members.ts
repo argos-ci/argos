@@ -1,6 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 
-import { Project, ProjectUser, TeamUser } from "@/database/models";
+import { Account, Project, ProjectUser, TeamUser } from "@/database/models";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 
 /**
  * Get the database ids of every user who has at least "view" access to the
@@ -82,4 +83,45 @@ export async function getProjectNotificationRecipients(input: {
   }
   const memberIds = new Set(await getProjectMemberIds(project));
   return candidates.filter((id) => memberIds.has(id));
+}
+
+/**
+ * The database ids of the users behind public account ids. An id that is
+ * malformed or names no user matches no one.
+ */
+export async function getAccountUserIds(
+  accountIds: string[],
+): Promise<string[]> {
+  const validIds = accountIds.filter(isValidPgBigInt);
+  if (validIds.length === 0) {
+    return [];
+  }
+  const accounts = await Account.query()
+    .findByIds(validIds)
+    .whereNotNull("userId")
+    .select("userId");
+  return accounts.flatMap((account) =>
+    account.userId ? [account.userId] : [],
+  );
+}
+
+/**
+ * Resolve public account ids to the database ids of the users who are members
+ * of the project. Account ids that don't map to a user, or whose user isn't a
+ * member, are dropped (mirrors the mention security in
+ * `src/comment/mentions.ts`).
+ */
+export async function resolveProjectMemberUserIds(input: {
+  project: Project;
+  accountIds: string[];
+}): Promise<string[]> {
+  const { project, accountIds } = input;
+  if (accountIds.length === 0) {
+    return [];
+  }
+  const [userIds, memberIds] = await Promise.all([
+    getAccountUserIds(accountIds),
+    getProjectMemberIds(project).then((ids) => new Set(ids)),
+  ]);
+  return [...new Set(userIds.filter((userId) => memberIds.has(userId)))];
 }

@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 
 import {
   AutomationActionRun,
+  AutomationEmailSubscription,
   AutomationRule,
   AutomationRun,
   DiscordWebhook,
@@ -193,6 +194,69 @@ loggedTest(
         checked: true,
       }),
     ).toHaveCount(1);
+  },
+);
+
+loggedTest("automation sending an email", async ({ page, team, project }) => {
+  await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
+  await page.getByLabel("Name").first().fill("Email design");
+  await page.getByRole("button", { name: "Add a step" }).click();
+  await page.getByRole("option", { name: "Send an email" }).click();
+  await page
+    .getByRole("group", { name: "Recipients" })
+    .getByRole("checkbox")
+    .first()
+    .check();
+  await page.getByLabel("Other addresses").fill("design@agency.dev");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Asked when you save")).toBeVisible();
+  await page.getByLabel("Note").fill("Check the header on mobile.");
+
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await page.getByRole("link", { name: /Email design/ }).click();
+  await page.getByRole("button", { name: /Send an email/ }).click();
+  await expect(
+    page.getByRole("group", { name: "Recipients" }).getByRole("checkbox", {
+      checked: true,
+    }),
+  ).toHaveCount(1);
+  // Saving the rule sent the address its confirmation email.
+  await expect(
+    page.getByRole("list", { name: "Other addresses" }).getByRole("listitem"),
+  ).toHaveText([/design@agency\.dev\s*Waiting for confirmation/]);
+  await expect(page.getByLabel("Note")).toHaveValue(
+    "Check the header on mobile.",
+  );
+});
+
+loggedTest(
+  "confirming automation emails from a link",
+  async ({ page, team, project }) => {
+    const subscription = await AutomationEmailSubscription.query().insert({
+      projectId: project.id,
+      email: "design@agency.dev",
+      secret: AutomationEmailSubscription.generateSecret(),
+      jobStatus: "complete",
+    });
+    await page.goto(`/~/automation-emails/${subscription.secret}`);
+    await expect(
+      page.getByRole("heading", { name: "Confirm build emails" }),
+    ).toBeVisible();
+    await screenshot(page, "automation-email-confirm");
+
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: `Build emails from ${team.account.slug}/${project.name}`,
+      }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Unsubscribe" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Unsubscribed" }),
+    ).toBeVisible();
+    const updated = await subscription.$query();
+    expect(updated.status).toBe("unsubscribed");
   },
 );
 

@@ -11,7 +11,7 @@ import { getOriginRepositoryUrl } from "@/origin/url";
  * Expects `githubRepository.githubAccount` / `gitlabProject` to be loaded when
  * the corresponding id is set.
  */
-export function getRepositoryUrl(project: Project): string | null {
+function getRepositoryUrl(project: Project): string | null {
   if (project.githubRepositoryId) {
     invariant(
       project.githubRepository,
@@ -81,6 +81,22 @@ export function getCommitUrl(project: Project, sha: string): string | null {
     return null;
   }
   return `${repositoryUrl}/commit/${sha}`;
+}
+
+/**
+ * Get the web URL of a branch of the repository backing a project.
+ *
+ * Same expectations as {@link getRepositoryUrl}. Each segment is encoded: a
+ * branch name may hold `>` or `|`, which would end a Slack link early and let
+ * whoever pushes it write their own mrkdwn into the customer's channel as the
+ * Argos bot, or `#` and `?`, which would cut the URL short anywhere.
+ */
+export function getBranchUrl(project: Project, branch: string): string | null {
+  const repositoryUrl = getRepositoryUrl(project);
+  if (!repositoryUrl) {
+    return null;
+  }
+  return `${repositoryUrl}/tree/${branch.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 /** The relations {@link getRepositoryUrl} reads. */

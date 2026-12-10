@@ -1,12 +1,6 @@
-import { useId } from "react";
 import clsx from "clsx";
 import { InfoIcon } from "lucide-react";
-import {
-  useFormState,
-  type Control,
-  type FieldValues,
-  type Path,
-} from "react-hook-form";
+import type { Control, FieldValues, Path } from "react-hook-form";
 
 import { ErrorMessage } from "./ErrorMessage";
 import { Label } from "./Label";
@@ -17,6 +11,7 @@ import {
   TextInputProps,
 } from "./TextInput";
 import { Tooltip } from "./Tooltip";
+import { useFormFieldState } from "./useFormFieldState";
 
 interface FormTextInputProps<
   TFieldValues extends FieldValues = FieldValues,
@@ -56,16 +51,11 @@ export function FormTextInput<
   control,
   ...otherProps
 }: FormTextInputProps<TFieldValues, TContext, TTransformedValues>) {
-  // `getFieldState` subscribes to nothing on its own: read through this
-  // field's form state, or an error set by `trigger()` shows only once
-  // something else re-renders the input.
-  const formState = useFormState({ control, name });
-  const { isSubmitting } = formState;
-  const { error } = control.getFieldState(name, formState);
-  const genId = useId();
-  const id = idProp || genId;
-  const hintId = `${id}-hint`;
-  const invalid = Boolean(error);
+  const { id, hintId, error, invalid, isSubmitting } = useFormFieldState({
+    control,
+    name,
+    id: idProp,
+  });
   const input = (
     <TextInput
       ref={ref}

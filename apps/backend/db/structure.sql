@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Cu3qaWCrHkphx3muq6LxeJxmw7iiXmv33TBwPqheb5WG0yTcO6GtKxXCk1q8ezr
+\restrict O3yx6YAHJXB15u58fUDShN2bhLZiXoC5L2vIbhvfh3yzi6538l2uHjiwvULYLW6
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.6 (Homebrew)
@@ -312,6 +312,46 @@ ALTER SEQUENCE public.automation_action_runs_id_seq OWNER TO postgres;
 --
 
 ALTER SEQUENCE public.automation_action_runs_id_seq OWNED BY public.automation_action_runs.id;
+
+
+--
+-- Name: automation_email_subscriptions; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.automation_email_subscriptions (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "projectId" bigint NOT NULL,
+    email character varying(255) NOT NULL,
+    secret text NOT NULL,
+    "jobStatus" public.job_status NOT NULL,
+    "subscribedAt" timestamp with time zone,
+    "unsubscribedAt" timestamp with time zone
+);
+
+
+ALTER TABLE public.automation_email_subscriptions OWNER TO postgres;
+
+--
+-- Name: automation_email_subscriptions_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.automation_email_subscriptions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.automation_email_subscriptions_id_seq OWNER TO postgres;
+
+--
+-- Name: automation_email_subscriptions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.automation_email_subscriptions_id_seq OWNED BY public.automation_email_subscriptions.id;
 
 
 --
@@ -3880,6 +3920,13 @@ ALTER TABLE ONLY public.automation_action_runs ALTER COLUMN id SET DEFAULT nextv
 
 
 --
+-- Name: automation_email_subscriptions id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.automation_email_subscriptions ALTER COLUMN id SET DEFAULT nextval('public.automation_email_subscriptions_id_seq'::regclass);
+
+
+--
 -- Name: automation_rules id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
@@ -4479,6 +4526,30 @@ ALTER TABLE ONLY public.audit_trails
 
 ALTER TABLE ONLY public.automation_action_runs
     ADD CONSTRAINT automation_action_runs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: automation_email_subscriptions automation_email_subscriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.automation_email_subscriptions
+    ADD CONSTRAINT automation_email_subscriptions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: automation_email_subscriptions automation_email_subscriptions_projectid_email_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.automation_email_subscriptions
+    ADD CONSTRAINT automation_email_subscriptions_projectid_email_unique UNIQUE ("projectId", email);
+
+
+--
+-- Name: automation_email_subscriptions automation_email_subscriptions_secret_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.automation_email_subscriptions
+    ADD CONSTRAINT automation_email_subscriptions_secret_unique UNIQUE (secret);
 
 
 --
@@ -7038,6 +7109,14 @@ ALTER TABLE ONLY public.automation_action_runs
 
 
 --
+-- Name: automation_email_subscriptions automation_email_subscriptions_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.automation_email_subscriptions
+    ADD CONSTRAINT automation_email_subscriptions_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: automation_rules automation_rules_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8233,7 +8312,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Cu3qaWCrHkphx3muq6LxeJxmw7iiXmv33TBwPqheb5WG0yTcO6GtKxXCk1q8ezr
+\unrestrict O3yx6YAHJXB15u58fUDShN2bhLZiXoC5L2vIbhvfh3yzi6538l2uHjiwvULYLW6
 
 -- Knex migrations
 
@@ -8557,3 +8636,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261208160100_automation-runs-rule-id-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261209120000_automation-run-project-event.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261209120100_automation-runs-project-event-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261210120000_automation-email-subscriptions.js', 1, NOW());

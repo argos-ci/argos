@@ -142,6 +142,53 @@ export const RequestReviewFromFormerMember: Story = {
   ),
 };
 
+export const SendEmailAction: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: {
+          userIds: ["ada", "grace"],
+          emails: [],
+          note: "Check the header on mobile before merging.",
+        },
+      }}
+    />
+  ),
+};
+
+export const SendEmailToFormerMember: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: ["linus"], emails: [], note: "" },
+      }}
+    />
+  ),
+};
+
+/** One address of each status, and one the rule doesn't save yet. */
+export const SendEmailToOtherAddresses: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: {
+          userIds: ["ada"],
+          emails: [
+            "design@agency.dev",
+            "client@example.com",
+            "former@example.com",
+            "new@example.com",
+          ],
+          note: "",
+        },
+      }}
+    />
+  ),
+};
+
 export const CallWebhookAction: Story = {
   render: () => (
     <Action action={{ type: "callWebhook", payload: { webhookId: "ci" } }} />

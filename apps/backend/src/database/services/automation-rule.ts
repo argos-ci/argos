@@ -30,8 +30,9 @@ import { z } from "zod";
 import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
+import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import type { AutomationRuleGraph } from "@/automation/graph";
-import { resolveEligibleReviewerUserIds } from "@/build/requestedReviewers";
+import { resolveProjectMemberUserIds } from "@/project/members";
 import {
   getSlackChannelById,
   getSlackChannelByName,
@@ -48,6 +49,7 @@ import { SlackChannel } from "../models/SlackChannel";
 import type { SlackInstallation } from "../models/SlackInstallation";
 import { transaction } from "../transaction";
 import { isValidPgBigInt } from "../util/biginteger";
+import { insertEmailSubscriptions } from "./automation-email-subscription";
 import { assertProjectAdmin, loadProjectById } from "./project";
 
 /**
@@ -122,8 +124,8 @@ async function getOrCreateSlackChannelBySlackId(input: {
  *
  * Every lookup is scoped to the project's account, so a rule can never be
  * pointed at another account's webhook or Slack workspace, call a webhook
- * that doesn't cover the project, or ask someone outside the project for a
- * review.
+ * that doesn't cover the project, or ask or email someone outside the
+ * project.
  */
 function createAutomationActionResolver(project: Project) {
   // Resolved on first use: most rules use a single action kind.
@@ -140,6 +142,19 @@ function createAutomationActionResolver(project: Project) {
       throw boom(400, "Slack installation not found for the project account.");
     }
     return slackInstallation;
+  }
+
+  /** The account ids without duplicates, or a 400 when one isn't a member. */
+  async function requireProjectMembers(accountIds: string[], error: string) {
+    const unique = [...new Set(accountIds)];
+    const userIds = await resolveProjectMemberUserIds({
+      project,
+      accountIds: unique,
+    });
+    if (userIds.length < unique.length) {
+      throw boom(400, error);
+    }
+    return unique;
   }
 
   return async (
@@ -219,15 +234,25 @@ function createAutomationActionResolver(project: Project) {
         };
       }
       case "requestReview": {
-        const userIds = [...new Set(action.payload.userIds)];
-        const reviewerIds = await resolveEligibleReviewerUserIds({
-          project,
-          accountIds: userIds,
-        });
-        if (reviewerIds.length < userIds.length) {
-          throw boom(400, "Reviewers must be members of the project.");
-        }
+        const userIds = await requireProjectMembers(
+          action.payload.userIds,
+          "Reviewers must be members of the project.",
+        );
         return { action: "requestReview", actionPayload: { userIds } };
+      }
+      case "sendEmail": {
+        const userIds = await requireProjectMembers(
+          action.payload.userIds,
+          "Recipients must be members of the project.",
+        );
+        return {
+          action: "sendEmail",
+          actionPayload: {
+            userIds,
+            emails: [...new Set(action.payload.emails)],
+            note: action.payload.note,
+          },
+        };
       }
       default:
         assertNever(action);
@@ -302,9 +327,11 @@ export async function getAutomationGraphInput(
         case "sendDiscordMessage":
         case "callWebhook":
           return { type: action.action, payload: action.actionPayload };
-        // A case of its own: joined with the ones above, the payload's type
-        // no longer follows the action's.
+        // Cases of their own: joined with the ones above, or with each
+        // other, the payload's type no longer follows the action's.
         case "requestReview":
+          return { type: action.action, payload: action.actionPayload };
+        case "sendEmail":
           return { type: action.action, payload: action.actionPayload };
         default:
           assertNever(action);
@@ -362,6 +389,14 @@ async function buildAutomationRuleData(args: {
   }
 
   return parsed.data;
+}
+
+/** The addresses outside the team that the rule emails. */
+function getRuleEmails(graph: AutomationRuleGraph): string[] {
+  const emails = getAutomationGraphActions(graph).flatMap((action) =>
+    action.action === "sendEmail" ? action.actionPayload.emails : [],
+  );
+  return [...new Set(emails)];
 }
 
 /**
@@ -442,10 +477,15 @@ export async function createAutomationRule(args: {
   const project = await loadProjectById(args.projectId);
   await assertProjectAdmin({ project, auth: args.auth });
   const data = await buildAutomationRuleData({ project, input: args.input });
-  return transaction(async (trx) => {
+  const { automationRule, subscriptionIds } = await transaction(async (trx) => {
     const automationRule = await AutomationRule.query(trx).insertAndFetch({
       ...data,
       active: true,
+    });
+    const subscriptionIds = await insertEmailSubscriptions({
+      project,
+      emails: getRuleEmails(automationRule.graph),
+      trx,
     });
     await recordAuditTrail({
       trx,
@@ -455,8 +495,12 @@ export async function createAutomationRule(args: {
       projectId: project.id,
       data: { name: automationRule.name },
     });
-    return automationRule;
+    return { automationRule, subscriptionIds };
   });
+  if (subscriptionIds.length > 0) {
+    await automationEmailConfirmationJob.push(...subscriptionIds);
+  }
+  return automationRule;
 }
 
 export async function updateAutomationRule(args: {
@@ -479,10 +523,15 @@ export async function updateAutomationRule(args: {
     project,
     input: args.input,
   });
-  return transaction(async (trx) => {
+  const { updated, subscriptionIds } = await transaction(async (trx) => {
     // Again on the locked row: the rule may have changed since it was read.
     args.assertReplaceable?.(await automationRule.$query(trx).forUpdate());
     const updated = await automationRule.$query(trx).patchAndFetch(data);
+    const subscriptionIds = await insertEmailSubscriptions({
+      project,
+      emails: getRuleEmails(updated.graph),
+      trx,
+    });
     await recordAuditTrail({
       trx,
       actor: args.auth,
@@ -491,8 +540,12 @@ export async function updateAutomationRule(args: {
       projectId: project.id,
       data: { name: updated.name },
     });
-    return updated;
+    return { updated, subscriptionIds };
   });
+  if (subscriptionIds.length > 0) {
+    await automationEmailConfirmationJob.push(...subscriptionIds);
+  }
+  return updated;
 }
 
 /**

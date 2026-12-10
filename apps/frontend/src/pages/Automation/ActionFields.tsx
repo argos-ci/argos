@@ -3,12 +3,17 @@ import {
   startTransition,
   use,
   useId,
+  useState,
   type ReactNode,
 } from "react";
 import { useBackgroundQuery, useSuspenseQuery } from "@apollo/client/react";
-import type { AutomationActionInput } from "@argos/schemas/automation-action";
+import {
+  AutomationEmailAddressSchema,
+  type AutomationActionInput,
+} from "@argos/schemas/automation-action";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
+import { Trash2Icon } from "lucide-react";
 import type { UseFormReturn } from "react-hook-form";
 
 import { AccountAvatar } from "@/containers/AccountAvatar";
@@ -17,12 +22,17 @@ import { SlackInstallButton, SlackOwnerOnlyTooltip } from "@/containers/Slack";
 import { TeamOwnersPopover } from "@/containers/Team/TeamOwnersPopover";
 import { formatWebhookEvents } from "@/containers/Webhook/events";
 import { graphql, type DocumentType } from "@/gql";
-import { AccountPermission } from "@/gql/graphql";
+import {
+  AccountPermission,
+  AutomationEmailSubscriptionStatus,
+} from "@/gql/graphql";
 import { Button, LinkButton } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
 import { CheckboxListField } from "@/ui/CheckboxListField";
+import { Chip, type ChipColor } from "@/ui/Chip";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
+import { FormTextarea } from "@/ui/FormTextarea";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
 import {
@@ -37,6 +47,8 @@ import {
   SelectValue,
   SelectValueLabel,
 } from "@/ui/Select";
+import { TextInput } from "@/ui/TextInput";
+import { useFormFieldState } from "@/ui/useFormFieldState";
 
 import { useProjectParams } from "../Project/ProjectParams";
 import {
@@ -87,6 +99,11 @@ const AutomationTargetsQuery = graphql(`
           ...AccountAvatarFragment
         }
       }
+      automationEmailSubscriptions {
+        id
+        email
+        status
+      }
     }
   }
 `);
@@ -105,7 +122,8 @@ type AutomationTargetsData = DocumentType<typeof AutomationTargetsQuery>;
 
 /**
  * What actions reach: the account's Slack workspace and webhooks they post
- * to or call, and the project members they ask for a review.
+ * to or call, the project members they ask for a review or email, and the
+ * other addresses they email.
  */
 export type AutomationTargets = {
   account: NonNullable<AutomationTargetsData["account"]>;
@@ -115,6 +133,13 @@ export type AutomationTargets = {
    * when the viewer can't see them: only administrators of the account can.
    */
   webhooks: NonNullable<AutomationTargetsData["project"]>["webhooks"];
+  /**
+   * Whether each address an email action names confirmed it wants the emails.
+   * Null when the viewer isn't an administrator of the project.
+   */
+  emailSubscriptions: NonNullable<
+    AutomationTargetsData["project"]
+  >["automationEmailSubscriptions"];
   accountSlug: string;
   /** Read them again, once a channel may have been connected in another tab. */
   refetch: () => Promise<unknown>;
@@ -161,6 +186,7 @@ export function useAutomationTargetsQuery(): AutomationTargets {
     account: data.account,
     members: data.project.members,
     webhooks: data.project.webhooks,
+    emailSubscriptions: data.project.automationEmailSubscriptions,
     accountSlug: params.accountSlug,
     // In a transition: outside one, a refetch suspends the page, which swaps
     // the editor for its loading state until the targets are back.
@@ -445,11 +471,17 @@ function CallWebhookAction(props: { form: ActionForm }) {
 }
 
 /**
- * The project members to ask for a review. Someone who left the project stays
- * listed, ticked, until unticked: the API refuses them.
+ * Project members to tick. Someone who left the project stays listed, ticked,
+ * until unticked: the API refuses them.
  */
-function RequestReviewAction(props: { form: ActionForm }) {
-  const { form } = props;
+function MembersField(props: {
+  form: ActionForm;
+  label: string;
+  hint: string;
+  /** Who the members are to the action, as the error names one who left. */
+  noun: "reviewer" | "recipient";
+}) {
+  const { form, label, hint, noun } = props;
   const { members } = useAutomationTargets();
   const userIds = form.watch("action.payload.userIds");
   const labelId = useId();
@@ -460,7 +492,7 @@ function RequestReviewAction(props: { form: ActionForm }) {
 
   return (
     <div>
-      <Label id={labelId}>Reviewers</Label>
+      <Label id={labelId}>{label}</Label>
       <CheckboxListField
         control={form.control}
         name="action.payload.userIds"
@@ -487,18 +519,178 @@ function RequestReviewAction(props: { form: ActionForm }) {
         ]}
       />
       <p id={hintId} className="text-low mt-1.5 text-xs">
-        They get an email and show as reviewers on the build.
+        {hint}
       </p>
       {formerMemberIds.length > 0 && (
         <ErrorMessage className="mt-2">
-          A reviewer left the project. Untick them to save.
+          A {noun} left the project. Untick them to save.
         </ErrorMessage>
       )}
     </div>
   );
 }
 
-/** The fields of one action: where it posts or sends, or who it asks. */
+function RequestReviewAction(props: { form: ActionForm }) {
+  return (
+    <MembersField
+      form={props.form}
+      label="Reviewers"
+      hint="They get an email and show as reviewers on the build."
+      noun="reviewer"
+    />
+  );
+}
+
+/** "new" for an address the rule doesn't save yet. */
+const EMAIL_STATUS_CHIPS: Record<
+  AutomationEmailSubscriptionStatus | "new",
+  { color: ChipColor; label: string }
+> = {
+  new: { color: "neutral", label: "Asked when you save" },
+  pending: { color: "pending", label: "Waiting for confirmation" },
+  confirmed: { color: "success", label: "Confirmed" },
+  unsubscribed: { color: "danger", label: "Unsubscribed" },
+};
+
+function EmailAddressesField(props: { form: ActionForm }) {
+  const { form } = props;
+  const { emailSubscriptions, refetch } = useAutomationTargets();
+  const emails = form.watch("action.payload.emails") ?? [];
+  const getStatus = (email: string) =>
+    emailSubscriptions?.find((subscription) => subscription.email === email)
+      ?.status ?? "new";
+  // An address confirms from its inbox, usually in another tab.
+  useRefetchWhenActive({
+    refetch,
+    skip: !emails.some(
+      (email) => getStatus(email) === AutomationEmailSubscriptionStatus.Pending,
+    ),
+  });
+  const [draft, setDraft] = useState("");
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const { id, hintId, error, invalid } = useFormFieldState({
+    control: form.control,
+    name: "action.payload.emails",
+  });
+
+  function setEmails(next: string[]) {
+    form.setValue("action.payload.emails", next, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  }
+
+  function add() {
+    if (!draft.trim()) {
+      return;
+    }
+    const result = AutomationEmailAddressSchema.safeParse(draft);
+    if (!result.success) {
+      setDraftError(result.error.issues[0]?.message ?? null);
+      return;
+    }
+    const email = result.data;
+    if (!emails.includes(email)) {
+      setEmails([...emails, email]);
+    }
+    setDraft("");
+    setDraftError(null);
+  }
+
+  const errorMessage = draftError ?? error?.message ?? null;
+
+  return (
+    <div className="flex flex-col">
+      <Label htmlFor={id} invalid={invalid || Boolean(draftError)}>
+        Other addresses
+      </Label>
+      <div className="flex gap-2">
+        <TextInput
+          id={id}
+          type="email"
+          value={draft}
+          placeholder="design@example.com"
+          aria-describedby={hintId}
+          aria-invalid={errorMessage ? "true" : undefined}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setDraftError(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+        <Button variant="secondary" onClick={add}>
+          Add
+        </Button>
+      </div>
+      <p id={hintId} className="text-low mt-1.5 text-xs">
+        For people outside the team. Each new address gets an email asking to
+        confirm when you save, and build emails once it does.
+      </p>
+      {errorMessage && (
+        <ErrorMessage className="mt-2">{errorMessage}</ErrorMessage>
+      )}
+      {emails.length > 0 && (
+        <ul className="mt-2 flex flex-col gap-1" aria-label="Other addresses">
+          {emails.map((email) => {
+            const chip = EMAIL_STATUS_CHIPS[getStatus(email)];
+            return (
+              <li key={email} className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate">{email}</span>
+                {emailSubscriptions && (
+                  <Chip color={chip.color} scale="xs">
+                    {chip.label}
+                  </Chip>
+                )}
+                <Button
+                  variant="ghost"
+                  size="small"
+                  iconOnly
+                  aria-label={`Remove ${email}`}
+                  onClick={() => {
+                    setEmails(emails.filter((other) => other !== email));
+                  }}
+                >
+                  <Trash2Icon />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Who to email a summary of the build, and a note. */
+function SendEmailAction(props: { form: ActionForm }) {
+  const { form } = props;
+  return (
+    <div className="flex flex-col gap-4">
+      <MembersField
+        form={form}
+        label="Recipients"
+        hint="Each gets an email with the build's status, changes and commit. They can turn these off in their notification settings."
+        noun="recipient"
+      />
+      <EmailAddressesField form={form} />
+      <FormTextarea
+        control={form.control}
+        {...form.register("action.payload.note")}
+        label="Note"
+        rows={3}
+        placeholder="Check the header on mobile before merging."
+        hint="Optional. Shown above the build summary."
+      />
+    </div>
+  );
+}
+
+/** The fields of one action: where it posts or sends, or who it asks or emails. */
 export function ActionFields(props: { form: ActionForm }) {
   const { form } = props;
   const type = form.watch("action.type");
@@ -527,6 +719,8 @@ export function ActionFields(props: { form: ActionForm }) {
       return <CallWebhookAction form={form} />;
     case "requestReview":
       return <RequestReviewAction form={form} />;
+    case "sendEmail":
+      return <SendEmailAction form={form} />;
     default:
       assertNever(type, "Unknown action type");
   }

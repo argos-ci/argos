@@ -1,11 +1,10 @@
 import type { BuildAggregatedStatus } from "@argos/schemas/build-status";
-import { assertNever } from "@argos/util/assertNever";
 
-import { getApprovalEmoji, getBuildLabel } from "@/build/label";
+import { getBuildLabel, getBuildReviewLabelParts } from "@/build/label";
 import {
+  getBranchUrl,
   getCommitUrl,
   getPullRequestUrl,
-  getRepositoryUrl,
 } from "@/build/repository-url";
 import { getStatsMessage } from "@/build/stats";
 import type { BuildCommit } from "@/commit/read";
@@ -18,7 +17,6 @@ import {
   type Project,
   type ScreenshotBucket,
 } from "@/database/models";
-import { UnretryableError } from "@/job-core";
 import type { SlackMessageBlock } from "@/slack/channel";
 import { escapeSlackText } from "@/slack/message";
 
@@ -78,27 +76,13 @@ export function buildReviewBlock(props: {
   reviewerAccount: Account | null;
 }): SlackMessageBlock {
   const { buildReview, reviewerAccount } = props;
+  const { emoji, text } = getBuildReviewLabelParts(
+    buildReview.state,
+    reviewerAccount?.name ?? "Unknown",
+  );
   return {
     type: "section",
-    text: {
-      type: "mrkdwn",
-      text: (() => {
-        switch (buildReview.state) {
-          case "approved":
-            return `${getApprovalEmoji("approved")} Approved by ${reviewerAccount?.name ?? "Unknown"}`;
-          case "rejected":
-            return `${getApprovalEmoji("rejected")} Rejected by ${reviewerAccount?.name ?? "Unknown"}`;
-          case "commented":
-            return `💬 Commented by ${reviewerAccount?.name ?? "Unknown"}`;
-          case "pending":
-            throw new UnretryableError(
-              `Slack notification not implemented for build review state: ${buildReview.state}`,
-            );
-          default:
-            assertNever(buildReview.state, "Unknown build review state");
-        }
-      })(),
-    },
+    text: { type: "mrkdwn", text: `${emoji} ${text}` },
   };
 }
 
@@ -116,16 +100,9 @@ export function detailsBlock(props: {
     ? getStatsMessage(build.stats, { isSubsetBuild: build.subset })
     : null;
   const branch = compareScreenshotBucket.branch;
-  const repositoryURL = getRepositoryUrl(project);
   const pullRequestUrl =
     (pullRequest && getPullRequestUrl(project, pullRequest)) ?? undefined;
-  // Encoded: a branch name may hold `>` or `|`, which would end the link early
-  // and let whoever pushes it write their own mrkdwn — a `<!channel>`, a link
-  // of their choosing — into the customer's channel as the Argos bot.
-  const branchUrl =
-    branch && repositoryURL
-      ? `${repositoryURL}/tree/${branch.split("/").map(encodeURIComponent).join("/")}`
-      : undefined;
+  const branchUrl = branch ? getBranchUrl(project, branch) : null;
   const commitUrl = getCommitUrl(project, commit.sha);
 
   return {

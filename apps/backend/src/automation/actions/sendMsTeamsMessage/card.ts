@@ -1,11 +1,10 @@
-import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
-import { getApprovalEmoji, getBuildLabel } from "@/build/label";
+import { getBuildLabel, getBuildReviewLabelParts } from "@/build/label";
 import {
+  getBranchUrl,
   getCommitUrl,
   getPullRequestUrl,
-  getRepositoryUrl,
 } from "@/build/repository-url";
 import { getStatsMessage } from "@/build/stats";
 import { getBuildCommit, type BuildCommit } from "@/commit/read";
@@ -18,7 +17,6 @@ import {
   type Project,
   type ScreenshotBucket,
 } from "@/database/models";
-import { UnretryableError } from "@/job-core";
 import {
   escapeMsTeamsText,
   link,
@@ -81,21 +79,11 @@ function buildReviewText(props: {
   reviewerAccount: Account | null;
 }): string {
   const { buildReview, reviewerAccount } = props;
-  const reviewer = escapeMsTeamsText(reviewerAccount?.name ?? "Unknown");
-  switch (buildReview.state) {
-    case "approved":
-      return `${getApprovalEmoji("approved")} Approved by ${reviewer}`;
-    case "rejected":
-      return `${getApprovalEmoji("rejected")} Rejected by ${reviewer}`;
-    case "commented":
-      return `💬 Commented by ${reviewer}`;
-    case "pending":
-      throw new UnretryableError(
-        `Microsoft Teams notification not implemented for build review state: ${buildReview.state}`,
-      );
-    default:
-      assertNever(buildReview.state, "Unknown build review state");
-  }
+  const { emoji, text } = getBuildReviewLabelParts(
+    buildReview.state,
+    escapeMsTeamsText(reviewerAccount?.name ?? "Unknown"),
+  );
+  return `${emoji} ${text}`;
 }
 
 function detailsBlock(props: {
@@ -112,12 +100,10 @@ function detailsBlock(props: {
     ? getStatsMessage(build.stats, { isSubsetBuild: build.subset })
     : null;
   const branch = compareScreenshotBucket.branch;
-  const repositoryURL = getRepositoryUrl(project);
   const pullRequestUrl = pullRequest
     ? getPullRequestUrl(project, pullRequest)
     : null;
-  const branchUrl =
-    branch && repositoryURL ? `${repositoryURL}/tree/${branch}` : null;
+  const branchUrl = branch ? getBranchUrl(project, branch) : null;
   const commitUrl = getCommitUrl(project, commit.sha);
 
   const facts = [

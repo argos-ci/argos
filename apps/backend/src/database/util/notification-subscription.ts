@@ -15,6 +15,39 @@ export const notificationSubscriptionSchema = z.toJSONSchema(
   { io: "input" },
 ) as JSONSchema;
 
+type SubscriptionDates = {
+  subscribedAt: string | null;
+  unsubscribedAt: string | null;
+};
+
+/** Whether the dates say subscribed now. */
+export function checkIsSubscribed(dates: SubscriptionDates): boolean {
+  if (!dates.subscribedAt) {
+    return false;
+  }
+  if (!dates.unsubscribedAt) {
+    return true;
+  }
+  return dates.subscribedAt > dates.unsubscribedAt;
+}
+
+/**
+ * Whether the dates say intentionally unsubscribed. A tie counts as
+ * unsubscribed: the two dates only collide when both were written in the same
+ * millisecond, and refusing to re-subscribe is the safer reading.
+ */
+export function checkIsIntentionallyUnsubscribed(
+  dates: SubscriptionDates,
+): boolean {
+  if (!dates.unsubscribedAt) {
+    return false;
+  }
+  if (!dates.subscribedAt) {
+    return true;
+  }
+  return dates.unsubscribedAt >= dates.subscribedAt;
+}
+
 /**
  * What every notification subscription has in common: a user, and the two dates
  * that say where they stand.
@@ -35,27 +68,11 @@ export abstract class NotificationSubscription extends Model {
    * Whether the user is currently subscribed.
    */
   isSubscribed(): boolean {
-    if (!this.subscribedAt) {
-      return false;
-    }
-    if (!this.unsubscribedAt) {
-      return true;
-    }
-    return this.subscribedAt > this.unsubscribedAt;
+    return checkIsSubscribed(this);
   }
 
-  /**
-   * Whether the user has intentionally unsubscribed. A tie counts as
-   * unsubscribed: the two dates only collide when both were written in the same
-   * millisecond, and refusing to re-subscribe is the safer reading.
-   */
+  /** Whether the user has intentionally unsubscribed. */
   isIntentionallyUnsubscribed(): boolean {
-    if (!this.unsubscribedAt) {
-      return false;
-    }
-    if (!this.subscribedAt) {
-      return true;
-    }
-    return this.unsubscribedAt >= this.subscribedAt;
+    return checkIsIntentionallyUnsubscribed(this);
   }
 }

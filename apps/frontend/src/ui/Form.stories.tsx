@@ -7,12 +7,14 @@ import { Form } from "./Form";
 import { FormCardFooter } from "./FormCardFooter";
 import { FormCheckbox } from "./FormCheckbox";
 import { FormSwitch } from "./FormSwitch";
+import { FormTextarea } from "./FormTextarea";
 import { FormTextInput } from "./FormTextInput";
 import { StoryTitle } from "./StoryTitle";
 
 type Values = {
   name: string;
   email: string;
+  bio: string;
   notifications: boolean;
   terms: boolean;
 };
@@ -20,13 +22,14 @@ type Values = {
 const DEFAULT_VALUES: Values = {
   name: "Argos",
   email: "not-an-email",
+  bio: "Visual testing for every pull request.",
   notifications: true,
   terms: false,
 };
 
 /**
- * The whole form layer in one frame: `FormTextInput`, `FormCheckbox`,
- * `FormSwitch` and `FormCardFooter` (which is itself `FormRootError` +
+ * The whole form layer in one frame: `FormTextInput`, `FormTextarea`,
+ * `FormCheckbox`, `FormSwitch` and `FormCardFooter` (which is itself `FormRootError` +
  * `FormSuccess` + `FormSubmit`). None of these have a baseline today, and the
  * error path is what changes when `FieldErrorContext` gives way to Base UI's
  * `Field.Error`.
@@ -39,6 +42,10 @@ function FormFixture({ errors = false }: { errors?: boolean }) {
       return;
     }
     setError("email", { type: "manual", message: "Enter a valid email." });
+    setError("bio", {
+      type: "manual",
+      message: "Must be 100 characters or less",
+    });
     setError("terms", {
       type: "manual",
       message: "You must accept the terms.",
@@ -66,6 +73,13 @@ function FormFixture({ errors = false }: { errors?: boolean }) {
               {...form.register("email")}
               label="Email"
               hint="Where we send build notifications."
+            />
+            <FormTextarea
+              control={form.control}
+              {...form.register("bio")}
+              label="Bio"
+              rows={3}
+              hint="Shown on your profile."
             />
             <FormSwitch
               control={form.control}

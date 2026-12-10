@@ -7,6 +7,7 @@ import { z } from "zod";
 import * as callWebhook from "./callWebhook/payload";
 import * as requestReview from "./requestReview/payload";
 import * as sendDiscordMessage from "./sendDiscordMessage/payload";
+import * as sendEmail from "./sendEmail/payload";
 import * as sendMsTeamsMessage from "./sendMsTeamsMessage/payload";
 import * as sendSlackMessage from "./sendSlackMessage/payload";
 
@@ -30,6 +31,7 @@ export const AutomationActionSchema = z.discriminatedUnion("action", [
   actionSchema(sendDiscordMessage),
   actionSchema(requestReview),
   actionSchema(callWebhook),
+  actionSchema(sendEmail),
 ]);
 
 export type AutomationActionTypeDef = z.infer<typeof AutomationActionSchema>;

@@ -1,60 +1,16 @@
 import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
-import {
-  Account,
-  Build,
-  BuildRequestedReviewer,
-  User,
-  type Project,
-} from "@/database/models";
-import { isValidPgBigInt } from "@/database/util/biginteger";
+import { Build, BuildRequestedReviewer, User } from "@/database/models";
 import { sendNotification } from "@/notification";
-import { getProjectMemberIds } from "@/project/members";
+import {
+  getAccountUserIds,
+  resolveProjectMemberUserIds,
+} from "@/project/members";
 import { getArgosBotUserId } from "@/util/argos-bot";
 
 /** Who asks for a review: a person, or an automation rule on behalf of Argos. */
 type ReviewRequester = { userId: string } | { automationRuleName: string };
-
-/**
- * The database ids of the users behind public account ids. An id that is
- * malformed or names no user matches no one.
- */
-async function getAccountUserIds(accountIds: string[]): Promise<string[]> {
-  const validIds = accountIds.filter(isValidPgBigInt);
-  if (validIds.length === 0) {
-    return [];
-  }
-  const accounts = await Account.query()
-    .findByIds(validIds)
-    .whereNotNull("userId")
-    .select("userId");
-  return accounts.flatMap((account) =>
-    account.userId ? [account.userId] : [],
-  );
-}
-
-/**
- * Resolve a list of public account ids to the database user ids of users who are
- * members of (have access to) the project. Account ids that don't map to a
- * user, or whose user isn't a project member, are dropped: the server-side
- * enforcement of "you can only request members as reviewers" (mirrors the
- * mention security in `src/comment/mentions.ts`).
- */
-export async function resolveEligibleReviewerUserIds(input: {
-  project: Project;
-  accountIds: string[];
-}): Promise<string[]> {
-  const { project, accountIds } = input;
-  if (accountIds.length === 0) {
-    return [];
-  }
-  const [userIds, memberIds] = await Promise.all([
-    getAccountUserIds(accountIds),
-    getProjectMemberIds(project).then((ids) => new Set(ids)),
-  ]);
-  return [...new Set(userIds.filter((userId) => memberIds.has(userId)))];
-}
 
 /**
  * Request the given users (by public account id) to review a build. Idempotent:
@@ -72,9 +28,7 @@ export async function addBuildReviewers(input: {
   invariant(project, "Build project not found");
   const requestedById =
     "userId" in requester ? requester.userId : await getArgosBotUserId();
-  const userIds = (
-    await resolveEligibleReviewerUserIds({ project, accountIds })
-  )
+  const userIds = (await resolveProjectMemberUserIds({ project, accountIds }))
     // You can't request yourself as a reviewer.
     .filter((userId) => userId !== requestedById);
   if (userIds.length === 0) {

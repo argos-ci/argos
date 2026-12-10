@@ -1,10 +1,12 @@
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
-import { test as base, beforeAll, describe, expect } from "vitest";
+import { test as base, beforeAll, describe, expect, vi } from "vitest";
 import z from "zod";
 
+import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import {
   Account,
+  AutomationEmailSubscription,
   AutomationRule,
   DiscordWebhook,
   Project,
@@ -14,6 +16,8 @@ import {
 } from "@/database/models";
 import { hashToken } from "@/database/services/crypto";
 import { factory, setupDatabase } from "@/database/testing";
+import * as emailTemplate from "@/email/send-email-template";
+import logger from "@/logger";
 
 import { createTestHandlerApp } from "../test-util";
 import {
@@ -238,6 +242,114 @@ describe("createAutomationRule", () => {
       expect(res.body.error).toBe("Reviewers must be members of the project.");
     },
   );
+
+  describe("sending an email", () => {
+    function postRule(token: string, webhook: DiscordWebhook, payload: object) {
+      return request(app)
+        .post("/projects/acme/web/automation-rules")
+        .set("Authorization", `Bearer ${token}`)
+        .send(ruleBody(webhook, { actions: [{ type: "sendEmail", payload }] }));
+    }
+
+    test("stores the members it emails and the note", async ({
+      user,
+      webhook,
+      token,
+    }) => {
+      const account = await Account.query().findOne({ userId: user.id });
+      invariant(account, "The fixture user has no account");
+
+      const res = await postRule(token, webhook, {
+        userIds: [account.id, account.id],
+        note: "  Check the header.  ",
+      }).expect(201);
+
+      expect(res.body.actions).toEqual([
+        {
+          action: "sendEmail",
+          actionPayload: {
+            userIds: [account.id],
+            emails: [],
+            note: "Check the header.",
+          },
+        },
+      ]);
+    });
+
+    test("refuses someone outside the project", async ({ webhook, token }) => {
+      const outsider = await factory.UserAccount.create({
+        userId: (await factory.User.create()).id,
+      });
+
+      const res = await postRule(token, webhook, {
+        userIds: [outsider.id],
+      }).expect(400);
+
+      expect(res.body.error).toBe("Recipients must be members of the project.");
+    });
+
+    test("asks each new address to confirm, once", async ({
+      webhook,
+      token,
+    }) => {
+      const push = vi
+        .spyOn(automationEmailConfirmationJob, "push")
+        .mockResolvedValue();
+      // Emails are already inert in tests (no Resend key); spy on the sender
+      // only to assert what would have been sent.
+      const sendEmailTemplate = vi
+        .spyOn(emailTemplate, "sendEmailTemplate")
+        .mockResolvedValue(undefined);
+
+      const res = await postRule(token, webhook, {
+        userIds: [],
+        emails: [" Design@Agency.dev", "design@agency.dev"],
+      }).expect(201);
+      await postRule(token, webhook, {
+        userIds: [],
+        emails: ["design@agency.dev"],
+      }).expect(201);
+
+      expect(res.body.actions[0].actionPayload.emails).toEqual([
+        "design@agency.dev",
+      ]);
+      const [subscription, ...others] =
+        await AutomationEmailSubscription.query();
+      invariant(subscription, "No address was saved");
+      expect(others).toEqual([]);
+      expect(subscription.status).toBe("pending");
+      expect(push.mock.calls).toEqual([[subscription.id]]);
+
+      await automationEmailConfirmationJob.run(subscription.id, { logger });
+      expect(sendEmailTemplate).toHaveBeenCalledTimes(1);
+      expect(sendEmailTemplate.mock.calls[0]?.[0]).toMatchObject({
+        template: "automation_email_confirmation",
+        to: ["design@agency.dev"],
+        data: { accountSlug: "acme", projectName: "web" },
+      });
+      push.mockRestore();
+      sendEmailTemplate.mockRestore();
+    });
+
+    test("limits the confirmation emails a project sends in a day", async ({
+      project,
+      webhook,
+      token,
+    }) => {
+      await factory.AutomationEmailSubscription.createMany(20, {
+        projectId: project.id,
+      });
+
+      const res = await postRule(token, webhook, {
+        userIds: [],
+        emails: ["one-more@example.com"],
+      }).expect(400);
+
+      expect(res.body.error).toBe(
+        "A project sends up to 20 confirmation emails a day. Remove some addresses, or add them tomorrow.",
+      );
+    });
+  });
 
   describe("calling a webhook", () => {
     function postRule(

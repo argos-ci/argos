@@ -1,4 +1,8 @@
-import { AccountPermission, WebhookEvent } from "@/gql/graphql";
+import {
+  AccountPermission,
+  AutomationEmailSubscriptionStatus,
+  WebhookEvent,
+} from "@/gql/graphql";
 
 import type { AutomationTargets } from "../ActionFields";
 
@@ -68,6 +72,26 @@ export function createStoryTargets(
         id: "ci",
         url: "https://ci.acme.dev/webhooks/argos",
         events: [WebhookEvent.BuildCompleted],
+      },
+    ],
+    emailSubscriptions: [
+      {
+        __typename: "AutomationEmailSubscription",
+        id: "design",
+        email: "design@agency.dev",
+        status: AutomationEmailSubscriptionStatus.Confirmed,
+      },
+      {
+        __typename: "AutomationEmailSubscription",
+        id: "client",
+        email: "client@example.com",
+        status: AutomationEmailSubscriptionStatus.Pending,
+      },
+      {
+        __typename: "AutomationEmailSubscription",
+        id: "former",
+        email: "former@example.com",
+        status: AutomationEmailSubscriptionStatus.Unsubscribed,
       },
     ],
     accountSlug: "acme",

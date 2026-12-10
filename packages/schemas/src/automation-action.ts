@@ -3,12 +3,34 @@ import { z } from "zod";
 /** As many reviewers as a person would ask on one build. */
 const MAX_AUTOMATION_REVIEWERS = 20;
 
+/** A team, not a mailing list: a larger audience belongs in a channel. */
+const MAX_AUTOMATION_EMAIL_RECIPIENTS = 50;
+
+/**
+ * Each new address gets a confirmation email, which the API also limits per
+ * project and day.
+ */
+const MAX_AUTOMATION_EMAIL_ADDRESSES = 10;
+
+const MAX_AUTOMATION_EMAIL_NOTE_LENGTH = 1000;
+
 const channelNameMessage = { message: "Must be 256 characters or less" };
+
+/** An address outside the team, as an email action stores it. */
+export const AutomationEmailAddressSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email({ message: "Enter a valid email address" }));
+
+const projectMemberIdsDescription =
+  "The `id` of a user as `listBuildReviewers` or `getMe` returns it. Each must be a member of the project.";
 
 /**
  * An action as a client names its target, before the API resolves it: a
  * Slack channel by id or name, a Teams or Discord channel or a webhook by
- * its id, reviewers by their user id.
+ * its id, reviewers and email recipients by their user id, other email
+ * recipients by their address.
  */
 export const AutomationActionInputSchema = z.discriminatedUnion("type", [
   z.object({
@@ -49,10 +71,50 @@ export const AutomationActionInputSchema = z.discriminatedUnion("type", [
           message: `Choose ${MAX_AUTOMATION_REVIEWERS} reviewers or fewer`,
         })
         .meta({
-          description:
-            "The users to ask: the `id` of a user as `listBuildReviewers` or `getMe` returns it. Each must be a member of the project.",
+          description: `The users to ask. ${projectMemberIdsDescription}`,
         }),
     }),
+  }),
+  z.object({
+    type: z.literal("sendEmail"),
+    payload: z
+      .object({
+        userIds: z
+          .array(z.string())
+          .max(MAX_AUTOMATION_EMAIL_RECIPIENTS, {
+            message: `Choose ${MAX_AUTOMATION_EMAIL_RECIPIENTS} recipients or fewer`,
+          })
+          .meta({
+            description: `The users to email, empty for none. ${projectMemberIdsDescription}`,
+          }),
+        emails: z
+          .array(AutomationEmailAddressSchema)
+          .max(MAX_AUTOMATION_EMAIL_ADDRESSES, {
+            message: `Add ${MAX_AUTOMATION_EMAIL_ADDRESSES} addresses or fewer`,
+          })
+          .optional()
+          .default([])
+          .meta({
+            description:
+              "Other addresses to email, such as people outside the team. Argos emails each new address once to ask for confirmation, and emails it builds only once it confirms.",
+          }),
+        note: z
+          .string()
+          .trim()
+          .max(MAX_AUTOMATION_EMAIL_NOTE_LENGTH, {
+            message: `Must be ${MAX_AUTOMATION_EMAIL_NOTE_LENGTH.toLocaleString("en-US")} characters or less`,
+          })
+          .optional()
+          .default("")
+          .meta({
+            description:
+              "Plain text shown above the build summary, such as what to look at.",
+          }),
+      })
+      .refine(
+        (payload) => payload.userIds.length > 0 || payload.emails.length > 0,
+        { message: "Choose a recipient", path: ["userIds"] },
+      ),
   }),
 ]);
 
