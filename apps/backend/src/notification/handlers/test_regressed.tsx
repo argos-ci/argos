@@ -1,25 +1,9 @@
 import { z } from "zod";
 
+import { formatRate, getResolutionLabel } from "@/test-resolution/describe";
+
 import { Button, EmailLayout, H1, Hi, Paragraph } from "../../email/components";
 import { defineNotificationHandler } from "../workflow-types";
-
-/** How the test was resolved, e.g. "by pull request #12" or "in commit 1a2b3c4". */
-function getResolutionLabel(props: {
-  commit?: string | null | undefined;
-  pullRequestNumber?: number | null | undefined;
-}): string | null {
-  if (props.pullRequestNumber != null) {
-    return `by pull request #${props.pullRequestNumber}`;
-  }
-  if (props.commit) {
-    return `in commit ${props.commit.slice(0, 7)}`;
-  }
-  return null;
-}
-
-function formatRate(changes: number, builds: number): string {
-  return `${Math.round((changes / builds) * 100)}%`;
-}
 
 export const handler = defineNotificationHandler({
   type: "test_regressed",

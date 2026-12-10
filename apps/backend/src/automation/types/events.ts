@@ -1,22 +1,31 @@
 import type { AutomationEvent } from "@argos/schemas/automation-event";
 
+import type { TestChangeRate } from "@/audit-log/data";
 import type {
   Build,
   BuildReview,
   BuildScreenshotBucket,
+  Test,
+  TestResolution,
 } from "@/database/models";
 
-type AutomationEventPayload<Event extends AutomationEvent> =
-  Event extends "build.completed"
-    ? { build: Build; compareScreenshotBucket: BuildScreenshotBucket }
-    : Event extends "build.reviewed"
-      ? {
-          build: Build;
-          compareScreenshotBucket: BuildScreenshotBucket;
-          buildReview: BuildReview;
-        }
-      : never;
+type BuildPayload = {
+  build: Build;
+  compareScreenshotBucket: BuildScreenshotBucket;
+};
+
+export type AutomationEventPayloads = {
+  "build.completed": BuildPayload;
+  "build.reviewed": BuildPayload & { buildReview: BuildReview };
+  /** `build` is the reference build that caught the test changing again. */
+  "test.regressed": BuildPayload & {
+    test: Test;
+    testResolution: TestResolution;
+    /** Null when the test regressed on a change seen before its fix. */
+    changeRate: TestChangeRate | null;
+  };
+};
 
 export type AutomationMessage = {
-  [E in AutomationEvent]: { event: E; payload: AutomationEventPayload<E> };
+  [E in AutomationEvent]: { event: E; payload: AutomationEventPayloads[E] };
 }[AutomationEvent];

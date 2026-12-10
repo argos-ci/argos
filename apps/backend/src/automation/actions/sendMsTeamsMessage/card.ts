@@ -25,6 +25,7 @@ import {
 } from "@/msteams/card";
 
 import { type AutomationMessage } from "../../types/events";
+import { getRegressionSummary } from "../regression";
 
 function testDisclaimerBlock(): AdaptiveCardElement {
   return {
@@ -207,6 +208,15 @@ export async function buildMsTeamsCard(args: {
           buildReview: message.payload.buildReview,
           reviewerAccount: richBuildReview.user?.account ?? null,
         }),
+      }),
+    );
+  } else if (message.event === "test.regressed") {
+    const { testName, testUrl, reason } = await getRegressionSummary(
+      message.payload,
+    );
+    body.push(
+      statusBlock({
+        text: `🔁 Test ${link(testName, testUrl)} regressed\n\n${escapeMsTeamsText(reason)}`,
       }),
     );
   }

@@ -1,3 +1,4 @@
+import { checkActionFitsEvents } from "@argos/schemas/automation-action";
 import { invariant } from "@argos/util/invariant";
 
 import { addBuildReviewers } from "@/build/requestedReviewers";
@@ -14,6 +15,11 @@ export const automationAction = defineAutomationAction<Payload>({
     );
     const { automationRule, build } = automationRun;
     invariant(build, "build relation not found", UnretryableError);
+    invariant(
+      checkActionFitsEvents("requestReview", [automationRun.event]),
+      `A review was requested on ${automationRun.event}, which saving its rule refuses`,
+      UnretryableError,
+    );
 
     const reviewerIds = await addBuildReviewers({
       build,

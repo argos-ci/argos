@@ -1,4 +1,4 @@
-import type { AutomationActionInput } from "@argos/schemas/automation-action";
+import type { AutomationActionType } from "@argos/schemas/automation-action";
 import { invariant } from "@argos/util/invariant";
 import { MailIcon, UserPlusIcon, WebhookIcon } from "lucide-react";
 
@@ -46,14 +46,14 @@ export const ACTIONS = [
     testable: true,
   },
 ] as const satisfies {
-  type: AutomationActionInput["type"];
+  type: AutomationActionType;
   label: string;
   icon: React.ComponentType;
   /** Whether it can be sent once for the latest build, to try it. */
   testable: boolean;
 }[];
 
-export function getActionDefinition(type: AutomationActionInput["type"]) {
+export function getActionDefinition(type: AutomationActionType) {
   const definition = ACTIONS.find((action) => action.type === type);
   invariant(definition, `No definition for the ${type} action`);
   return definition;

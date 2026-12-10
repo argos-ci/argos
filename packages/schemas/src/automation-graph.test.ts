@@ -250,7 +250,13 @@ describe("getAutomationGraphActions", () => {
 });
 
 describe("createAutomationGraphInputSchema", () => {
-  const InputSchema = createAutomationGraphInputSchema(z.string());
+  // An action named "email" sends an email, any other posts in Slack.
+  const InputSchema = createAutomationGraphInputSchema(
+    z.string().transform((id) => ({
+      type:
+        id === "email" ? ("sendEmail" as const) : ("sendSlackMessage" as const),
+    })),
+  );
   const approved: AutomationCondition = {
     type: "review-state",
     value: "approved",
@@ -312,6 +318,41 @@ describe("createAutomationGraphInputSchema", () => {
       },
       [{ message: reviewMessage, path: "steps.0.paths.0.when.conditions" }],
     ],
+    [
+      "a test name condition when the trigger has a build event",
+      {
+        version: 1,
+        trigger: {
+          events: ["build.completed", "test.regressed"],
+          when: {
+            match: "all",
+            conditions: [{ type: "test-name", value: "checkout/*" }],
+          },
+        },
+        steps: [action("a")],
+      },
+      [
+        {
+          message:
+            "Test name conditions need Test Regressed as the trigger's only event",
+          path: "trigger.when.conditions",
+        },
+      ],
+    ],
+    [
+      "an email on a trigger with Test Regressed",
+      {
+        version: 1,
+        trigger: { ...trigger, events: ["build.completed", "test.regressed"] },
+        steps: [branch("b", [[action("a")]], { otherwise: [action("email")] })],
+      },
+      [
+        {
+          message: "This action doesn't run on Test Regressed",
+          path: "steps.0.otherwise.steps.0.action",
+        },
+      ],
+    ],
   ])("rejects %s", (_name, graph, issues) => {
     const result = InputSchema.safeParse(graph);
     expect(
@@ -331,6 +372,25 @@ describe("createAutomationGraphInputSchema", () => {
           when: { match: "all", conditions: [approved] },
         },
         steps: [branch("b", [[action("a")]], { conditions: [approved] })],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts a test name condition when the trigger only has Test Regressed", () => {
+    expect(
+      InputSchema.safeParse({
+        version: 1,
+        trigger: {
+          events: ["test.regressed"],
+          when: {
+            match: "all",
+            conditions: [
+              { type: "test-name", value: "checkout/*" },
+              { glob: releaseBranch.glob },
+            ],
+          },
+        },
+        steps: [action("a")],
       }).success,
     ).toBe(true);
   });

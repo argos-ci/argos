@@ -2,15 +2,78 @@ import { setTimeout as delay } from "node:timers/promises";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { commitJob } from "@/commit/job";
-import { Commit } from "@/database/models";
+import {
+  Commit,
+  type Build,
+  type BuildScreenshotBucket,
+} from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import logger from "@/logger";
 
 import { buildSlackMessage } from "./message";
 
+/** A regression of a test caught by `build`, on how often it kept changing. */
+async function createRegressionPayload(
+  build: Build,
+  compareScreenshotBucket: BuildScreenshotBucket,
+) {
+  const test = await factory.Test.create({
+    projectId: build.projectId,
+    name: "Checkout *pay*",
+  });
+  const testResolution = await factory.TestResolution.create({
+    testId: test.id,
+    projectId: build.projectId,
+    regressedBuildId: build.id,
+    pullRequestNumber: 12,
+    pullRequestUrl: "https://github.com/acme/web/pull/12",
+  });
+  const changeRate = {
+    changes: 3,
+    builds: 10,
+    previousChanges: 1,
+    previousBuilds: 20,
+  };
+  return { build, compareScreenshotBucket, test, testResolution, changeRate };
+}
+
 describe("buildSlackMessage", () => {
   beforeEach(async () => {
     await setupDatabase();
+  });
+
+  describe("event: test.regressed", () => {
+    it("names the test and why it regressed", async () => {
+      const project = await factory.Project.create();
+      const bucket = await factory.ScreenshotBucket.create({
+        projectId: project.id,
+      });
+      const build = await factory.Build.create({
+        projectId: project.id,
+        type: "reference",
+        compareScreenshotBucketId: bucket.id,
+      });
+
+      const slackMessage = await buildSlackMessage({
+        isTestMessage: false,
+        message: {
+          event: "test.regressed",
+          payload: await createRegressionPayload(build, bucket),
+        },
+      });
+
+      expect(slackMessage.text).toBe("Test Checkout *pay* regressed");
+      const texts = slackMessage.blocks.flatMap((block) =>
+        "text" in block && block.text && typeof block.text !== "string"
+          ? [block.text.text]
+          : [],
+      );
+      expect(texts).toContainEqual(
+        expect.stringMatching(
+          /^🔁 Test <http:\/\/localhost:3000\/.+\/tests\/.+\|Checkout \*pay\*> regressed\nIt was resolved by pull request #12, but it keeps changing: 3 of the 10 auto-approved builds since its fix captured a change \(30%\), against 5% before\.$/,
+        ),
+      );
+    });
   });
 
   describe("event: build.completed", () => {

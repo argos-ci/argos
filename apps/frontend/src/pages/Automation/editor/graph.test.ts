@@ -229,6 +229,28 @@ describe("getGraphProblems", () => {
     );
   });
 
+  it("reports an email on a step when the trigger listens to Test Regressed", () => {
+    const empty = createEmptyGraph();
+    const graph: EditorGraph = {
+      ...empty,
+      trigger: { ...empty.trigger, events: ["test.regressed"] },
+      steps: [
+        discord("post"),
+        {
+          id: "email",
+          type: "action",
+          action: {
+            type: "sendEmail",
+            payload: { userIds: ["ada"], emails: [], note: "" },
+          },
+        },
+      ],
+    };
+    expect(getGraphProblems(graph, names).nodes).toEqual(
+      new Map([["email", "This action doesn't run on Test Regressed"]]),
+    );
+  });
+
   it("reports a graph without any action as a whole", () => {
     expect(getGraphProblems(graphOf([]), names).graph).toBe(
       "Add at least one action",

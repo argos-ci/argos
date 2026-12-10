@@ -1,10 +1,42 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
+import type { WithGraphModel } from "objection";
 
-import type { AutomationActionRun } from "@/database/models";
+import {
+  AuditTrail,
+  type AutomationActionRun,
+  type Build,
+  type TestResolution,
+} from "@/database/models";
 import { UnretryableError } from "@/job-core";
 
-import { type AutomationMessage } from "../types/events";
+import {
+  type AutomationEventPayloads,
+  type AutomationMessage,
+} from "../types/events";
+
+/**
+ * The payload of a regression, with the change rate its audit log recorded:
+ * the regression job computes it once, then only the log keeps it.
+ */
+export async function getTestRegressedPayload(input: {
+  build: WithGraphModel<Build, "compareScreenshotBucket">;
+  testResolution: WithGraphModel<TestResolution, "test">;
+}): Promise<AutomationEventPayloads["test.regressed"]> {
+  const { build, testResolution } = input;
+  const auditTrail = await AuditTrail.query().findOne({
+    action: "test.regressed",
+    testId: testResolution.testId,
+    buildId: build.id,
+  });
+  return {
+    build,
+    compareScreenshotBucket: build.compareScreenshotBucket,
+    test: testResolution.test,
+    testResolution,
+    changeRate: auditTrail?.$getTestRegressedData()?.changeRate ?? null,
+  };
+}
 
 /**
  * Rebuild the `AutomationMessage` an action run was created for.
@@ -16,7 +48,7 @@ export async function getAutomationMessage(
   actionRun: AutomationActionRun,
 ): Promise<AutomationMessage> {
   const richActionRun = await actionRun.$fetchGraph(
-    "automationRun.[build.compareScreenshotBucket,buildReview]",
+    "automationRun.[build.compareScreenshotBucket,buildReview,testResolution.test]",
   );
 
   const { automationRun } = richActionRun;
@@ -54,6 +86,19 @@ export async function getAutomationMessage(
           compareScreenshotBucket: automationRun.build.compareScreenshotBucket,
           buildReview: automationRun.buildReview,
         },
+      };
+    }
+    case "test.regressed": {
+      const { build, testResolution } = automationRun;
+      invariant(build, "build relation not found", UnretryableError);
+      invariant(
+        testResolution,
+        "The test is no longer regressed: it was unresolved, or deleted",
+        UnretryableError,
+      );
+      return {
+        event: automationRun.event,
+        payload: await getTestRegressedPayload({ build, testResolution }),
       };
     }
     default:

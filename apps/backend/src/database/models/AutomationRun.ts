@@ -8,6 +8,7 @@ import { timestampsSchema } from "../util/schemas";
 import { AutomationRule } from "./AutomationRule";
 import { Build } from "./Build";
 import { BuildReview } from "./BuildReview";
+import { TestResolution } from "./TestResolution";
 
 export class AutomationRun extends Model {
   static override tableName = "automation_runs";
@@ -35,6 +36,7 @@ export class AutomationRun extends Model {
             items: { type: "string" },
           },
           projectEventId: { type: ["string", "null"] },
+          testResolutionId: { type: ["string", "null"] },
         },
       },
     ],
@@ -55,6 +57,8 @@ export class AutomationRun extends Model {
    * once the retention purge deleted it.
    */
   projectEventId!: string | null;
+  /** The resolution that regressed, for a run of `test.regressed`. */
+  testResolutionId?: string | null;
 
   static override relationMappings = {
     automationRule: {
@@ -81,9 +85,18 @@ export class AutomationRun extends Model {
         to: "build_reviews.id",
       },
     },
+    testResolution: {
+      relation: Model.BelongsToOneRelation,
+      modelClass: TestResolution,
+      join: {
+        from: "automation_runs.testResolutionId",
+        to: "test_resolutions.id",
+      },
+    },
   };
 
   automationRule?: AutomationRule;
   build?: Build | null;
   buildReview?: BuildReview | null;
+  testResolution?: TestResolution | null;
 }

@@ -314,6 +314,30 @@ export const TriggerWithReviewConditions: Story = {
   ),
 };
 
+/** "Post in #checkout when a checkout test regresses on main." */
+export const TriggerWithTestNameCondition: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["test.regressed"],
+          when: {
+            match: "all",
+            conditions: [
+              { type: "test-name", value: "checkout/*" },
+              { not: { type: "test-name", value: "checkout/legacy/*" } },
+              { glob: { type: "build-branch", value: "main" } },
+            ],
+          },
+        }}
+        projectBuildNames={projectBuildNames}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
 /** "Post only when a build has changes that aren't flaky." */
 export const TriggerWithFlakyChangeConditions: Story = {
   render: () => (

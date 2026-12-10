@@ -282,6 +282,19 @@ export const BuildNotification = defineFactory(
   }),
 );
 
+/** A test regressed now, after a fix that landed without a commit. */
+export const TestResolution = defineFactory(models.TestResolution, () => {
+  const now = new Date().toISOString();
+  return {
+    testId: Test.associate("id") as unknown as string,
+    projectId: Project.associate("id") as unknown as string,
+    status: "regressed" as const,
+    resolvedAt: now,
+    landedAt: now,
+    regressedAt: now,
+  };
+});
+
 export const TeamUser = defineFactory(models.TeamUser, () => ({
   userId: User.associate("id") as unknown as string,
   teamId: Team.associate("id") as unknown as string,
