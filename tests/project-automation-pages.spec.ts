@@ -136,6 +136,50 @@ loggedTest("automations", async ({ page, team, project }) => {
   await screenshot(page, "project-automation-run");
 });
 
+loggedTest("editing an automation", async ({ page, team, project }) => {
+  const discord = await createDiscordWebhook(team.account.id);
+  const rule = await AutomationRule.query().insert({
+    active: true,
+    name: "Notify releases",
+    projectId: project.id,
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["build.completed"],
+        when: { match: "all", conditions: [] },
+      },
+      steps: [
+        {
+          id: "discord",
+          type: "action",
+          action: {
+            action: "sendDiscordMessage",
+            actionPayload: { webhookId: discord.id },
+          },
+        },
+      ],
+    },
+  });
+  await page.goto(
+    `/${team.account.slug}/${project.name}/automations/${rule.id}`,
+  );
+  await page.getByLabel("Name").first().fill("Notify releases later");
+  await page.getByRole("button", { name: "Add a step" }).last().click();
+  await page.getByRole("option", { name: "Delay" }).click();
+  await page.getByRole("spinbutton", { name: "Duration" }).fill("2");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Automation saved")).toBeVisible();
+
+  await page.getByRole("link", { name: /Notify releases later/ }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Notify releases later" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Wait: Delay/ }),
+  ).toHaveAccessibleDescription("2 hours");
+});
+
 loggedTest("new automation", async ({ page, team, project }) => {
   await createDiscordWebhook(team.account.id);
   await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
