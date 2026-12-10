@@ -84,7 +84,7 @@ describe("automation waits", () => {
     });
   }
 
-  async function review(state: "commented" | "rejected") {
+  async function review(state: "approved" | "commented" | "rejected") {
     await resumeAutomationRunsOnReview({
       ...(await getPayload(build)),
       buildReview: await factory.BuildReview.create({
@@ -170,6 +170,42 @@ describe("automation waits", () => {
     const { run, actionStepIds } = await getRun(rule);
     expect(run.visitedNodeIds).toEqual(["wait", "timed-out", "reminder"]);
     expect(actionStepIds).toEqual(["reminder"]);
+  });
+
+  it("takes a review that came during the delay before it", async () => {
+    build = await build
+      .$query()
+      .patchAndFetch({ conclusion: "changes-detected" });
+    const rule = await createRule([
+      { id: "delay", type: "delay", minutes: 60 },
+      reviewWait(),
+    ]);
+    await trigger();
+
+    // No run waits for a review yet: the delay ignores it.
+    await review("approved");
+    expect((await getRun(rule)).run.waitStepId).toBe("delay");
+
+    await resumeDueAutomationRuns(new Date(Date.now() + 2 * HOUR));
+    const { run, actionStepIds } = await getRun(rule);
+    expect(run.visitedNodeIds).toEqual(["delay", "wait", "approved", "thanks"]);
+    expect(run.waitUntil).toBeNull();
+    expect(actionStepIds).toEqual(["thanks"]);
+  });
+
+  it("reads the review again before timing out", async () => {
+    build = await build
+      .$query()
+      .patchAndFetch({ conclusion: "changes-detected" });
+    const rule = await createRule([reviewWait()]);
+    await trigger();
+    // Recorded without reaching the run: its resume failed.
+    await factory.BuildReview.create({ buildId: build.id, state: "rejected" });
+
+    await resumeDueAutomationRuns(new Date(Date.now() + 2 * HOUR));
+    const { run, actionStepIds } = await getRun(rule);
+    expect(run.visitedNodeIds).toEqual(["wait", "rejected", "fix"]);
+    expect(actionStepIds).toEqual(["fix"]);
   });
 
   it("cancels the waits on earlier builds of the pull request", async () => {

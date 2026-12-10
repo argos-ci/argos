@@ -16,6 +16,7 @@ import {
 import { AutomationEvents } from "@argos/schemas/automation-event";
 import type {
   AutomationConditionGroup,
+  AutomationReviewOutcome,
   AutomationStep,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
@@ -31,6 +32,7 @@ import {
   AutomationActionRun,
   AutomationRule,
   AutomationRun,
+  Build,
   type BuildReview,
 } from "@/database/models";
 
@@ -126,6 +128,9 @@ function checkBuildMergeQueueCondition(
   return build.mergeQueue === condition.value;
 }
 
+/** How a build's review ended, as a Wait for review reads it. */
+export type ReviewDecision = Exclude<AutomationReviewOutcome, "timedOut">;
+
 export type ConditionFacts = {
   message: AutomationMessage;
   /**
@@ -133,7 +138,28 @@ export type ConditionFacts = {
    * every change.
    */
   getFlakinessCounts: () => Promise<FlakinessCounts>;
+  /**
+   * The build's review as it stands, null until approved or rejected: a review
+   * can land before a run reaches its Wait for review (during a delay, or
+   * while the run is being recorded), when no review event reaches it.
+   */
+  getReviewDecision: () => Promise<ReviewDecision | null>;
 };
+
+async function getReviewDecision(build: Build): Promise<ReviewDecision | null> {
+  const [status] = await Build.getReviewStatuses([build]);
+  switch (status) {
+    case "accepted":
+      return "approved";
+    case "rejected":
+      return "rejected";
+    case null:
+    case undefined:
+      return null;
+    default:
+      assertNever(status);
+  }
+}
 
 async function getScreenshotCount(
   status: BuildScreenshotCountCondition["status"],
@@ -375,6 +401,13 @@ export async function planSteps(
           break;
         }
         case "waitForReview": {
+          const decision = await facts.getReviewDecision();
+          if (decision) {
+            const path = step[decision];
+            plan.visitedNodeIds.push(path.id);
+            await visit(path.steps);
+            break;
+          }
           plan.wait = { stepId: step.id, minutes: step.timeoutMinutes };
           break;
         }
@@ -392,10 +425,15 @@ export function createConditionFacts(
   message: AutomationMessage,
 ): ConditionFacts {
   let flakinessCounts: Promise<FlakinessCounts> | null = null;
+  let reviewDecision: Promise<ReviewDecision | null> | null = null;
   return {
     message,
     getFlakinessCounts: () =>
       (flakinessCounts ??= countBuildFlakyChanges(
+        getBuildMessage(message).payload.build,
+      )),
+    getReviewDecision: () =>
+      (reviewDecision ??= getReviewDecision(
         getBuildMessage(message).payload.build,
       )),
   };

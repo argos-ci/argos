@@ -1,3 +1,4 @@
+import { AutomationEvents } from "@argos/schemas/automation-event";
 import type {
   AutomationReviewOutcome,
   AutomationStep,
@@ -79,19 +80,14 @@ function findWaitStep(
   return null;
 }
 
-/**
- * What a wait goes on with once it ends, or null when the end isn't for it: a
- * review during a delay.
- */
+/** What a wait goes on with once it ends. */
 function getWaitContinuation(
   found: { step: WaitStep; following: AutomationStepDef[] },
   end: AutomationReviewOutcome,
-): { pathId: string | null; steps: AutomationStepDef[] } | null {
+): { pathId: string | null; steps: AutomationStepDef[] } {
   switch (found.step.type) {
     case "delay":
-      return end === "timedOut"
-        ? { pathId: null, steps: found.following }
-        : null;
+      return { pathId: null, steps: found.following };
     case "waitForReview": {
       const path = found.step[end];
       return { pathId: path.id, steps: path.steps };
@@ -110,8 +106,9 @@ async function resumeAutomationRun(input: {
   getFacts: () => Promise<ConditionFacts>;
 }): Promise<void> {
   const { automationRun, end } = input;
-  const { automationRule, waitStepId } = automationRun;
+  const { automationRule, waitStepId, visitedNodeIds } = automationRun;
   invariant(waitStepId, "A waiting automation run has no wait step");
+  invariant(visitedNodeIds, "A waiting automation run has no visited nodes");
   const stillWaiting = () =>
     AutomationRun.query().where(whereStillWaiting(automationRun));
   if (!automationRule.active) {
@@ -123,8 +120,9 @@ async function resumeAutomationRun(input: {
     await cancelWaits(stillWaiting(), "stepRemoved");
     return;
   }
-  const next = getWaitContinuation(found, end);
-  if (!next) {
+  // A delay ends with its time only: the Wait for review after it reads a
+  // review that came during it.
+  if (found.step.type === "delay" && end !== "timedOut") {
     return;
   }
   const facts = await input.getFacts().catch((error: unknown) => {
@@ -137,6 +135,13 @@ async function resumeAutomationRun(input: {
     await cancelWaits(stillWaiting(), "sourceGone");
     return;
   }
+  // Read again before timing out: the review may have come while the run was
+  // being recorded, or its resume may have failed.
+  const decision =
+    found.step.type === "waitForReview" && end === "timedOut"
+      ? await facts.getReviewDecision()
+      : null;
+  const next = getWaitContinuation(found, decision ?? end);
   const plan = await planSteps(next.steps, facts);
   const actionRuns = await transaction(async (trx) => {
     // Guarded on the wait as read: when the sweep and a review end it at
@@ -144,7 +149,7 @@ async function resumeAutomationRun(input: {
     const claimed = await AutomationRun.query(trx)
       .patch({
         visitedNodeIds: [
-          ...(automationRun.visitedNodeIds ?? []),
+          ...visitedNodeIds,
           ...(next.pathId ? [next.pathId] : []),
           ...plan.visitedNodeIds,
         ],
@@ -208,19 +213,25 @@ export async function resumeAutomationRunsOnReview(input: {
     .withGraphFetched("automationRule")
     .where("buildId", build.id)
     // The only event a Wait for review runs on.
-    .where("event", "build.completed")
+    .where("event", AutomationEvents.BuildCompleted)
     .whereNotNull("waitUntil");
   // Every run is on the same build and event: they share one message.
   const facts = createConditionFacts({
-    event: "build.completed",
+    event: AutomationEvents.BuildCompleted,
     payload: { build, compareScreenshotBucket },
   });
   for (const automationRun of waiting) {
-    await resumeAutomationRun({
-      automationRun,
-      end: buildReview.state,
-      getFacts: async () => facts,
-    });
+    // The review is recorded: a run that fails here still reads it when its
+    // wait times out, so it neither fails the review nor holds up the others.
+    try {
+      await resumeAutomationRun({
+        automationRun,
+        end: buildReview.state,
+        getFacts: async () => facts,
+      });
+    } catch (error) {
+      Sentry.captureException(error);
+    }
   }
 }
 
