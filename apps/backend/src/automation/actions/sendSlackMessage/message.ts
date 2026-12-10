@@ -8,6 +8,13 @@ import { type SlackMessageBlock } from "@/slack/channel";
 import { type AutomationMessage } from "../../types/events";
 import { getRegressionSummary } from "../regression";
 import {
+  getSummaryCounts,
+  getSummaryPeriod,
+  SUMMARY_TEST_DISCLAIMER,
+  SUMMARY_TITLE,
+  type SummaryMessageArgs,
+} from "../summary";
+import {
   buildReviewBlock,
   contextBlock,
   detailsBlock,
@@ -26,6 +33,9 @@ export async function buildSlackMessage(args: {
   isTestMessage: boolean;
 }): Promise<{ blocks: SlackMessageBlock[]; text: string }> {
   const { message, isTestMessage } = args;
+  if (message.event === "schedule") {
+    return buildSlackSummaryMessage({ ...message.payload, isTestMessage });
+  }
   const { build, compareScreenshotBucket } = message.payload;
 
   const blocks: SlackMessageBlock[] = [];
@@ -108,4 +118,35 @@ export async function buildSlackMessage(args: {
   }
 
   return { blocks, text };
+}
+
+async function buildSlackSummaryMessage(
+  args: SummaryMessageArgs,
+): Promise<{ blocks: SlackMessageBlock[]; text: string }> {
+  const { project, summary, isTestMessage } = args;
+  const projectUrl = await project.getUrl();
+  const blocks: SlackMessageBlock[] = [];
+  if (isTestMessage) {
+    blocks.push(testDisclaimerBlock(SUMMARY_TEST_DISCLAIMER));
+  }
+  blocks.push(
+    {
+      type: "section",
+      text: { type: "mrkdwn", text: `*<${projectUrl}|${SUMMARY_TITLE}>*` },
+    },
+    projectBlock({ project }),
+    {
+      type: "context",
+      elements: [{ type: "plain_text", text: getSummaryPeriod(summary) }],
+    },
+    { type: "divider" },
+    {
+      type: "section",
+      fields: getSummaryCounts(summary).map(({ label, value }) => ({
+        type: "mrkdwn",
+        text: `*${label}*\n${value}`,
+      })),
+    },
+  );
+  return { blocks, text: `${SUMMARY_TITLE} of ${project.name}` };
 }

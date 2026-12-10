@@ -33,7 +33,11 @@ export type DateFormat =
   /** `Sep 4, 2026, 15:04:05` */
   | "precise"
   /** `Fri, Sep 4, 2026, 15:04:05` */
-  | "preciseWeekday";
+  | "preciseWeekday"
+  /** `3:04 PM` */
+  | "time"
+  /** `Fri, Sep 4, 3:04 PM GMT+2`, in the time zone it is told in */
+  | "weekdayTimeZone";
 
 const DATE_FORMAT_OPTIONS: Record<DateFormat, Intl.DateTimeFormatOptions> = {
   monthDay: { month: "short", day: "numeric" },
@@ -54,6 +58,15 @@ const DATE_FORMAT_OPTIONS: Record<DateFormat, Intl.DateTimeFormatOptions> = {
     minute: "2-digit",
     second: "2-digit",
     hourCycle: "h23",
+  },
+  time: { hour: "numeric", minute: "2-digit" },
+  weekdayTimeZone: {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
   },
 };
 

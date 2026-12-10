@@ -9,7 +9,12 @@ import {
 } from "@/build/repository-url";
 import { getStatsMessage } from "@/build/stats";
 import { getBuildCommit } from "@/commit/read";
-import { Build, type BuildReview } from "@/database/models";
+import {
+  Build,
+  type AutomationEmailSubscription,
+  type BuildReview,
+  type Project,
+} from "@/database/models";
 import {
   getAutomationEmailSubscriptionUrl,
   getConfirmedEmailSubscriptions,
@@ -21,8 +26,13 @@ import { resolveProjectMemberUserIds } from "@/project/members";
 
 import { AutomationActionFailureError } from "../../automationActionError";
 import { defineAutomationAction } from "../../defineAutomationAction";
-import { type AutomationMessage } from "../../types/events";
+import {
+  type AutomationMessage,
+  type BuildAutomationMessage,
+  type ScheduleAutomationMessage,
+} from "../../types/events";
 import { getAutomationMessage } from "../message";
+import { getSummaryCounts, getSummaryPeriod } from "../summary";
 import { type Payload } from "./payload";
 
 async function getReviewHeadline(buildReview: BuildReview): Promise<string> {
@@ -34,7 +44,7 @@ async function getReviewHeadline(buildReview: BuildReview): Promise<string> {
 }
 
 /** What happened to the build, as the email's title says it. */
-async function getHeadline(message: AutomationMessage): Promise<string> {
+async function getHeadline(message: BuildAutomationMessage): Promise<string> {
   switch (message.event) {
     case "build.completed": {
       const { build } = message.payload;
@@ -53,29 +63,17 @@ async function getHeadline(message: AutomationMessage): Promise<string> {
   }
 }
 
-/**
- * Email a summary of the build to the recipients who are still members of the
- * project, and to the other addresses that confirmed they want it. Members
- * turn these emails off in their notification settings, the other addresses
- * from a link in each email.
- */
-async function sendBuildEmail(args: {
-  message: AutomationMessage;
+type EmailArgs<TMessage extends AutomationMessage> = {
+  message: TMessage;
   payload: Payload;
   /** Null for a test, which a rule being edited sends. */
   automationRuleName: string | null;
   /** Spares an address a second email when the job is retried. */
   idempotencyKey?: string;
-}): Promise<void> {
-  const { message, payload, automationRuleName, idempotencyKey } = args;
-  const { build, compareScreenshotBucket } = message.payload;
-  const richBuild = await build
-    .$clone()
-    .$fetchGraph(
-      "[project.[account, githubRepository.githubAccount, gitlabProject, originRepository], pullRequest, originPullRequest]",
-    );
-  const { project } = richBuild;
+};
 
+/** The members and the confirmed addresses an email goes to. */
+async function getEmailRecipients(project: Project, payload: Payload) {
   const [recipients, subscriptions] = await Promise.all([
     resolveProjectMemberUserIds({ project, accountIds: payload.userIds }),
     getConfirmedEmailSubscriptions({ project, emails: payload.emails }),
@@ -85,6 +83,59 @@ async function sendBuildEmail(args: {
       "None of the recipients can get this email: they left the project, or haven't confirmed their address. Choose other recipients.",
     );
   }
+  return { recipients, subscriptions };
+}
+
+/**
+ * Email the confirmed addresses, then notify the members. In that order: a
+ * retry after a failure in the first sends would notify the members again,
+ * while those sends are deduplicated by their key.
+ */
+async function deliverAutomationEmail(input: {
+  recipients: string[];
+  subscriptions: AutomationEmailSubscription[];
+  idempotencyKey: string | undefined;
+  sendToAddress: (
+    subscription: AutomationEmailSubscription,
+    idempotencyKey: string | undefined,
+  ) => Promise<void>;
+  notifyMembers: () => Promise<void>;
+}): Promise<void> {
+  const { recipients, subscriptions, idempotencyKey } = input;
+  await Promise.all(
+    subscriptions.map((subscription) =>
+      input.sendToAddress(
+        subscription,
+        idempotencyKey && `${idempotencyKey}:${subscription.id}`,
+      ),
+    ),
+  );
+  if (recipients.length > 0) {
+    await input.notifyMembers();
+  }
+}
+
+/**
+ * Email a summary of the build to the recipients who are still members of the
+ * project, and to the other addresses that confirmed they want it. Members
+ * turn these emails off in their notification settings, the other addresses
+ * from a link in each email.
+ */
+async function sendBuildEmail(
+  args: EmailArgs<BuildAutomationMessage>,
+): Promise<void> {
+  const { message, payload, automationRuleName, idempotencyKey } = args;
+  const { build, compareScreenshotBucket } = message.payload;
+  const richBuild = await build
+    .$clone()
+    .$fetchGraph(
+      "[project.[account, githubRepository.githubAccount, gitlabProject, originRepository], pullRequest, originPullRequest]",
+    );
+  const { project } = richBuild;
+  const { recipients, subscriptions } = await getEmailRecipients(
+    project,
+    payload,
+  );
 
   const [headline, buildUrl, commit, isPublic] = await Promise.all([
     getHeadline(message),
@@ -125,10 +176,11 @@ async function sendBuildEmail(args: {
         }
       : null,
   };
-  // Before the members: a retry after a failure here would notify them again,
-  // while these sends are deduplicated by their key.
-  await Promise.all(
-    subscriptions.map((subscription) =>
+  await deliverAutomationEmail({
+    recipients,
+    subscriptions,
+    idempotencyKey,
+    sendToAddress: (subscription, key) =>
       sendEmailTemplate({
         template: "automation_email",
         to: [subscription.email],
@@ -137,14 +189,65 @@ async function sendBuildEmail(args: {
           buildUrl: isPublic ? buildUrl : null,
           unsubscribeUrl: getAutomationEmailSubscriptionUrl(subscription),
         },
-        idempotencyKey:
-          idempotencyKey && `${idempotencyKey}:${subscription.id}`,
+        idempotencyKey: key,
       }),
-    ),
+    notifyMembers: () =>
+      sendNotification({ type: "automation_email", data, recipients }),
+  });
+}
+
+/** Email the activity summary of a Schedule rule, as a build email goes out. */
+async function sendSummaryEmail(
+  args: EmailArgs<ScheduleAutomationMessage>,
+): Promise<void> {
+  const { message, payload, automationRuleName, idempotencyKey } = args;
+  const { project, summary } = message.payload;
+  const { recipients, subscriptions } = await getEmailRecipients(
+    project,
+    payload,
   );
-  if (recipients.length > 0) {
-    await sendNotification({ type: "automation_email", data, recipients });
-  }
+  const [projectUrl, isPublic] = await Promise.all([
+    project.getUrl(),
+    project.$checkIsPublic(),
+  ]);
+  const data = {
+    accountSlug: project.account.slug,
+    projectName: project.name,
+    projectUrl,
+    automationRuleName,
+    period: getSummaryPeriod(summary),
+    counts: getSummaryCounts(summary),
+    note: payload.note,
+  };
+  await deliverAutomationEmail({
+    recipients,
+    subscriptions,
+    idempotencyKey,
+    sendToAddress: (subscription, key) =>
+      sendEmailTemplate({
+        template: "automation_summary_email",
+        to: [subscription.email],
+        data: {
+          ...data,
+          projectUrl: isPublic ? projectUrl : null,
+          unsubscribeUrl: getAutomationEmailSubscriptionUrl(subscription),
+        },
+        idempotencyKey: key,
+      }),
+    notifyMembers: () =>
+      sendNotification({
+        type: "automation_summary_email",
+        data,
+        recipients,
+      }),
+  });
+}
+
+function sendAutomationEmail(args: EmailArgs<AutomationMessage>) {
+  const { message } = args;
+  return message.event === "schedule"
+    ? sendSummaryEmail({ ...args, message })
+    : sendBuildEmail({ ...args, message });
 }
 
 export const automationAction = defineAutomationAction<Payload>({
@@ -155,7 +258,7 @@ export const automationAction = defineAutomationAction<Payload>({
       "automationRun.automationRule",
       { skipFetched: true },
     );
-    await sendBuildEmail({
+    await sendAutomationEmail({
       message,
       payload: input.payload,
       automationRuleName: automationRun.automationRule.name,
@@ -163,6 +266,6 @@ export const automationAction = defineAutomationAction<Payload>({
     });
   },
   test: async (input) => {
-    await sendBuildEmail({ ...input, automationRuleName: null });
+    await sendAutomationEmail({ ...input, automationRuleName: null });
   },
 });

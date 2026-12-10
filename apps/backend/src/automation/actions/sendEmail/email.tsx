@@ -75,13 +75,13 @@ export const automationEmailPreviewData: AutomationEmailData = {
  * A member has notification preferences; an address outside the team has an
  * unsubscribe link instead.
  */
-type AutomationEmailRecipient = {
+export type AutomationEmailRecipient = {
   name: string | null;
   preferencesUrl: string | null;
   unsubscribeUrl: string | null;
 };
 
-function Detail(props: {
+export function Detail(props: {
   label: string;
   children: React.ReactNode;
   url?: string | null;
@@ -91,6 +91,15 @@ function Detail(props: {
     <Text className="my-1 text-sm text-gray-950">
       <strong>{label}:</strong>{" "}
       {url ? <Link href={url}>{children}</Link> : children}
+    </Text>
+  );
+}
+
+/** What the rule's author wrote, set apart from the rest. */
+export function Note(props: { children: React.ReactNode }) {
+  return (
+    <Text className="my-4 rounded bg-[#f6f6f6] p-4 text-sm whitespace-pre-line text-gray-950">
+      {props.children}
     </Text>
   );
 }
@@ -146,11 +155,7 @@ export function renderAutomationEmail(
             It uses build {buildLabel} and ignores the rule's conditions.
           </Paragraph>
         )}
-        {note ? (
-          <Text className="my-4 rounded bg-[#f6f6f6] p-4 text-sm whitespace-pre-line text-gray-950">
-            {note}
-          </Text>
-        ) : null}
+        {note ? <Note>{note}</Note> : null}
         <Section className="my-4">
           {stats ? <Detail label="Screenshots">{stats}</Detail> : null}
           {branch ? (

@@ -133,13 +133,19 @@ export type AutomationActionType = AutomationActionInput["type"];
 /**
  * The events an action runs on, or null for every event: an email and a review
  * request are about a build to look at, which `test.regressed` doesn't have
- * (its build is a reference build nobody reviews).
+ * (its build is a reference build nobody reviews). An email also sends a
+ * schedule's summary; a review request needs a build.
  */
 function getActionEvents(
   type: AutomationActionType,
 ): readonly AutomationEvent[] | null {
   switch (type) {
     case "sendEmail":
+      return [
+        AutomationEvents.BuildCompleted,
+        AutomationEvents.BuildReviewed,
+        AutomationEvents.Schedule,
+      ];
     case "requestReview":
       return [AutomationEvents.BuildCompleted, AutomationEvents.BuildReviewed];
     default:

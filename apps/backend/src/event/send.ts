@@ -43,6 +43,7 @@ async function getEventProject(
       });
       return project;
     }
+    case "activity.summarized":
     case "deployment.created":
     case "deployment.ready":
       return message.project;

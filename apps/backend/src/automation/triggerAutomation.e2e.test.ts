@@ -2,6 +2,7 @@ import type { AutomationCondition } from "@argos/schemas/automation-condition";
 import {
   AutomationEvents,
   type AutomationEvent,
+  type BuildAutomationEvent,
 } from "@argos/schemas/automation-event";
 import type {
   AutomationConditionGroup,
@@ -28,7 +29,7 @@ import { factory, setupDatabase } from "@/database/testing";
 import type { AutomationActionTypeDef } from "./actions/schema";
 import { payloadSchema } from "./actions/sendSlackMessage/payload";
 import { triggerAutomation } from "./triggerAutomation";
-import type { AutomationMessage } from "./types/events";
+import type { BuildAutomationMessage } from "./types/events";
 
 async function getCompareScreenshotBucket(
   build: Build,
@@ -46,7 +47,7 @@ async function getCompareScreenshotBucket(
 
 async function getBuildCompletedMessage(
   build: Build,
-): Promise<AutomationMessage> {
+): Promise<BuildAutomationMessage> {
   return {
     event: AutomationEvents.BuildCompleted,
     payload: {
@@ -757,10 +758,10 @@ describe("automation/triggerAutomation", () => {
     };
 
     async function getMessage(
-      event: AutomationEvent,
+      event: BuildAutomationEvent,
       build: Build,
       review: Partial<Pick<BuildReview, "automatic" | "agent">>,
-    ): Promise<AutomationMessage> {
+    ): Promise<BuildAutomationMessage> {
       switch (event) {
         case AutomationEvents.BuildCompleted:
           return getBuildCompletedMessage(build);
@@ -802,7 +803,7 @@ describe("automation/triggerAutomation", () => {
 
     it.for<{
       name: string;
-      event: AutomationEvent;
+      event: BuildAutomationEvent;
       condition: AutomationCondition;
       review?: Partial<Pick<BuildReview, "automatic" | "agent">>;
       fires: boolean;

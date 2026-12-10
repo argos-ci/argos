@@ -36,14 +36,26 @@ import {
 
 import type { AutomationActionTypeDef } from "./actions/schema";
 import type { AutomationRuleGraph } from "./graph";
-import type { AutomationMessage } from "./types/events";
+import type { AutomationMessage, BuildAutomationMessage } from "./types/events";
+
+/**
+ * Every condition is about a build: saving a graph refuses one on a Schedule
+ * trigger, which has no build.
+ */
+function getBuildMessage(message: AutomationMessage): BuildAutomationMessage {
+  invariant(
+    message.event !== AutomationEvents.Schedule,
+    "A build condition was tested on a schedule, which has no build",
+  );
+  return message;
+}
 
 /**
  * Checks if the build type matches the condition.
  */
 function checkBuildTypeCondition(
   condition: BuildTypeCondition,
-  message: AutomationMessage,
+  message: BuildAutomationMessage,
 ): boolean {
   const build = message.payload.build;
   return build.type === condition.value;
@@ -54,7 +66,7 @@ function checkBuildTypeCondition(
  */
 function checkBuildConclusionCondition(
   condition: BuildConclusionCondition,
-  message: AutomationMessage,
+  message: BuildAutomationMessage,
 ): boolean {
   const build = message.payload.build;
   return build.conclusion === condition.value;
@@ -65,7 +77,7 @@ function checkBuildConclusionCondition(
  */
 function checkBuildModeCondition(
   condition: BuildModeCondition,
-  message: AutomationMessage,
+  message: BuildAutomationMessage,
 ): boolean {
   const build = message.payload.build;
   return build.mode === condition.value;
@@ -76,7 +88,7 @@ function checkBuildModeCondition(
  */
 function checkBuildNameCondition(
   condition: BuildNameCondition,
-  message: AutomationMessage,
+  message: BuildAutomationMessage,
 ): boolean {
   const build = message.payload.build;
   return build.name === condition.value;
@@ -87,7 +99,7 @@ function checkBuildNameCondition(
  */
 function checkBuildBranchCondition(
   condition: BuildBranchCondition,
-  message: AutomationMessage,
+  message: BuildAutomationMessage,
   options: { glob: boolean },
 ): boolean {
   const { compareScreenshotBucket } = message.payload;
@@ -98,7 +110,7 @@ function checkBuildBranchCondition(
 
 function checkBuildMergeQueueCondition(
   condition: BuildMergeQueueCondition,
-  message: AutomationMessage,
+  message: BuildAutomationMessage,
 ): boolean {
   const build = message.payload.build;
   return build.mergeQueue === condition.value;
@@ -115,20 +127,22 @@ export type ConditionFacts = {
 
 async function getScreenshotCount(
   status: BuildScreenshotCountCondition["status"],
+  message: BuildAutomationMessage,
   facts: ConditionFacts,
 ): Promise<number | null> {
   if (checkIsFlakinessCountStatus(status)) {
     return (await facts.getFlakinessCounts())[status];
   }
   // A build concluded before stats were recorded has none to count.
-  return facts.message.payload.build.stats?.[status] ?? null;
+  return message.payload.build.stats?.[status] ?? null;
 }
 
 async function checkBuildScreenshotCountCondition(
   condition: BuildScreenshotCountCondition,
+  message: BuildAutomationMessage,
   facts: ConditionFacts,
 ): Promise<boolean> {
-  const count = await getScreenshotCount(condition.status, facts);
+  const count = await getScreenshotCount(condition.status, message, facts);
   if (count === null) {
     return false;
   }
@@ -213,7 +227,7 @@ async function evaluateCondition(
   facts: ConditionFacts,
 ): Promise<boolean> {
   const { glob, negative, rawCondition } = unwrapCondition(condition);
-  const { message } = facts;
+  const message = getBuildMessage(facts.message);
 
   const conditionType = rawCondition.type;
 
@@ -244,7 +258,7 @@ async function evaluateCondition(
       }
 
       case "build-screenshot-count": {
-        return checkBuildScreenshotCountCondition(rawCondition, facts);
+        return checkBuildScreenshotCountCondition(rawCondition, message, facts);
       }
 
       case "review-state": {
@@ -371,7 +385,9 @@ export function createConditionFacts(
   return {
     message,
     getFlakinessCounts: () =>
-      (flakinessCounts ??= countBuildFlakyChanges(message.payload.build)),
+      (flakinessCounts ??= countBuildFlakyChanges(
+        getBuildMessage(message).payload.build,
+      )),
   };
 }
 
@@ -437,7 +453,7 @@ type PlannedAutomationRuns = {
  */
 export async function planAutomationRuns(args: {
   projectId: string;
-  message: AutomationMessage;
+  message: BuildAutomationMessage;
 }): Promise<PlannedAutomationRuns> {
   const { projectId, message } = args;
   const automationRules = await AutomationRule.query()
@@ -457,6 +473,26 @@ export async function planAutomationRuns(args: {
     )
   ).flat();
   return { message, rules };
+}
+
+/** Where a run keeps its message, which `getAutomationRunMessage` reads. */
+function getAutomationRunColumns(message: AutomationMessage) {
+  if (message.event === AutomationEvents.Schedule) {
+    return {
+      buildId: null,
+      buildReviewId: null,
+      testResolutionId: null,
+      summary: message.payload.summary,
+    };
+  }
+  const { payload } = message;
+  return {
+    buildId: payload.build.id,
+    buildReviewId: "buildReview" in payload ? payload.buildReview.id : null,
+    testResolutionId:
+      "testResolution" in payload ? payload.testResolution.id : null,
+    summary: null,
+  };
 }
 
 /**
@@ -479,15 +515,7 @@ export async function insertAutomationRuns(
         automationRuleId: automationRule.id,
         visitedNodeIds: plan.visitedNodeIds,
         event: message.event,
-        buildId: message.payload.build.id,
-        buildReviewId:
-          "buildReview" in message.payload
-            ? message.payload.buildReview.id
-            : null,
-        testResolutionId:
-          "testResolution" in message.payload
-            ? message.payload.testResolution.id
-            : null,
+        ...getAutomationRunColumns(message),
         projectEventId,
         ...getWaitColumns(plan.wait),
       });
@@ -530,7 +558,7 @@ export async function setAutomationRunsEvent(input: {
  */
 export async function triggerAutomation(args: {
   projectId: string;
-  message: AutomationMessage;
+  message: BuildAutomationMessage;
   /** The event recorded for the message, null when recording it failed. */
   projectEventId: string | null;
 }): Promise<AutomationActionRun[]> {

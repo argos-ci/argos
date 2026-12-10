@@ -16,6 +16,10 @@ import {
   AutomationEventSchema,
   type AutomationEvent,
 } from "./automation-event.js";
+import {
+  AutomationScheduleSchema,
+  type AutomationSchedule,
+} from "./automation-schedule.js";
 
 export const MAX_AUTOMATION_STEPS = 50;
 export const MAX_AUTOMATION_BRANCH_DEPTH = 5;
@@ -84,12 +88,43 @@ export const AutomationEventsInputSchema = z
 const AutomationTriggerSchema = z.object({
   events: z.array(AutomationEventSchema),
   when: AutomationConditionGroupSchema,
+  schedule: AutomationScheduleSchema.optional().meta({
+    description: "When the rule runs, for the Schedule event only.",
+  }),
 });
 
 type AutomationTrigger<TCondition = AutomationCondition> = {
   events: AutomationEvent[];
   when: AutomationConditionGroup<TCondition>;
+  /** Set for the Schedule event, its only event. */
+  schedule?: AutomationSchedule | undefined;
 };
+
+/**
+ * Why a trigger's schedule doesn't match its events, or null when it does:
+ * Schedule runs on a time of its own, so it is the only event of its trigger.
+ */
+function getTriggerScheduleIssue(
+  trigger: AutomationTrigger<unknown>,
+): { message: string; path: PropertyKey[] } | null {
+  const isScheduled = trigger.events.includes(AutomationEvents.Schedule);
+  if (isScheduled && trigger.events.length > 1) {
+    return {
+      message: "Schedule can't be combined with other events",
+      path: ["trigger", "events"],
+    };
+  }
+  if (isScheduled && !trigger.schedule) {
+    return { message: "Choose when it runs", path: ["trigger", "schedule"] };
+  }
+  if (!isScheduled && trigger.schedule) {
+    return {
+      message: "Only a Schedule trigger runs on a schedule",
+      path: ["trigger", "schedule"],
+    };
+  }
+  return null;
+}
 
 type AutomationActionStep<TAction> = {
   id: string;
@@ -433,6 +468,10 @@ export function createAutomationGraphInputSchema<
         path: ["trigger", "events", ...issue.path],
       });
     }
+    const scheduleIssue = getTriggerScheduleIssue(graph.trigger);
+    if (scheduleIssue) {
+      ctx.addIssue({ code: "custom", ...scheduleIssue });
+    }
     const branchPaths = getAutomationBranchPaths(graph.steps);
     const actionSteps = getAutomationActionSteps(graph.steps);
     // With no event, the events issue says what to fix.
@@ -531,14 +570,15 @@ export function createLinearAutomationGraph<TAction>(
 }
 
 /**
- * The linear rule a graph describes, or null when it branches or matches any
- * of several conditions. Any of one condition, or of none, is all of them.
+ * The linear rule a graph describes, or null when it branches, waits, runs on
+ * a schedule or matches any of several conditions. Any of one condition, or of
+ * none, is all of them.
  */
 export function getLinearAutomationRule<TAction>(
   graph: AutomationGraph<TAction>,
 ): LinearAutomationRule<TAction> | null {
-  const { when } = graph.trigger;
-  if (when.match !== "all" && when.conditions.length > 1) {
+  const { when, schedule } = graph.trigger;
+  if (schedule || (when.match !== "all" && when.conditions.length > 1)) {
     return null;
   }
   const actions: TAction[] = [];

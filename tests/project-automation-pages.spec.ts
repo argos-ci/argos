@@ -199,6 +199,29 @@ loggedTest(
   },
 );
 
+loggedTest("automation on a schedule", async ({ page, team, project }) => {
+  await createDiscordWebhook(team.account.id);
+  await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
+  await page.getByLabel("Name").first().fill("Weekly summary");
+  await page.getByRole("radio", { name: "On a schedule" }).click();
+  await page.getByRole("combobox", { name: "At", exact: true }).click();
+  await page.getByRole("option", { name: "4:30 PM" }).click();
+
+  await page.getByRole("button", { name: "Add a step" }).click();
+  // A summary has no build: nothing to branch on or to review.
+  await expect(page.getByRole("option", { name: "Branch" })).toHaveCount(0);
+  await expect(
+    page.getByRole("option", { name: "Request a review" }),
+  ).toHaveCount(0);
+  await page.getByRole("option", { name: "Post in Discord" }).click();
+  await page.getByRole("combobox").last().click();
+  await page.getByRole("option", { name: "releases" }).click();
+
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await page.getByRole("link", { name: /Weekly summary/ }).click();
+  await expect(page.getByText("Mondays at 4:30 PM")).toBeVisible();
+});
+
 loggedTest(
   "automation on a test regressing",
   async ({ page, team, project }) => {

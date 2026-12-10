@@ -40,7 +40,10 @@ export class AutomationRule extends Model {
         {
           type: "object",
           required: ["graph"],
-          properties: { graph: { type: "object" } },
+          properties: {
+            graph: { type: "object" },
+            nextScheduledAt: { type: ["string", "null"] },
+          },
         },
       ],
     };
@@ -65,6 +68,8 @@ export class AutomationRule extends Model {
   name!: z.infer<typeof AutomationRule.schema>["name"];
   projectId!: z.infer<typeof AutomationRule.schema>["projectId"];
   graph!: AutomationRuleGraph;
+  /** When a rule with a Schedule trigger runs next. Null for any other rule. */
+  nextScheduledAt?: string | null;
 
   static override relationMappings = {
     project: {

@@ -251,6 +251,11 @@ export const ActionSkippedInRun: Story = {
   render: () => <Action action={discordAction} run="skipped" />,
 };
 
+/** A scheduled run that had no activity to send. */
+export const ActionNotRunWithoutActivity: Story = {
+  render: () => <Action action={discordAction} run="noActivity" />,
+};
+
 export const ActionAddedAfterRun: Story = {
   render: () => <Action action={discordAction} run="added" />,
 };
@@ -264,6 +269,28 @@ export const Trigger: Story = {
     <Aside>
       <TriggerPanel
         trigger={trigger}
+        projectBuildNames={projectBuildNames}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
+export const ScheduleTrigger: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["schedule"],
+          when: { match: "all", conditions: [] },
+          schedule: {
+            frequency: "weekly",
+            day: "monday",
+            time: "09:00",
+            timeZone: "Europe/Paris",
+          },
+        }}
         projectBuildNames={projectBuildNames}
         showErrors={false}
         onChange={noop}

@@ -35,6 +35,7 @@ const { gql } = gqlTag;
 
 export const typeDefs = gql`
   enum WebhookEvent {
+    activity_summarized
     build_completed
     build_reviewed
     deployment_created
@@ -166,6 +167,7 @@ export const typeDefs = gql`
 const MAX_DELIVERIES_PER_PAGE = 100;
 
 const EVENT_TO_GRAPHQL = {
+  "activity.summarized": IWebhookEvent.ActivitySummarized,
   "build.completed": IWebhookEvent.BuildCompleted,
   "build.reviewed": IWebhookEvent.BuildReviewed,
   "deployment.created": IWebhookEvent.DeploymentCreated,
@@ -174,6 +176,7 @@ const EVENT_TO_GRAPHQL = {
 } satisfies Record<ProjectEventName, IWebhookEvent>;
 
 const EVENT_FROM_GRAPHQL = {
+  [IWebhookEvent.ActivitySummarized]: "activity.summarized",
   [IWebhookEvent.BuildCompleted]: "build.completed",
   [IWebhookEvent.BuildReviewed]: "build.reviewed",
   [IWebhookEvent.DeploymentCreated]: "deployment.created",

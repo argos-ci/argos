@@ -235,12 +235,15 @@ function getConditionEvent(
 
 /**
  * Why a condition can't be tested on every event of a trigger, or null when
- * it can.
+ * it can. Every condition is about a build, which a schedule has none of.
  */
 export function getConditionEventsIssue(
   type: AutomationInputBuildCondition["type"],
   events: readonly AutomationEvent[],
 ): string | null {
+  if (events.includes(AutomationEvents.Schedule)) {
+    return "Conditions don't run on Schedule";
+  }
   const only = getConditionEvent(type);
   if (
     !only ||

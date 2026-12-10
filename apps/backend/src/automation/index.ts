@@ -7,7 +7,10 @@ import { testAutomationAction } from "./actions";
 import { type AutomationActionTypeDef } from "./actions/schema";
 import { job } from "./job";
 import { triggerAutomation } from "./triggerAutomation";
-import { type AutomationMessage } from "./types/events";
+import {
+  type AutomationMessage,
+  type BuildAutomationMessage,
+} from "./types/events";
 import {
   cancelReplacedAutomationRunWaits,
   resumeAutomationRunsOnReview,
@@ -17,7 +20,7 @@ export { checkIsTestableAction } from "./actions";
 
 /** The project event an automation message records. */
 export function getProjectEventMessage(
-  message: AutomationMessage,
+  message: BuildAutomationMessage,
 ): EventMessage {
   switch (message.event) {
     case "build.completed":
@@ -48,7 +51,7 @@ export function getProjectEventMessage(
  */
 export async function sendBuildEvent(args: {
   projectId: string;
-  message: AutomationMessage;
+  message: BuildAutomationMessage;
 }): Promise<void> {
   const { message } = args;
   const projectEvent = await trySendProjectEvent(

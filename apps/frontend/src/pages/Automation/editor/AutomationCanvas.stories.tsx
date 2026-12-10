@@ -254,6 +254,42 @@ export const TestRegressed: Story = {
   },
 };
 
+export const Schedule: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["schedule"],
+        when: { match: "all", conditions: [] },
+        schedule: {
+          frequency: "weekdays",
+          day: "monday",
+          time: "09:30",
+          timeZone: "America/New_York",
+        },
+      },
+      steps: [slack, discord],
+    },
+  },
+};
+
+/** A scheduled run with no activity in its period: it sent nothing. */
+export const SkippedRun: Story = {
+  args: {
+    ...Schedule.args,
+    run: {
+      id: "run",
+      createdAt: "2026-12-08T14:30:00.000Z",
+      event: "schedule",
+      status: AutomationRunStatus.Skipped,
+      visitedNodeIds: [],
+      wait: null,
+      build: null,
+      actionRuns: [],
+    },
+  },
+};
+
 export const ReviewConditions: Story = {
   args: {
     graph: {

@@ -110,6 +110,17 @@ export async function getAutomationRunMessage(
         payload: await getTestRegressedPayload({ build, testResolution }),
       };
     }
+    case "schedule": {
+      const { summary } = automationRun;
+      invariant(summary, "A scheduled run has no summary", UnretryableError);
+      const { automationRule } = await automationRun.$fetchGraph(
+        "automationRule.project.account",
+      );
+      return {
+        event: automationRun.event,
+        payload: { project: automationRule.project, summary },
+      };
+    }
     default:
       assertNever(automationRun.event);
   }

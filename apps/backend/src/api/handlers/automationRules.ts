@@ -57,13 +57,13 @@ const AutomationEvent = AutomationEventSchema.meta({
 
 const AutomationCondition = AutomationConditionSchema.meta({
   description:
-    "A condition about the build or, when `build.reviewed` is the trigger's only event, its review (`review-state`, `review-by`). Wrap a condition comparing one value in `{ not: … }` to negate it, or a branch in `{ glob: … }` to match it by pattern.",
+    "A condition about the build or, when `build.reviewed` is the trigger's only event, its review (`review-state`, `review-by`). A `schedule` trigger has no build and takes none. Wrap a condition comparing one value in `{ not: … }` to negate it, or a branch in `{ glob: … }` to match it by pattern.",
   id: "AutomationCondition",
 });
 
 const AutomationActionInput = AutomationActionInputSchema.meta({
   description:
-    "An action to run. Slack channels are addressed by `slackId` when known, otherwise by `name`; Teams and Discord by the id of a webhook registered on the project's account. `callWebhook` sends the triggering event to one of the account's webhooks covering the project, by its id, once. `requestReview` asks project members to review the build, by user id. `sendEmail` emails project members a summary of the build, by user id, with an optional note.",
+    "An action to run. Slack channels are addressed by `slackId` when known, otherwise by `name`; Teams and Discord by the id of a webhook registered on the project's account. `callWebhook` sends the triggering event to one of the account's webhooks covering the project, by its id, once. `requestReview` asks project members to review the build, by user id. `sendEmail` emails project members a summary of the build, or on a schedule of the project's activity, by user id, with an optional note.",
   id: "AutomationActionInput",
 });
 
@@ -71,7 +71,8 @@ const AutomationGraph = createAutomationGraphSchema(AutomationActionInput, {
   stepId: "AutomationStep",
 }).meta({
   description: [
-    "A rule as a tree: `{ version: 1, trigger: { events, when }, steps }`, the steps running in order when an event matches `when`.",
+    "A rule as a tree: `{ version: 1, trigger: { events, when, schedule }, steps }`, the steps running in order when an event matches `when`.",
+    'With `schedule` as its only event, the trigger runs at the time `schedule` sets, `{ frequency: "daily" | "weekdays" | "weekly", day, time, timeZone }`, and the steps send a summary of the project\'s activity since its previous time. A period without activity sends nothing.',
     'A step is an action, `{ id, type: "action", action }`, or a branch, `{ id, type: "branch", paths, otherwise }`.',
     "A branch runs the steps of its first path whose `when` matches, each path being `{ id, name, when, steps }`, or else the steps of `otherwise`, `{ id, steps }`. A path has one condition at least. Nothing follows a branch: put the steps in its paths.",
     '`when` is `{ match: "all" | "any", conditions }`; with no conditions, it matches every build.',
@@ -90,7 +91,7 @@ const AutomationRuleSchema = z
     }),
     linear: z.boolean().meta({
       description:
-        "Whether `events`, `conditions` and `actions` describe the rule exactly: actions run one after the other when every condition matches. `false` for a rule that branches or matches any of several conditions: `conditions` then lists the trigger's only, `actions` the actions of every path, and `graph` is the rule.",
+        "Whether `events`, `conditions` and `actions` describe the rule exactly: actions run one after the other when every condition matches. `false` for a rule that branches, waits, runs on a schedule or matches any of several conditions: `conditions` then lists the trigger's only, `actions` the actions of every path, and `graph` is the rule.",
     }),
     graph: AutomationGraph,
     events: z.array(AutomationEvent),
@@ -113,7 +114,7 @@ const AutomationRuleSchema = z
   })
   .meta({
     description:
-      "A rule that runs actions when a build event matches its conditions.",
+      "A rule that runs actions when an event matches its conditions, or on a schedule.",
     id: "AutomationRule",
   });
 
@@ -388,7 +389,7 @@ export const updateAutomationRule: CreateAPIHandler = ({ put }) => {
           if (!req.ctx.body.graph && !getLinearAutomationRule(current.graph)) {
             throw boom(
               409,
-              "This automation rule has branches or matches any of several conditions. Send it as `graph`.",
+              "This automation rule branches, waits, runs on a schedule or matches any of several conditions. Send it as `graph`.",
             );
           }
         },
