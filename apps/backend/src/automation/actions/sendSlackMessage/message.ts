@@ -4,6 +4,7 @@ import { invariant } from "@argos/util/invariant";
 import { getBuildCommit } from "@/commit/read";
 import { Build } from "@/database/models";
 import { type SlackMessageBlock } from "@/slack/channel";
+import { escapeSlackText } from "@/slack/message";
 
 import { type AutomationMessage } from "../../types/events";
 import { getRegressionSummary } from "../regression";
@@ -111,7 +112,7 @@ export async function buildSlackMessage(args: {
       text = `Build #${build.number} has been ${message.payload.buildReview.state}`;
       break;
     case "test.regressed":
-      text = `Test ${message.payload.test.name} regressed`;
+      text = `Test ${escapeSlackText(message.payload.test.name)} regressed`;
       break;
     default:
       assertNever(message);
@@ -148,5 +149,8 @@ async function buildSlackSummaryMessage(
       })),
     },
   );
-  return { blocks, text: `${SUMMARY_TITLE} of ${project.name}` };
+  return {
+    blocks,
+    text: `${SUMMARY_TITLE} of ${escapeSlackText(project.name)}`,
+  };
 }

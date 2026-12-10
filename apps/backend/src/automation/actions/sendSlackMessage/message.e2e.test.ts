@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { invariant } from "@argos/util/invariant";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { commitJob } from "@/commit/job";
@@ -273,8 +274,12 @@ describe("buildSlackMessage", () => {
         githubPullRequestId: pr.id,
         compareScreenshotBucketId: bucket.id,
       });
+      // A reviewer's name is theirs to choose: it must not ping the channel.
+      const reviewer = await factory.UserAccount.create({ name: "<!channel>" });
+      invariant(reviewer.userId, "A user account has a user");
       const buildReview = await factory.BuildReview.create({
         buildId: build.id,
+        userId: reviewer.userId,
         state: "approved",
       });
 
@@ -305,7 +310,7 @@ describe("buildSlackMessage", () => {
         },
         {
           text: {
-            text: "👍 Approved by Unknown",
+            text: "👍 Approved by &lt;!channel&gt;",
             type: "mrkdwn",
           },
           type: "section",

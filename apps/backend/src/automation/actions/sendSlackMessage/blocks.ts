@@ -72,7 +72,7 @@ export function buildReviewBlock(props: {
   const { buildReview, reviewerAccount } = props;
   const { emoji, text } = getBuildReviewLabelParts(
     buildReview.state,
-    reviewerAccount?.name ?? "Unknown",
+    escapeSlackText(reviewerAccount?.displayName ?? "Unknown"),
   );
   return {
     type: "section",

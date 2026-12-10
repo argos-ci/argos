@@ -58,7 +58,7 @@ function buildReviewText(props: {
   const { buildReview, reviewerAccount } = props;
   const { emoji, text } = getBuildReviewLabelParts(
     buildReview.state,
-    escapeDiscordText(reviewerAccount?.name ?? "Unknown"),
+    escapeDiscordText(reviewerAccount?.displayName ?? "Unknown"),
   );
   return `${emoji} ${text}`;
 }
