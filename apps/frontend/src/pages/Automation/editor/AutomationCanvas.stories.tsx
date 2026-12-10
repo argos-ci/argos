@@ -85,10 +85,9 @@ function noop() {}
 function StatefulCanvas(props: {
   graph: EditorGraph;
   initialSelectedId?: string | null;
-  readOnly?: boolean;
   run?: EditorRun;
 }) {
-  const { graph, initialSelectedId = null, readOnly, run } = props;
+  const { graph, initialSelectedId = null, run } = props;
   const [selectedId, setSelectedId] = useState(initialSelectedId);
   return (
     <div className="bg-subtle border">
@@ -97,7 +96,6 @@ function StatefulCanvas(props: {
         selectedId={selectedId}
         problems={getGraphProblems(graph, targetNames).nodes}
         targetNames={targetNames}
-        readOnly={readOnly}
         run={run ? getRunView(graph, run) : null}
         onSelect={setSelectedId}
         onInsert={noop}
@@ -583,8 +581,4 @@ export const WaitingRun: Story = {
       ],
     },
   },
-};
-
-export const ReadOnly: Story = {
-  args: { graph: branched, readOnly: true },
 };

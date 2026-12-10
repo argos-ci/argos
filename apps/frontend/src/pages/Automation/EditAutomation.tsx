@@ -103,12 +103,10 @@ type AutomationRule = NonNullable<AllDocument["automationRule"]>;
 function EditAutomationForm(props: {
   automationRule: AutomationRule;
   project: Project;
-  hasEditPermission: boolean;
   runId: string | null;
   onRunIdChange: (runId: string | null) => void;
 }) {
-  const { automationRule, project, hasEditPermission, runId, onRunIdChange } =
-    props;
+  const { automationRule, project, runId, onRunIdChange } = props;
   const params = useProjectParams();
   invariant(params, "Project params are required");
   const client = useApolloClient();
@@ -131,27 +129,24 @@ function EditAutomationForm(props: {
         name: automationRule.name,
         graph: parseEditorGraph(automationRule.graph),
       }}
-      readOnly={!hasEditPermission}
       submitLabel="Save changes"
       cancelHref={listURL}
       footerStart={
-        hasEditPermission && (
-          <DialogTrigger>
-            <Button variant="destructive">
-              <ButtonIcon>
-                <Trash2Icon />
-              </ButtonIcon>
-              Delete
-            </Button>
-            <Modal>
-              <DeleteAutomationDialog
-                automationRuleId={automationRule.id}
-                projectId={project.id}
-                onCompleted={() => navigate(listURL, { replace: true })}
-              />
-            </Modal>
-          </DialogTrigger>
-        )
+        <DialogTrigger>
+          <Button variant="destructive">
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
+            Delete
+          </Button>
+          <Modal>
+            <DeleteAutomationDialog
+              automationRuleId={automationRule.id}
+              projectId={project.id}
+              onCompleted={() => navigate(listURL, { replace: true })}
+            />
+          </Modal>
+        </DialogTrigger>
       }
       onSubmit={async ({ name, graph }) => {
         await client.mutate({
@@ -171,8 +166,6 @@ function AutomationPage() {
   const params = useAutomationParams();
   invariant(params, "Automation params are required");
 
-  const { permissions } = useProjectOutletContext();
-  const hasEditPermission = permissions.includes(ProjectPermission.Admin);
   const [runId, setRunId] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
 
@@ -222,7 +215,6 @@ function AutomationPage() {
             <EditAutomationForm
               automationRule={automationRule}
               project={project}
-              hasEditPermission={hasEditPermission}
               runId={runId}
               onRunIdChange={setRunId}
             />
@@ -235,14 +227,10 @@ function AutomationPage() {
 }
 
 export function Component() {
-  const params = useAutomationParams();
-  invariant(params, "Automation params are required");
   const { permissions } = useProjectOutletContext();
-  const hasReadPermission = permissions.includes(
-    ProjectPermission.ViewSettings,
-  );
+  const hasAdminPermission = permissions.includes(ProjectPermission.Admin);
 
-  if (!hasReadPermission) {
+  if (!hasAdminPermission) {
     return <NotFound />;
   }
 

@@ -504,23 +504,13 @@ export function ActionPanel(props: {
   action: EditorAction;
   event: string | undefined;
   showErrors: boolean;
-  readOnly: boolean;
   onChange: (action: EditorAction) => void;
   onTest: TestAction;
   onRemove: () => void;
   /** What the action did in the run shown on the canvas. */
   run?: StepRunResult | null;
 }) {
-  const {
-    action,
-    event,
-    showErrors,
-    readOnly,
-    onChange,
-    onTest,
-    onRemove,
-    run,
-  } = props;
+  const { action, event, showErrors, onChange, onTest, onRemove, run } = props;
   const definition = getActionDefinition(action.type);
   const form = useForm({
     resolver: zodResolver(ActionFormSchema),
@@ -534,35 +524,32 @@ export function ActionPanel(props: {
       <NodePanelHeader icon={<definition.icon />} title={definition.label} />
       {run && <ActionRunResult result={run} />}
       <ActionFields form={form} />
-      {!readOnly && (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap gap-2">
-            {definition.testable && (
-              <TestActionButton form={form} event={event} onTest={onTest} />
-            )}
-            <Button variant="secondary" onClick={onRemove}>
-              <ButtonIcon>
-                <Trash2Icon />
-              </ButtonIcon>
-              Remove step
-            </Button>
-          </div>
-          {/* Below the buttons: a failed test leaves them where they were. */}
-          <FormRootError control={form.control} />
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          {definition.testable && (
+            <TestActionButton form={form} event={event} onTest={onTest} />
+          )}
+          <Button variant="secondary" onClick={onRemove}>
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
+            Remove step
+          </Button>
         </div>
-      )}
+        {/* Below the buttons: a failed test leaves them where they were. */}
+        <FormRootError control={form.control} />
+      </div>
     </>
   );
 }
 
 export function BranchPanel(props: {
   branch: EditorBranchStep;
-  readOnly: boolean;
   onSelect: (id: string) => void;
   onAddPath: () => void;
   onRemove: () => void;
 }) {
-  const { branch, readOnly, onSelect, onAddPath, onRemove } = props;
+  const { branch, onSelect, onAddPath, onRemove } = props;
   const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
   return (
     <>
@@ -584,27 +571,25 @@ export function BranchPanel(props: {
           ))}
         </div>
       </PanelSection>
-      {!readOnly && (
-        <div className="flex flex-wrap gap-2">
-          <Tooltip
-            content={
-              isFull
-                ? `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most`
-                : null
-            }
-          >
-            <Button variant="secondary" disabled={isFull} onClick={onAddPath}>
-              Add path
-            </Button>
-          </Tooltip>
-          <Button variant="secondary" onClick={onRemove}>
-            <ButtonIcon>
-              <Trash2Icon />
-            </ButtonIcon>
-            Remove branch and its steps
+      <div className="flex flex-wrap gap-2">
+        <Tooltip
+          content={
+            isFull
+              ? `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most`
+              : null
+          }
+        >
+          <Button variant="secondary" disabled={isFull} onClick={onAddPath}>
+            Add path
           </Button>
-        </div>
-      )}
+        </Tooltip>
+        <Button variant="secondary" onClick={onRemove}>
+          <ButtonIcon>
+            <Trash2Icon />
+          </ButtonIcon>
+          Remove branch and its steps
+        </Button>
+      </div>
     </>
   );
 }
@@ -618,7 +603,6 @@ export function PathPanel(props: {
   /** The trigger's events, which say what the conditions can test. */
   events: AutomationEvent[];
   showErrors: boolean;
-  readOnly: boolean;
   onChange: (changes: Partial<Pick<EditorPath, "name" | "when">>) => void;
   onRemove: () => void;
 }) {
@@ -628,7 +612,6 @@ export function PathPanel(props: {
     projectBuildNames,
     events,
     showErrors,
-    readOnly,
     onChange,
     onRemove,
   } = props;
@@ -660,24 +643,18 @@ export function PathPanel(props: {
         showErrors={showErrors}
         onChange={(when) => onChange({ when })}
       />
-      {!readOnly && (
-        <div>
-          <Tooltip
-            content={canRemove ? null : "A branch keeps at least one path"}
-          >
-            <Button
-              variant="secondary"
-              disabled={!canRemove}
-              onClick={onRemove}
-            >
-              <ButtonIcon>
-                <Trash2Icon />
-              </ButtonIcon>
-              Remove path and its steps
-            </Button>
-          </Tooltip>
-        </div>
-      )}
+      <div>
+        <Tooltip
+          content={canRemove ? null : "A branch keeps at least one path"}
+        >
+          <Button variant="secondary" disabled={!canRemove} onClick={onRemove}>
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
+            Remove path and its steps
+          </Button>
+        </Tooltip>
+      </div>
     </>
   );
 }
@@ -790,13 +767,12 @@ const WAIT_PANELS = {
 export function WaitPanel(props: {
   step: EditorWaitStep;
   showErrors: boolean;
-  readOnly: boolean;
   onChange: (minutes: number) => void;
   onRemove: () => void;
   /** The run shown on the canvas, when it waits here or was cancelled here. */
   waitRun?: ComponentProps<typeof WaitRunResult> | null;
 }) {
-  const { step, showErrors, readOnly, onChange, onRemove, waitRun } = props;
+  const { step, showErrors, onChange, onRemove, waitRun } = props;
   const panel = WAIT_PANELS[step.type];
   return (
     <>
@@ -811,16 +787,14 @@ export function WaitPanel(props: {
         showErrors={showErrors}
         onChange={onChange}
       />
-      {!readOnly && (
-        <div>
-          <Button variant="secondary" onClick={onRemove}>
-            <ButtonIcon>
-              <Trash2Icon />
-            </ButtonIcon>
-            {panel.removeLabel}
-          </Button>
-        </div>
-      )}
+      <div>
+        <Button variant="secondary" onClick={onRemove}>
+          <ButtonIcon>
+            <Trash2Icon />
+          </ButtonIcon>
+          {panel.removeLabel}
+        </Button>
+      </div>
     </>
   );
 }

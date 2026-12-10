@@ -88,7 +88,6 @@ const meta = {
     projectBuildNames: ["default", "storybook"],
     targets: createStoryTargets(),
     defaultValues: { name: "Notify visual changes", graph },
-    readOnly: false,
     submitLabel: "Save changes",
     cancelHref: "/acme/web/automations",
     onSubmit: noop,
@@ -122,7 +121,3 @@ export const NewRule: Story = {
 };
 
 export const Branched: Story = {};
-
-export const ReadOnly: Story = {
-  args: { readOnly: true },
-};

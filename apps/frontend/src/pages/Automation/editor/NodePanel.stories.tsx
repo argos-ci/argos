@@ -63,9 +63,7 @@ const branch: EditorBranchStep = {
 function Aside(props: { children: ReactNode }) {
   return (
     <aside className="w-96 border p-4">
-      <fieldset className="flex min-w-0 flex-col gap-5">
-        {props.children}
-      </fieldset>
+      <div className="flex min-w-0 flex-col gap-5">{props.children}</div>
     </aside>
   );
 }
@@ -97,7 +95,6 @@ function Action(props: {
           action={action}
           event={event}
           showErrors={false}
-          readOnly={false}
           onChange={noop}
           onTest={sendTest}
           onRemove={noop}
@@ -445,7 +442,6 @@ export const Path: Story = {
         projectBuildNames={projectBuildNames}
         events={trigger.events}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />
@@ -458,21 +454,6 @@ export const Branch: Story = {
     <Aside>
       <BranchPanel
         branch={branch}
-        readOnly={false}
-        onSelect={noop}
-        onAddPath={noop}
-        onRemove={noop}
-      />
-    </Aside>
-  ),
-};
-
-export const BranchReadOnly: Story = {
-  render: () => (
-    <Aside>
-      <BranchPanel
-        branch={branch}
-        readOnly
         onSelect={noop}
         onAddPath={noop}
         onRemove={noop}
@@ -498,7 +479,6 @@ export const Delay: Story = {
       <WaitPanel
         step={delay}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />
@@ -512,7 +492,6 @@ export const DelayTooLong: Story = {
       <WaitPanel
         step={{ ...delay, minutes: 45 * 24 * 60 }}
         showErrors
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />
@@ -527,7 +506,6 @@ export const DelayWaitingRun: Story = {
       <WaitPanel
         step={delay}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
         waitRun={{
@@ -550,7 +528,6 @@ export const WaitForReviewCancelledRun: Story = {
       <WaitPanel
         step={reviewWait}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
         waitRun={{
@@ -572,7 +549,6 @@ export const WaitForReview: Story = {
       <WaitPanel
         step={reviewWait}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />

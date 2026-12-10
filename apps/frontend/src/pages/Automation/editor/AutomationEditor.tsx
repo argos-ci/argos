@@ -79,7 +79,6 @@ export function AutomationEditor(props: {
   /** Where actions can post and who they can ask, loaded by the page. */
   targets: AutomationTargets;
   defaultValues: AutomationEditorValues;
-  readOnly: boolean;
   submitLabel: string;
   cancelHref: string;
   /** Shown at the start of the footer, such as a delete button. */
@@ -97,7 +96,6 @@ export function AutomationEditor(props: {
     projectBuildNames,
     targets,
     defaultValues,
-    readOnly,
     submitLabel,
     cancelHref,
     footerStart,
@@ -176,7 +174,6 @@ export function AutomationEditor(props: {
             showErrors={showErrors}
             onTest={onTestAction}
             run={runView && getStepRunResult(runView, step.id)}
-            readOnly={readOnly}
             onChange={(action) =>
               setGraph((graph) =>
                 updateStep(graph, step.id, (step) =>
@@ -191,7 +188,6 @@ export function AutomationEditor(props: {
         return (
           <BranchPanel
             branch={step}
-            readOnly={readOnly}
             onSelect={setSelectedId}
             onAddPath={() => addPathTo(step)}
             onRemove={() => remove(step.id)}
@@ -204,7 +200,6 @@ export function AutomationEditor(props: {
             step={step}
             waitRun={runView && getStepWaitRun(runView, step.id)}
             showErrors={showErrors}
-            readOnly={readOnly}
             onChange={(minutes) =>
               setGraph((graph) =>
                 updateStep(graph, step.id, (step) =>
@@ -245,7 +240,6 @@ export function AutomationEditor(props: {
             projectBuildNames={projectBuildNames}
             events={graph.trigger.events}
             showErrors={showErrors}
-            readOnly={readOnly}
             onChange={(changes) =>
               setGraph((graph) =>
                 updatePath(graph, path.id, (path) => ({ ...path, ...changes })),
@@ -306,7 +300,6 @@ export function AutomationEditor(props: {
               {...form.register("name")}
               label="Name"
               placeholder="Notify the design team about visual changes"
-              disabled={readOnly}
             />
           </CardBody>
         </Form>
@@ -331,7 +324,6 @@ export function AutomationEditor(props: {
                 selectedId={selectedId}
                 problems={showErrors ? problems.nodes : NO_PROBLEMS}
                 targetNames={targetNames}
-                readOnly={readOnly}
                 onSelect={setSelectedId}
                 onInsert={(slot, kind) => insert(slot, createStep(kind))}
                 onDuplicate={duplicate}
@@ -352,13 +344,9 @@ export function AutomationEditor(props: {
             key={selectedId}
             className="animate-in fade-in min-w-0 [scrollbar-gutter:stable] p-4 duration-150 ease-out motion-reduce:animate-none max-md:border-t md:w-96 md:shrink-0 md:overflow-y-auto md:border-l"
           >
-            {/* A fieldset is as wide as its content by default. */}
-            <fieldset
-              disabled={readOnly}
-              className="flex min-w-0 flex-col gap-5"
-            >
+            <div className="flex min-w-0 flex-col gap-5">
               {renderPanel(node)}
-            </fieldset>
+            </div>
           </aside>
         </div>
         <CardFooter className="flex items-center justify-between gap-4">
@@ -366,13 +354,11 @@ export function AutomationEditor(props: {
           <CardFooterActions>
             <FormRootError control={form.control} />
             <LinkButton href={cancelHref} variant="secondary">
-              {readOnly ? "Back" : "Cancel"}
+              Cancel
             </LinkButton>
-            {!readOnly && (
-              <FormSubmit control={form.control} form={formId}>
-                {submitLabel}
-              </FormSubmit>
-            )}
+            <FormSubmit control={form.control} form={formId}>
+              {submitLabel}
+            </FormSubmit>
           </CardFooterActions>
         </CardFooter>
       </Card>

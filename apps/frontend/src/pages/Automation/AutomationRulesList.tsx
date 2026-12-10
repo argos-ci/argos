@@ -15,9 +15,7 @@ import { useLatestTruethyValue } from "@/ui/useLatestTruethyValue";
 import { getAutomationEventLabel } from "@/util/automation";
 
 import { AutomationRule } from ".";
-import { ProjectPermission } from "../../gql/graphql";
 import { Popover } from "../../ui/Popover";
-import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { useProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
@@ -72,8 +70,6 @@ function AutomationRow(props: AutomationRowProps) {
   const { automationRule, onDelete } = props;
   const params = useProjectParams();
   invariant(params, "Project params must be defined");
-  const { permissions } = useProjectOutletContext();
-  const hasEditPermission = permissions.includes(ProjectPermission.Admin);
   const url = getAutomationURL({ ...params, automationId: automationRule.id });
 
   return (
@@ -127,7 +123,7 @@ function AutomationRow(props: AutomationRowProps) {
           </MenuTrigger>
           <Menu>
             <MenuItem icon={<PencilIcon />} href={url}>
-              {hasEditPermission ? "Edit" : "View"}
+              Edit
             </MenuItem>
             <MenuItem
               icon={<Trash2Icon />}

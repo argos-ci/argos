@@ -122,7 +122,6 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
       targets={targets}
       onTestAction={testAction}
       defaultValues={{ name: "", graph: createEmptyGraph() }}
-      readOnly={false}
       submitLabel="Create rule"
       cancelHref={listURL}
       onSubmit={async ({ name, graph }) => {

@@ -112,8 +112,6 @@ type CanvasState = {
   /** The first problem of each node, by node id. */
   problems: Map<string, string>;
   targetNames: TargetNames;
-  /** Hides the buttons and the menus changing the graph. */
-  readOnly?: boolean;
   /**
    * A run laid over the graph: what it did not go through fades, and each
    * action it ran shows how it went.
@@ -157,7 +155,7 @@ function useCanvas() {
  * nothing is dragged or positioned.
  */
 export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
-  const { graph, selectedId, readOnly, onSelect } = props;
+  const { graph, selectedId, onSelect } = props;
   const hasMounted = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const revealedId = useRef(selectedId);
@@ -211,10 +209,6 @@ export function AutomationCanvas(props: CanvasState & { graph: EditorGraph }) {
   }
 
   function openMenu(id: string, event: MouseEvent<HTMLElement>) {
-    // Nothing to change: the browser's own menu stays.
-    if (readOnly) {
-      return;
-    }
     event.preventDefault();
     const node = findNode(graph, id);
     invariant(node, "A menu was opened on a node missing from the graph");
@@ -683,25 +677,18 @@ function AddStepMenu(props: { slot: StepSlot }) {
 /** The line into a step, with the button adding a step there. */
 function Edge(props: { slot: StepSlot }) {
   const { slot } = props;
-  const { readOnly } = useCanvas();
   return (
     <CanvasItem className="flex flex-col items-center">
-      {readOnly ? (
-        <Line className="h-8" />
-      ) : (
-        <>
-          <Line className="h-3" />
-          <AddStepMenu slot={slot} />
-          <Line className="h-3" />
-        </>
-      )}
+      <Line className="h-3" />
+      <AddStepMenu slot={slot} />
+      <Line className="h-3" />
     </CanvasItem>
   );
 }
 
 function StepList(props: { listId: string; steps: EditorStep[] }) {
   const { listId, steps } = props;
-  const { readOnly, run } = useCanvas();
+  const { run } = useCanvas();
   const last = steps.at(-1);
   return (
     // Positioned: a removed step is popped out of the flow while it fades,
@@ -723,7 +710,7 @@ function StepList(props: { listId: string; steps: EditorStep[] }) {
             </div>
           );
         })}
-        {!(last && checkAutomationStepEndsPath(last)) && !readOnly && (
+        {!(last && checkAutomationStepEndsPath(last)) && (
           <CanvasItem key="end" className="flex flex-col items-center">
             <Line className="h-3" />
             <AddStepMenu slot={{ listId, index: steps.length }} />
