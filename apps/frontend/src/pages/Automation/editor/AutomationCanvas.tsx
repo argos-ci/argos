@@ -2,6 +2,7 @@ import {
   createContext,
   use,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -311,13 +312,16 @@ function CanvasItem(props: {
 function NodeShell(props: {
   id: string;
   label: string;
+  /** The ids of the lines saying more about the node, such as its problem. */
+  describedBy: (string | null)[];
   className: string;
-  children: (problem: string | undefined) => ReactNode;
+  children: ReactNode;
 }) {
-  const { id, label, className, children } = props;
+  const { id, label, describedBy, className, children } = props;
   const { selectedId, problems, onSelect, openMenu } = useCanvas();
   const problem = problems.get(id);
   const isSelected = selectedId === id;
+  const descriptionIds = describedBy.filter((lineId) => lineId !== null);
   return (
     <div
       onContextMenu={(event) => openMenu(id, event)}
@@ -336,11 +340,12 @@ function NodeShell(props: {
         data-node-id={id}
         aria-pressed={isSelected}
         aria-label={label}
+        aria-describedby={descriptionIds.join(" ") || undefined}
         onClick={() => onSelect(id)}
         className="focus-ring absolute inset-0 rounded-[inherit]"
       />
       {/* Clicks go through to the button, except on the card's own buttons. */}
-      <div className="pointer-events-none relative">{children(problem)}</div>
+      <div className="pointer-events-none relative">{children}</div>
     </div>
   );
 }
@@ -356,46 +361,54 @@ function CanvasNode(props: {
   status?: ReactNode;
   /** Under the header, across the card. */
   children?: ReactNode;
+  /** The id of what the children say about the node, such as conditions. */
+  childrenId?: string;
 }) {
-  const { id, icon, eyebrow, title, detail, status, children } = props;
+  const { id, icon, eyebrow, title, detail, status, children, childrenId } =
+    props;
+  const { problems } = useCanvas();
+  const problem = problems.get(id);
+  const lineId = useId();
   return (
     <NodeShell
       id={id}
       label={`${eyebrow}: ${title}`}
+      describedBy={[problem || detail ? lineId : null, childrenId ?? null]}
       className={clsx(getSurfaceClassName(), "w-56 p-3")}
     >
-      {(problem) => (
-        <>
-          <div className="flex items-start gap-3">
-            <div className="bg-subtle flex size-8 shrink-0 items-center justify-center rounded-md border [&_svg]:size-4">
-              {icon}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-low flex items-center justify-between gap-2 text-xs font-medium">
-                {eyebrow}
-                {problem ? (
-                  <CircleAlertIcon className="text-danger-low size-3.5 shrink-0" />
-                ) : (
-                  status
-                )}
-              </div>
-              <div className="truncate text-sm font-semibold">{title}</div>
-              {/* The problem takes the detail's line, so the node keeps its
-                  height and the steps below stay put as problems come and go. */}
-              {problem ? (
-                <div className="text-danger-low truncate text-xs leading-5">
-                  {problem}
-                </div>
-              ) : (
-                detail && (
-                  <div className="text-low truncate text-sm">{detail}</div>
-                )
-              )}
-            </div>
+      <div className="flex items-start gap-3">
+        <div className="bg-subtle flex size-8 shrink-0 items-center justify-center rounded-md border [&_svg]:size-4">
+          {icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-low flex items-center justify-between gap-2 text-xs font-medium">
+            {eyebrow}
+            {problem ? (
+              <CircleAlertIcon className="text-danger-low size-3.5 shrink-0" />
+            ) : (
+              status
+            )}
           </div>
-          {children}
-        </>
-      )}
+          <div className="truncate text-sm font-semibold">{title}</div>
+          {/* The problem takes the detail's line, so the node keeps its
+              height and the steps below stay put as problems come and go. */}
+          {problem ? (
+            <div
+              id={lineId}
+              className="text-danger-low truncate text-xs leading-5"
+            >
+              {problem}
+            </div>
+          ) : (
+            detail && (
+              <div id={lineId} className="text-low truncate text-sm">
+                {detail}
+              </div>
+            )
+          )}
+        </div>
+      </div>
+      {children}
     </NodeShell>
   );
 }
@@ -406,8 +419,13 @@ type ConditionGroup = EditorGraph["trigger"]["when"];
  * The conditions of a trigger or a path, joined by how they match, the first
  * few only until "Show more".
  */
-function ConditionSummary(props: { id: string; when: ConditionGroup }) {
-  const { id, when } = props;
+function ConditionSummary(props: {
+  id: string;
+  /** The id of the list, which describes the node. */
+  listId: string;
+  when: ConditionGroup;
+}) {
+  const { id, listId, when } = props;
   const { expandedIds, toggleExpanded } = useCanvas();
   const isExpanded = expandedIds.has(id);
   const { conditions } = when;
@@ -417,7 +435,7 @@ function ConditionSummary(props: { id: string; when: ConditionGroup }) {
   const hiddenCount = conditions.length - visible.length;
   return (
     <div className="flex flex-col items-start gap-0.5 text-xs">
-      <ul className="w-full">
+      <ul id={listId} className="w-full">
         {visible.map((condition, index) => {
           const { subject, operator, value } = describeCondition(condition);
           return (
@@ -452,6 +470,7 @@ function ConditionSummary(props: { id: string; when: ConditionGroup }) {
 function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
   const { trigger } = props;
   const hasConditions = trigger.when.conditions.length > 0;
+  const conditionsId = useId();
   if (trigger.schedule) {
     return (
       <CanvasItem>
@@ -477,10 +496,15 @@ function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
             : "Choose an event"
         }
         detail={hasConditions ? undefined : "Every build"}
+        childrenId={hasConditions ? conditionsId : undefined}
       >
         {hasConditions && (
           <div className="-mx-3 mt-3 border-t px-3 pt-2">
-            <ConditionSummary id={TRIGGER_ID} when={trigger.when} />
+            <ConditionSummary
+              id={TRIGGER_ID}
+              listId={conditionsId}
+              when={trigger.when}
+            />
           </div>
         )}
       </CanvasNode>
@@ -764,31 +788,40 @@ function StepList(props: { listId: string; steps: EditorStep[] }) {
 function PathCard(props: { path: EditorPath }) {
   const { path } = props;
   const name = getPathName(path);
+  const { problems } = useCanvas();
+  const problem = problems.get(path.id);
+  const problemId = useId();
+  const detailId = useId();
   return (
     <NodeShell
       id={path.id}
       label={`Path: ${name}`}
+      describedBy={[problem ? problemId : null, detailId]}
       className="bg-app w-48 rounded-lg border px-3 py-2"
     >
-      {(problem) => (
-        <div className="flex flex-col gap-0.5 text-xs">
-          <div
-            className={clsx(
-              "flex items-center gap-1.5 leading-5 font-semibold",
-              problem && "text-danger-low",
-            )}
-          >
-            {problem && <CircleAlertIcon className="size-3.5 shrink-0" />}
-            <span className="truncate">{name}</span>
-          </div>
-          {problem && <div className="text-danger-low">{problem}</div>}
-          {path.when.conditions.length > 0 ? (
-            <ConditionSummary id={path.id} when={path.when} />
-          ) : (
-            <div className="text-low leading-5">Every build</div>
+      <div className="flex flex-col gap-0.5 text-xs">
+        <div
+          className={clsx(
+            "flex items-center gap-1.5 leading-5 font-semibold",
+            problem && "text-danger-low",
           )}
+        >
+          {problem && <CircleAlertIcon className="size-3.5 shrink-0" />}
+          <span className="truncate">{name}</span>
         </div>
-      )}
+        {problem && (
+          <div id={problemId} className="text-danger-low">
+            {problem}
+          </div>
+        )}
+        {path.when.conditions.length > 0 ? (
+          <ConditionSummary id={path.id} listId={detailId} when={path.when} />
+        ) : (
+          <div id={detailId} className="text-low leading-5">
+            Every build
+          </div>
+        )}
+      </div>
     </NodeShell>
   );
 }
