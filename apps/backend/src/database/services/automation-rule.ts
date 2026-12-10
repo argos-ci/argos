@@ -164,10 +164,12 @@ function createAutomationActionResolver(project: Project) {
   ): Promise<AutomationActionTypeDef> => {
     switch (action.type) {
       case "sendMsTeamsMessage": {
-        const webhook = await MsTeamsWebhook.query().findOne({
-          id: action.payload.webhookId,
-          accountId: project.accountId,
-        });
+        const webhook = isValidPgBigInt(action.payload.webhookId)
+          ? await MsTeamsWebhook.query().findOne({
+              id: action.payload.webhookId,
+              accountId: project.accountId,
+            })
+          : null;
 
         if (!webhook) {
           throw boom(
@@ -182,10 +184,12 @@ function createAutomationActionResolver(project: Project) {
         };
       }
       case "sendDiscordMessage": {
-        const webhook = await DiscordWebhook.query().findOne({
-          id: action.payload.webhookId,
-          accountId: project.accountId,
-        });
+        const webhook = isValidPgBigInt(action.payload.webhookId)
+          ? await DiscordWebhook.query().findOne({
+              id: action.payload.webhookId,
+              accountId: project.accountId,
+            })
+          : null;
 
         if (!webhook) {
           throw boom(400, "Discord webhook not found for the project account.");

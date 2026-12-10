@@ -190,6 +190,23 @@ describe("createAutomationRule", () => {
     expect(res.body.error).toMatch(/webhook not found/i);
   });
 
+  test.for(["sendDiscordMessage", "sendMsTeamsMessage"])(
+    "400s on a malformed %s webhook id",
+    async (type, { webhook, token }) => {
+      const res = await request(app)
+        .post("/projects/acme/web/automation-rules")
+        .set("Authorization", `Bearer ${token}`)
+        .send(
+          ruleBody(webhook, {
+            actions: [{ type, payload: { webhookId: "1 or 1=1" } }],
+          }),
+        )
+        .expect(400);
+
+      expect(res.body.error).toMatch(/webhook not found/i);
+    },
+  );
+
   test("stores the reviewers a rule asks", async ({ user, webhook, token }) => {
     const account = await Account.query().findOne({ userId: user.id });
     invariant(account, "The fixture user has no account");
