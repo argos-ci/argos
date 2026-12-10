@@ -916,11 +916,11 @@ export function ConditionGroupFields(props: {
     control: form.control,
     name,
   });
-  const conditionTypes = CONDITION_TYPES.filter((type) =>
-    // Without a build, there is no build name to pick.
-    type === "build-name"
-      ? projectBuildNames.length > 0
-      : checkConditionFitsEvents(type, events),
+  const conditionTypes = CONDITION_TYPES.filter(
+    (type) =>
+      checkConditionFitsEvents(type, events) &&
+      // Without a build yet, there is no build name to pick.
+      (type !== "build-name" || projectBuildNames.length > 0),
   );
   const { error } = form.getFieldState(name, form.formState);
 
