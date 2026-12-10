@@ -5825,6 +5825,13 @@ CREATE INDEX automation_rules_nextscheduledat_index ON public.automation_rules U
 
 
 --
+-- Name: automation_rules_projectid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_rules_projectid_index ON public.automation_rules USING btree ("projectId");
+
+
+--
 -- Name: automation_runs_automationruleid_id_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8679,3 +8686,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211130100_automation-runs-wait-until-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100000_automation-schedule.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100100_automation-rules-next-scheduled-at-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261213100000_automation-rules-project-id-index.js', 1, NOW());

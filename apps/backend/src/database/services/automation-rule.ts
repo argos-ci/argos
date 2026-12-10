@@ -544,7 +544,11 @@ export async function updateAutomationRule(args: {
   const { updated, subscriptionIds } = await transaction(async (trx) => {
     // Again on the locked row: the rule may have changed since it was read.
     args.assertReplaceable?.(await automationRule.$query(trx).forUpdate());
-    const updated = await automationRule.$query(trx).patchAndFetch(data);
+    const updated = await automationRule.$query(trx).patchAndFetch({
+      ...data,
+      // A deactivated rule has no next time, whatever its trigger says.
+      nextScheduledAt: automationRule.active ? data.nextScheduledAt : null,
+    });
     const subscriptionIds = await insertEmailSubscriptions({
       project,
       emails: getRuleEmails(updated.graph),
