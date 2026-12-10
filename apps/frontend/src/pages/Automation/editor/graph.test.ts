@@ -282,8 +282,53 @@ describe("getGraphProblems", () => {
   it("has none for a complete graph", () => {
     expect(getGraphProblems(graphOf([discord("a")]), names)).toEqual({
       nodes: new Map(),
+      panels: new Map(),
       graph: null,
     });
+  });
+
+  it("lists in a panel only what none of its fields shows", () => {
+    const empty = createEmptyGraph();
+    const graph: EditorGraph = {
+      ...empty,
+      trigger: { ...empty.trigger, events: ["build.reviewed"] },
+      steps: [
+        discord("a", ""),
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "tests",
+              name: "Checkout tests",
+              when: {
+                match: "all",
+                conditions: [{ type: "test-name", value: "checkout/*" }],
+              },
+              steps: [reviewWait("wait")],
+            },
+            {
+              id: "empty",
+              name: "",
+              when: { match: "all", conditions: [] },
+              steps: [],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [] },
+        },
+      ],
+    };
+    expect(getGraphProblems(graph, names).panels).toEqual(
+      new Map([
+        [
+          "tests",
+          [
+            "Test name conditions need Test Regressed as the trigger's only event",
+          ],
+        ],
+        ["wait", ["Wait for review doesn't run on Build Reviewed"]],
+      ]),
+    );
   });
 
   it("puts each problem on the node to fix", () => {

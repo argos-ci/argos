@@ -1,8 +1,10 @@
 import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
 import {
   getBuildCondition,
+  getConditionEventsIssue,
   type AutomationInputCondition,
 } from "@argos/schemas/automation-condition";
+import type { AutomationEvent } from "@argos/schemas/automation-event";
 import {
   createAutomationGraphInputSchema,
   createAutomationGraphSchema,
@@ -405,37 +407,142 @@ function getChild(value: unknown, key: PropertyKey): unknown {
     : undefined;
 }
 
+/** A node, and the path to a field under it. */
+type NodeField = { id: string; node: EditorNode; field: PropertyKey[] };
+
 /**
  * The trigger, step or path a field of the graph belongs to, such as one an
  * issue or a server error names: the deepest node on its path that can be
  * selected. Otherwise and the paths of a Wait for review can't, so what is
  * about them is about their step.
  */
-export function findNodeIdAt(
+function findNodeFieldAt(
   graph: EditorGraph,
   path: readonly PropertyKey[],
-): string | null {
+): NodeField | null {
   if (path[0] === "trigger") {
-    return TRIGGER_ID;
+    return { id: TRIGGER_ID, node: { kind: "trigger" }, field: path.slice(1) };
   }
   let value: unknown = graph;
-  let nodeId: string | null = null;
-  for (const key of path) {
+  let found: NodeField | null = null;
+  for (const [index, key] of path.entries()) {
     value = getChild(value, key);
     const id = getChild(value, "id");
-    if (typeof id === "string" && findNode(graph, id)) {
-      nodeId = id;
+    const node = typeof id === "string" ? findNode(graph, id) : null;
+    if (typeof id === "string" && node) {
+      found = { id, node, field: path.slice(index + 1) };
     }
   }
-  return nodeId;
+  return found;
+}
+
+export function findNodeIdAt(graph: EditorGraph, path: readonly PropertyKey[]) {
+  return findNodeFieldAt(graph, path)?.id ?? null;
 }
 
 type GraphProblems = {
   /** The first problem of each node, by node id. */
   nodes: Map<string, string>;
+  /**
+   * The problems no field of a node's panel shows, by node id, for the panel
+   * to list: a step the trigger's events can't run, a branch nested too deep.
+   */
+  panels: Map<string, string[]>;
   /** A problem about the graph as a whole, such as having no action. */
   graph: string | null;
 };
+
+/** What the trigger's events make of a group's first condition they can't run. */
+function getConditionsEventsIssue(
+  when: ConditionGroup,
+  events: readonly AutomationEvent[],
+) {
+  for (const condition of when.conditions) {
+    const issue = getConditionEventsIssue(
+      getBuildCondition(condition).type,
+      events,
+    );
+    if (issue) {
+      return issue;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a field of a conditions form shows an issue at `field`, under the
+ * group: the conditions' events are checked against the trigger, which the
+ * form knows nothing of.
+ */
+function checkIsConditionsFieldIssue(
+  when: ConditionGroup,
+  field: PropertyKey[],
+  message: string,
+  events: readonly AutomationEvent[],
+) {
+  const [key, ...rest] = field;
+  if (key === "conditions" && rest.length === 0) {
+    return message !== getConditionsEventsIssue(when, events);
+  }
+  return key === "conditions" || key === "match";
+}
+
+/**
+ * Whether a field of the node's panel shows an issue about it, rather than
+ * the panel listing it: each panel's form checks its own fields with the
+ * schema the graph's come from.
+ */
+function checkIsFieldIssue(
+  graph: EditorGraph,
+  { node, field }: NodeField,
+  message: string,
+) {
+  const [key, ...rest] = field;
+  const { events } = graph.trigger;
+  switch (node.kind) {
+    case "trigger":
+      if (key === "when") {
+        return checkIsConditionsFieldIssue(
+          graph.trigger.when,
+          rest,
+          message,
+          events,
+        );
+      }
+      return key === "events" || (key === "schedule" && rest.length > 0);
+    case "path":
+      if (key === "when") {
+        return checkIsConditionsFieldIssue(
+          node.path.when,
+          rest,
+          message,
+          events,
+        );
+      }
+      return key === "name";
+    case "step":
+      return checkIsStepFieldIssue(node.step, field);
+    default:
+      assertNever(node);
+  }
+}
+
+function checkIsStepFieldIssue(step: EditorStep, field: PropertyKey[]) {
+  const [key, ...rest] = field;
+  switch (step.type) {
+    case "action":
+      // Right on the action: the trigger's events can't run it.
+      return key === "action" && rest.length > 0;
+    case "delay":
+      return key === "minutes";
+    case "waitForReview":
+      return key === "timeoutMinutes";
+    case "branch":
+      return false;
+    default:
+      assertNever(step);
+  }
+}
 
 function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
   return steps.flatMap((step) =>
@@ -511,15 +618,26 @@ export function getGraphProblems(
   names: TargetNames,
 ): GraphProblems {
   const result = EditorGraphSchema.safeParse(graph);
-  const problems: GraphProblems = { nodes: new Map(), graph: null };
+  const problems: GraphProblems = {
+    nodes: new Map(),
+    panels: new Map(),
+    graph: null,
+  };
   for (const issue of result.error?.issues ?? []) {
-    const nodeId = findNodeIdAt(graph, issue.path);
-    if (!nodeId) {
+    const at = findNodeFieldAt(graph, issue.path);
+    if (!at) {
       problems.graph ??= issue.message;
       continue;
     }
-    if (!problems.nodes.has(nodeId)) {
-      problems.nodes.set(nodeId, getIssueMessage(issue));
+    if (!problems.nodes.has(at.id)) {
+      problems.nodes.set(at.id, getIssueMessage(issue));
+    }
+    const listed = problems.panels.get(at.id) ?? [];
+    if (
+      !checkIsFieldIssue(graph, at, issue.message) &&
+      !listed.includes(issue.message)
+    ) {
+      problems.panels.set(at.id, [...listed, issue.message]);
     }
   }
   for (const { id, action } of getActionSteps(graph.steps)) {

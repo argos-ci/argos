@@ -86,8 +86,9 @@ function Action(props: {
   event?: string;
   targets?: ReturnType<typeof createStoryTargets>;
   run?: StepRunResult;
+  problems?: string[];
 }) {
-  const { action, event = "build.completed", targets, run } = props;
+  const { action, event = "build.completed", targets, run, problems } = props;
   return (
     <AutomationTargetsContext value={targets ?? createStoryTargets()}>
       <Aside>
@@ -99,6 +100,7 @@ function Action(props: {
           onTest={sendTest}
           onRemove={noop}
           run={run}
+          problems={problems}
         />
       </Aside>
     </AutomationTargetsContext>
@@ -255,6 +257,20 @@ export const ActionNotRunWithoutActivity: Story = {
 
 export const ActionAddedAfterRun: Story = {
   render: () => <Action action={discordAction} run="added" />,
+};
+
+/** A save failed: the trigger listens to an event the action can't run on. */
+export const ActionNotOnTriggerEvent: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: ["ada"], emails: [], note: "" },
+      }}
+      event="test.regressed"
+      problems={["This action doesn't run on Test Regressed"]}
+    />
+  ),
 };
 
 export const ActionWithoutEvent: Story = {
@@ -538,6 +554,21 @@ export const WaitForReviewCancelledRun: Story = {
             reason: AutomationRunCancelReason.Replaced,
           },
         }}
+      />
+    </Aside>
+  ),
+};
+
+/** A save failed: the trigger has an event besides Build Completed. */
+export const WaitForReviewNotOnTriggerEvent: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        step={reviewWait}
+        showErrors
+        onChange={noop}
+        onRemove={noop}
+        problems={["Wait for review doesn't run on Build Reviewed"]}
       />
     </Aside>
   ),

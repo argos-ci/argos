@@ -127,6 +127,7 @@ export function AutomationEditor(props: {
 
   const node = findNode(graph, selectedId);
   invariant(node, "The selected node was removed without selecting another");
+  const nodeProblems = showErrors ? problems.panels.get(selectedId) : undefined;
 
   function insert(slot: StepSlot, step: EditorStep) {
     setGraph((graph) => insertStep(graph, slot, step));
@@ -174,6 +175,7 @@ export function AutomationEditor(props: {
             showErrors={showErrors}
             onTest={onTestAction}
             run={runView && getStepRunResult(runView, step.id)}
+            problems={nodeProblems}
             onChange={(action) =>
               setGraph((graph) =>
                 updateStep(graph, step.id, (step) =>
@@ -188,6 +190,7 @@ export function AutomationEditor(props: {
         return (
           <BranchPanel
             branch={step}
+            problems={nodeProblems}
             onSelect={setSelectedId}
             onAddPath={() => addPathTo(step)}
             onRemove={() => remove(step.id)}
@@ -199,6 +202,7 @@ export function AutomationEditor(props: {
           <WaitPanel
             step={step}
             waitRun={runView && getStepWaitRun(runView, step.id)}
+            problems={nodeProblems}
             showErrors={showErrors}
             onChange={(minutes) =>
               setGraph((graph) =>
@@ -223,6 +227,7 @@ export function AutomationEditor(props: {
             trigger={graph.trigger}
             projectBuildNames={projectBuildNames}
             showErrors={showErrors}
+            problems={nodeProblems}
             onChange={(changes) =>
               setGraph((graph) => ({
                 ...graph,
@@ -240,6 +245,7 @@ export function AutomationEditor(props: {
             projectBuildNames={projectBuildNames}
             events={graph.trigger.events}
             showErrors={showErrors}
+            problems={nodeProblems}
             onChange={(changes) =>
               setGraph((graph) =>
                 updatePath(graph, path.id, (path) => ({ ...path, ...changes })),

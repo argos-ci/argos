@@ -136,6 +136,20 @@ function NodePanelHeader(props: {
   );
 }
 
+function NodeProblems(props: { problems: readonly string[] | undefined }) {
+  const { problems } = props;
+  if (!problems?.length) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      {problems.map((problem) => (
+        <ErrorMessage key={problem}>{problem}</ErrorMessage>
+      ))}
+    </div>
+  );
+}
+
 function PanelSection(props: {
   title: string;
   /** For a control the title names, by `aria-labelledby`. */
@@ -341,9 +355,11 @@ export function TriggerPanel(props: {
   trigger: Trigger;
   projectBuildNames: string[];
   showErrors: boolean;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
   onChange: (changes: Partial<Trigger>) => void;
 }) {
-  const { trigger, projectBuildNames, showErrors, onChange } = props;
+  const { trigger, projectBuildNames, showErrors, problems, onChange } = props;
   const runsId = useId();
   const { schedule } = trigger;
   return (
@@ -353,6 +369,7 @@ export function TriggerPanel(props: {
           ? "Runs the steps below on a schedule, with a summary of the project's activity since its previous run. A period without activity sends nothing."
           : "Runs the steps below when one of these events happens."}
       </NodePanelHeader>
+      <NodeProblems problems={problems} />
       <PanelSection title="Runs" titleId={runsId}>
         <RadioOptionGroup
           aria-labelledby={runsId}
@@ -509,8 +526,19 @@ export function ActionPanel(props: {
   onRemove: () => void;
   /** What the action did in the run shown on the canvas. */
   run?: StepRunResult | null;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
-  const { action, event, showErrors, onChange, onTest, onRemove, run } = props;
+  const {
+    action,
+    event,
+    showErrors,
+    onChange,
+    onTest,
+    onRemove,
+    run,
+    problems,
+  } = props;
   const definition = getActionDefinition(action.type);
   const form = useForm({
     resolver: zodResolver(ActionFormSchema),
@@ -522,6 +550,7 @@ export function ActionPanel(props: {
   return (
     <>
       <NodePanelHeader icon={<definition.icon />} title={definition.label} />
+      <NodeProblems problems={problems} />
       {run && <ActionRunResult result={run} />}
       <ActionFields form={form} />
       <div className="flex flex-col gap-2">
@@ -548,8 +577,10 @@ export function BranchPanel(props: {
   onSelect: (id: string) => void;
   onAddPath: () => void;
   onRemove: () => void;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
-  const { branch, onSelect, onAddPath, onRemove } = props;
+  const { branch, onSelect, onAddPath, onRemove, problems } = props;
   const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
   return (
     <>
@@ -557,6 +588,7 @@ export function BranchPanel(props: {
         Runs the first path whose conditions match. Otherwise runs when none
         does.
       </NodePanelHeader>
+      <NodeProblems problems={problems} />
       <PanelSection title="Paths">
         <div className="flex flex-col gap-1">
           {branch.paths.map((path) => (
@@ -605,6 +637,8 @@ export function PathPanel(props: {
   showErrors: boolean;
   onChange: (changes: Partial<Pick<EditorPath, "name" | "when">>) => void;
   onRemove: () => void;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
   const {
     path,
@@ -614,6 +648,7 @@ export function PathPanel(props: {
     showErrors,
     onChange,
     onRemove,
+    problems,
   } = props;
   const nameForm = useForm({
     resolver: zodResolver(PathNameFormSchema),
@@ -628,6 +663,7 @@ export function PathPanel(props: {
         Runs its steps when its conditions match, unless a path before it
         matched first.
       </NodePanelHeader>
+      <NodeProblems problems={problems} />
       <FormTextInput
         control={nameForm.control}
         {...nameForm.register("name")}
@@ -771,14 +807,17 @@ export function WaitPanel(props: {
   onRemove: () => void;
   /** The run shown on the canvas, when it waits here or was cancelled here. */
   waitRun?: ComponentProps<typeof WaitRunResult> | null;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
-  const { step, showErrors, onChange, onRemove, waitRun } = props;
+  const { step, showErrors, onChange, onRemove, waitRun, problems } = props;
   const panel = WAIT_PANELS[step.type];
   return (
     <>
       <NodePanelHeader icon={panel.icon} title={panel.title}>
         {panel.description}
       </NodePanelHeader>
+      <NodeProblems problems={problems} />
       {waitRun && <WaitRunResult {...waitRun} />}
       <DurationField
         label={panel.label}
