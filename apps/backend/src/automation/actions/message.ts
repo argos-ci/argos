@@ -11,6 +11,7 @@ import {
 } from "@/database/models";
 import { UnretryableError } from "@/job-core";
 
+import { AutomationActionFailureError } from "../automationActionError";
 import {
   type AutomationEventPayloads,
   type AutomationMessage,
@@ -102,8 +103,8 @@ export async function getAutomationRunMessage(
       invariant(build, "build relation not found", UnretryableError);
       invariant(
         testResolution,
-        "The test is no longer regressed: it was unresolved, or deleted",
-        UnretryableError,
+        "The test is no longer regressed: it was unresolved or deleted.",
+        AutomationActionFailureError,
       );
       return {
         event: automationRun.event,

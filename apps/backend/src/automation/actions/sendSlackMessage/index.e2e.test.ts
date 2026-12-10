@@ -63,6 +63,6 @@ describe("sendSlackMessage", () => {
         payload: { channelId: "1245" },
         ctx: { automationActionRun },
       }),
-    ).rejects.toThrow("Slack channel removed");
+    ).rejects.toThrow("Argos no longer finds this Slack channel");
   });
 });

@@ -70,7 +70,7 @@ describe("sendDiscordMessage", () => {
         payload: { webhookId: "1234567" },
         ctx: { automationActionRun },
       }),
-    ).rejects.toThrow("Discord webhook removed");
+    ).rejects.toThrow("This Discord channel was removed");
 
     expect(mockPostEmbedToDiscordWebhook).not.toHaveBeenCalled();
   });

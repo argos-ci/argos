@@ -187,7 +187,7 @@ describe("createAutomationRule", () => {
       .send(ruleBody(otherWebhook))
       .expect(400);
 
-    expect(res.body.error).toMatch(/webhook not found/i);
+    expect(res.body.error).toMatch(/channel not found/i);
   });
 
   test.for(["sendDiscordMessage", "sendMsTeamsMessage"])(
@@ -203,7 +203,7 @@ describe("createAutomationRule", () => {
         )
         .expect(400);
 
-      expect(res.body.error).toMatch(/webhook not found/i);
+      expect(res.body.error).toMatch(/channel not found/i);
     },
   );
 
@@ -425,7 +425,9 @@ describe("createAutomationRule", () => {
 
       for (const target of [ofOtherAccount, ofOtherProject]) {
         const res = await postRule(token, webhook, target.id).expect(400);
-        expect(res.body.error).toBe("Webhook not found for the project.");
+        expect(res.body.error).toBe(
+          "This webhook doesn't exist or doesn't cover the project. Choose another one.",
+        );
       }
     });
   });

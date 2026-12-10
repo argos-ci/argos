@@ -1,5 +1,5 @@
 import { SlackChannel, type SlackInstallation } from "@/database/models";
-import { postMessageToSlackChannel } from "@/slack/channel";
+import { getSlackErrorCode, postMessageToSlackChannel } from "@/slack/channel";
 
 import { AutomationActionFailureError } from "../../automationActionError";
 import { defineAutomationAction } from "../../defineAutomationAction";
@@ -25,13 +25,13 @@ async function expandPayload(payload: Payload): Promise<ExpandedPayload> {
 
   if (!slackChannel) {
     throw new AutomationActionFailureError(
-      `Slack channel removed ${channelId}`,
+      "Argos no longer finds this Slack channel. Choose another channel.",
     );
   }
 
   if (slackChannel.archived) {
     throw new AutomationActionFailureError(
-      `Slack channel archived ${channelId}`,
+      `#${slackChannel.name} is archived. Choose another channel.`,
     );
   }
 
@@ -63,10 +63,38 @@ async function sendSlackMessage(args: {
     expandPayload(payload),
   ]);
 
-  await postMessageToSlackChannel({
-    installation: richPayload.slackInstallation,
-    channel: richPayload.slackChannel.slackId,
-    text,
-    blocks,
-  });
+  const { slackChannel, slackInstallation } = richPayload;
+  try {
+    await postMessageToSlackChannel({
+      installation: slackInstallation,
+      channel: slackChannel.slackId,
+      text,
+      blocks,
+    });
+  } catch (error) {
+    const reason = getSlackFailureReason(error, slackChannel);
+    throw reason ? new AutomationActionFailureError(reason) : error;
+  }
+}
+
+/**
+ * What a Slack refusal means for the rule's author, or null for an error
+ * worth retrying. Slack answers with a code that names nothing to fix.
+ */
+function getSlackFailureReason(error: unknown, channel: SlackChannel) {
+  switch (getSlackErrorCode(error)) {
+    case "not_in_channel":
+      return `The Argos app isn't in #${channel.name}. Invite it to the channel, or choose another one.`;
+    case "channel_not_found":
+      return `Argos can't find #${channel.name}. Invite the Argos app to it if it's private, or choose another channel.`;
+    case "is_archived":
+      return `#${channel.name} is archived. Choose another channel.`;
+    case "invalid_auth":
+    case "not_authed":
+    case "token_revoked":
+    case "account_inactive":
+      return "Slack disconnected Argos from this workspace. Reconnect Slack in team settings.";
+    default:
+      return null;
+  }
 }

@@ -141,7 +141,10 @@ function createAutomationActionResolver(project: Project) {
       slackInstallation = account.slackInstallation;
     }
     if (!slackInstallation) {
-      throw boom(400, "Slack installation not found for the project account.");
+      throw boom(
+        400,
+        "Slack isn't connected to this team. Connect it in team settings.",
+      );
     }
     return slackInstallation;
   }
@@ -174,7 +177,7 @@ function createAutomationActionResolver(project: Project) {
         if (!webhook) {
           throw boom(
             400,
-            "Microsoft Teams webhook not found for the project account.",
+            "Microsoft Teams channel not found. Choose one added in team settings.",
           );
         }
 
@@ -192,7 +195,10 @@ function createAutomationActionResolver(project: Project) {
           : null;
 
         if (!webhook) {
-          throw boom(400, "Discord webhook not found for the project account.");
+          throw boom(
+            400,
+            "Discord channel not found. Choose one added in team settings.",
+          );
         }
 
         return {
@@ -217,7 +223,7 @@ function createAutomationActionResolver(project: Project) {
         if (!slackChannel) {
           throw boom(
             400,
-            `Slack channel "${action.payload.name}" not found in ${installation.teamName} workspace.`,
+            `Slack channel "${action.payload.name}" not found in the ${installation.teamName} workspace. Check its name, or invite the Argos app if it's private.`,
           );
         }
 
@@ -232,7 +238,10 @@ function createAutomationActionResolver(project: Project) {
           action.payload.webhookId,
         );
         if (!webhook) {
-          throw boom(400, "Webhook not found for the project.");
+          throw boom(
+            400,
+            "This webhook doesn't exist or doesn't cover the project. Choose another one.",
+          );
         }
         return {
           action: "callWebhook",
