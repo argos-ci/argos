@@ -46,6 +46,11 @@ export const notificationCategoryMetadata: Record<
     description: "When a test you follow regresses after it was resolved.",
     configurable: true,
   },
+  automation: {
+    label: "Automations",
+    description: "Builds your team's automation rules email you.",
+    configurable: true,
+  },
   billing: {
     label: "Billing",
     description:
@@ -72,6 +77,7 @@ const CATEGORY_ORDER: NotificationCategory[] = [
   "security",
   "review",
   "test",
+  "automation",
   "billing",
   "project",
   "integration",

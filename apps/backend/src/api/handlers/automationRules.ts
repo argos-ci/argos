@@ -63,7 +63,7 @@ const AutomationCondition = AutomationConditionSchema.meta({
 
 const AutomationActionInput = AutomationActionInputSchema.meta({
   description:
-    "An action to run. Slack channels are addressed by `slackId` when known, otherwise by `name`; Teams and Discord by the id of a webhook registered on the project's account. `callWebhook` sends the triggering event to one of the account's webhooks covering the project, by its id, once. `requestReview` asks project members to review the build, by user id.",
+    "An action to run. Slack channels are addressed by `slackId` when known, otherwise by `name`; Teams and Discord by the id of a webhook registered on the project's account. `callWebhook` sends the triggering event to one of the account's webhooks covering the project, by its id, once. `requestReview` asks project members to review the build, by user id. `sendEmail` emails project members a summary of the build, by user id, with an optional note.",
   id: "AutomationActionInput",
 });
 

@@ -142,6 +142,28 @@ export const RequestReviewFromFormerMember: Story = {
   ),
 };
 
+export const SendEmailAction: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: {
+          userIds: ["ada", "grace"],
+          note: "Check the header on mobile before merging.",
+        },
+      }}
+    />
+  ),
+};
+
+export const SendEmailToFormerMember: Story = {
+  render: () => (
+    <Action
+      action={{ type: "sendEmail", payload: { userIds: ["linus"], note: "" } }}
+    />
+  ),
+};
+
 export const CallWebhookAction: Story = {
   render: () => (
     <Action action={{ type: "callWebhook", payload: { webhookId: "ci" } }} />

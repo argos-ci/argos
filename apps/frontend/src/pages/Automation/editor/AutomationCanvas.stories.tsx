@@ -264,6 +264,14 @@ export const ReviewConditions: Story = {
                     payload: { userIds: ["ada", "grace", "alan"] },
                   },
                 },
+                {
+                  id: "send-email",
+                  type: "action",
+                  action: {
+                    type: "sendEmail",
+                    payload: { userIds: ["grace"], note: "" },
+                  },
+                },
               ],
             },
           ],

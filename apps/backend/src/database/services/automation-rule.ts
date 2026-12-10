@@ -31,7 +31,7 @@ import { recordAuditTrail } from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import type { AutomationActionTypeDef } from "@/automation/actions/schema";
 import type { AutomationRuleGraph } from "@/automation/graph";
-import { resolveEligibleReviewerUserIds } from "@/build/requestedReviewers";
+import { resolveProjectMemberUserIds } from "@/project/members";
 import {
   getSlackChannelById,
   getSlackChannelByName,
@@ -122,8 +122,8 @@ async function getOrCreateSlackChannelBySlackId(input: {
  *
  * Every lookup is scoped to the project's account, so a rule can never be
  * pointed at another account's webhook or Slack workspace, call a webhook
- * that doesn't cover the project, or ask someone outside the project for a
- * review.
+ * that doesn't cover the project, or ask or email someone outside the
+ * project.
  */
 function createAutomationActionResolver(project: Project) {
   // Resolved on first use: most rules use a single action kind.
@@ -140,6 +140,19 @@ function createAutomationActionResolver(project: Project) {
       throw boom(400, "Slack installation not found for the project account.");
     }
     return slackInstallation;
+  }
+
+  /** The account ids without duplicates, or a 400 when one isn't a member. */
+  async function requireProjectMembers(accountIds: string[], error: string) {
+    const unique = [...new Set(accountIds)];
+    const userIds = await resolveProjectMemberUserIds({
+      project,
+      accountIds: unique,
+    });
+    if (userIds.length < unique.length) {
+      throw boom(400, error);
+    }
+    return unique;
   }
 
   return async (
@@ -219,15 +232,21 @@ function createAutomationActionResolver(project: Project) {
         };
       }
       case "requestReview": {
-        const userIds = [...new Set(action.payload.userIds)];
-        const reviewerIds = await resolveEligibleReviewerUserIds({
-          project,
-          accountIds: userIds,
-        });
-        if (reviewerIds.length < userIds.length) {
-          throw boom(400, "Reviewers must be members of the project.");
-        }
+        const userIds = await requireProjectMembers(
+          action.payload.userIds,
+          "Reviewers must be members of the project.",
+        );
         return { action: "requestReview", actionPayload: { userIds } };
+      }
+      case "sendEmail": {
+        const userIds = await requireProjectMembers(
+          action.payload.userIds,
+          "Recipients must be members of the project.",
+        );
+        return {
+          action: "sendEmail",
+          actionPayload: { userIds, note: action.payload.note },
+        };
       }
       default:
         assertNever(action);
@@ -302,9 +321,11 @@ export async function getAutomationGraphInput(
         case "sendDiscordMessage":
         case "callWebhook":
           return { type: action.action, payload: action.actionPayload };
-        // A case of its own: joined with the ones above, the payload's type
-        // no longer follows the action's.
+        // Cases of their own: joined with the ones above, or with each
+        // other, the payload's type no longer follows the action's.
         case "requestReview":
+          return { type: action.action, payload: action.actionPayload };
+        case "sendEmail":
           return { type: action.action, payload: action.actionPayload };
         default:
           assertNever(action);

@@ -239,6 +239,48 @@ describe("createAutomationRule", () => {
     },
   );
 
+  describe("sending an email", () => {
+    function postRule(token: string, webhook: DiscordWebhook, payload: object) {
+      return request(app)
+        .post("/projects/acme/web/automation-rules")
+        .set("Authorization", `Bearer ${token}`)
+        .send(ruleBody(webhook, { actions: [{ type: "sendEmail", payload }] }));
+    }
+
+    test("stores the members it emails and the note", async ({
+      user,
+      webhook,
+      token,
+    }) => {
+      const account = await Account.query().findOne({ userId: user.id });
+      invariant(account, "The fixture user has no account");
+
+      const res = await postRule(token, webhook, {
+        userIds: [account.id, account.id],
+        note: "  Check the header.  ",
+      }).expect(201);
+
+      expect(res.body.actions).toEqual([
+        {
+          action: "sendEmail",
+          actionPayload: { userIds: [account.id], note: "Check the header." },
+        },
+      ]);
+    });
+
+    test("refuses someone outside the project", async ({ webhook, token }) => {
+      const outsider = await factory.UserAccount.create({
+        userId: (await factory.User.create()).id,
+      });
+
+      const res = await postRule(token, webhook, {
+        userIds: [outsider.id],
+      }).expect(400);
+
+      expect(res.body.error).toBe("Recipients must be members of the project.");
+    });
+  });
+
   describe("calling a webhook", () => {
     function postRule(
       token: string,

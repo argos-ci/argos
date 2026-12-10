@@ -23,6 +23,7 @@ import { Callout } from "@/ui/Callout";
 import { CheckboxListField } from "@/ui/CheckboxListField";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
+import { FormTextarea } from "@/ui/FormTextarea";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Label } from "@/ui/Label";
 import {
@@ -105,7 +106,7 @@ type AutomationTargetsData = DocumentType<typeof AutomationTargetsQuery>;
 
 /**
  * What actions reach: the account's Slack workspace and webhooks they post
- * to or call, and the project members they ask for a review.
+ * to or call, and the project members they ask for a review or email.
  */
 export type AutomationTargets = {
   account: NonNullable<AutomationTargetsData["account"]>;
@@ -445,11 +446,17 @@ function CallWebhookAction(props: { form: ActionForm }) {
 }
 
 /**
- * The project members to ask for a review. Someone who left the project stays
- * listed, ticked, until unticked: the API refuses them.
+ * Project members to tick. Someone who left the project stays listed, ticked,
+ * until unticked: the API refuses them.
  */
-function RequestReviewAction(props: { form: ActionForm }) {
-  const { form } = props;
+function MembersField(props: {
+  form: ActionForm;
+  label: string;
+  hint: string;
+  /** Who the members are to the action, as the error names one who left. */
+  noun: "reviewer" | "recipient";
+}) {
+  const { form, label, hint, noun } = props;
   const { members } = useAutomationTargets();
   const userIds = form.watch("action.payload.userIds");
   const labelId = useId();
@@ -460,7 +467,7 @@ function RequestReviewAction(props: { form: ActionForm }) {
 
   return (
     <div>
-      <Label id={labelId}>Reviewers</Label>
+      <Label id={labelId}>{label}</Label>
       <CheckboxListField
         control={form.control}
         name="action.payload.userIds"
@@ -487,18 +494,52 @@ function RequestReviewAction(props: { form: ActionForm }) {
         ]}
       />
       <p id={hintId} className="text-low mt-1.5 text-xs">
-        They get an email and show as reviewers on the build.
+        {hint}
       </p>
       {formerMemberIds.length > 0 && (
         <ErrorMessage className="mt-2">
-          A reviewer left the project. Untick them to save.
+          A {noun} left the project. Untick them to save.
         </ErrorMessage>
       )}
     </div>
   );
 }
 
-/** The fields of one action: where it posts or sends, or who it asks. */
+function RequestReviewAction(props: { form: ActionForm }) {
+  return (
+    <MembersField
+      form={props.form}
+      label="Reviewers"
+      hint="They get an email and show as reviewers on the build."
+      noun="reviewer"
+    />
+  );
+}
+
+/** The project members to email a summary of the build, and a note. */
+function SendEmailAction(props: { form: ActionForm }) {
+  const { form } = props;
+  return (
+    <div className="flex flex-col gap-4">
+      <MembersField
+        form={form}
+        label="Recipients"
+        hint="Each gets an email with the build's status, changes and commit. They can turn these off in their notification settings."
+        noun="recipient"
+      />
+      <FormTextarea
+        control={form.control}
+        {...form.register("action.payload.note")}
+        label="Note"
+        rows={3}
+        placeholder="Check the header on mobile before merging."
+        hint="Optional. Shown above the build summary."
+      />
+    </div>
+  );
+}
+
+/** The fields of one action: where it posts or sends, or who it asks or emails. */
 export function ActionFields(props: { form: ActionForm }) {
   const { form } = props;
   const type = form.watch("action.type");
@@ -527,6 +568,8 @@ export function ActionFields(props: { form: ActionForm }) {
       return <CallWebhookAction form={form} />;
     case "requestReview":
       return <RequestReviewAction form={form} />;
+    case "sendEmail":
+      return <SendEmailAction form={form} />;
     default:
       assertNever(type, "Unknown action type");
   }

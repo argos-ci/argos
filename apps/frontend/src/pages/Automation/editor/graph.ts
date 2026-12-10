@@ -122,6 +122,12 @@ export function createStep(kind: StepKind): EditorStep {
         type: "action",
         action: { type: kind, payload: { userIds: [] } },
       };
+    case "sendEmail":
+      return {
+        id,
+        type: "action",
+        action: { type: kind, payload: { userIds: [], note: "" } },
+      };
     case "branch":
       return {
         id,
@@ -385,6 +391,10 @@ export type TargetNames = {
   webhooks: Record<string, string> | null;
 };
 
+function hasFormerMember(userIds: string[], names: TargetNames) {
+  return userIds.some((userId) => !Object.hasOwn(names.members, userId));
+}
+
 /** Why the action can't run as it is, though its fields are complete. */
 function getTargetProblem(action: EditorAction, names: TargetNames) {
   switch (action.type) {
@@ -403,10 +413,12 @@ function getTargetProblem(action: EditorAction, names: TargetNames) {
         ? "Webhook deleted"
         : null;
     case "requestReview":
-      return action.payload.userIds.some(
-        (userId) => !Object.hasOwn(names.members, userId),
-      )
+      return hasFormerMember(action.payload.userIds, names)
         ? "A reviewer left the project"
+        : null;
+    case "sendEmail":
+      return hasFormerMember(action.payload.userIds, names)
+        ? "A recipient left the project"
         : null;
     default:
       assertNever(action);
@@ -416,7 +428,7 @@ function getTargetProblem(action: EditorAction, names: TargetNames) {
 /**
  * What stops the graph from being saved, where the person can fix it: the
  * checks the API runs, the channels and webhooks the account no longer has,
- * and the reviewers no longer in the project.
+ * and the reviewers and recipients no longer in the project.
  */
 export function getGraphProblems(
   graph: EditorGraph,

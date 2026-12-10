@@ -184,6 +184,22 @@ describe("getGraphProblems", () => {
                     payload: { userIds: ["ada", "grace"] },
                   },
                 },
+                {
+                  id: "no-recipient",
+                  type: "action",
+                  action: {
+                    type: "sendEmail",
+                    payload: { userIds: [], note: "" },
+                  },
+                },
+                {
+                  id: "recipient-left",
+                  type: "action",
+                  action: {
+                    type: "sendEmail",
+                    payload: { userIds: ["grace"], note: "" },
+                  },
+                },
               ],
             },
           ],
@@ -200,6 +216,8 @@ describe("getGraphProblems", () => {
         ["deleted", "Channel deleted"],
         ["gone", "Webhook deleted"],
         ["left", "A reviewer left the project"],
+        ["no-recipient", "Choose a recipient"],
+        ["recipient-left", "A recipient left the project"],
       ]),
     );
   });

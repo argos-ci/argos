@@ -1,6 +1,6 @@
 import type { AutomationActionInput } from "@argos/schemas/automation-action";
 import { invariant } from "@argos/util/invariant";
-import { UserPlusIcon, WebhookIcon } from "lucide-react";
+import { MailIcon, UserPlusIcon, WebhookIcon } from "lucide-react";
 
 import { DiscordLogo } from "@/containers/DiscordLogo";
 import { MsTeamsLogo } from "@/containers/MsTeamsLogo";
@@ -38,6 +38,12 @@ export const ACTIONS = [
     icon: UserPlusIcon,
     // A test request would be a real one, on a real build.
     testable: false,
+  },
+  {
+    type: "sendEmail",
+    label: "Send an email",
+    icon: MailIcon,
+    testable: true,
   },
 ] as const satisfies {
   type: AutomationActionInput["type"];

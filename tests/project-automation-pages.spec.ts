@@ -196,6 +196,31 @@ loggedTest(
   },
 );
 
+loggedTest("automation sending an email", async ({ page, team, project }) => {
+  await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
+  await page.getByLabel("Name").first().fill("Email design");
+  await page.getByRole("button", { name: "Add a step" }).click();
+  await page.getByRole("option", { name: "Send an email" }).click();
+  await page
+    .getByRole("group", { name: "Recipients" })
+    .getByRole("checkbox")
+    .first()
+    .check();
+  await page.getByLabel("Note").fill("Check the header on mobile.");
+
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await page.getByRole("link", { name: /Email design/ }).click();
+  await page.getByRole("button", { name: /Send an email/ }).click();
+  await expect(
+    page.getByRole("group", { name: "Recipients" }).getByRole("checkbox", {
+      checked: true,
+    }),
+  ).toHaveCount(1);
+  await expect(page.getByLabel("Note")).toHaveValue(
+    "Check the header on mobile.",
+  );
+});
+
 loggedTest("automation calling a webhook", async ({ page, team, project }) => {
   await Webhook.query().insert({
     accountId: team.account.id,
