@@ -58,19 +58,19 @@ export type ConditionGroupForm = UseFormReturn<
   z.output<typeof AutomationConditionGroupSchema>
 >;
 
-function Task(props: { children: ReactNode; onRemove: () => void }) {
+function ConditionBox(props: { children: ReactNode; onRemove: () => void }) {
   const { children, onRemove } = props;
   return (
     <div className="bg-subtle grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 rounded-lg border px-3 py-2 text-sm">
       {children}
       <div className="col-start-2 row-start-1">
-        <Tooltip content="Remove">
+        <Tooltip content="Remove condition">
           <Button
             variant="secondary"
             size="small"
             iconOnly
             onClick={onRemove}
-            aria-label="Remove"
+            aria-label="Remove condition"
           >
             <Trash2Icon />
           </Button>
@@ -927,7 +927,7 @@ export function ConditionGroupFields(props: {
   return (
     <div className="flex flex-col gap-2">
       {fields.map((field, index) => (
-        <Task
+        <ConditionBox
           key={field.id}
           onRemove={() => {
             remove(index);
@@ -943,7 +943,7 @@ export function ConditionGroupFields(props: {
             form={form}
             name={`${name}.${index}`}
           />
-        </Task>
+        </ConditionBox>
       ))}
 
       <Select<AutomationInputBuildCondition["type"]>
