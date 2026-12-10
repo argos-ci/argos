@@ -271,6 +271,14 @@ describe("MCP server", () => {
     expect(res.body.token_endpoint).toBe(`${res.body.issuer}/oauth/token`);
   });
 
+  test("serves the OpenAI domain verification token as plain text", async () => {
+    const res = await request(app)
+      .get("/.well-known/openai-apps-challenge")
+      .expect(200);
+    expect(res.headers["content-type"]).toMatch(/^text\/plain/);
+    expect(res.text).toBe("7NPlZpcGuEyt3qCDdq3Sk67ejbAzl8k8jmBAgjNIoVA");
+  });
+
   test("redirects humans to the documentation", async () => {
     const res = await request(app).get("/").set("Accept", "text/html");
     expect(res.status).toBe(302);
