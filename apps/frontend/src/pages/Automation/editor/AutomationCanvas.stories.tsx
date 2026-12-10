@@ -177,7 +177,7 @@ export const Conditions: Story = {
           match: "any",
           conditions: [
             { type: "build-type", value: "check" },
-            { not: { type: "build-mode", value: "monitoring" } },
+            { type: "build-mode", value: "ci" },
             { type: "build-name", value: "storybook" },
             { not: { glob: { type: "build-branch", value: "renovate/*" } } },
           ],

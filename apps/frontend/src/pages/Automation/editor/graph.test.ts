@@ -9,6 +9,7 @@ import {
   getGraphProblems,
   getNewPathName,
   insertStep,
+  parseEditorGraph,
   removeStep,
   ROOT_LIST_ID,
   TRIGGER_ID,
@@ -185,6 +186,51 @@ describe("findStepSlot", () => {
     ["nothing for a path", "x-path", null],
   ])("finds %s", (_name, id, expected) => {
     expect(findStepSlot(graph, id)).toEqual(expected);
+  });
+});
+
+describe("parseEditorGraph", () => {
+  it("reads a build mode that is not one mode as the other", () => {
+    const notCi = { not: { type: "build-mode", value: "ci" } } as const;
+    const graph = parseEditorGraph({
+      ...createEmptyGraph(),
+      trigger: {
+        events: ["build.completed"],
+        when: { match: "all", conditions: [notCi] },
+      },
+      steps: [
+        {
+          id: "x",
+          type: "branch",
+          paths: [
+            {
+              id: "x-path",
+              name: "Path 1",
+              when: {
+                match: "any",
+                conditions: [
+                  { not: { type: "build-mode", value: "monitoring" } },
+                  { not: { type: "build-name", value: "storybook" } },
+                ],
+              },
+              steps: [],
+            },
+          ],
+          otherwise: { id: "x-otherwise", steps: [] },
+        },
+      ],
+    });
+    expect(graph.trigger.when.conditions).toEqual([
+      { type: "build-mode", value: "monitoring" },
+    ]);
+    const [step] = graph.steps;
+    expect(step?.type === "branch" && step.paths[0]?.when).toEqual({
+      match: "any",
+      conditions: [
+        { type: "build-mode", value: "ci" },
+        { not: { type: "build-name", value: "storybook" } },
+      ],
+    });
   });
 });
 

@@ -1,5 +1,8 @@
 import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
-import type { AutomationInputCondition } from "@argos/schemas/automation-condition";
+import {
+  getBuildCondition,
+  type AutomationInputCondition,
+} from "@argos/schemas/automation-condition";
 import {
   createAutomationGraphInputSchema,
   createAutomationGraphSchema,
@@ -14,6 +17,8 @@ import {
 import { assertNever } from "@argos/util/assertNever";
 import type { z } from "zod/v4";
 
+import { checkIsNotCondition } from "@/util/automation";
+
 /** An action as its form holds it. */
 export type EditorAction = z.input<typeof AutomationActionInputSchema>;
 
@@ -22,6 +27,7 @@ export type EditorGraph = AutomationGraph<
   EditorAction,
   AutomationInputCondition
 >;
+type ConditionGroup = EditorGraph["trigger"]["when"];
 export type EditorStep = AutomationStep<EditorAction, AutomationInputCondition>;
 export type EditorBranchStep = AutomationBranchStep<
   EditorAction,
@@ -64,12 +70,49 @@ const StoredGraphSchema = createAutomationGraphSchema(
   AutomationActionInputSchema,
 );
 
+/** A build runs in one of two modes: not in one is in the other. */
+const OTHER_BUILD_MODES = { ci: "monitoring", monitoring: "ci" } as const;
+
+/**
+ * A condition as the panel can edit it. Rules from before the panel offered
+ * only "is" for a build mode may test one with "is not": the other mode.
+ */
+function normalizeCondition(
+  condition: AutomationInputCondition,
+): AutomationInputCondition {
+  if (!checkIsNotCondition(condition)) {
+    return condition;
+  }
+  const negated = getBuildCondition(condition);
+  if (negated.type !== "build-mode") {
+    return condition;
+  }
+  return {
+    type: "build-mode",
+    value: negated.value ? OTHER_BUILD_MODES[negated.value] : null,
+  };
+}
+
+function normalizeConditionGroup<T extends { when: ConditionGroup }>(
+  node: T,
+): T {
+  const { when } = node;
+  return {
+    ...node,
+    when: { ...when, conditions: when.conditions.map(normalizeCondition) },
+  };
+}
+
 /**
  * A rule's graph as the API returns it. A stored graph may lack an event or
  * an action, which saving it again asks for.
  */
 export function parseEditorGraph(value: unknown): EditorGraph {
-  return StoredGraphSchema.parse(value);
+  const graph: EditorGraph = StoredGraphSchema.parse(value);
+  return updateBranchPaths(
+    { ...graph, trigger: normalizeConditionGroup(graph.trigger) },
+    (paths) => paths.map(normalizeConditionGroup),
+  );
 }
 
 function createNodeId() {

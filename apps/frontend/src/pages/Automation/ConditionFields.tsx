@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import {
   checkConditionFitsEvents,
   getBuildCondition,
@@ -254,39 +254,12 @@ const buildModeOptions: IconOption[] = [
 
 const buildModeLabels = getValueLabels(buildModeOptions);
 
-/** A build runs in one of two modes: not in one is in the other. */
-function getOtherBuildMode(mode: string | null) {
-  switch (mode) {
-    case BuildMode.Ci:
-      return BuildMode.Monitoring;
-    case BuildMode.Monitoring:
-      return BuildMode.Ci;
-    default:
-      return null;
-  }
-}
-
 function BuildModeCondition(props: {
   form: ConditionGroupForm;
-  conditionName: `conditions.${number}`;
   name: ConditionValueName;
 }) {
-  const { form, conditionName, name } = props;
+  const { form, name } = props;
   const id = useId();
-  const condition = form.watch(conditionName);
-
-  useEffect(() => {
-    if (!checkIsNotCondition(condition)) {
-      return;
-    }
-    const buildCondition = getBuildCondition(condition);
-    invariant(buildCondition.type === "build-mode");
-    form.setValue(conditionName, {
-      type: "build-mode",
-      value: getOtherBuildMode(buildCondition.value),
-    });
-  }, [condition, conditionName, form]);
-
   return (
     <ConditionRow
       label={<label htmlFor={id}>Build mode</label>}
@@ -598,9 +571,7 @@ function ConditionDetail(props: {
       );
 
     case "build-mode":
-      return (
-        <BuildModeCondition conditionName={name} form={form} name={valueName} />
-      );
+      return <BuildModeCondition form={form} name={valueName} />;
 
     case "build-name":
       return (
@@ -840,17 +811,12 @@ export function describeCondition(condition: AutomationInputCondition): {
           buildCondition.value,
         ),
       };
-    case "build-mode": {
-      // Worded as the panel shows it: not in one mode is in the other.
-      const mode = negated
-        ? getOtherBuildMode(buildCondition.value)
-        : buildCondition.value;
+    case "build-mode":
       return {
         subject,
-        operator: "is",
-        value: getOptionLabel(buildModeOptions, mode),
+        operator: is,
+        value: getOptionLabel(buildModeOptions, buildCondition.value),
       };
-    }
     case "build-name":
       return { subject, operator: is, value: buildCondition.value || null };
     case "test-name":
