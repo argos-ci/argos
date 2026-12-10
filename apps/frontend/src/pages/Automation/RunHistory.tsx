@@ -9,7 +9,8 @@ import {
   ActionRunStatus,
   getRunTitle,
   RunDetail,
-  RunStatusIcon,
+  RunIcon,
+  RunOutcomeLabel,
 } from "./editor/runs";
 
 /** A rule's recent runs, each opening on the canvas when it can. */
@@ -43,7 +44,7 @@ export function RunHistory(props: {
             >
               <div className="w-64 shrink-0">
                 <div className="flex items-center gap-2 font-medium">
-                  <RunStatusIcon status={run.status} className="size-4" />
+                  <RunIcon run={run} className="size-4" />
                   <span className="truncate">{getRunTitle(run)}</span>
                 </div>
                 <div className="text-low truncate pl-6 text-xs">
@@ -52,7 +53,9 @@ export function RunHistory(props: {
               </div>
               <div className="min-w-48 flex-1">
                 {run.actionRuns.length === 0 ? (
-                  <span className="text-low">No action</span>
+                  <span className="text-low flex items-center gap-1 text-xs">
+                    <RunOutcomeLabel run={run} iconClassName="size-3" />
+                  </span>
                 ) : (
                   <ul className="flex flex-col gap-1">
                     {run.actionRuns.map((actionRun) => (

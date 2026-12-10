@@ -92,7 +92,7 @@ import {
   type StepSlot,
 } from "./graph";
 import { getStepWaitRun, type EditorRunWait, type RunView } from "./run-view";
-import { ActionRunStatusIcon, RunStatusIcon } from "./runs";
+import { ActionRunStatusIcon, RunStatusIcon, WaitRunTime } from "./runs";
 import { describeSchedule } from "./schedule";
 
 /**
@@ -445,7 +445,7 @@ function CanvasNode(props: {
   eyebrow: string;
   title: string;
   /** A line under the title, which a problem takes over. */
-  detail?: string;
+  detail?: ReactNode;
   /** Beside the eyebrow, unless a problem is there: how a run went. */
   status?: ReactNode;
   /** Under the header, across the card. */
@@ -685,18 +685,7 @@ function StepNode(props: { step: EditorStep }) {
     case "branch":
       return <BranchNode step={step} />;
     case "delay":
-      return (
-        <CanvasItem>
-          <CanvasNode
-            id={step.id}
-            icon={<ClockIcon />}
-            eyebrow="Wait"
-            title="Delay"
-            detail={formatWaitDuration(step.minutes) ?? "No duration yet"}
-            status={<WaitRunStatusIcon stepId={step.id} />}
-          />
-        </CanvasItem>
-      );
+      return <DelayNode step={step} />;
     case "waitForReview":
       return <ReviewWaitNode step={step} />;
     default:
@@ -721,6 +710,36 @@ function WaitRunStatusIcon(props: { stepId: string }) {
       status={WAIT_RUN_STATUSES[waitRun.wait.state]}
       className="size-3.5"
     />
+  );
+}
+
+/** When the run shown goes on, if it waits at this step. */
+function useWaitingUntil(stepId: string) {
+  const { run } = useCanvas();
+  const waitRun = run && getStepWaitRun(run, stepId);
+  return waitRun?.wait.state === "waiting" ? waitRun.wait.until : null;
+}
+
+function DelayNode(props: { step: Extract<EditorStep, { type: "delay" }> }) {
+  const { step } = props;
+  const until = useWaitingUntil(step.id);
+  return (
+    <CanvasItem>
+      <CanvasNode
+        id={step.id}
+        icon={<ClockIcon />}
+        eyebrow="Wait"
+        title="Delay"
+        detail={
+          until ? (
+            <WaitRunTime until={until} kind="delay" place="node" />
+          ) : (
+            (formatWaitDuration(step.minutes) ?? "No duration yet")
+          )
+        }
+        status={<WaitRunStatusIcon stepId={step.id} />}
+      />
+    </CanvasItem>
   );
 }
 
@@ -1043,6 +1062,7 @@ function ReviewWaitNode(props: { step: EditorReviewWaitStep }) {
     (outcome) => run?.nodeStates.get(step[outcome].id) === "visited",
   );
   const timeout = formatWaitDuration(step.timeoutMinutes);
+  const until = useWaitingUntil(step.id);
   return (
     <>
       <CanvasItem className="flex flex-col items-center">
@@ -1053,11 +1073,15 @@ function ReviewWaitNode(props: { step: EditorReviewWaitStep }) {
           title="Wait for review"
           status={<WaitRunStatusIcon stepId={step.id} />}
           detail={
-            takenOutcome
-              ? REVIEW_OUTCOMES[takenOutcome].label
-              : timeout
-                ? `At most ${timeout}`
-                : "No timeout yet"
+            until ? (
+              <WaitRunTime until={until} kind="waitForReview" place="node" />
+            ) : takenOutcome ? (
+              REVIEW_OUTCOMES[takenOutcome].label
+            ) : timeout ? (
+              `At most ${timeout}`
+            ) : (
+              "No timeout yet"
+            )
           }
         />
         <Line className="h-4" />

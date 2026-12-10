@@ -893,7 +893,7 @@ export function WaitPanel(props: {
   onDuplicate: () => void;
   onRemove: () => void;
   /** The run shown on the canvas, when it waits here or was cancelled here. */
-  waitRun?: ComponentProps<typeof WaitRunResult> | null;
+  waitRun?: Omit<ComponentProps<typeof WaitRunResult>, "kind"> | null;
   /** What stops saving that no field of the panel shows, once a save failed. */
   problems?: readonly string[];
 }) {
@@ -913,7 +913,7 @@ export function WaitPanel(props: {
         {panel.description}
       </NodePanelHeader>
       <NodeProblems problems={problems} />
-      {waitRun && <WaitRunResult {...waitRun} />}
+      {waitRun && <WaitRunResult {...waitRun} kind={step.type} />}
       <DurationField
         label={panel.label}
         hint={panel.hint}

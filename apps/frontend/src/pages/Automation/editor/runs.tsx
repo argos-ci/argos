@@ -3,15 +3,17 @@ import {
   AutomationEventSchema,
 } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
+import { formatDate } from "@argos/util/date-format";
 import { clsx } from "clsx";
 import {
   BanIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
+  CircleDashedIcon,
   CircleDotIcon,
   CircleMinusIcon,
+  CirclePauseIcon,
   HistoryIcon,
-  HourglassIcon,
   XCircleIcon,
   XIcon,
   type LucideIcon,
@@ -38,39 +40,71 @@ import type {
 
 type StatusDescriptor = { label: string; icon: LucideIcon; color: UIColor };
 
-const succeeded = { icon: CheckCircle2Icon, color: "success" } as const;
-const failed = { icon: XCircleIcon, color: "danger" } as const;
-const running = { icon: CircleDotIcon, color: "warning" } as const;
+// One word per state, the same for a run and an action run.
+const succeeded = {
+  label: "Succeeded",
+  icon: CheckCircle2Icon,
+  color: "success",
+} as const;
+const failed = { label: "Failed", icon: XCircleIcon, color: "danger" } as const;
+const running = {
+  label: "Running",
+  icon: CircleDotIcon,
+  color: "warning",
+} as const;
+// Not the hourglass: that is Wait for review's.
+const waiting = {
+  label: "Waiting",
+  icon: CirclePauseIcon,
+  color: "pending",
+} as const;
+const skipped = {
+  label: "Skipped",
+  icon: CircleMinusIcon,
+  color: "neutral",
+} as const;
 
 const actionRunStatuses: Record<AutomationActionRunStatus, StatusDescriptor> = {
-  [AutomationActionRunStatus.Success]: { label: "Succeeded", ...succeeded },
-  [AutomationActionRunStatus.Failed]: { label: "Failed", ...failed },
-  [AutomationActionRunStatus.Error]: { label: "Errored", ...failed },
-  [AutomationActionRunStatus.Aborted]: { label: "Aborted", ...failed },
-  [AutomationActionRunStatus.Pending]: { label: "Pending", ...running },
-  [AutomationActionRunStatus.Progress]: { label: "Running", ...running },
+  [AutomationActionRunStatus.Success]: succeeded,
+  [AutomationActionRunStatus.Failed]: failed,
+  [AutomationActionRunStatus.Error]: failed,
+  [AutomationActionRunStatus.Aborted]: skipped,
+  [AutomationActionRunStatus.Pending]: waiting,
+  [AutomationActionRunStatus.Progress]: running,
 };
 
 const runStatuses: Record<AutomationRunStatus, StatusDescriptor> = {
-  [AutomationRunStatus.Success]: { label: "Succeeded", ...succeeded },
-  [AutomationRunStatus.Failed]: { label: "Failed", ...failed },
-  [AutomationRunStatus.Running]: { label: "Running", ...running },
-  [AutomationRunStatus.Waiting]: {
-    label: "Waiting",
-    icon: HourglassIcon,
-    color: "pending",
-  },
+  [AutomationRunStatus.Success]: succeeded,
+  [AutomationRunStatus.Failed]: failed,
+  [AutomationRunStatus.Running]: running,
+  [AutomationRunStatus.Waiting]: waiting,
   [AutomationRunStatus.Cancelled]: {
     label: "Cancelled",
     icon: BanIcon,
     color: "neutral",
   },
-  [AutomationRunStatus.Skipped]: {
-    label: "Skipped",
-    icon: CircleMinusIcon,
-    color: "neutral",
-  },
+  [AutomationRunStatus.Skipped]: skipped,
 };
+
+/** A run that ran no action, as the path it took had none. */
+const noAction: StatusDescriptor = {
+  label: "This path has no action",
+  icon: CircleDashedIcon,
+  color: "neutral",
+};
+
+type RunOutcome = {
+  status: AutomationRunStatus;
+  actionRuns: readonly unknown[];
+};
+
+/** How a run went: running no action is no success to show. */
+function getRunDescriptor(run: RunOutcome) {
+  return run.status === AutomationRunStatus.Success &&
+    run.actionRuns.length === 0
+    ? noAction
+    : runStatuses[run.status];
+}
 
 /** A status as an icon alone, named for assistive technologies. */
 function StatusIcon(props: {
@@ -100,6 +134,36 @@ export function RunStatusIcon(props: {
       descriptor={runStatuses[props.status]}
       className={props.className}
     />
+  );
+}
+
+export function RunIcon(props: { run: RunOutcome; className?: string }) {
+  return (
+    <StatusIcon
+      descriptor={getRunDescriptor(props.run)}
+      className={props.className}
+    />
+  );
+}
+
+/** How a run that ran no action went, as an icon followed by its name. */
+export function RunOutcomeLabel(props: {
+  run: RunOutcome;
+  iconClassName?: string;
+}) {
+  const { icon: Icon, color, label } = getRunDescriptor(props.run);
+  return (
+    <>
+      <Icon
+        aria-hidden
+        className={clsx(
+          "shrink-0",
+          lowTextColorClassNames[color],
+          props.iconClassName,
+        )}
+      />
+      <span>{label}</span>
+    </>
   );
 }
 
@@ -172,11 +236,7 @@ export function RunToolbar(props: {
         <MenuTrigger>
           <Button variant="secondary" size="small">
             <ButtonIcon>
-              {view ? (
-                <RunStatusIcon status={view.run.status} />
-              ) : (
-                <HistoryIcon />
-              )}
+              {view ? <RunIcon run={view.run} /> : <HistoryIcon />}
             </ButtonIcon>
             {view ? getRunTitle(view.run) : "Show a run"}
             <ButtonIcon position="right">
@@ -188,7 +248,7 @@ export function RunToolbar(props: {
           {runs.map((run) => (
             <MenuItem
               key={run.id}
-              icon={<RunStatusIcon status={run.status} />}
+              icon={<RunIcon run={run} />}
               checked={view?.run.id === run.id}
               subtitle={<RunDetail run={run} />}
               subtitleTextValue={getEventLabel(run.event)}
@@ -284,12 +344,41 @@ function getCancelReasonLabel(
   }
 }
 
+/** "Dec 9, 12:00 PM": when a waiting run goes on. */
+function formatResumeTime(date: string) {
+  const value = new Date(date);
+  return `${formatDate(value, "monthDay")}, ${formatDate(value, "time")}`;
+}
+
+/**
+ * When a run waiting at a step goes on. Its node has room for the time alone,
+ * after the step's title; its panel says the date too.
+ */
+export function WaitRunTime(props: {
+  until: string;
+  kind: "delay" | "waitForReview";
+  place: "node" | "panel";
+}) {
+  const { until, kind, place } = props;
+  const isNode = place === "node";
+  const time = (
+    <Time date={until} tooltip={isNode ? "none" : "tooltip"}>
+      {isNode ? formatDate(new Date(until), "time") : formatResumeTime(until)}
+    </Time>
+  );
+  if (kind === "delay") {
+    return <>Resumes at {time}</>;
+  }
+  return isNode ? <>Until {time} at most</> : <>Waits until {time} at most</>;
+}
+
 /** Where the run shown waits, or why it stopped, in the wait's panel. */
 export function WaitRunResult(props: {
   wait: EditorRunWait;
   event: EditorRun["event"];
+  kind: "delay" | "waitForReview";
 }) {
-  const { wait } = props;
+  const { wait, kind } = props;
   switch (wait.state) {
     case "waiting":
       return (
@@ -299,7 +388,7 @@ export function WaitRunResult(props: {
             className="size-4"
           />
           <span>
-            Waiting, until <Time date={wait.until} /> at the latest.
+            <WaitRunTime until={wait.until} kind={kind} place="panel" />
           </span>
         </p>
       );

@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { AutomationActionRunStatus, AutomationRunStatus } from "@/gql/graphql";
+import {
+  AutomationActionRunStatus,
+  AutomationRunCancelReason,
+  AutomationRunStatus,
+} from "@/gql/graphql";
 
 import { RunHistory } from "./RunHistory";
 
@@ -10,6 +14,43 @@ const meta = {
   args: {
     onShow: () => {},
     runs: [
+      {
+        id: "6",
+        createdAt: "2026-12-08T12:00:00.000Z",
+        event: "build.completed",
+        status: AutomationRunStatus.Waiting,
+        visitedNodeIds: ["request-review", "wait"],
+        waitStepId: "wait",
+        waitUntil: "2026-12-09T12:00:00.000Z",
+        cancelReason: null,
+        build: { number: 484, branch: "fix-header" },
+        actionRuns: [],
+      },
+      {
+        id: "5",
+        createdAt: "2026-12-08T11:30:00.000Z",
+        event: "build.completed",
+        status: AutomationRunStatus.Cancelled,
+        visitedNodeIds: ["wait"],
+        waitStepId: "wait",
+        waitUntil: null,
+        cancelReason: AutomationRunCancelReason.Replaced,
+        build: { number: 483, branch: "fix-header" },
+        actionRuns: [],
+      },
+      {
+        id: "4",
+        createdAt: "2026-12-08T11:00:00.000Z",
+        event: "schedule",
+        // Nothing happened in the project since the previous run.
+        status: AutomationRunStatus.Skipped,
+        visitedNodeIds: [],
+        waitStepId: null,
+        waitUntil: null,
+        cancelReason: null,
+        build: null,
+        actionRuns: [],
+      },
       {
         id: "3",
         createdAt: "2026-12-08T10:00:00.000Z",

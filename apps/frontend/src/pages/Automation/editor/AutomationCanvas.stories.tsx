@@ -565,6 +565,35 @@ export const Run: Story = {
   },
 };
 
+/** A run waiting for its build's review, a day at most. */
+export const WaitingForReviewRun: Story = {
+  args: {
+    ...ReviewReminder.args,
+    run: {
+      id: "run",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      event: "build.completed",
+      status: AutomationRunStatus.Waiting,
+      visitedNodeIds: ["request-review", "wait"],
+      wait: {
+        stepId: "wait",
+        state: "waiting",
+        until: "2026-12-09T10:00:00.000Z",
+      },
+      build: { number: 482, branch: "fix-header" },
+      actionRuns: [
+        {
+          id: "request-review-run",
+          stepId: "request-review",
+          status: AutomationActionRunStatus.Success,
+          failureReason: null,
+          completedAt: "2026-12-08T10:00:02.000Z",
+        },
+      ],
+    },
+  },
+};
+
 /** A run waiting at the delay after a review timed out. */
 export const WaitingRun: Story = {
   args: {

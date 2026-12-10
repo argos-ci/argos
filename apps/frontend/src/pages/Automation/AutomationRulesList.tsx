@@ -20,7 +20,7 @@ import { useProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { getActionLabel } from "./editor/actions";
-import { ActionRunStatus, RunStatusIcon } from "./editor/runs";
+import { ActionRunStatus, RunIcon } from "./editor/runs";
 
 function LastTriggerStatusIcon({
   automationRun,
@@ -35,7 +35,7 @@ function LastTriggerStatusIcon({
     <DialogTrigger>
       <Tooltip content="View latest automation runs">
         <Button variant="secondary" iconOnly className="relative">
-          <RunStatusIcon status={automationRun.status} className="size-4" />
+          <RunIcon run={automationRun} className="size-4" />
         </Button>
       </Tooltip>
       <Popover className="bg-app">
