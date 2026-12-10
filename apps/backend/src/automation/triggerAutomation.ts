@@ -97,6 +97,16 @@ function checkBuildNameCondition(
 /**
  * Checks if the build branch matches the condition glob.
  */
+/**
+ * A rule's author writes the pattern, and every event of the project tests
+ * it, on the web process or a worker. Brace expansion grows exponentially
+ * (`{a,b}{a,b}…`), so capping it keeps a crafted pattern from blocking the
+ * event loop. Real patterns expand to a handful.
+ */
+function matchGlob(value: string, pattern: string) {
+  return minimatch(value, pattern, { braceExpandMax: 50 });
+}
+
 function checkBuildBranchCondition(
   condition: BuildBranchCondition,
   message: BuildAutomationMessage,
@@ -104,7 +114,7 @@ function checkBuildBranchCondition(
 ): boolean {
   const { compareScreenshotBucket } = message.payload;
   return options.glob
-    ? minimatch(compareScreenshotBucket.branch, condition.value)
+    ? matchGlob(compareScreenshotBucket.branch, condition.value)
     : compareScreenshotBucket.branch === condition.value;
 }
 
@@ -201,7 +211,7 @@ function checkTestNameCondition(
     message.event === AutomationEvents.TestRegressed,
     `A test name condition was tested on ${message.event}, which has no test`,
   );
-  return minimatch(message.payload.test.name, condition.value);
+  return matchGlob(message.payload.test.name, condition.value);
 }
 
 function unwrapCondition(condition: AutomationCondition): {

@@ -25,20 +25,22 @@ export type BuildConclusionCondition = z.output<
   typeof BuildConclusionConditionSchema
 >;
 
+/** The text a condition compares, or a glob: every event tests it. */
+const ConditionTextSchema = z
+  .string()
+  .nonempty({ error: "Required" })
+  .max(255, { error: "Must be 255 characters or less" });
+
 const BuildNameConditionSchema = z.object({
   type: z.literal("build-name"),
-  value: z.string().nonempty({
-    error: "Required",
-  }),
+  value: ConditionTextSchema,
 });
 
 export type BuildNameCondition = z.output<typeof BuildNameConditionSchema>;
 
 const BuildBranchConditionSchema = z.object({
   type: z.literal("build-branch"),
-  value: z.string().nonempty({
-    error: "Required",
-  }),
+  value: ConditionTextSchema,
 });
 
 export type BuildBranchCondition = z.output<typeof BuildBranchConditionSchema>;
@@ -136,7 +138,7 @@ export type ReviewByCondition = z.output<typeof ReviewByConditionSchema>;
 
 const TestNameConditionSchema = z.object({
   type: z.literal("test-name"),
-  value: z.string().nonempty({ error: "Required" }).meta({
+  value: ConditionTextSchema.meta({
     description:
       "A glob pattern the test's name matches, such as `checkout/*`.",
   }),

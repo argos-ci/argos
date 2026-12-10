@@ -50,9 +50,15 @@ const AutomationNodeIdSchema = z
   .string()
   .regex(/^[\w-]{1,64}$/, { error: "Invalid id" });
 
+export const MAX_AUTOMATION_CONDITIONS = 20;
+
 export const AutomationConditionGroupSchema = z.object({
   match: z.enum(["all", "any"]),
-  conditions: z.array(AutomationConditionSchema),
+  conditions: z
+    .array(AutomationConditionSchema)
+    .max(MAX_AUTOMATION_CONDITIONS, {
+      error: `Add ${MAX_AUTOMATION_CONDITIONS} conditions at most. Remove one.`,
+    }),
 });
 
 /**
