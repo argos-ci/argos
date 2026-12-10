@@ -12,11 +12,12 @@ import {
   Test,
   TestNotificationSubscription,
   User,
+  NotificationWorkflow,
   UserAccessTokenScope,
 } from "@/database/models";
 import { hashToken } from "@/database/services/crypto";
 import { factory, setupDatabase } from "@/database/testing";
-import * as notification from "@/notification";
+import { notificationWorkflowJob } from "@/notification/workflow-job";
 import { formatTestId } from "@/util/test-id";
 
 import { createTestHandlerApp } from "../test-util";
@@ -42,9 +43,13 @@ const app = createTestHandlerApp(
   unsubscribeTest,
 );
 
-const sendNotification = vi
-  .spyOn(notification, "sendNotification")
-  .mockResolvedValue(undefined as never);
+vi.spyOn(notificationWorkflowJob, "push").mockResolvedValue();
+
+function countReviewRequestNotifications() {
+  return NotificationWorkflow.query()
+    .where("type", "review_requested")
+    .resultSize();
+}
 
 async function createScopedPatToken(input: {
   user: User;
@@ -71,7 +76,6 @@ const test = base.extend<{
 }>({
   user: async ({}, use) => {
     await setupDatabase();
-    sendNotification.mockClear();
     const user = await factory.User.create();
     await factory.UserAccount.create({ userId: user.id });
     await use(user);
@@ -173,7 +177,7 @@ describe("buildReviewers", () => {
         .where({ buildId: build.id })
         .resultSize(),
     ).toBe(1);
-    expect(sendNotification).toHaveBeenCalledOnce();
+    expect(await countReviewRequestNotifications()).toBe(1);
   });
 
   test("is idempotent and does not re-notify", async ({
@@ -189,7 +193,6 @@ describe("buildReviewers", () => {
       .set("Authorization", `Bearer ${token}`)
       .send(body)
       .expect(200);
-    sendNotification.mockClear();
 
     const res = await request(app)
       .post("/projects/acme/web/builds/1/reviewers")
@@ -203,7 +206,8 @@ describe("buildReviewers", () => {
         .where({ buildId: build.id })
         .resultSize(),
     ).toBe(1);
-    expect(sendNotification).not.toHaveBeenCalled();
+    // Still the first request's only.
+    expect(await countReviewRequestNotifications()).toBe(1);
   });
 
   test("ignores users without access to the project", async ({
