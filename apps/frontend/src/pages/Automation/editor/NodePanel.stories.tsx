@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { AutomationActionRunStatus } from "@/gql/graphql";
+import {
+  AutomationActionRunStatus,
+  AutomationRunCancelReason,
+} from "@/gql/graphql";
 
 import { AutomationTargetsContext } from "../ActionFields";
 import type {
@@ -9,8 +12,15 @@ import type {
   EditorBranchStep,
   EditorGraph,
   EditorPath,
+  EditorWaitStep,
 } from "./graph";
-import { ActionPanel, BranchPanel, PathPanel, TriggerPanel } from "./NodePanel";
+import {
+  ActionPanel,
+  BranchPanel,
+  PathPanel,
+  TriggerPanel,
+  WaitPanel,
+} from "./NodePanel";
 import type { StepRunResult } from "./run-view";
 import { createStoryTargets } from "./story-targets";
 
@@ -438,6 +448,105 @@ export const BranchReadOnly: Story = {
         readOnly
         onSelect={noop}
         onAddPath={noop}
+        onRemove={noop}
+      />
+    </Aside>
+  ),
+};
+
+const delay: EditorWaitStep = { id: "delay", type: "delay", minutes: 120 };
+
+const reviewWait: EditorWaitStep = {
+  id: "wait",
+  type: "waitForReview",
+  timeoutMinutes: 24 * 60,
+  approved: { id: "approved", steps: [] },
+  rejected: { id: "rejected", steps: [] },
+  timedOut: { id: "timed-out", steps: [] },
+};
+
+export const Delay: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        step={delay}
+        showErrors={false}
+        readOnly={false}
+        onChange={noop}
+        onRemove={noop}
+      />
+    </Aside>
+  ),
+};
+
+export const DelayTooLong: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        step={{ ...delay, minutes: 45 * 24 * 60 }}
+        showErrors
+        readOnly={false}
+        onChange={noop}
+        onRemove={noop}
+      />
+    </Aside>
+  ),
+};
+
+/** The run shown on the canvas waits at this delay. */
+export const DelayWaitingRun: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        step={delay}
+        showErrors={false}
+        readOnly={false}
+        onChange={noop}
+        onRemove={noop}
+        waitRun={{
+          event: "build.completed",
+          wait: {
+            stepId: "delay",
+            state: "waiting",
+            until: "2026-12-08T12:00:00.000Z",
+          },
+        }}
+      />
+    </Aside>
+  ),
+};
+
+/** The run shown on the canvas was cancelled at this wait. */
+export const WaitForReviewCancelledRun: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        step={reviewWait}
+        showErrors={false}
+        readOnly={false}
+        onChange={noop}
+        onRemove={noop}
+        waitRun={{
+          event: "build.completed",
+          wait: {
+            stepId: "wait",
+            state: "cancelled",
+            reason: AutomationRunCancelReason.Replaced,
+          },
+        }}
+      />
+    </Aside>
+  ),
+};
+
+export const WaitForReview: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        step={reviewWait}
+        showErrors={false}
+        readOnly={false}
+        onChange={noop}
         onRemove={noop}
       />
     </Aside>

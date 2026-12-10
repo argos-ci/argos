@@ -113,7 +113,7 @@ describe("createAutomationGraphSchema", () => {
       nestBranches(MAX_AUTOMATION_BRANCH_DEPTH + 1),
       [
         {
-          message: `Branches can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`,
+          message: `Paths can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`,
           path: "steps.0.paths.0.steps.0.paths.0.steps.0.paths.0.steps.0.paths.0.steps.0.paths.0.steps.0",
         },
       ],
@@ -338,6 +338,64 @@ describe("createAutomationGraphInputSchema", () => {
           path: "trigger.when.conditions",
         },
       ],
+    ],
+    [
+      "a wait for review followed by a step",
+      {
+        version: 1,
+        trigger,
+        steps: [
+          {
+            id: "wait",
+            type: "waitForReview",
+            timeoutMinutes: 60,
+            approved: { id: "approved", steps: [action("a")] },
+            rejected: { id: "rejected", steps: [] },
+            timedOut: { id: "timed-out", steps: [] },
+          },
+          action("b"),
+        ],
+      },
+      [
+        {
+          message:
+            "Nothing can follow a Wait for review. Add the steps to its paths.",
+          path: "steps.0",
+        },
+      ],
+    ],
+    [
+      "a wait for review on a trigger with Build Reviewed",
+      {
+        version: 1,
+        trigger: { ...trigger, events: ["build.completed", "build.reviewed"] },
+        steps: [
+          action("a"),
+          {
+            id: "wait",
+            type: "waitForReview",
+            timeoutMinutes: 60,
+            approved: { id: "approved", steps: [] },
+            rejected: { id: "rejected", steps: [] },
+            timedOut: { id: "timed-out", steps: [] },
+          },
+        ],
+      },
+      [
+        {
+          message: "Wait for review doesn't run on Build Reviewed",
+          path: "steps.1",
+        },
+      ],
+    ],
+    [
+      "a delay longer than 30 days",
+      {
+        version: 1,
+        trigger,
+        steps: [{ id: "delay", type: "delay", minutes: 43201 }, action("a")],
+      },
+      [{ message: "Must be 30 days or less", path: "steps.0.minutes" }],
     ],
     [
       "an email on a trigger with Test Regressed",

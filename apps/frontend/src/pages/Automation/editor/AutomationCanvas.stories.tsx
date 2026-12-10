@@ -330,6 +330,82 @@ export const ReviewConditions: Story = {
   },
 };
 
+/**
+ * Asks for a review, then follows up when nobody reviews within a day: a
+ * Slack post, and two hours later a review asked of someone else.
+ */
+export const ReviewReminder: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["build.completed"],
+        when: {
+          match: "all",
+          conditions: [{ type: "build-conclusion", value: "changes-detected" }],
+        },
+      },
+      steps: [
+        {
+          id: "request-review",
+          type: "action",
+          action: {
+            type: "requestReview",
+            payload: { userIds: ["ada", "grace"] },
+          },
+        },
+        {
+          id: "wait",
+          type: "waitForReview",
+          timeoutMinutes: 24 * 60,
+          approved: { id: "approved", steps: [] },
+          rejected: { id: "rejected", steps: [] },
+          timedOut: {
+            id: "timed-out",
+            steps: [
+              slack,
+              { id: "delay", type: "delay", minutes: 120 },
+              {
+                id: "escalate",
+                type: "action",
+                action: {
+                  type: "requestReview",
+                  payload: { userIds: ["alan"] },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+    initialSelectedId: "wait",
+  },
+};
+
+/** A wait for review on a trigger it can't run on, and a delay too long. */
+export const WaitProblems: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["build.reviewed"],
+        when: { match: "all", conditions: [] },
+      },
+      steps: [
+        { id: "delay", type: "delay", minutes: 45 * 24 * 60 },
+        {
+          id: "wait",
+          type: "waitForReview",
+          timeoutMinutes: 60,
+          approved: { id: "approved", steps: [slack] },
+          rejected: { id: "rejected", steps: [] },
+          timedOut: { id: "timed-out", steps: [] },
+        },
+      ],
+    },
+  },
+};
+
 export const Problems: Story = {
   args: {
     graph: {
@@ -415,6 +491,7 @@ export const Run: Story = {
       event: "build.completed",
       status: AutomationRunStatus.Failed,
       visitedNodeIds: ["slack", "branch", "release", "teams"],
+      wait: null,
       build: { number: 482, branch: "release/2.4" },
       actionRuns: [
         {
@@ -430,6 +507,42 @@ export const Run: Story = {
           status: AutomationActionRunStatus.Failed,
           failureReason: "The webhook answered 404.",
           completedAt: "2026-12-08T10:00:03.000Z",
+        },
+      ],
+    },
+  },
+};
+
+/** A run waiting at the delay after a review timed out. */
+export const WaitingRun: Story = {
+  args: {
+    ...ReviewReminder.args,
+    run: {
+      id: "run",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      event: "build.completed",
+      status: AutomationRunStatus.Waiting,
+      visitedNodeIds: ["request-review", "wait", "timed-out", "slack", "delay"],
+      wait: {
+        stepId: "delay",
+        state: "waiting",
+        until: "2026-12-09T12:00:00.000Z",
+      },
+      build: { number: 482, branch: "fix-header" },
+      actionRuns: [
+        {
+          id: "request-review-run",
+          stepId: "request-review",
+          status: AutomationActionRunStatus.Success,
+          failureReason: null,
+          completedAt: "2026-12-08T10:00:02.000Z",
+        },
+        {
+          id: "slack-run",
+          stepId: "slack",
+          status: AutomationActionRunStatus.Success,
+          failureReason: null,
+          completedAt: "2026-12-09T10:00:02.000Z",
         },
       ],
     },

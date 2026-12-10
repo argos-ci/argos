@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { AutomationActionRunStatus, AutomationRunStatus } from "@/gql/graphql";
+import {
+  AutomationActionRunStatus,
+  AutomationRunCancelReason,
+  AutomationRunStatus,
+} from "@/gql/graphql";
 
 import type { EditorGraph, EditorStep } from "./graph";
-import { getRunView, getStepRunResult, toEditorRun } from "./run-view";
+import {
+  getRunView,
+  getStepRunResult,
+  getStepWaitRun,
+  toEditorRun,
+  type EditorRunWait,
+} from "./run-view";
 
 function action(id: string): EditorStep {
   return {
@@ -51,13 +61,18 @@ const graph: EditorGraph = {
   ],
 };
 
-function viewOf(visitedNodeIds: string[], target: EditorGraph = graph) {
+function viewOf(
+  visitedNodeIds: string[],
+  target: EditorGraph = graph,
+  wait: EditorRunWait | null = null,
+) {
   return getRunView(target, {
     id: "run",
     createdAt: "2026-12-08T10:00:00.000Z",
     event: "build.completed",
     status: AutomationRunStatus.Success,
     visitedNodeIds,
+    wait,
     build: null,
     actionRuns: [
       {
@@ -126,6 +141,49 @@ describe("getRunView", () => {
   });
 });
 
+describe("a run that waits", () => {
+  const waiting: EditorGraph = {
+    ...graph,
+    steps: [
+      { id: "delay", type: "delay", minutes: 60 },
+      {
+        id: "wait",
+        type: "waitForReview",
+        timeoutMinutes: 60,
+        approved: { id: "approved", steps: [] },
+        rejected: { id: "rejected", steps: [] },
+        timedOut: { id: "timed-out", steps: [] },
+      },
+    ],
+  };
+
+  it("hasn't reached the steps after its wait, nor the paths of it", () => {
+    const view = viewOf(["delay"], waiting, {
+      stepId: "delay",
+      state: "waiting",
+      until: "2026-12-08T11:00:00.000Z",
+    });
+    expect(view.nodeStates.get("wait")).toBe("unreached");
+    expect(view.isOutdated).toBe(false);
+    expect(getStepRunResult(view, "wait")).toBe("waiting");
+    expect(getStepWaitRun(view, "delay")).toEqual({
+      wait: view.run.wait,
+      event: "build.completed",
+    });
+  });
+
+  it("stopped at a cancelled wait", () => {
+    const view = viewOf(["delay", "wait"], waiting, {
+      stepId: "wait",
+      state: "cancelled",
+      reason: AutomationRunCancelReason.Replaced,
+    });
+    expect(view.nodeStates.get("approved")).toBe("unreached");
+    expect(getStepRunResult(view, "approved")).toBe("cancelled");
+    expect(getStepWaitRun(view, "delay")).toBeNull();
+  });
+});
+
 describe("toEditorRun", () => {
   const run = {
     id: "run",
@@ -134,6 +192,9 @@ describe("toEditorRun", () => {
     status: AutomationRunStatus.Success,
     build: null,
     actionRuns: [],
+    waitStepId: null,
+    waitUntil: null,
+    cancelReason: null,
   };
 
   it("leaves out a run from before routes were recorded", () => {
@@ -142,8 +203,29 @@ describe("toEditorRun", () => {
 
   it("keeps a run with its route", () => {
     expect(toEditorRun({ ...run, visitedNodeIds: ["before"] })).toEqual({
-      ...run,
+      id: "run",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      event: "build.completed",
+      status: AutomationRunStatus.Success,
+      build: null,
+      actionRuns: [],
       visitedNodeIds: ["before"],
+      wait: null,
+    });
+  });
+
+  it("keeps the wait of a cancelled run, with why", () => {
+    expect(
+      toEditorRun({
+        ...run,
+        visitedNodeIds: ["wait"],
+        waitStepId: "wait",
+        cancelReason: AutomationRunCancelReason.StepRemoved,
+      })?.wait,
+    ).toEqual({
+      stepId: "wait",
+      state: "cancelled",
+      reason: AutomationRunCancelReason.StepRemoved,
     });
   });
 });

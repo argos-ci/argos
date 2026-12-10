@@ -406,7 +406,11 @@ CREATE TABLE public.automation_runs (
     "buildReviewId" bigint,
     "visitedNodeIds" jsonb,
     "projectEventId" bigint,
-    "testResolutionId" bigint
+    "testResolutionId" bigint,
+    "waitStepId" character varying(64),
+    "waitUntil" timestamp with time zone,
+    "cancelReason" text,
+    CONSTRAINT "automation_runs_cancelReason_check" CHECK (("cancelReason" = ANY (ARRAY['replaced'::text, 'ruleDeactivated'::text, 'stepRemoved'::text, 'sourceGone'::text])))
 );
 
 
@@ -5847,6 +5851,13 @@ CREATE INDEX automation_runs_testresolutionid_index ON public.automation_runs US
 
 
 --
+-- Name: automation_runs_waituntil_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_runs_waituntil_index ON public.automation_runs USING btree ("waitUntil") WHERE ("waitUntil" IS NOT NULL);
+
+
+--
 -- Name: build_notification_subscriptions_userid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8655,3 +8666,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026120
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261210120000_automation-email-subscriptions.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211120000_automation-run-test-resolution.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211120100_automation-runs-test-resolution-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211130000_automation-run-wait.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211130100_automation-runs-wait-until-index.js', 1, NOW());

@@ -3,13 +3,15 @@ import type { AutomationInputCondition } from "@argos/schemas/automation-conditi
 import {
   createAutomationGraphInputSchema,
   createAutomationGraphSchema,
+  getAutomationStepPaths,
+  mapAutomationStepPaths,
   type AutomationBranchPath,
   type AutomationBranchStep,
   type AutomationGraph,
+  type AutomationReviewWaitStep,
   type AutomationStep,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
-import { invariant } from "@argos/util/invariant";
 import type { z } from "zod/v4";
 
 /** An action as its form holds it. */
@@ -29,7 +31,15 @@ export type EditorPath = AutomationBranchPath<
   EditorAction,
   AutomationInputCondition
 >;
-export type EditorActionStep = Extract<EditorStep, { type: "action" }>;
+type EditorActionStep = Extract<EditorStep, { type: "action" }>;
+export type EditorWaitStep = Extract<
+  EditorStep,
+  { type: "delay" | "waitForReview" }
+>;
+export type EditorReviewWaitStep = AutomationReviewWaitStep<
+  EditorAction,
+  AutomationInputCondition
+>;
 
 /** The id the trigger is selected by: it has none in the graph. */
 export const TRIGGER_ID = "trigger";
@@ -40,7 +50,11 @@ export const ROOT_LIST_ID = "root";
 /** Where a new step goes: a position in a list of steps. */
 export type StepSlot = { listId: string; index: number };
 
-export type StepKind = EditorAction["type"] | "branch";
+export type StepKind =
+  | EditorAction["type"]
+  | "branch"
+  | "delay"
+  | "waitForReview";
 
 const EditorGraphSchema = createAutomationGraphInputSchema(
   AutomationActionInputSchema,
@@ -135,14 +149,51 @@ export function createStep(kind: StepKind): EditorStep {
         paths: [createPath("Path 1")],
         otherwise: { id: createNodeId(), steps: [] },
       };
+    case "delay":
+      return { id, type: "delay", minutes: 60 };
+    case "waitForReview":
+      return {
+        id,
+        type: "waitForReview",
+        timeoutMinutes: 24 * 60,
+        approved: { id: createNodeId(), steps: [] },
+        rejected: { id: createNodeId(), steps: [] },
+        timedOut: { id: createNodeId(), steps: [] },
+      };
     default:
       assertNever(kind);
   }
 }
 
-/** A copy of an action, under an id of its own. */
-export function copyActionStep(step: EditorActionStep): EditorActionStep {
+/** A delay's duration, or a Wait for review's timeout. */
+export function getWaitMinutes(step: EditorWaitStep) {
+  return step.type === "delay" ? step.minutes : step.timeoutMinutes;
+}
+
+export function setWaitMinutes(step: EditorStep, minutes: number): EditorStep {
+  switch (step.type) {
+    case "delay":
+      return { ...step, minutes };
+    case "waitForReview":
+      return { ...step, timeoutMinutes: minutes };
+    default:
+      return step;
+  }
+}
+
+/**
+ * A copy of a step under an id of its own, to insert right after it. A step
+ * with paths has none: its copy would have to follow it.
+ */
+export function copyStep(step: EditorStep): EditorStep {
   return { ...structuredClone(step), id: createNodeId() };
+}
+
+function mapStepPaths(
+  step: EditorStep,
+  fn: (list: { id: string; steps: EditorStep[] }) => EditorStep[],
+): EditorStep {
+  return step.type === "action" ? step : mapAutomationStepPaths(step, fn);
 }
 
 function mapStepLists(
@@ -150,22 +201,9 @@ function mapStepLists(
   listId: string,
   fn: (listId: string, steps: EditorStep[]) => EditorStep[],
 ): EditorStep[] {
-  const mapped = steps.map((step): EditorStep => {
-    if (step.type === "action") {
-      return step;
-    }
-    return {
-      ...step,
-      paths: step.paths.map((path) => ({
-        ...path,
-        steps: mapStepLists(path.steps, path.id, fn),
-      })),
-      otherwise: {
-        ...step.otherwise,
-        steps: mapStepLists(step.otherwise.steps, step.otherwise.id, fn),
-      },
-    };
-  });
+  const mapped = steps.map((step) =>
+    mapStepPaths(step, (list) => mapStepLists(list.steps, list.id, fn)),
+  );
   return fn(listId, mapped);
 }
 
@@ -180,8 +218,8 @@ function updateStepLists(
 }
 
 /**
- * Insert a step. Nothing can follow a branch, so the steps after a branch
- * inserted mid-list move into its first path.
+ * Insert a step. Nothing can follow a branch or a Wait for review, so the
+ * steps after one inserted mid-list move into its first path.
  */
 export function insertStep(
   graph: EditorGraph,
@@ -194,19 +232,20 @@ export function insertStep(
     }
     const before = steps.slice(0, slot.index);
     const after = steps.slice(slot.index);
-    if (step.type === "action" || after.length === 0) {
+    const [first] = getAutomationStepPaths(step);
+    if (!first || after.length === 0) {
       return [...before, step, ...after];
     }
-    const [first, ...rest] = step.paths;
-    invariant(first, "A branch was inserted without a path");
     return [
       ...before,
-      { ...step, paths: [{ ...first, steps: after }, ...rest] },
+      mapStepPaths(step, (list) =>
+        list.id === first.path.id ? after : list.steps,
+      ),
     ];
   });
 }
 
-/** Remove a step, with every step under it when it is a branch. */
+/** Remove a step, with every step under it when it has paths. */
 export function removeStep(graph: EditorGraph, stepId: string): EditorGraph {
   return updateStepLists(graph, (_listId, steps) =>
     steps.filter((step) => step.id !== stepId),
@@ -277,21 +316,17 @@ export function findNode(graph: EditorGraph, id: string): EditorNode | null {
       if (step.id === id) {
         return { kind: "step", step };
       }
-      if (step.type === "action") {
-        continue;
-      }
-      for (const path of step.paths) {
-        if (path.id === id) {
+      if (step.type === "branch") {
+        const path = step.paths.find((path) => path.id === id);
+        if (path) {
           return { kind: "path", path, branch: step };
         }
+      }
+      for (const { path } of getAutomationStepPaths(step)) {
         const found = search(path.steps);
         if (found) {
           return found;
         }
-      }
-      const found = search(step.otherwise.steps);
-      if (found) {
-        return found;
       }
     }
     return null;
@@ -309,11 +344,8 @@ export function findStepSlot(
       if (step.id === stepId) {
         return { listId, index };
       }
-      if (step.type === "action") {
-        continue;
-      }
-      for (const list of [...step.paths, step.otherwise]) {
-        const found = search(list.id, list.steps);
+      for (const { path } of getAutomationStepPaths(step)) {
+        const found = search(path.id, path.steps);
         if (found) {
           return found;
         }
@@ -332,7 +364,9 @@ function getChild(value: unknown, key: PropertyKey): unknown {
 
 /**
  * The trigger, step or path a field of the graph belongs to, such as one an
- * issue or a server error names: the deepest node on its path.
+ * issue or a server error names: the deepest node on its path that can be
+ * selected. Otherwise and the paths of a Wait for review can't, so what is
+ * about them is about their step.
  */
 export function findNodeIdAt(
   graph: EditorGraph,
@@ -346,7 +380,7 @@ export function findNodeIdAt(
   for (const key of path) {
     value = getChild(value, key);
     const id = getChild(value, "id");
-    if (typeof id === "string") {
+    if (typeof id === "string" && findNode(graph, id)) {
       nodeId = id;
     }
   }
@@ -364,10 +398,9 @@ function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
   return steps.flatMap((step) =>
     step.type === "action"
       ? [step]
-      : [
-          ...step.paths.flatMap((path) => getActionSteps(path.steps)),
-          ...getActionSteps(step.otherwise.steps),
-        ],
+      : getAutomationStepPaths(step).flatMap(({ path }) =>
+          getActionSteps(path.steps),
+        ),
   );
 }
 

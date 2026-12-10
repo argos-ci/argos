@@ -14,7 +14,13 @@ import {
 } from "react";
 import { checkActionFitsEvents } from "@argos/schemas/automation-action";
 import type { AutomationEvent } from "@argos/schemas/automation-event";
-import { MAX_AUTOMATION_BRANCH_PATHS } from "@argos/schemas/automation-graph";
+import {
+  AUTOMATION_REVIEW_OUTCOMES,
+  checkAutomationStepEndsPath,
+  checkReviewWaitFitsEvents,
+  MAX_AUTOMATION_BRANCH_PATHS,
+  type AutomationReviewOutcome,
+} from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { clsx } from "clsx";
@@ -22,11 +28,15 @@ import {
   ArrowDownToLineIcon,
   ArrowUpToLineIcon,
   CircleAlertIcon,
+  ClockIcon,
   CopyIcon,
+  HourglassIcon,
   PlusIcon,
   SplitIcon,
+  TimerOffIcon,
   Trash2Icon,
   ZapIcon,
+  type LucideIcon,
 } from "lucide-react";
 import {
   AnimatePresence,
@@ -35,6 +45,7 @@ import {
   useIsPresent,
 } from "motion/react";
 
+import { AutomationRunStatus, ReviewState } from "@/gql/graphql";
 import { Button } from "@/ui/Button";
 import {
   Menu,
@@ -48,10 +59,12 @@ import {
 import { getSurfaceClassName } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
 import { getAutomationEventLabel } from "@/util/automation";
+import { buildReviewDescriptors } from "@/util/build-review";
 import { getScrollBehavior } from "@/util/motion";
 
 import { describeCondition } from "../ConditionFields";
 import { ACTIONS, formatChannelName, getActionDefinition } from "./actions";
+import { formatWaitDuration } from "./duration";
 import {
   findNode,
   findStepSlot,
@@ -64,12 +77,13 @@ import {
   type EditorGraph,
   type EditorNode,
   type EditorPath,
+  type EditorReviewWaitStep,
   type EditorStep,
   type StepKind,
   type StepSlot,
 } from "./graph";
-import type { RunView } from "./run-view";
-import { ActionRunStatusIcon } from "./runs";
+import { getStepWaitRun, type EditorRunWait, type RunView } from "./run-view";
+import { ActionRunStatusIcon, RunStatusIcon } from "./runs";
 
 /**
  * A quick fade and a slightly longer glide, the timing the comment threads
@@ -538,9 +552,44 @@ function StepNode(props: { step: EditorStep }) {
     }
     case "branch":
       return <BranchNode step={step} />;
+    case "delay":
+      return (
+        <CanvasItem>
+          <CanvasNode
+            id={step.id}
+            icon={<ClockIcon />}
+            eyebrow="Wait"
+            title="Delay"
+            detail={formatWaitDuration(step.minutes) ?? "No duration yet"}
+            status={<WaitRunStatusIcon stepId={step.id} />}
+          />
+        </CanvasItem>
+      );
+    case "waitForReview":
+      return <ReviewWaitNode step={step} />;
     default:
       assertNever(step);
   }
+}
+
+const WAIT_RUN_STATUSES = {
+  waiting: AutomationRunStatus.Waiting,
+  cancelled: AutomationRunStatus.Cancelled,
+} satisfies Record<EditorRunWait["state"], AutomationRunStatus>;
+
+/** On the step where the run shown waits, or was cancelled. */
+function WaitRunStatusIcon(props: { stepId: string }) {
+  const { run } = useCanvas();
+  const waitRun = run && getStepWaitRun(run, props.stepId);
+  if (!waitRun) {
+    return null;
+  }
+  return (
+    <RunStatusIcon
+      status={WAIT_RUN_STATUSES[waitRun.wait.state]}
+      className="size-3.5"
+    />
+  );
 }
 
 function Line(props: { className?: string }) {
@@ -548,8 +597,8 @@ function Line(props: { className?: string }) {
 }
 
 /**
- * The menu rows adding a step: the actions the trigger's events can run. A
- * function: menus read their rows by type.
+ * The menu rows adding a step: the actions and steps the trigger's events can
+ * run. A function: menus read their rows by type.
  */
 function renderAddStepItems(
   events: AutomationEvent[],
@@ -572,6 +621,17 @@ function renderAddStepItems(
       <MenuItem icon={<SplitIcon />} onAction={() => onAdd("branch")}>
         Branch
       </MenuItem>
+      <MenuItem icon={<ClockIcon />} onAction={() => onAdd("delay")}>
+        Delay
+      </MenuItem>
+      {checkReviewWaitFitsEvents(events) && (
+        <MenuItem
+          icon={<HourglassIcon />}
+          onAction={() => onAdd("waitForReview")}
+        >
+          Wait for review
+        </MenuItem>
+      )}
     </>
   );
 }
@@ -625,25 +685,28 @@ function Edge(props: { slot: StepSlot }) {
 function StepList(props: { listId: string; steps: EditorStep[] }) {
   const { listId, steps } = props;
   const { readOnly, run } = useCanvas();
+  const last = steps.at(-1);
   return (
     // Positioned: a removed step is popped out of the flow while it fades,
     // so the steps below close the gap at once.
     <div className="relative flex flex-col items-center">
       <AnimatePresence mode="popLayout" propagate>
-        {steps.map((step, index) => (
-          <div
-            key={step.id}
-            className={clsx(
-              "flex flex-col items-center transition-opacity duration-150",
-              run?.nodeStates.get(step.id) === "added" && "opacity-40",
-            )}
-          >
-            <Edge slot={{ listId, index }} />
-            <StepNode step={step} />
-          </div>
-        ))}
-        {/* Nothing follows a branch: its paths carry on instead. */}
-        {steps.at(-1)?.type !== "branch" && !readOnly && (
+        {steps.map((step, index) => {
+          const state = run?.nodeStates.get(step.id);
+          return (
+            <div
+              key={step.id}
+              className={clsx(
+                "flex flex-col items-center transition-opacity duration-150",
+                (state === "added" || state === "unreached") && "opacity-40",
+              )}
+            >
+              <Edge slot={{ listId, index }} />
+              <StepNode step={step} />
+            </div>
+          );
+        })}
+        {!(last && checkAutomationStepEndsPath(last)) && !readOnly && (
           <CanvasItem key="end" className="flex flex-col items-center">
             <Line className="h-3" />
             <AddStepMenu slot={{ listId, index: steps.length }} />
@@ -690,13 +753,15 @@ function PathColumn(props: {
   listId: string;
   isFirst: boolean;
   isLast: boolean;
-  /** The run shown took another path. */
-  isSkipped: boolean;
   label: ReactNode;
   steps: EditorStep[];
   ref?: Ref<HTMLDivElement>;
 }) {
-  const { listId, isFirst, isLast, isSkipped, label, steps, ref } = props;
+  const { listId, isFirst, isLast, label, steps, ref } = props;
+  const { run } = useCanvas();
+  // The run shown took another path, or hasn't taken one yet.
+  const state = run?.nodeStates.get(listId);
+  const isSkipped = state === "skipped" || state === "unreached";
   return (
     <div
       ref={ref}
@@ -738,8 +803,6 @@ function BranchNode(props: { step: EditorBranchStep }) {
   const { step } = props;
   const { run } = useCanvas();
   const takenPathName = run ? getTakenPathName(step, run) : null;
-  const isSkipped = (listId: string) =>
-    run?.nodeStates.get(listId) === "skipped";
   return (
     <>
       <CanvasItem className="flex flex-col items-center">
@@ -765,7 +828,6 @@ function BranchNode(props: { step: EditorBranchStep }) {
               listId={path.id}
               isFirst={index === 0}
               isLast={false}
-              isSkipped={isSkipped(path.id)}
               steps={path.steps}
               label={<PathCard path={path} />}
             />
@@ -775,7 +837,6 @@ function BranchNode(props: { step: EditorBranchStep }) {
             listId={step.otherwise.id}
             isFirst={false}
             isLast
-            isSkipped={isSkipped(step.otherwise.id)}
             steps={step.otherwise.steps}
             label={
               <div className="bg-app text-low rounded-full border border-dashed px-3 py-1 text-xs font-medium">
@@ -784,6 +845,68 @@ function BranchNode(props: { step: EditorBranchStep }) {
             }
           />
         </AnimatePresence>
+      </div>
+    </>
+  );
+}
+
+const REVIEW_OUTCOMES: Record<
+  AutomationReviewOutcome,
+  { label: string; icon: LucideIcon; textColor: string }
+> = {
+  approved: buildReviewDescriptors[ReviewState.Approved],
+  rejected: buildReviewDescriptors[ReviewState.Rejected],
+  timedOut: { label: "Timed out", icon: TimerOffIcon, textColor: "text-low" },
+};
+
+function ReviewOutcomeLabel(props: { outcome: AutomationReviewOutcome }) {
+  const { label, icon: Icon, textColor } = REVIEW_OUTCOMES[props.outcome];
+  return (
+    <div className="bg-app flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium">
+      <Icon aria-hidden className={clsx("size-3.5 shrink-0", textColor)} />
+      {label}
+    </div>
+  );
+}
+
+/** A Wait for review, its paths fixed: one per outcome of the review. */
+function ReviewWaitNode(props: { step: EditorReviewWaitStep }) {
+  const { step } = props;
+  const { run } = useCanvas();
+  const takenOutcome = AUTOMATION_REVIEW_OUTCOMES.find(
+    (outcome) => run?.nodeStates.get(step[outcome].id) === "visited",
+  );
+  const timeout = formatWaitDuration(step.timeoutMinutes);
+  return (
+    <>
+      <CanvasItem className="flex flex-col items-center">
+        <CanvasNode
+          id={step.id}
+          icon={<HourglassIcon />}
+          eyebrow="Wait"
+          title="Wait for review"
+          status={<WaitRunStatusIcon stepId={step.id} />}
+          detail={
+            takenOutcome
+              ? REVIEW_OUTCOMES[takenOutcome].label
+              : timeout
+                ? `At most ${timeout}`
+                : "No timeout yet"
+          }
+        />
+        <Line className="h-4" />
+      </CanvasItem>
+      <div className="relative flex items-start">
+        {AUTOMATION_REVIEW_OUTCOMES.map((outcome, index) => (
+          <PathColumn
+            key={step[outcome].id}
+            listId={step[outcome].id}
+            isFirst={index === 0}
+            isLast={index === AUTOMATION_REVIEW_OUTCOMES.length - 1}
+            steps={step[outcome].steps}
+            label={<ReviewOutcomeLabel outcome={outcome} />}
+          />
+        ))}
       </div>
     </>
   );
@@ -880,6 +1003,7 @@ function NodeMenu(props: {
     );
     switch (step.type) {
       case "action":
+      case "delay":
         return (
           <>
             {addAbove}
@@ -901,18 +1025,22 @@ function NodeMenu(props: {
           </>
         );
       case "branch":
-        // Nothing follows a branch: no step goes below it.
+      case "waitForReview":
+        // Nothing follows them: no step goes below. A Wait for review's paths
+        // are the review's outcomes, none to add.
         return (
           <>
             {addAbove}
-            {renderAddPath(step)}
+            {step.type === "branch" && renderAddPath(step)}
             <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
               variant="danger"
               onAction={() => onRemove(step.id)}
             >
-              Remove branch and its steps
+              {step.type === "branch"
+                ? "Remove branch and its steps"
+                : "Remove wait for review and its steps"}
             </MenuItem>
           </>
         );

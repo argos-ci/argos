@@ -8,6 +8,10 @@ import { type AutomationActionTypeDef } from "./actions/schema";
 import { job } from "./job";
 import { triggerAutomation } from "./triggerAutomation";
 import { type AutomationMessage } from "./types/events";
+import {
+  cancelReplacedAutomationRunWaits,
+  resumeAutomationRunsOnReview,
+} from "./wait";
 
 export { checkIsTestableAction } from "./actions";
 
@@ -40,14 +44,15 @@ export function getProjectEventMessage(
 /**
  * Record a build event, which the webhooks subscribed to it receive, then run
  * the project's automation rules on it. Recorded first: a rule calling a
- * webhook sends that event.
+ * webhook sends that event. Runs waiting on the build go on or stop too.
  */
 export async function sendBuildEvent(args: {
   projectId: string;
   message: AutomationMessage;
 }): Promise<void> {
+  const { message } = args;
   const projectEvent = await trySendProjectEvent(
-    getProjectEventMessage(args.message),
+    getProjectEventMessage(message),
   );
   const actionRuns = await triggerAutomation({
     ...args,
@@ -55,6 +60,18 @@ export async function sendBuildEvent(args: {
   });
   if (actionRuns.length > 0) {
     await job.push(...actionRuns.map((run) => run.id));
+  }
+  switch (message.event) {
+    case "build.completed":
+      await cancelReplacedAutomationRunWaits(message.payload);
+      break;
+    case "build.reviewed":
+      await resumeAutomationRunsOnReview(message.payload);
+      break;
+    case "test.regressed":
+      break;
+    default:
+      assertNever(message);
   }
 }
 

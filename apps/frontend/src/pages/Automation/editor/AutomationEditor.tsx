@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
+import { checkAutomationStepEndsPath } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -20,7 +21,7 @@ import {
 import { AutomationCanvas } from "./AutomationCanvas";
 import {
   addPath,
-  copyActionStep,
+  copyStep,
   createPath,
   createStep,
   findNode,
@@ -31,6 +32,7 @@ import {
   insertStep,
   removePath,
   removeStep,
+  setWaitMinutes,
   TRIGGER_ID,
   updatePath,
   updateStep,
@@ -45,9 +47,15 @@ import {
   BranchPanel,
   PathPanel,
   TriggerPanel,
+  WaitPanel,
   type TestAction,
 } from "./NodePanel";
-import { getRunView, getStepRunResult, type EditorRun } from "./run-view";
+import {
+  getRunView,
+  getStepRunResult,
+  getStepWaitRun,
+  type EditorRun,
+} from "./run-view";
 import { RunToolbar } from "./runs";
 
 const NameSchema = z.object({
@@ -131,10 +139,10 @@ export function AutomationEditor(props: {
     const node = findNode(graph, stepId);
     const slot = findStepSlot(graph, stepId);
     invariant(
-      node?.kind === "step" && node.step.type === "action" && slot,
-      "Only an action in the graph can be duplicated",
+      node?.kind === "step" && !checkAutomationStepEndsPath(node.step) && slot,
+      "Only a step of the graph without paths can be duplicated",
     );
-    insert({ ...slot, index: slot.index + 1 }, copyActionStep(node.step));
+    insert({ ...slot, index: slot.index + 1 }, copyStep(node.step));
   }
 
   function remove(id: string) {
@@ -186,6 +194,24 @@ export function AutomationEditor(props: {
             readOnly={readOnly}
             onSelect={setSelectedId}
             onAddPath={() => addPathTo(step)}
+            onRemove={() => remove(step.id)}
+          />
+        );
+      case "delay":
+      case "waitForReview":
+        return (
+          <WaitPanel
+            step={step}
+            waitRun={runView && getStepWaitRun(runView, step.id)}
+            showErrors={showErrors}
+            readOnly={readOnly}
+            onChange={(minutes) =>
+              setGraph((graph) =>
+                updateStep(graph, step.id, (step) =>
+                  setWaitMinutes(step, minutes),
+                ),
+              )
+            }
             onRemove={() => remove(step.id)}
           />
         );
