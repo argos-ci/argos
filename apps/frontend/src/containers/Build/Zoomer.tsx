@@ -397,10 +397,6 @@ type Transform = {
 
 type ZoomLimits = { maxReached: boolean; minReached: boolean };
 
-const transformToCss = (transform: Transform): string => {
-  return `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`;
-};
-
 const FitViewButton = memo(() => {
   const { reset } = useZoomerSyncContext();
   const hotkey = useBuildHotkey("fitView", reset, {
@@ -476,6 +472,7 @@ export function ZoomPane(props: {
     ref,
   } = props;
   const paneRef = useObjectRef(ref);
+  const layerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const isPhone = useIsPhoneLayout();
   const { register, getInitialTransform } = useZoomerSyncContext();
@@ -509,13 +506,16 @@ export function ZoomPane(props: {
 
     const zoomer = new Zoomer(pane, scales, { doubleTapResets: isPhone });
 
-    // Written to the element in the event that moved it, not through a render:
-    // a pan stays on the frame it was made on, however busy React is.
+    // Written to the elements in the event that moved them, not through a
+    // render: a pan stays on the frame it was made on, however busy React is.
     zoomer.subscribe((event) => {
+      const { x, y, scale } = event.state;
+      const layer = layerRef.current;
       const content = contentRef.current;
       // Unmounted: a `zoomTo` transition outlives the snapshot it started on.
-      if (content) {
-        content.style.transform = transformToCss(event.state);
+      if (layer && content) {
+        layer.style.transform = `translate(${x}px, ${y}px)`;
+        content.style.transform = `scale(${scale})`;
       }
       const limits = {
         maxReached: event.state.scale >= scales.maxScale,
@@ -549,14 +549,22 @@ export function ZoomPane(props: {
           "border-thin rounded-md bg-(--media-ground) shadow-xs",
       )}
     >
-      {/* A layer of its own: panning and zooming move the pixels already
-          drawn instead of drawing the screenshots again on every frame,
-          which a tall screenshot and its mask made too slow for the GPU. */}
+      {/* Panning moves a layer of its own, the pixels already drawn, instead
+          of drawing the screenshots and their mask again on every frame, too
+          slow for the GPU on a tall screenshot. The zoom is drawn into the
+          layer, not applied to it: a browser keeps a `will-change` layer's
+          pixels at the scale it first drew it at, so a zoomed layer shows
+          the previous zoom's pixels stretched. */}
       <div
-        ref={contentRef}
-        className="flex min-h-0 min-w-0 flex-1 origin-top-left justify-center will-change-transform"
+        ref={layerRef}
+        className="flex min-h-0 min-w-0 flex-1 will-change-transform"
       >
-        {children}
+        <div
+          ref={contentRef}
+          className="flex min-h-0 min-w-0 flex-1 origin-top-left justify-center"
+        >
+          {children}
+        </div>
       </div>
       {overlay && (
         <div className="pointer-events-none absolute inset-0">
