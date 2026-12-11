@@ -27,6 +27,7 @@ import {
   type AutomationStep,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 import type { z } from "zod/v4";
 
 import { checkIsNotCondition } from "@/util/automation";
@@ -354,6 +355,114 @@ export function removePath(graph: EditorGraph, pathId: string): EditorGraph {
   return updateBranchPaths(graph, (paths) =>
     paths.filter((path) => path.id !== pathId),
   );
+}
+
+/** One place back (-1), towards the trigger or the left, or forward (1). */
+export type MoveOffset = -1 | 1;
+
+function swap<T>(items: T[], index: number, offset: MoveOffset): T[] {
+  const other = items[index + offset];
+  const item = items[index];
+  if (item === undefined || other === undefined) {
+    return items;
+  }
+  const next = [...items];
+  next[index] = other;
+  next[index + offset] = item;
+  return next;
+}
+
+/** The steps of a list, by its id. */
+function findStepList(graph: EditorGraph, listId: string): EditorStep[] | null {
+  if (listId === ROOT_LIST_ID) {
+    return graph.steps;
+  }
+  function search(steps: EditorStep[]): EditorStep[] | null {
+    for (const step of steps) {
+      for (const { path } of getAutomationStepPaths(step)) {
+        const found = path.id === listId ? path.steps : search(path.steps);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return null;
+  }
+  return search(graph.steps);
+}
+
+/** The steps nothing can follow, as their node names them. */
+const PATH_ENDING_STEP_TITLES = {
+  branch: "Paths",
+  waitForReview: "Wait for review",
+} as const;
+
+/**
+ * Why a step can't move one place up or down its path, or null when it can.
+ * A step with paths ends its own, so no step can go below one.
+ */
+export function getStepMoveBlocker(
+  graph: EditorGraph,
+  stepId: string,
+  offset: MoveOffset,
+): string | null {
+  const slot = findStepSlot(graph, stepId);
+  const steps = slot && findStepList(graph, slot.listId);
+  const step = slot && steps?.[slot.index];
+  invariant(slot && step, "A step not in the graph was moved");
+  const other = steps[slot.index + offset];
+  if (!other) {
+    return offset < 0 ? "Already first" : "Already last";
+  }
+  const above = offset < 0 ? step : other;
+  if (above.type === "branch" || above.type === "waitForReview") {
+    return `Nothing can go after ${PATH_ENDING_STEP_TITLES[above.type]}`;
+  }
+  return null;
+}
+
+/** Move a step one place up or down its path. */
+export function moveStep(
+  graph: EditorGraph,
+  stepId: string,
+  offset: MoveOffset,
+): EditorGraph {
+  return updateStepLists(graph, (_listId, steps) => {
+    const index = steps.findIndex((step) => step.id === stepId);
+    return index === -1 ? steps : swap(steps, index, offset);
+  });
+}
+
+/** Why a path can't move one place left or right, or null when it can. */
+export function getPathMoveBlocker(
+  branch: EditorBranchStep,
+  pathId: string,
+  offset: MoveOffset,
+): string | null {
+  const index = branch.paths.findIndex((path) => path.id === pathId);
+  invariant(index !== -1, "A path was moved out of a branch it isn't in");
+  const target = index + offset;
+  if (target < 0) {
+    return "Already first";
+  }
+  return target >= branch.paths.length ? "Otherwise stays last" : null;
+}
+
+/** Move a path one place left or right: Otherwise stays last. */
+export function movePath(
+  graph: EditorGraph,
+  pathId: string,
+  offset: MoveOffset,
+): EditorGraph {
+  return updateBranchPaths(graph, (paths) => {
+    const index = paths.findIndex((path) => path.id === pathId);
+    return index === -1 ? paths : swap(paths, index, offset);
+  });
+}
+
+/** The names of a branch's paths, in the order they are tested. */
+export function getBranchPathNames(branch: EditorBranchStep) {
+  return [...branch.paths.map(getPathName), "Otherwise"];
 }
 
 export type EditorNode =
@@ -701,7 +810,7 @@ function getEventMisfits(graph: EditorGraph) {
         node: misfit,
         panel:
           kind === "branch"
-            ? "A branch doesn't run on a schedule, which has no build to test."
+            ? "Paths don't run on a schedule, which has no build to test."
             : null,
       });
     }

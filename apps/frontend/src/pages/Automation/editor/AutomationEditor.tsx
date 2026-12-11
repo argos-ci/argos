@@ -32,6 +32,8 @@ import {
   getMisfitSteps,
   getNewPathName,
   insertStep,
+  movePath,
+  moveStep,
   removePath,
   removeStep,
   setWaitMinutes,
@@ -42,6 +44,7 @@ import {
   type EditorGraph,
   type EditorNode,
   type EditorStep,
+  type MoveOffset,
   type StepKind,
   type StepSlot,
 } from "./graph";
@@ -108,6 +111,7 @@ export function AutomationEditor(props: {
   } = props;
   const formId = useId();
   const [graph, setGraph] = useState(defaultValues.graph);
+  const targetNames = useMemo(() => getTargetNames(targets), [targets]);
   const [selectedId, setSelectedId] = useState(TRIGGER_ID);
   const runList = runs?.list;
   const shownRunId = runs?.shownId;
@@ -115,7 +119,6 @@ export function AutomationEditor(props: {
     const run = runList?.find((run) => run.id === shownRunId);
     return run ? getRunView(graph, run) : null;
   }, [runList, shownRunId, graph]);
-  const targetNames = useMemo(() => getTargetNames(targets), [targets]);
   const problems = useMemo(
     () => getGraphProblems(graph, targetNames),
     [graph, targetNames],
@@ -173,6 +176,20 @@ export function AutomationEditor(props: {
   );
   const handleCanvasDuplicate = useEventCallback(duplicate);
   const handleCanvasRemove = useEventCallback(remove);
+  const handleCanvasMove = useEventCallback(
+    (id: string, offset: MoveOffset) => {
+      const node = findNode(graph, id);
+      invariant(
+        node && node.kind !== "trigger",
+        "Moved a node not in the graph",
+      );
+      setGraph((graph) =>
+        node.kind === "path"
+          ? movePath(graph, id, offset)
+          : moveStep(graph, id, offset),
+      );
+    },
+  );
   const handleCanvasAddPath = useEventCallback((branchId: string) => {
     const node = findNode(graph, branchId);
     invariant(
@@ -355,6 +372,7 @@ export function AutomationEditor(props: {
                 onDuplicate={handleCanvasDuplicate}
                 onRemove={handleCanvasRemove}
                 onAddPath={handleCanvasAddPath}
+                onMove={handleCanvasMove}
               />
             </div>
           </div>

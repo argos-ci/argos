@@ -32,13 +32,18 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { clsx } from "clsx";
 import {
+  ArrowDownIcon,
   ArrowDownToLineIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
   ArrowUpToLineIcon,
   CircleAlertIcon,
   CalendarClockIcon,
   ClockIcon,
   CopyIcon,
   HourglassIcon,
+  MoreHorizontalIcon,
   PlusIcon,
   SplitIcon,
   TimerOffIcon,
@@ -83,9 +88,12 @@ import {
   countSteps,
   findNode,
   findStepSlot,
+  getBranchPathNames,
   getListDepths,
+  getPathMoveBlocker,
   getPathName,
   getStepMisfit,
+  getStepMoveBlocker,
   ROOT_LIST_ID,
   TRIGGER_ID,
   type EditorAction,
@@ -96,6 +104,7 @@ import {
   type EditorPath,
   type EditorReviewWaitStep,
   type EditorStep,
+  type MoveOffset,
   type StepKind,
   type StepSlot,
 } from "./graph";
@@ -141,6 +150,8 @@ type CanvasProps = {
   /** Remove a step or a path, with every step under it. */
   onRemove: (id: string) => void;
   onAddPath: (branchId: string) => void;
+  /** Move a step up or down its path, or a path left or right. */
+  onMove: (id: string, offset: MoveOffset) => void;
 };
 
 type CanvasContextValue = CanvasProps & {
@@ -154,7 +165,9 @@ type CanvasContextValue = CanvasProps & {
   /** The nodes showing all of their conditions. */
   expandedIds: ReadonlySet<string>;
   toggleExpanded: (id: string) => void;
-  openMenu: (id: string, event: MouseEvent<HTMLElement>) => void;
+  openMenu: (id: string, anchor: MenuAnchor, align: MenuAlign) => void;
+  /** The node whose menu is open. */
+  menuNodeId: string | null;
 };
 
 const CanvasContext = createContext<CanvasContextValue | null>(null);
@@ -228,6 +241,7 @@ export const AutomationCanvas = memo(function AutomationCanvas(
     onDuplicate,
     onRemove,
     onAddPath,
+    onMove,
   } = props;
   const hasMounted = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -284,19 +298,21 @@ export const AutomationCanvas = memo(function AutomationCanvas(
   }, []);
 
   const openMenu = useEventCallback(
-    (id: string, event: MouseEvent<HTMLElement>) => {
-      event.preventDefault();
+    (id: string, anchor: MenuAnchor, align: MenuAlign) => {
       const node = findNode(graph, id);
       invariant(node, "A menu was opened on a node missing from the graph");
       onSelect(id);
       setMenuTarget({
+        id,
         node,
         slot: node.kind === "step" ? findStepSlot(graph, id) : null,
-        anchor: getMenuAnchor(event),
+        anchor,
+        align,
       });
       setIsMenuOpen(true);
     },
   );
+  const menuNodeId = isMenuOpen && menuTarget ? menuTarget.id : null;
 
   const canvas = useMemo(
     (): CanvasContextValue => ({
@@ -310,6 +326,7 @@ export const AutomationCanvas = memo(function AutomationCanvas(
       onDuplicate,
       onRemove,
       onAddPath,
+      onMove,
       hasMounted,
       listDepths,
       stepCount,
@@ -317,6 +334,7 @@ export const AutomationCanvas = memo(function AutomationCanvas(
       expandedIds,
       toggleExpanded,
       openMenu,
+      menuNodeId,
     }),
     [
       graph,
@@ -329,12 +347,14 @@ export const AutomationCanvas = memo(function AutomationCanvas(
       onDuplicate,
       onRemove,
       onAddPath,
+      onMove,
       listDepths,
       stepCount,
       layoutKey,
       expandedIds,
       toggleExpanded,
       openMenu,
+      menuNodeId,
     ],
   );
 
@@ -402,9 +422,10 @@ function CanvasItem(props: {
 }
 
 /**
- * A trigger, step or path: pressing it opens its panel, right-clicking it its
- * menu. The button is stretched over the card rather than wrapping it, so the
- * card can hold a button of its own, such as "Show 2 more".
+ * A trigger, step or path: pressing it opens its panel, right-clicking it or
+ * pressing its "⋯" its menu. The button is stretched over the card rather
+ * than wrapping it, so the card can hold buttons of its own, such as "Show 2
+ * more".
  */
 function NodeShell(props: {
   id: string;
@@ -415,15 +436,18 @@ function NodeShell(props: {
   children: ReactNode;
 }) {
   const { id, label, describedBy, className, children } = props;
-  const { selectedId, problems, onSelect, openMenu } = useCanvas();
+  const { selectedId, problems, onSelect, openMenu, menuNodeId } = useCanvas();
   const problem = problems.get(id);
   const isSelected = selectedId === id;
   const descriptionIds = describedBy.filter((lineId) => lineId !== null);
   return (
     <div
-      onContextMenu={(event) => openMenu(id, event)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        openMenu(id, getMenuAnchor(event), "start");
+      }}
       className={clsx(
-        "relative transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none",
+        "group/node relative transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none",
         isSelected
           ? "border-primary-hover ring-primary ring-1"
           : problem
@@ -443,6 +467,74 @@ function NodeShell(props: {
       />
       {/* Clicks go through to the button, except on the card's own buttons. */}
       <div className="pointer-events-none relative">{children}</div>
+      <Button
+        variant="ghost"
+        size="small"
+        iconOnly
+        aria-label={`Options for ${label}`}
+        aria-haspopup="menu"
+        aria-expanded={menuNodeId === id}
+        onClick={(event) => openMenu(id, event.currentTarget, "end")}
+        className={clsx(
+          // Out of the way until the card is pointed at or reached by the
+          // keyboard. A touch screen has no hover to reveal it by.
+          "absolute top-1.5 right-1.5 transition-opacity duration-150 motion-reduce:transition-none",
+          menuNodeId === id
+            ? "opacity-100"
+            : "opacity-0 group-hover/node:opacity-100 group-has-focus-visible/node:opacity-100 pointer-coarse:opacity-100",
+        )}
+      >
+        <MoreHorizontalIcon />
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The title of a node, or a shorter one when it would be cut: the paths of a
+ * branch are named when their names fit, and counted otherwise.
+ */
+function NodeTitle(props: {
+  title: string;
+  shortTitle?: string;
+  fits: boolean;
+  onFitsChange: (fits: boolean) => void;
+}) {
+  const { title, shortTitle, fits, onFitsChange: setFits } = props;
+  const boxRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!shortTitle) {
+      return;
+    }
+    const box = boxRef.current;
+    const measure = measureRef.current;
+    invariant(box && measure, "A node title was measured before it mounted");
+    const check = () => setFits(measure.offsetWidth <= box.clientWidth);
+    check();
+    // Measured in a fallback font until the app's has loaded.
+    let isCurrent = true;
+    void document.fonts.ready.then(() => {
+      if (isCurrent) {
+        check();
+      }
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [title, shortTitle, setFits]);
+  return (
+    <div ref={boxRef} className="relative truncate text-sm font-semibold">
+      {shortTitle && (
+        <span
+          ref={measureRef}
+          aria-hidden
+          className="invisible absolute w-max whitespace-nowrap"
+        >
+          {title}
+        </span>
+      )}
+      {fits || !shortTitle ? title : shortTitle}
     </div>
   );
 }
@@ -452,6 +544,10 @@ function CanvasNode(props: {
   icon: ReactNode;
   eyebrow: string;
   title: string;
+  /** Shown instead of the title when it doesn't fit. */
+  shortTitle?: string;
+  /** The detail beside the short title, such as what the title said. */
+  shortDetail?: ReactNode;
   /** A line under the title, which a problem takes over. */
   detail?: ReactNode;
   /** Beside the eyebrow, unless a problem is there: how a run went. */
@@ -461,11 +557,23 @@ function CanvasNode(props: {
   /** The id of what the children say about the node, such as conditions. */
   childrenId?: string;
 }) {
-  const { id, icon, eyebrow, title, detail, status, children, childrenId } =
-    props;
+  const {
+    id,
+    icon,
+    eyebrow,
+    title,
+    shortTitle,
+    shortDetail,
+    detail: fullDetail,
+    status,
+    children,
+    childrenId,
+  } = props;
   const { problems } = useCanvas();
   const problem = problems.get(id);
   const lineId = useId();
+  const [titleFits, setTitleFits] = useState(true);
+  const detail = titleFits ? fullDetail : (shortDetail ?? fullDetail);
   return (
     <NodeShell
       id={id}
@@ -478,7 +586,8 @@ function CanvasNode(props: {
           {icon}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-low flex items-center justify-between gap-2 text-xs font-medium">
+          {/* Clear of the "⋯" button in the corner. */}
+          <div className="text-low flex items-center justify-between gap-2 pr-6 text-xs font-medium">
             {eyebrow}
             {problem ? (
               <CircleAlertIcon className="text-danger-low size-3.5 shrink-0" />
@@ -486,7 +595,12 @@ function CanvasNode(props: {
               status
             )}
           </div>
-          <div className="truncate text-sm font-semibold">{title}</div>
+          <NodeTitle
+            title={title}
+            shortTitle={shortTitle}
+            fits={titleFits}
+            onFitsChange={setTitleFits}
+          />
           {/* The problem takes the detail's line, so the node keeps its
               height and the steps below stay put as problems come and go. */}
           {problem ? (
@@ -823,7 +937,7 @@ function renderAddStepItems(
         renderItem(action.type, <action.icon />, action.label),
       )}
       <MenuSeparator />
-      {renderItem("branch", <SplitIcon />, "Branch")}
+      {renderItem("branch", <SplitIcon />, "Split into paths")}
       {renderItem("delay", <ClockIcon />, "Delay")}
       {renderItem("waitForReview", <HourglassIcon />, "Wait for review")}
     </>
@@ -934,7 +1048,7 @@ function PathCard(props: { path: EditorPath }) {
       <div className="flex flex-col gap-0.5 text-xs">
         <div
           className={clsx(
-            "flex items-center gap-1.5 leading-5 font-semibold",
+            "flex items-center gap-1.5 pr-6 leading-5 font-semibold",
             problem && "text-danger-low",
           )}
         >
@@ -1012,24 +1126,25 @@ function BranchNode(props: { step: EditorBranchStep }) {
   const { step } = props;
   const { run } = useCanvas();
   const takenPathName = run ? getTakenPathName(step, run) : null;
+  const pathNames = getBranchPathNames(step).join(", ");
   return (
     <>
       <CanvasItem className="flex flex-col items-center">
         <CanvasNode
           id={step.id}
           icon={<SplitIcon />}
-          eyebrow="Branch"
-          title="Branch"
+          eyebrow="Paths"
+          title={pathNames}
+          shortTitle={`${step.paths.length + 1} paths`}
           detail={
-            takenPathName
-              ? `Took ${takenPathName}`
-              : `${step.paths.length + 1} paths`
+            takenPathName ? `Went to ${takenPathName}` : "First match wins"
           }
+          shortDetail={takenPathName ? `Went to ${takenPathName}` : pathNames}
         />
         <Line className="h-4" />
       </CanvasItem>
       <div className="relative flex items-start">
-        {/* A branch has a path and Otherwise: at least two columns. */}
+        {/* A path and Otherwise at least: two columns. */}
         <AnimatePresence mode="popLayout" propagate>
           {step.paths.map((path, index) => (
             <PathColumn
@@ -1128,11 +1243,16 @@ function ReviewWaitNode(props: { step: EditorReviewWaitStep }) {
 
 type MenuAnchor = NonNullable<ComponentProps<typeof Menu>["anchor"]>;
 
+type MenuAlign = ComponentProps<typeof Menu>["align"];
+
 type NodeMenuTarget = {
+  id: string;
   node: EditorNode;
   /** Where a step sits, so steps can be added around it. */
   slot: StepSlot | null;
   anchor: MenuAnchor;
+  /** "start" at the pointer, "end" under the "⋯" button in the corner. */
+  align: MenuAlign;
 };
 
 /**
@@ -1177,7 +1297,68 @@ function NodeMenu(props: {
 }) {
   const { target, open, onOpenChange } = props;
   const canvas = useCanvas();
-  const { onInsert, onDuplicate, onRemove, onAddPath } = canvas;
+  const { graph, onInsert, onDuplicate, onRemove, onAddPath, onMove } = canvas;
+
+  function renderMove(
+    id: string,
+    label: string,
+    icon: ReactNode,
+    offset: MoveOffset,
+    blocker: string | null,
+  ) {
+    return (
+      <MenuItem
+        icon={icon}
+        disabled={blocker !== null}
+        subtitle={blocker}
+        onAction={() => onMove(id, offset)}
+      >
+        {label}
+      </MenuItem>
+    );
+  }
+
+  function renderStepMoves(stepId: string) {
+    return (
+      <>
+        {renderMove(
+          stepId,
+          "Move up",
+          <ArrowUpIcon />,
+          -1,
+          getStepMoveBlocker(graph, stepId, -1),
+        )}
+        {renderMove(
+          stepId,
+          "Move down",
+          <ArrowDownIcon />,
+          1,
+          getStepMoveBlocker(graph, stepId, 1),
+        )}
+      </>
+    );
+  }
+
+  function renderPathMoves(path: EditorPath, branch: EditorBranchStep) {
+    return (
+      <>
+        {renderMove(
+          path.id,
+          "Move left",
+          <ArrowLeftIcon />,
+          -1,
+          getPathMoveBlocker(branch, path.id, -1),
+        )}
+        {renderMove(
+          path.id,
+          "Move right",
+          <ArrowRightIcon />,
+          1,
+          getPathMoveBlocker(branch, path.id, 1),
+        )}
+      </>
+    );
+  }
 
   function renderAddStep(label: string, icon: ReactNode, slot: StepSlot) {
     const place = getAddStepPlace(canvas, slot.listId);
@@ -1198,9 +1379,7 @@ function NodeMenu(props: {
         icon={<PlusIcon />}
         disabled={isFull}
         subtitle={
-          isFull
-            ? `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most`
-            : undefined
+          isFull ? `Up to ${MAX_AUTOMATION_BRANCH_PATHS} paths` : undefined
         }
         onAction={() => onAddPath(branch.id)}
       >
@@ -1229,6 +1408,8 @@ function NodeMenu(props: {
               Duplicate
             </MenuItem>
             <MenuSeparator />
+            {renderStepMoves(step.id)}
+            <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
               variant="danger"
@@ -1247,13 +1428,15 @@ function NodeMenu(props: {
             {addAbove}
             {step.type === "branch" && renderAddPath(step)}
             <MenuSeparator />
+            {renderStepMoves(step.id)}
+            <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
               variant="danger"
               onAction={() => onRemove(step.id)}
             >
               {step.type === "branch"
-                ? "Remove branch and its steps"
+                ? "Remove paths and their steps"
                 : "Remove wait for review and its steps"}
             </MenuItem>
           </>
@@ -1282,12 +1465,14 @@ function NodeMenu(props: {
             })}
             {renderAddPath(branch)}
             <MenuSeparator />
+            {renderPathMoves(path, branch)}
+            <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
               variant="danger"
               disabled={isLastPath}
               subtitle={
-                isLastPath ? "A branch keeps at least one path" : undefined
+                isLastPath ? "The only path can't be removed" : undefined
               }
               onAction={() => onRemove(path.id)}
             >
@@ -1307,7 +1492,12 @@ function NodeMenu(props: {
   return (
     <MenuRoot open={open} onOpenChange={onOpenChange}>
       {target && (
-        <Menu anchor={target.anchor} aria-label="Node actions" fitContent>
+        <Menu
+          anchor={target.anchor}
+          align={target.align}
+          aria-label="Node actions"
+          fitContent
+        >
           {renderItems(target)}
         </Menu>
       )}

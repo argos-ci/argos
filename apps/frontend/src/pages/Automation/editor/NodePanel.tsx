@@ -375,7 +375,7 @@ function getStepLabel(step: EditorStep) {
     case "action":
       return getActionDefinition(step.action.type).label;
     case "branch":
-      return "Branch";
+      return "Paths";
     case "delay":
       return "Delay";
     case "waitForReview":
@@ -670,32 +670,35 @@ export function BranchPanel(props: {
   const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
   return (
     <>
-      <NodePanelHeader icon={<SplitIcon />} title="Branch">
+      <NodePanelHeader icon={<SplitIcon />} title="Paths">
         Runs the first path whose conditions match. Otherwise runs when none
         does.
       </NodePanelHeader>
       <NodeProblems problems={problems} />
-      <PanelSection title="Paths">
-        <div className="flex flex-col gap-1">
-          {branch.paths.map((path) => (
-            <Button
-              key={path.id}
-              variant="secondary"
-              className="justify-start"
-              onClick={() => onSelect(path.id)}
-            >
-              <span className="truncate">{getPathName(path)}</span>
-            </Button>
+      <PanelSection title="Tested in order">
+        <ol className="flex flex-col gap-1">
+          {branch.paths.map((path, index) => (
+            <li key={path.id} className="flex">
+              <Button
+                variant="secondary"
+                className="min-w-0 flex-1 justify-start"
+                onClick={() => onSelect(path.id)}
+              >
+                <span className="truncate">
+                  {index + 1}. {getPathName(path)}
+                </span>
+              </Button>
+            </li>
           ))}
-        </div>
+          {/* Not a node of its own: it has no conditions to edit. */}
+          <li className="text-low rounded-full border border-dashed px-3 py-1.5 text-sm">
+            Otherwise
+          </li>
+        </ol>
       </PanelSection>
       <div className="flex flex-wrap gap-2">
         <Tooltip
-          content={
-            isFull
-              ? `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most`
-              : null
-          }
+          content={isFull ? `Up to ${MAX_AUTOMATION_BRANCH_PATHS} paths` : null}
         >
           <Button variant="secondary" disabled={isFull} onClick={onAddPath}>
             Add path
@@ -705,7 +708,7 @@ export function BranchPanel(props: {
           <ButtonIcon>
             <Trash2Icon />
           </ButtonIcon>
-          Remove branch and its steps
+          Remove paths and their steps
         </Button>
       </div>
     </>
@@ -766,9 +769,7 @@ export function PathPanel(props: {
         onChange={(when) => onChange({ when })}
       />
       <div>
-        <Tooltip
-          content={canRemove ? null : "A branch keeps at least one path"}
-        >
+        <Tooltip content={canRemove ? null : "The only path can't be removed"}>
           <Button variant="secondary" disabled={!canRemove} onClick={onRemove}>
             <ButtonIcon>
               <Trash2Icon />

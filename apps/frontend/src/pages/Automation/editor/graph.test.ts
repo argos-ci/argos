@@ -8,11 +8,16 @@ import {
   findStepSlot,
   getGraphProblems,
   getNewPathName,
+  getPathMoveBlocker,
+  getStepMoveBlocker,
   insertStep,
+  movePath,
+  moveStep,
   parseEditorGraph,
   removeStep,
   ROOT_LIST_ID,
   TRIGGER_ID,
+  type EditorBranchStep,
   type EditorGraph,
   type EditorStep,
 } from "./graph";
@@ -165,6 +170,76 @@ describe("removeStep", () => {
     const removed = removeStep(graph, "w");
     expect(ids(removed.steps)).toEqual(["a"]);
     expect(findNode(removed, "nested")).toBeNull();
+  });
+});
+
+describe("moveStep", () => {
+  const graph = graphOf([
+    discord("a"),
+    delay("b"),
+    branch("x", [discord("in-path"), discord("next-in-path")]),
+  ]);
+
+  it.each([
+    ["up", "b", -1, ["b", "a", "x"]],
+    ["down", "a", 1, ["b", "a", "x"]],
+  ] as const)("moves a step %s its path", (_name, id, offset, expected) => {
+    expect(ids(moveStep(graph, id, offset).steps)).toEqual(expected);
+  });
+
+  it("moves a step within a branch path", () => {
+    const moved = moveStep(graph, "next-in-path", -1);
+    expect(moved.steps[2]).toMatchObject({
+      paths: [{ steps: [{ id: "next-in-path" }, { id: "in-path" }] }],
+    });
+  });
+
+  it.each([
+    ["the first step up", "a", -1, "Already first"],
+    ["the last step of a path down", "next-in-path", 1, "Already last"],
+    ["a step below Paths", "b", 1, "Nothing can go after Paths"],
+    ["Paths up", "x", -1, "Nothing can go after Paths"],
+    ["Paths down", "x", 1, "Already last"],
+    ["a step that can", "a", 1, null],
+  ] as const)("says why it can't move %s", (_name, id, offset, expected) => {
+    expect(getStepMoveBlocker(graph, id, offset)).toBe(expected);
+  });
+
+  it("keeps a step above a Wait for review", () => {
+    const withWait = graphOf([discord("a"), reviewWait("w")]);
+    expect(getStepMoveBlocker(withWait, "a", 1)).toBe(
+      "Nothing can go after Wait for review",
+    );
+  });
+});
+
+describe("movePath", () => {
+  const step: EditorBranchStep = {
+    id: "x",
+    type: "branch",
+    paths: ["one", "two", "three"].map((id) => ({
+      id,
+      name: id,
+      when: { match: "all", conditions: [] },
+      steps: [],
+    })),
+    otherwise: { id: "otherwise", steps: [] },
+  };
+
+  it("swaps a path with its neighbour", () => {
+    const moved = movePath(graphOf([step]), "two", 1).steps[0];
+    expect(moved).toMatchObject({
+      paths: [{ id: "one" }, { id: "three" }, { id: "two" }],
+      otherwise: { id: "otherwise" },
+    });
+  });
+
+  it.each([
+    ["the first path left", "one", -1, "Already first"],
+    ["the last path right", "three", 1, "Otherwise stays last"],
+    ["a path that can", "two", -1, null],
+  ] as const)("says why it can't move %s", (_name, id, offset, expected) => {
+    expect(getPathMoveBlocker(step, id, offset)).toBe(expected);
   });
 });
 
@@ -501,7 +576,7 @@ describe("getGraphProblems", () => {
       ]),
     );
     expect(problems.panels.get("x")).toEqual([
-      "A branch doesn't run on a schedule, which has no build to test.",
+      "Paths don't run on a schedule, which has no build to test.",
     ]);
   });
 

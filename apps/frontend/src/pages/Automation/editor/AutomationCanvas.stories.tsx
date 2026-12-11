@@ -105,6 +105,7 @@ function StatefulCanvas(props: {
         onDuplicate={noop}
         onRemove={noop}
         onAddPath={noop}
+        onMove={noop}
       />
     </div>
   );
@@ -641,5 +642,65 @@ export const WaitingRun: Story = {
         },
       ],
     },
+  },
+};
+
+/** A step's "⋯" opens its menu, with the moves its path allows. */
+export const StepMenu: Story = {
+  args: { graph: branched },
+  parameters: openOverlayParameters,
+  play: async ({ userEvent }) => {
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Options for Action: Post in Slack",
+      }),
+    );
+    await screen.findByRole("listbox", { name: "Node actions" });
+  },
+};
+
+/** A path moves left or right, Otherwise staying last. */
+export const PathMenu: Story = {
+  args: {
+    graph: {
+      ...branched,
+      steps: [
+        slack,
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "release",
+              name: "Release branches",
+              when: {
+                match: "all",
+                conditions: [
+                  { glob: { type: "build-branch", value: "release/*" } },
+                ],
+              },
+              steps: [teams],
+            },
+            {
+              id: "main",
+              name: "Main",
+              when: {
+                match: "all",
+                conditions: [{ type: "build-branch", value: "main" }],
+              },
+              steps: [],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [discord] },
+        },
+      ],
+    },
+  },
+  parameters: openOverlayParameters,
+  play: async ({ userEvent }) => {
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Options for Path: Main" }),
+    );
+    await screen.findByRole("listbox", { name: "Node actions" });
   },
 };

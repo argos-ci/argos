@@ -562,7 +562,7 @@ export const Path: Story = {
   ),
 };
 
-export const Branch: Story = {
+export const Paths: Story = {
   render: () => (
     <Aside>
       <BranchPanel
