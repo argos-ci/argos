@@ -1,5 +1,6 @@
 import { invariant } from "@argos/util/invariant";
 import type { EmitterWebhookEvent } from "@octokit/webhooks";
+import { captureException } from "@sentry/node";
 
 import {
   Account,
@@ -8,13 +9,18 @@ import {
   Plan,
   Subscription,
 } from "@/database/models";
+import { RUNNING_SUBSCRIPTION_STATUSES } from "@/database/models/Subscription";
 import { getOrCreateUserAccountFromGhAccount } from "@/database/services/account";
 import {
   getGhAccountType,
   getOrCreateGhAccount,
 } from "@/database/services/github";
-import { notifySubscriptionStatusUpdate } from "@/database/services/subscription";
+import {
+  notifyMarketplacePurchaseIgnored,
+  notifySubscriptionStatusUpdate,
+} from "@/database/services/subscription";
 import { createTeamAccount } from "@/database/services/team";
+import { sendNotification } from "@/notification";
 
 export type MarketplacePurchasePurchasedEvent =
   EmitterWebhookEvent<"marketplace_purchase.purchased">["payload"];
@@ -166,13 +172,112 @@ export const getGithubPlan = async (payload: {
   return plan;
 };
 
+/**
+ * The GitHub Marketplace subscription a team is on. Marketplace events are
+ * applied to it rather than to `getActiveSubscription()`, which may pick a
+ * Stripe subscription running next to it.
+ */
+export async function getRunningGithubSubscription(
+  account: Account,
+): Promise<Subscription | null> {
+  const subscription = await Subscription.query()
+    .where({ accountId: account.id, provider: "github" })
+    .whereRaw("?? < now()", "startDate")
+    .whereIn("status", RUNNING_SUBSCRIPTION_STATUSES)
+    .where((query) =>
+      query.whereNull("endDate").orWhereRaw("?? >= now()", "endDate"),
+    )
+    .orderBy("startDate", "desc")
+    .first();
+  return subscription ?? null;
+}
+
+/**
+ * The statuses of a Stripe subscription that has charged the team or is about
+ * to. A trial is left out: taking the Marketplace plan instead of converting it
+ * is a legitimate way to become a customer.
+ */
+const BILLED_STRIPE_SUBSCRIPTION_STATUSES: Subscription["status"][] = [
+  "active",
+  "past_due",
+  "unpaid",
+];
+
+/**
+ * The Stripe subscription a team has to end before a GitHub Marketplace plan
+ * applies to it.
+ */
+async function getBilledStripeSubscription(
+  account: Account,
+): Promise<Subscription | null> {
+  const subscription = await Subscription.query()
+    .where({ accountId: account.id, provider: "stripe" })
+    .whereIn("status", BILLED_STRIPE_SUBSCRIPTION_STATUSES)
+    .where((query) =>
+      query.whereNull("endDate").orWhereRaw("?? >= now()", "endDate"),
+    )
+    .orderBy("startDate", "desc")
+    .first();
+  return subscription ?? null;
+}
+
+/**
+ * Leave a GitHub Marketplace purchase unapplied for a team billed through
+ * Stripe. A Marketplace plan recorded next to the Stripe subscription takes
+ * over as soon as it includes more screenshots, which stops the usage from
+ * being reported to Stripe: the team would get out of its metered plan without
+ * ending it.
+ *
+ * GitHub charges the purchase whatever Argos does with it, so the team's
+ * billing users are told to cancel it, and staff is notified.
+ *
+ * Returns `true` when the purchase has been ignored.
+ */
+export async function ignorePurchaseOverStripe(input: {
+  account: Account;
+  plan: Plan;
+}): Promise<boolean> {
+  const { account, plan } = input;
+  const stripeSubscription = await getBilledStripeSubscription(account);
+  if (!stripeSubscription) {
+    return false;
+  }
+
+  // The purchase is ignored either way: failing to tell about it must not
+  // turn the webhook into an error.
+  try {
+    const recipients = await account.$getUserIdsWithPermission("billing");
+    await Promise.all([
+      notifyMarketplacePurchaseIgnored({
+        account,
+        planName: plan.displayName,
+        stripeStatus: stripeSubscription.status,
+      }),
+      recipients.length > 0
+        ? sendNotification({
+            type: "marketplace_purchase_ignored",
+            data: {
+              accountName: account.name,
+              accountSlug: account.slug,
+              planName: plan.displayName,
+            },
+            recipients,
+          })
+        : null,
+    ]);
+  } catch (error) {
+    captureException(error, { extra: { accountId: account.id } });
+  }
+
+  return true;
+}
+
 export async function cancelSubscription(
   payload: { effective_date: string },
   account: Account,
 ) {
-  const manager = account.$getSubscriptionManager();
-  const activeSubscription = await manager.getActiveSubscription();
-  if (activeSubscription && activeSubscription.provider === "github") {
+  const githubSubscription = await getRunningGithubSubscription(account);
+  if (githubSubscription) {
     const subscriptionData = {
       endDate: payload.effective_date,
       // GitHub states no date of its own: the event is the request.
@@ -181,7 +286,7 @@ export async function cancelSubscription(
     };
     await Promise.all([
       Subscription.query()
-        .findById(activeSubscription.id)
+        .findById(githubSubscription.id)
         .patch(subscriptionData),
       notifySubscriptionStatusUpdate({
         provider: "github",
