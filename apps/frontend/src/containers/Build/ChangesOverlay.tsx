@@ -95,10 +95,16 @@ export function ChangesMask(props: {
   url: string;
   clipUrl?: string | undefined;
   className?: string;
-  style?: React.CSSProperties;
+  /** Layout only: the opacity is the overlay's, see `hidden` and `dim`. */
+  style?: Omit<React.CSSProperties, "opacity">;
+  /** Kept mounted, the mask loaded, but not painted. */
+  hidden?: boolean;
+  /** A fraction of the overlay's opacity to paint at. */
+  dim?: number;
   /** Laid out inside the span, purely to give it a size. */
   children?: React.ReactNode;
 }) {
+  const { hidden, dim = 1 } = props;
   const style = useOverlayStyle({ src: props.url, clipUrl: props.clipUrl });
   return (
     <span
@@ -113,6 +119,7 @@ export function ChangesMask(props: {
         maskSize: "100% 100%",
         maskPosition: "0 0",
         ...props.style,
+        opacity: hidden ? 0 : style.opacity * dim,
       }}
     >
       {props.children}
@@ -150,6 +157,11 @@ export function ChangesHighlights(props: {
   verticalAlign?: "top" | "center";
   /** Areas of the mask that are not changes, in its own pixel space. */
   exclude?: ReadonlyArray<Rect> | undefined;
+  /**
+   * Changed areas the mask does not hold, in its own pixel space: the rows a
+   * screenshot is left blank for in an aligned view.
+   */
+  others?: ReadonlyArray<Rect> | undefined;
 }) {
   const {
     url,
@@ -158,16 +170,18 @@ export function ChangesHighlights(props: {
     layoutSize = imgSize,
     verticalAlign,
     exclude,
+    others,
   } = props;
   const color = useAtomValue(overlayColorAtom);
   const containerRef = useRef<HTMLDivElement>(null);
   const transform = useZoomTransform();
   const jpgUrl = useMemo(() => getChangesDetectionUrl(url), [url]);
-  const { rects, loading } = useColoredRects({
+  const { rects: maskRects, loading } = useColoredRects({
     url: jpgUrl,
-    blockSize: 24,
+    blockSize: HIGHLIGHTS_BLOCK_SIZE,
     exclude,
   });
+  const rects = useChangedRects(maskRects, others);
   const [imgScale] = useScaleContext();
   const realScale = imgScale ? imgScale * transform.scale : null;
   // Convert image coordinates to pane coordinates.
@@ -293,6 +307,45 @@ export function ChangesHighlights(props: {
         );
       })}
     </div>
+  );
+}
+
+/** How finely {@link ChangesHighlights} reads a mask. */
+const HIGHLIGHTS_BLOCK_SIZE = 24;
+
+/** How finely the strip beside a pane reads a mask to locate its changes. */
+export const INDICATOR_BLOCK_SIZE = 5;
+
+/**
+ * Reads the changed areas of a mask not shown yet, for the strip and the
+ * highlights to have them at once when it is: turning layout shifts on or off
+ * swaps the mask of a diff for another.
+ */
+export function ChangesDetectionPrefetch(props: {
+  url: string;
+  exclude?: ReadonlyArray<Rect> | undefined;
+}) {
+  const { url, exclude } = props;
+  const jpgUrl = useMemo(() => getChangesDetectionUrl(url), [url]);
+  useColoredRects({ url: jpgUrl, blockSize: HIGHLIGHTS_BLOCK_SIZE, exclude });
+  useColoredRects({ url: jpgUrl, blockSize: INDICATOR_BLOCK_SIZE, exclude });
+  return null;
+}
+
+/**
+ * The changed areas to point at: those found in the mask, and those it does
+ * not hold, top to bottom.
+ */
+export function useChangedRects(
+  rects: Rect[] | null,
+  others: ReadonlyArray<Rect> | undefined,
+): Rect[] | null {
+  return useMemo(
+    () =>
+      rects && others?.length
+        ? [...rects, ...others].sort((a, b) => a.y - b.y)
+        : rects,
+    [rects, others],
   );
 }
 
