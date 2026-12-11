@@ -1,23 +1,24 @@
 import { atom } from "jotai";
 import { useAtomValue } from "jotai/react";
-import { atomWithStorage } from "jotai/utils";
 
-export const overlayColorAtom = atomWithStorage(
+import { atomWithViewerPreference } from "./viewerPreference";
+
+export const overlayColorAtom = atomWithViewerPreference(
   "preferences.overlay.color",
   "#FD3A4A",
 );
 
-export const overlayOpacityAtom = atomWithStorage(
+export const overlayOpacityAtom = atomWithViewerPreference(
   "preferences.overlay.opacity",
   0.8,
 );
 
-export const overlayVisibleAtom = atomWithStorage<boolean>(
+export const overlayVisibleAtom = atomWithViewerPreference<boolean>(
   "preferences.overlay.visible",
   true,
 );
 
-export const layoutShiftVisibleAtom = atomWithStorage<boolean>(
+export const layoutShiftVisibleAtom = atomWithViewerPreference<boolean>(
   "preferences.overlay.layoutShift",
   true,
 );

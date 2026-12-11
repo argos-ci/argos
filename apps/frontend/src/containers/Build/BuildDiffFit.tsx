@@ -1,6 +1,6 @@
-import { atomWithStorage } from "jotai/utils";
+import { atomWithViewerPreference } from "./viewerPreference";
 
-export const buildDiffFitContainedAtom = atomWithStorage(
+export const buildDiffFitContainedAtom = atomWithViewerPreference(
   "preferences.diffFit.contained",
   true,
 );

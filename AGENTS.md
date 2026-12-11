@@ -260,6 +260,13 @@ Code when the snapshot changes. If they agree:
   `flex h-lh items-center`, not with `mt-*`.
 - Give an inline element that can wrap and has horizontal padding (a title
   link) `box-decoration-clone`: otherwise only its first line is indented.
+- A snapshot pane is right from its first frame and pans at the display's
+  rate, on screenshots tens of thousands of pixels tall. `ZoomPane` moves its
+  `will-change: transform` layer in the zoom event, outside React: what reads
+  the transform through `useZoomTransform` renders on every frame, so a
+  threshold (pixelated rendering) uses `useZoomTransformValue`. What depends on
+  an image's size is laid out from its stored `width` and `height` and
+  measured in a layout effect, never once the image has loaded.
 - A new component a user sees ships a `*.stories.tsx` next to it, wherever it
   lives, with one story per state (open and closed, empty, long text, each
   status): Argos screenshots stories, while e2e reaches only a few states. Keep

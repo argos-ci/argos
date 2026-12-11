@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { invariant } from "@argos/util/invariant";
 import clsx from "clsx";
@@ -376,24 +377,28 @@ export function useZoomTransform() {
   return transform;
 }
 
+/**
+ * A value derived from the transform of the zoomer, which re-renders only
+ * when it changes: unlike {@link useZoomTransform}, not on every frame of a
+ * pan.
+ */
+export function useZoomTransformValue<T extends string | number | boolean>(
+  select: (transform: Transform) => T,
+): T {
+  const { subscribe, getInitialTransform } = useZoomerSyncContext();
+  return useSyncExternalStore(subscribe, () => select(getInitialTransform()));
+}
+
 type Transform = {
   scale: number;
   x: number;
   y: number;
 };
 
-const checkIsTransformEqual = (a: Transform, b: Transform): boolean => {
-  return a.scale === b.scale && a.x === b.x && a.y === b.y;
-};
+type ZoomLimits = { maxReached: boolean; minReached: boolean };
 
 const transformToCss = (transform: Transform): string => {
   return `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`;
-};
-
-const identityTransform: Transform = {
-  scale: 1,
-  x: 0,
-  y: 0,
 };
 
 const FitViewButton = memo(() => {
@@ -471,10 +476,14 @@ export function ZoomPane(props: {
     ref,
   } = props;
   const paneRef = useObjectRef(ref);
+  const contentRef = useRef<HTMLDivElement>(null);
   const isPhone = useIsPhoneLayout();
   const { register, getInitialTransform } = useZoomerSyncContext();
   const [imgScale] = useScaleContext();
-  const [transform, setTransform] = useState<Transform>(identityTransform);
+  const [zoomLimits, setZoomLimits] = useState<ZoomLimits>({
+    maxReached: false,
+    minReached: false,
+  });
   const [paneSize, setPaneSize] = useState<PaneSize | null>(null);
   // Forwards the node to `paneRef` (for d3) while also observing its size so
   // overlays can map image coordinates onto the current pane.
@@ -486,11 +495,6 @@ export function ZoomPane(props: {
       });
     });
   }, paneRef);
-  const [scales, setScales] = useState<{ minScale: number; maxScale: number }>({
-    minScale: MIN_ZOOM_SCALE,
-    maxScale: MAX_ZOOM_SCALE,
-  });
-
   useLayoutEffect(() => {
     const pane = paneRef.current;
     invariant(pane);
@@ -503,17 +507,26 @@ export function ZoomPane(props: {
       return { minScale, maxScale };
     })();
 
-    // oxlint-disable-next-line react/react-compiler
-    setScales(scales);
     const zoomer = new Zoomer(pane, scales, { doubleTapResets: isPhone });
 
+    // Written to the element in the event that moved it, not through a render:
+    // a pan stays on the frame it was made on, however busy React is.
     zoomer.subscribe((event) => {
-      setTransform((previous) => {
-        if (checkIsTransformEqual(previous, event.state)) {
-          return previous;
-        }
-        return event.state;
-      });
+      const content = contentRef.current;
+      // Unmounted: a `zoomTo` transition outlives the snapshot it started on.
+      if (content) {
+        content.style.transform = transformToCss(event.state);
+      }
+      const limits = {
+        maxReached: event.state.scale >= scales.maxScale,
+        minReached: event.state.scale <= scales.minScale,
+      };
+      setZoomLimits((previous) =>
+        previous.maxReached === limits.maxReached &&
+        previous.minReached === limits.minReached
+          ? previous
+          : limits,
+      );
     });
     const initialTransform = getInitialTransform();
     zoomer.update(initialTransform);
@@ -536,9 +549,12 @@ export function ZoomPane(props: {
           "border-thin rounded-md bg-(--media-ground) shadow-xs",
       )}
     >
+      {/* A layer of its own: panning and zooming move the pixels already
+          drawn instead of drawing the screenshots again on every frame,
+          which a tall screenshot and its mask made too slow for the GPU. */}
       <div
-        className="flex min-h-0 min-w-0 flex-1 origin-top-left justify-center"
-        style={{ transform: transformToCss(transform) }}
+        ref={contentRef}
+        className="flex min-h-0 min-w-0 flex-1 origin-top-left justify-center will-change-transform"
       >
         {children}
       </div>
@@ -559,8 +575,8 @@ export function ZoomPane(props: {
           >
             {controls}
             <FitViewButton />
-            <ZoomInButton disabled={transform.scale >= scales.maxScale} />
-            <ZoomOutButton disabled={transform.scale <= scales.minScale} />
+            <ZoomInButton disabled={zoomLimits.maxReached} />
+            <ZoomOutButton disabled={zoomLimits.minReached} />
           </div>
         </div>
       )}
