@@ -35,7 +35,9 @@ export function AutomationRecipes(props: {
     <ul
       aria-label="Recipes"
       className={clsx(
-        "grid w-full gap-3 text-left sm:grid-cols-2 lg:grid-cols-4",
+        // Sized by the space it gets, not the viewport: the empty state is
+        // narrow, and a card must fit its row of step icons.
+        "grid w-full grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-3 text-left",
         className,
       )}
     >
