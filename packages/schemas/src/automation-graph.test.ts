@@ -93,7 +93,8 @@ describe("createAutomationGraphSchema", () => {
       [branch("b", [[action("a")]]), action("c")],
       [
         {
-          message: "Nothing can follow a branch. Add the steps to its paths.",
+          message:
+            "Nothing can come after paths. Add the steps to one of them.",
           path: "steps.0",
         },
       ],
@@ -133,7 +134,7 @@ describe("createAutomationGraphSchema", () => {
       ],
       [
         {
-          message: `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
+          message: `Add ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
           path: "steps.0.paths",
         },
       ],

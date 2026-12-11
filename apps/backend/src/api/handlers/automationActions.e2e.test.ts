@@ -163,16 +163,33 @@ describe("getAutomationActionTargets for a contributor", () => {
 });
 
 describe("testAutomationActions", () => {
-  test("emails the members about the latest build", async ({
+  test("emails the person testing only, about the latest build", async ({
     userAccount,
+    account,
     project,
     token,
   }) => {
     const build = await factory.Build.create({ projectId: project.id });
+    // The rule's recipients haven't asked for a test.
+    const teammate = await factory.UserAccount.create();
+    invariant(account.teamId && teammate.userId);
+    await factory.TeamUser.create({
+      teamId: account.teamId,
+      userId: teammate.userId,
+      userLevel: "member",
+    });
 
     const res = await postTest(token, {
       event: "build.completed",
-      actions: [{ type: "sendEmail", payload: { userIds: [userAccount.id] } }],
+      actions: [
+        {
+          type: "sendEmail",
+          payload: {
+            userIds: [teammate.id],
+            emails: ["design@agency.dev"],
+          },
+        },
+      ],
     }).expect(200);
 
     expect(res.body).toEqual({

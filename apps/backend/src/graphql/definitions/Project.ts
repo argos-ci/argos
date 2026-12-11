@@ -9,7 +9,6 @@ import type { AuthSessionPayload } from "@/auth/payload";
 import { isUniqueViolationError } from "@/database/error";
 import {
   Account,
-  AutomationRule,
   Build,
   GithubInstallation,
   GitlabProject,
@@ -18,6 +17,7 @@ import {
   ProjectDomain,
   Screenshot,
 } from "@/database/models";
+import { queryAutomationRules } from "@/database/services/automation-rule";
 import {
   getProjectBuildNames,
   queryBuilds,
@@ -302,7 +302,7 @@ export const typeDefs = gql`
     contributors(after: Int = 0, first: Int = 30): ProjectContributorConnection!
     "Users who can view the project, such as who an automation can ask for a review"
     members: [User!]!
-    "Automation rules. Null when the viewer is not an administrator of the project."
+    "Automation rules, active and paused. Null when the viewer is not an administrator of the project."
     automationRules(after: Int = 0, first: Int = 30): AutomationRuleConnection
     "Default user access level applied to members that are not contributors"
     defaultUserLevel: ProjectUserLevel
@@ -1138,10 +1138,10 @@ export const resolvers: IResolvers = {
         return null;
       }
 
-      const result = await AutomationRule.query()
-        .where({ projectId: project.id, active: true })
-        .orderBy("createdAt", "desc")
-        .range(after, after + first - 1);
+      // Paused rules too: the list is where they are resumed.
+      const result = await queryAutomationRules({
+        projectId: project.id,
+      }).range(after, after + first - 1);
 
       return paginateResult({
         result,

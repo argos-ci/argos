@@ -12,6 +12,7 @@ import {
   MsTeamsWebhook,
   type Project,
 } from "@/database/models";
+import { resendAutomationEmailConfirmation } from "@/database/services/automation-email-subscription";
 import { getProjectMemberIds } from "@/project/members";
 import { checkSlackInstallationIsUpToDate } from "@/slack/app";
 import { checkIsAccountAdmin, listProjectWebhooks } from "@/webhook/manage";
@@ -36,6 +37,14 @@ import { ProjectPathSchema } from "./automationRules";
 
 /** As many actions as a rule could test at once, all sent for real. */
 const MAX_TESTED_ACTIONS = 10;
+
+const EmailAddressSchema = z.object({
+  email: z.email(),
+  status: z.enum(["pending", "confirmed", "unsubscribed"]).meta({
+    description:
+      "`pending` until the address confirms it wants the emails, through the link Argos sent it. Only a `confirmed` address gets them. A pending address can be sent the link again with `resendAutomationEmailConfirmation`.",
+  }),
+});
 
 const ChannelSchema = z.object({
   id: z.string(),
@@ -85,20 +94,10 @@ const AutomationActionTargetsSchema = z
       description:
         "The users who can view the project, which `requestReview` and `sendEmail` reach by `userIds`.",
     }),
-    emailAddresses: z
-      .array(
-        z.object({
-          email: z.email(),
-          status: z.enum(["pending", "confirmed", "unsubscribed"]).meta({
-            description:
-              "`pending` until the address confirms it wants the emails, through the link Argos sent it. Only a `confirmed` address gets them.",
-          }),
-        }),
-      )
-      .meta({
-        description:
-          "The addresses outside the team that the project's `sendEmail` actions name in `emails`.",
-      }),
+    emailAddresses: z.array(EmailAddressSchema).meta({
+      description:
+        "The addresses outside the team that the project's `sendEmail` actions name in `emails`.",
+    }),
   })
   .meta({
     description:
@@ -221,7 +220,7 @@ export const testAutomationActionsOperation = {
   description: [
     "Send actions once, as a rule would on an event, to check what they post or email. Nothing is saved and no run is recorded.",
     `Argos sends them about the project's latest event of the kind: its latest build for \`build.completed\`, its latest reviewed build for \`build.reviewed\`, its latest regression for \`test.regressed\`, and its last ${TEST_SUMMARY_DAYS} days of activity for \`schedule\`. A 409 when it has none yet.`,
-    "Only `sendSlackMessage`, `sendMsTeamsMessage`, `sendDiscordMessage` and `sendEmail` can be tested. An email goes to the members and to the addresses that confirmed.",
+    "Only `sendSlackMessage`, `sendMsTeamsMessage`, `sendDiscordMessage` and `sendEmail` can be tested. A test email goes to the caller only.",
     "Requires administrator access to the project.",
   ].join(" "),
   tags: ["Automations"],
@@ -253,19 +252,74 @@ export const testAutomationActionsHandler: CreateAPIHandler = ({ post }) => {
   post(
     "/projects/{owner}/{project}/automation-actions/test",
     async (req, res) => {
-      const project = await getProjectForAuth(
+      const [project, auth] = await Promise.all([
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, ADMIN_PROJECT_ACCESS),
         req.ctx.auth(),
-        req.ctx.params,
-        ADMIN_PROJECT_ACCESS,
-      );
+      ]);
       const { event, actions } = req.ctx.body;
       // Shared with the GraphQL API: same targets, same checks, same message.
-      const message = await sendAutomationTest({ project, event, actions });
+      const message = await sendAutomationTest({
+        project,
+        event,
+        actions,
+        tester: auth.user,
+      });
       res.send({
         event,
         buildNumber:
           message.event === "schedule" ? null : message.payload.build.number,
       });
+    },
+  );
+};
+
+export const resendAutomationEmailConfirmationOperation = {
+  operationId: "resendAutomationEmailConfirmation",
+  summary: "Resend an email confirmation",
+  description:
+    "Send the confirmation link again to an address outside the team that the project's `sendEmail` actions name, while it is `pending`. Argos sends an address one confirmation email a day. Requires administrator access to the project.",
+  tags: ["Automations"],
+  security: patOrOAuthAuth(["projects:write"]),
+  requestParams: { path: ProjectPathSchema },
+  requestBody: {
+    required: true,
+    content: {
+      "application/json": {
+        schema: z.object({
+          email: z.email().meta({ description: "The address to send to." }),
+        }),
+      },
+    },
+  },
+  responses: {
+    "200": {
+      description: "The address, still pending until it confirms",
+      content: { "application/json": { schema: EmailAddressSchema } },
+    },
+    "400": invalidParameters,
+    "401": unauthorized,
+    "403": forbidden,
+    "404": notFound,
+    "500": serverError,
+  },
+} satisfies ZodOpenApiOperationObject;
+
+export const resendAutomationEmailConfirmationHandler: CreateAPIHandler = ({
+  post,
+}) => {
+  post(
+    "/projects/{owner}/{project}/automation-actions/email-confirmations",
+    async (req, res) => {
+      const [project, auth] = await Promise.all([
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, ADMIN_PROJECT_ACCESS),
+        req.ctx.auth(),
+      ]);
+      const subscription = await resendAutomationEmailConfirmation({
+        projectId: project.id,
+        email: req.ctx.body.email,
+        auth,
+      });
+      res.send({ email: subscription.email, status: subscription.status });
     },
   );
 };

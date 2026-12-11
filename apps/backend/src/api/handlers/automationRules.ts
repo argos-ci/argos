@@ -11,7 +11,9 @@ import type { AutomationRule } from "@/database/models";
 import {
   createAutomationRule as createRule,
   createSlackChannelLoader,
+  activateAutomationRule as activateRule,
   deactivateAutomationRule as deactivateRule,
+  deleteAutomationRule as deleteRule,
   getAutomationGraphInput,
   getAutomationRuleForAdmin,
   queryAutomationRules,
@@ -379,16 +381,16 @@ export const updateAutomationRule: CreateAPIHandler = ({ put }) => {
 
 export const deactivateAutomationRuleOperation = {
   operationId: "deactivateAutomationRule",
-  summary: "Deactivate an automation rule",
+  summary: "Pause an automation rule",
   description:
-    "Stop a rule from running, and cancel its runs waiting at a delay or a Wait for review. Rules are never deleted: a deactivated one keeps its run history, which tells you why something ran. It can't be turned back on: create a rule from its `graph` instead. Requires administrator access to the project.",
+    "Stop a rule from running, and cancel its runs waiting at a delay or a Wait for review. A paused rule keeps its definition and run history: resume it with `activateAutomationRule`. Requires administrator access to the project.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   "x-mcp": { destructive: true },
   requestParams: { path: RulePathSchema },
   responses: {
     "200": {
-      description: "The deactivated rule",
+      description: "The paused rule",
       content: { "application/json": { schema: AutomationRuleSchema } },
     },
     "400": invalidParameters,
@@ -415,6 +417,86 @@ export const deactivateAutomationRule: CreateAPIHandler = ({ post }) => {
       });
 
       res.send(await serializeAutomationRule(rule));
+    },
+  );
+};
+
+export const activateAutomationRuleOperation = {
+  operationId: "activateAutomationRule",
+  summary: "Resume an automation rule",
+  description:
+    "Resume a paused rule: it runs again from the next event, or the next scheduled time. A project runs up to 100 rules at once. Requires administrator access to the project.",
+  tags: ["Automations"],
+  security: patOrOAuthAuth(["projects:write"]),
+  requestParams: { path: RulePathSchema },
+  responses: {
+    "200": {
+      description: "The resumed rule",
+      content: { "application/json": { schema: AutomationRuleSchema } },
+    },
+    "400": invalidParameters,
+    "401": unauthorized,
+    "403": forbidden,
+    "404": notFound,
+    "500": serverError,
+  },
+} satisfies ZodOpenApiOperationObject;
+
+export const activateAutomationRule: CreateAPIHandler = ({ post }) => {
+  post(
+    "/projects/{owner}/{project}/automation-rules/{ruleId}/activate",
+    async (req, res) => {
+      const [project, auth] = await Promise.all([
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, null),
+        req.ctx.auth(),
+      ]);
+
+      const rule = await activateRule({
+        id: req.ctx.params.ruleId,
+        auth,
+        projectId: project.id,
+      });
+
+      res.send(await serializeAutomationRule(rule));
+    },
+  );
+};
+
+export const deleteAutomationRuleOperation = {
+  operationId: "deleteAutomationRule",
+  summary: "Delete an automation rule",
+  description:
+    "Delete a rule, and cancel its runs waiting at a delay or a Wait for review. To stop it for a while instead, pause it with `deactivateAutomationRule`. Requires administrator access to the project.",
+  tags: ["Automations"],
+  security: patOrOAuthAuth(["projects:write"]),
+  "x-mcp": { destructive: true },
+  requestParams: { path: RulePathSchema },
+  responses: {
+    "204": { description: "Rule deleted" },
+    "400": invalidParameters,
+    "401": unauthorized,
+    "403": forbidden,
+    "404": notFound,
+    "500": serverError,
+  },
+} satisfies ZodOpenApiOperationObject;
+
+export const deleteAutomationRule: CreateAPIHandler = ({ delete: del }) => {
+  del(
+    "/projects/{owner}/{project}/automation-rules/{ruleId}",
+    async (req, res) => {
+      const [project, auth] = await Promise.all([
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, null),
+        req.ctx.auth(),
+      ]);
+
+      await deleteRule({
+        id: req.ctx.params.ruleId,
+        auth,
+        projectId: project.id,
+      });
+
+      res.status(204).send();
     },
   );
 };

@@ -34,7 +34,9 @@ export const handler = defineEmailTemplate({
     const { email, accountSlug, projectName, confirmUrl } = props;
     const project = `${accountSlug}/${projectName}`;
     return {
-      subject: `Confirm automation emails from ${project}`,
+      // The team only: a project's name is free text, which could pass for a
+      // domain or a sender in an inbox.
+      subject: `Confirm automation emails from the ${accountSlug} team on Argos`,
       body: (
         <EmailLayout
           preview={`The ${accountSlug} team wants to email you about ${project}.`}

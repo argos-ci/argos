@@ -14,7 +14,9 @@ import { sendAutomationTest } from "@/automation/test-send";
 import { AutomationRun } from "@/database/models";
 import {
   createAutomationRule,
+  activateAutomationRule,
   deactivateAutomationRule,
+  deleteAutomationRule,
   getAutomationGraphInput,
   getAutomationRuleForAdmin,
   updateAutomationRule,
@@ -147,8 +149,12 @@ export const typeDefs = gql`
     createAutomationRule(input: CreateAutomationRuleInput!): AutomationRule!
     "Update automation"
     updateAutomationRule(input: UpdateAutomationRuleInput!): AutomationRule!
-    "Deactivate automation"
+    "Pause an automation: it stops running, and its waiting runs are cancelled"
     deactivateAutomationRule(id: String!): AutomationRule!
+    "Resume a paused automation"
+    activateAutomationRule(id: String!): AutomationRule!
+    "Delete an automation. Its waiting runs are cancelled."
+    deleteAutomationRule(id: String!): AutomationRule!
     "Test automation rule by sending a test event"
     testAutomation(input: TestAutomationRuleInput!): Boolean!
   }
@@ -273,6 +279,28 @@ export const resolvers: IResolvers = {
         throw toGraphQLError(error);
       }
     },
+    activateAutomationRule: async (_root, { id }, ctx) => {
+      const { auth } = ctx;
+      if (!auth) {
+        throw unauthenticated();
+      }
+      try {
+        return await activateAutomationRule({ id, auth });
+      } catch (error) {
+        throw toGraphQLError(error);
+      }
+    },
+    deleteAutomationRule: async (_root, { id }, ctx) => {
+      const { auth } = ctx;
+      if (!auth) {
+        throw unauthenticated();
+      }
+      try {
+        return await deleteAutomationRule({ id, auth });
+      } catch (error) {
+        throw toGraphQLError(error);
+      }
+    },
     testAutomation: async (_root, args, ctx) => {
       const { auth } = ctx;
       if (!auth) {
@@ -291,7 +319,12 @@ export const resolvers: IResolvers = {
         const project = await loadProjectById(args.input.projectId);
         await assertProjectAdmin({ project, auth });
         // Shared with the REST API: same targets, same checks, same message.
-        await sendAutomationTest({ project, event: event.data, actions });
+        await sendAutomationTest({
+          project,
+          event: event.data,
+          actions,
+          tester: auth.user,
+        });
       } catch (error) {
         throw toGraphQLError(error);
       }

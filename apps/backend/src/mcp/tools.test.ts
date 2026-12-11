@@ -13,6 +13,7 @@ describe("buildMcpTools", () => {
     // security declaration accepting a personal access token or OAuth.
     expect(mcpTools.map((tool) => tool.name).sort()).toMatchInlineSnapshot(`
       [
+        "activateAutomationRule",
         "addBuildCommentReaction",
         "addBuildReviewers",
         "addMediaCommentReaction",
@@ -33,6 +34,7 @@ describe("buildMcpTools", () => {
         "deactivateAutomationRule",
         "deleteAccountProjectToken",
         "deleteAccountWebhook",
+        "deleteAutomationRule",
         "deleteBuildComment",
         "deleteMedia",
         "deleteMediaComment",
@@ -89,6 +91,7 @@ describe("buildMcpTools", () => {
         "removeProjectContributor",
         "removeTeamDomain",
         "removeTestCommentReaction",
+        "resendAutomationEmailConfirmation",
         "resendWebhookDelivery",
         "resetAccountInviteLink",
         "resolveBuildCommentThread",

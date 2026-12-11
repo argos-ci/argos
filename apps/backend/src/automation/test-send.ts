@@ -6,7 +6,12 @@ import type { AutomationEvent } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
 import { addDays } from "@argos/util/date";
 
-import { BuildReview, TestResolution, type Project } from "@/database/models";
+import {
+  BuildReview,
+  TestResolution,
+  type Project,
+  type User,
+} from "@/database/models";
 import { resolveAutomationActions } from "@/database/services/automation-rule";
 import { boom } from "@/util/error";
 
@@ -116,13 +121,30 @@ export async function sendAutomationTest(args: {
   project: Project;
   event: AutomationEvent;
   actions: AutomationActionInput[];
+  /** Who tests: a test email goes to them only. */
+  tester: User;
 }): Promise<AutomationMessage> {
-  const { project, event } = args;
+  const { project, event, tester } = args;
   // Resolved like a rule's: the same targets, scoped to the project.
-  const actions = await resolveAutomationActions({
+  const resolved = await resolveAutomationActions({
     project,
     input: args.actions,
   });
+  // The recipients haven't asked for a test, and an address outside the team
+  // would get one from a rule it may not have confirmed yet.
+  const testerAccount = await tester.$relatedQuery("account").throwIfNotFound();
+  const actions = resolved.map((action) =>
+    action.action === "sendEmail"
+      ? {
+          ...action,
+          actionPayload: {
+            ...action.actionPayload,
+            userIds: [testerAccount.id],
+            emails: [],
+          },
+        }
+      : action,
+  );
   if (!actions.every(checkIsTestableAction)) {
     throw boom(
       400,

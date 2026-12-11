@@ -17,11 +17,14 @@ import {
 } from "./handlers/addCommentReaction";
 import {
   getAutomationActionTargetsOperation,
+  resendAutomationEmailConfirmationOperation,
   testAutomationActionsOperation,
 } from "./handlers/automationActions";
 import {
+  activateAutomationRuleOperation,
   createAutomationRuleOperation,
   deactivateAutomationRuleOperation,
+  deleteAutomationRuleOperation,
   getAutomationRuleOperation,
   listAutomationRulesOperation,
   updateAutomationRuleOperation,
@@ -473,9 +476,13 @@ export const zodSchema = {
     "/projects/{owner}/{project}/automation-rules/{ruleId}": {
       get: getAutomationRuleOperation,
       put: updateAutomationRuleOperation,
+      delete: deleteAutomationRuleOperation,
     },
     "/projects/{owner}/{project}/automation-rules/{ruleId}/deactivate": {
       post: deactivateAutomationRuleOperation,
+    },
+    "/projects/{owner}/{project}/automation-rules/{ruleId}/activate": {
+      post: activateAutomationRuleOperation,
     },
     "/projects/{owner}/{project}/automation-rules/{ruleId}/runs": {
       get: listAutomationRuleRunsOperation,
@@ -485,6 +492,9 @@ export const zodSchema = {
     },
     "/projects/{owner}/{project}/automation-actions/test": {
       post: testAutomationActionsOperation,
+    },
+    "/projects/{owner}/{project}/automation-actions/email-confirmations": {
+      post: resendAutomationEmailConfirmationOperation,
     },
     "/projects/{owner}/{project}/contributors": {
       get: listProjectContributorsOperation,

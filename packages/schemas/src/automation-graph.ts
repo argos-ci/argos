@@ -303,7 +303,7 @@ function checkAutomationGraph<TAction>(
           code: "custom",
           message:
             step.type === "branch"
-              ? "Nothing can follow a branch. Add the steps to its paths."
+              ? "Nothing can come after paths. Add the steps to one of them."
               : "Nothing can follow a Wait for review. Add the steps to its paths.",
           path: stepPath,
         });
@@ -403,7 +403,7 @@ export function createAutomationGraphSchema<TAction>(
       )
       .min(1, { error: "Add a path" })
       .max(MAX_AUTOMATION_BRANCH_PATHS, {
-        error: `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
+        error: `Add ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
       }),
     otherwise: StepsPathSchema,
   });

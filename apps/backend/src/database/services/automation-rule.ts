@@ -24,7 +24,7 @@ import {
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import DataLoader from "dataloader";
-import type { QueryBuilder } from "objection";
+import type { QueryBuilder, TransactionOrKnex } from "objection";
 import { z } from "zod";
 
 import { recordAuditTrail } from "@/audit-log/record";
@@ -46,7 +46,7 @@ import { findProjectWebhook } from "@/webhook/manage";
 import { AutomationRule } from "../models/AutomationRule";
 import { DiscordWebhook } from "../models/DiscordWebhook";
 import { MsTeamsWebhook } from "../models/MsTeamsWebhook";
-import type { Project } from "../models/Project";
+import { Project } from "../models/Project";
 import { SlackChannel } from "../models/SlackChannel";
 import type { SlackInstallation } from "../models/SlackInstallation";
 import { transaction } from "../transaction";
@@ -428,6 +428,7 @@ export function queryAutomationRules(args: {
 }): QueryBuilder<AutomationRule, AutomationRule[]> {
   const query = AutomationRule.query()
     .where("projectId", args.projectId)
+    .whereNull("deletedAt")
     .orderBy("id", "desc");
   if (typeof args.active === "boolean") {
     query.where("active", args.active);
@@ -468,6 +469,7 @@ export async function getAutomationRuleForAdmin(args: {
 
   const automationRule = await AutomationRule.query()
     .findById(args.id)
+    .whereNull("deletedAt")
     .withGraphFetched("project");
 
   // A rule addressed through the wrong project is indistinguishable from one
@@ -487,6 +489,27 @@ export async function getAutomationRuleForAdmin(args: {
   return automationRule;
 }
 
+/** Active rules a project runs: each one is tested on every event. */
+const MAX_ACTIVE_AUTOMATION_RULES = 100;
+
+/** Refuse a rule that would take the project over its active rules. */
+async function assertCanActivateAutomationRule(
+  projectId: string,
+  trx: TransactionOrKnex,
+) {
+  // Two activations at once would each count without the other.
+  await Project.query(trx).findById(projectId).forUpdate();
+  const active = await AutomationRule.query(trx)
+    .where({ projectId, active: true })
+    .resultSize();
+  if (active >= MAX_ACTIVE_AUTOMATION_RULES) {
+    throw boom(
+      400,
+      `A project runs up to ${MAX_ACTIVE_AUTOMATION_RULES} automations. Pause or delete one first.`,
+    );
+  }
+}
+
 export async function createAutomationRule(args: {
   projectId: string;
   auth: AuthViewer;
@@ -496,6 +519,7 @@ export async function createAutomationRule(args: {
   await assertProjectAdmin({ project, auth: args.auth });
   const data = await buildAutomationRuleData({ project, input: args.input });
   const { automationRule, subscriptionIds } = await transaction(async (trx) => {
+    await assertCanActivateAutomationRule(project.id, trx);
     const automationRule = await AutomationRule.query(trx).insertAndFetch({
       ...data,
       active: true,
@@ -571,8 +595,8 @@ export async function updateAutomationRule(args: {
 }
 
 /**
- * Deactivate a rule. Rules are never deleted — a deactivated one keeps its run
- * history, which is what tells you why something fired last week.
+ * Pause a rule: it stops running, and its runs waiting on a delay or a review
+ * are cancelled. Resume it with {@link activateAutomationRule}.
  */
 export async function deactivateAutomationRule(args: {
   id: string;
@@ -596,6 +620,68 @@ export async function deactivateAutomationRule(args: {
       trx,
       actor: args.auth,
       action: "automation_rule.deactivated",
+      accountId: project.accountId,
+      projectId: project.id,
+      data: { name: updated.name },
+    });
+    return updated;
+  });
+}
+
+/** Resume a paused rule, from the next event or scheduled time on. */
+export async function activateAutomationRule(args: {
+  id: string;
+  auth: AuthViewer;
+  projectId?: string;
+}): Promise<AutomationRule> {
+  const automationRule = await getAutomationRuleForAdmin(args);
+  if (automationRule.active) {
+    return automationRule;
+  }
+  const { project } = automationRule;
+  return transaction(async (trx) => {
+    await assertCanActivateAutomationRule(project.id, trx);
+    const updated = await automationRule.$query(trx).patchAndFetch({
+      active: true,
+      nextScheduledAt: getNextScheduledAt(automationRule.graph),
+    });
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "automation_rule.activated",
+      accountId: project.accountId,
+      projectId: project.id,
+      data: { name: updated.name },
+    });
+    return updated;
+  });
+}
+
+/**
+ * Delete a rule. Its runs stay for the history, and the ones waiting are
+ * cancelled.
+ */
+export async function deleteAutomationRule(args: {
+  id: string;
+  auth: AuthViewer;
+  projectId?: string;
+}): Promise<AutomationRule> {
+  const automationRule = await getAutomationRuleForAdmin(args);
+  const { project } = automationRule;
+  return transaction(async (trx) => {
+    const updated = await automationRule.$query(trx).patchAndFetch({
+      active: false,
+      nextScheduledAt: null,
+      deletedAt: new Date().toISOString(),
+    });
+    await cancelAutomationRuleWaits({
+      automationRuleId: automationRule.id,
+      trx,
+    });
+    await recordAuditTrail({
+      trx,
+      actor: args.auth,
+      action: "automation_rule.deleted",
       accountId: project.accountId,
       projectId: project.id,
       data: { name: updated.name },

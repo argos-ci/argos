@@ -73,6 +73,8 @@ export const AUDIT_LOG_ACTION_LIST = [
   "automation_rule.created",
   "automation_rule.updated",
   "automation_rule.deactivated",
+  "automation_rule.activated",
+  "automation_rule.deleted",
   "media.deleted",
   "files.ignored",
   "files.unignored",
@@ -256,7 +258,15 @@ export const AUDIT_LOG_ACTIONS = {
   },
   "automation_rule.deactivated": {
     category: "projects",
-    label: "Automation deactivated",
+    label: "Automation paused",
+  },
+  "automation_rule.activated": {
+    category: "projects",
+    label: "Automation resumed",
+  },
+  "automation_rule.deleted": {
+    category: "projects",
+    label: "Automation deleted",
   },
   "media.deleted": { category: "projects", label: "Media deleted" },
   "files.ignored": { category: "tests", label: "Change ignored" },

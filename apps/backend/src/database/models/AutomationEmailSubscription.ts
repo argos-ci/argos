@@ -41,6 +41,7 @@ export class AutomationEmailSubscription extends Model {
           projectId: { type: "string" },
           email: { type: "string", format: "email" },
           secret: { type: "string" },
+          confirmationSentAt: { type: ["string", "null"] },
         },
       },
     ],
@@ -54,6 +55,8 @@ export class AutomationEmailSubscription extends Model {
   jobStatus!: JobStatus;
   subscribedAt!: string | null;
   unsubscribedAt!: string | null;
+  /** When Argos last sent it the confirmation email. */
+  confirmationSentAt?: string | null;
 
   static generateSecret() {
     return generateRandomString(32);
