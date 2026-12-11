@@ -141,6 +141,28 @@ export async function notifyPaymentMethodAdded(args: {
 }
 
 /**
+ * Notify that a team moved from one GitHub Marketplace plan to another.
+ */
+export async function notifyGithubPlanChange(args: {
+  account: Account;
+  previousPlanName: string;
+  planName: string;
+}) {
+  const { account, previousPlanName, planName } = args;
+
+  try {
+    await notifyDiscord({
+      content: [
+        `GitHub • 🔀 Plan changed: ${previousPlanName} → ${planName}`,
+        ...formatAccountLines(account, "github"),
+      ].join("\n"),
+    });
+  } catch (error) {
+    captureException(error);
+  }
+}
+
+/**
  * Notify that a GitHub Marketplace purchase was left unapplied, and why.
  */
 export async function notifyMarketplacePurchaseIgnored(args: {

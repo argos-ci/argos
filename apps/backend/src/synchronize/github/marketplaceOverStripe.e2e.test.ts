@@ -236,6 +236,37 @@ describe("GitHub Marketplace events on a team billed through Stripe", () => {
     ]);
   });
 
+  it("ends the replaced subscription when the Marketplace plan changes", async () => {
+    const notifyDiscord = vi
+      .spyOn(discord, "notifyDiscord")
+      .mockResolvedValue(undefined);
+    const previousPlan = await factory.Plan.create({
+      name: "previous",
+      includedScreenshots: 35_000,
+    });
+    const replaced = await factory.Subscription.create({
+      accountId: account.id,
+      planId: previousPlan.id,
+      provider: "github",
+      status: "active",
+    });
+
+    await updateSubscription(getChangedPayload(), account);
+
+    const subscriptions = await Subscription.query()
+      .where({ accountId: account.id })
+      .orderBy("id");
+    expect(subscriptions).toMatchObject([
+      // Ended, and nobody asked to cancel it.
+      { id: replaced.id, status: "canceled", canceledAt: null },
+      { provider: "github", status: "active", endDate: null },
+    ]);
+    expect(subscriptions[0]?.endDate).not.toBeNull();
+    expect(notifyDiscord).toHaveBeenCalledWith({
+      content: expect.stringContaining("Plan changed: Previous → Pro"),
+    });
+  });
+
   it("cancels the Marketplace subscription even when Stripe's is the active one", async () => {
     vi.spyOn(discord, "notifyDiscord").mockResolvedValue(undefined);
     const [stripeSubscription, githubSubscription] = await Promise.all([
