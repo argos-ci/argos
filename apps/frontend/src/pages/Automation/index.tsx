@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { FilterIcon, PlusCircleIcon, SendIcon, ZapIcon } from "lucide-react";
+import { PlusCircleIcon } from "lucide-react";
 
 import { AutomationsIllustration } from "@/containers/EmptyStateIllustrations";
 import { DocumentType, graphql } from "@/gql";
@@ -13,8 +13,6 @@ import {
   EmptyStateDescription,
   EmptyStateIllustration,
   EmptyStateLearnMore,
-  EmptyStateStep,
-  EmptyStateSteps,
   Page,
   PageContainer,
   PageHeader,
@@ -30,6 +28,7 @@ import {
   type ProjectParams,
 } from "../Project/ProjectParams";
 import { ProjectTitle } from "../Project/ProjectTitle";
+import { AutomationRecipes } from "./AutomationRecipes";
 import {
   AutomationRulesList,
   DeleteAutomation,
@@ -174,35 +173,21 @@ function PageContentFound(props: {
           <Heading>No automations yet</Heading>
           <EmptyStateDescription>
             An automation watches for something happening on this project and
-            reacts to it, so nobody has to notice and relay it by hand.
+            reacts to it, so nobody has to notice and relay it by hand. Start
+            from a recipe and pick where it sends.
           </EmptyStateDescription>
+          <AutomationRecipes
+            className="mt-7 max-w-5xl"
+            getHref={(recipeId) =>
+              `${getProjectURL(params)}/automations/new?recipe=${recipeId}`
+            }
+          />
           <EmptyStateActions>
-            <AddAutomationButton params={params}>
-              New automation
+            <AddAutomationButton params={params} variant="secondary">
+              Start from scratch
             </AddAutomationButton>
           </EmptyStateActions>
           <EmptyStateLearnMore href="https://argos-ci.com/docs/learn/review-workflow/automations" />
-          <EmptyStateSteps>
-            <EmptyStateStep
-              icon={<ZapIcon />}
-              step="When"
-              title="Pick a trigger"
-            >
-              A build completes or is reviewed, a test regresses, or on a
-              schedule.
-            </EmptyStateStep>
-            <EmptyStateStep
-              icon={<FilterIcon />}
-              step="If"
-              title="Narrow it down"
-            >
-              Conditions on branch, build name and more.
-            </EmptyStateStep>
-            <EmptyStateStep icon={<SendIcon />} step="Then" title="Act on it">
-              Post in Slack, Teams or Discord, send an email, call a webhook or
-              request a review.
-            </EmptyStateStep>
-          </EmptyStateSteps>
         </EmptyState>
       ) : (
         <>

@@ -1,24 +1,30 @@
+import { useState } from "react";
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { Helmet } from "react-helmet";
+import { useSearchParams } from "react-router";
 
 import { graphql, type DocumentType } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
+import { LinkButton } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
 import {
   Page,
   PageContainer,
   PageHeader,
+  PageHeaderActions,
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
 
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
-import { useProjectParams } from "../Project/ProjectParams";
+import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
 import { usePrefetchAutomationTargets } from "./ActionFields";
+import { AutomationRecipes } from "./AutomationRecipes";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { createEmptyGraph } from "./editor/graph";
+import { getAutomationRecipe, type AutomationRecipe } from "./editor/recipes";
 import { useAutomationEditorPage } from "./useAutomationEditorPage";
 
 const ProjectQuery = graphql(`
@@ -51,9 +57,13 @@ const CreateAutomationMutation = graphql(`
       input: { projectId: $projectId, name: $name, graph: $graph }
     ) {
       id
-      createdAt
       name
+      active
       on
+      graph
+      lastAutomationRun {
+        id
+      }
     }
   }
 `);
@@ -63,6 +73,9 @@ function NewAutomationPage() {
   invariant(params, "Project params are required");
 
   usePrefetchAutomationTargets();
+  const [searchParams] = useSearchParams();
+  const recipe = getAutomationRecipe(searchParams.get("recipe"));
+  const newURL = `${getProjectURL(params)}/automations/new`;
   const {
     data: { project },
   } = useSuspenseQuery(ProjectQuery, {
@@ -88,29 +101,57 @@ function NewAutomationPage() {
           <PageHeaderContent>
             <Heading>New automation</Heading>
             <PageHeaderHeadline>
-              Choose what triggers the rule, then add the steps it runs.
+              Start from a recipe, or choose what triggers the rule and add the
+              steps it runs.
             </PageHeaderHeadline>
           </PageHeaderContent>
+          {recipe && (
+            <PageHeaderActions>
+              <LinkButton href={newURL} variant="secondary">
+                Start from scratch
+              </LinkButton>
+            </PageHeaderActions>
+          )}
         </PageHeader>
 
+        <AutomationRecipes
+          className="mb-6"
+          currentId={recipe?.id}
+          getHref={(recipeId) => `${newURL}?recipe=${recipeId}`}
+        />
+
         <div className="mb-6">
-          <NewAutomationForm project={project} />
+          {/* Keyed: picking another recipe starts the editor over. */}
+          <NewAutomationForm
+            key={recipe?.id ?? "scratch"}
+            project={project}
+            recipe={recipe}
+          />
         </div>
       </PageContainer>
     </Page>
   );
 }
 
-function NewAutomationForm(props: { project: ProjectDocument }) {
-  const { project } = props;
+function NewAutomationForm(props: {
+  project: ProjectDocument;
+  recipe: AutomationRecipe | null;
+}) {
+  const { project, recipe } = props;
   const client = useApolloClient();
   const page = useAutomationEditorPage(project.id);
+  const [defaultValues] = useState(() =>
+    recipe
+      ? { name: recipe.name, graph: recipe.createGraph() }
+      : { name: "", graph: createEmptyGraph() },
+  );
 
   return (
     <AutomationEditor
       {...page.editorProps}
       projectBuildNames={project.buildNames}
-      defaultValues={{ name: "", graph: createEmptyGraph() }}
+      defaultValues={defaultValues}
+      revealProblems={recipe !== null}
       submitLabel="Create rule"
       onSubmit={async ({ name, graph }) => {
         const { data } = await client.mutate({

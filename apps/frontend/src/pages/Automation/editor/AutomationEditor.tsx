@@ -89,6 +89,11 @@ export function AutomationEditor(props: {
   cancelHref: string;
   /** Shown at the start of the footer, such as a delete button. */
   footerStart?: ReactNode;
+  /**
+   * Show what is left to complete from the start, as a rule started from a
+   * recipe has targets to pick, and open the first of it.
+   */
+  revealProblems?: boolean;
   onSubmit: (values: AutomationEditorValues) => Promise<void>;
   onTestAction: TestAction;
   /** Recent runs the canvas can show, and the one it shows. */
@@ -105,6 +110,7 @@ export function AutomationEditor(props: {
     submitLabel,
     cancelHref,
     footerStart,
+    revealProblems = false,
     onSubmit,
     onTestAction,
     runs,
@@ -112,7 +118,16 @@ export function AutomationEditor(props: {
   const formId = useId();
   const [graph, setGraph] = useState(defaultValues.graph);
   const targetNames = useMemo(() => getTargetNames(targets), [targets]);
-  const [selectedId, setSelectedId] = useState(TRIGGER_ID);
+  const [selectedId, setSelectedId] = useState(() => {
+    if (!revealProblems) {
+      return TRIGGER_ID;
+    }
+    const [firstProblem] = getGraphProblems(
+      defaultValues.graph,
+      targetNames,
+    ).nodes.keys();
+    return firstProblem ?? TRIGGER_ID;
+  });
   const runList = runs?.list;
   const shownRunId = runs?.shownId;
   const runView = useMemo(() => {
@@ -128,7 +143,7 @@ export function AutomationEditor(props: {
     defaultValues: { name: defaultValues.name },
   });
   // Once a save was attempted, the canvas and the panels show what is missing.
-  const showErrors = form.formState.isSubmitted;
+  const showErrors = revealProblems || form.formState.isSubmitted;
 
   const node = findNode(graph, selectedId);
   invariant(node, "The selected node was removed without selecting another");
