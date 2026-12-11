@@ -3,7 +3,7 @@ import { captureException } from "@sentry/node";
 
 import { formatDiscordLink, getAccountUrl, notifyDiscord } from "@/discord";
 
-import { Account, type Subscription } from "../models";
+import { Account, type Plan, type Subscription } from "../models";
 
 /**
  * Statuses only used in notifications:
@@ -133,6 +133,47 @@ export async function notifyPaymentMethodAdded(args: {
       content: [
         `${providerName} • 💳 Payment method added during trial`,
         ...formatAccountLines(account, provider),
+      ].join("\n"),
+    });
+  } catch (error) {
+    captureException(error);
+  }
+}
+
+/**
+ * A Marketplace plan with its monthly list price: "Pro L ($500/month)". GitHub
+ * shares no invoices, so the list price is the closest Argos knows to what the
+ * team pays; a yearly purchase is billed ten times that.
+ */
+function formatGithubPlan(
+  plan: Pick<Plan, "displayName" | "githubMonthlyPriceCents">,
+): string {
+  if (plan.githubMonthlyPriceCents === null) {
+    return plan.displayName;
+  }
+  const price = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "usd",
+    maximumFractionDigits: 0,
+  }).format(plan.githubMonthlyPriceCents / 100);
+  return `${plan.displayName} (${price}/month)`;
+}
+
+/**
+ * Notify that a team moved from one GitHub Marketplace plan to another.
+ */
+export async function notifyGithubPlanChange(args: {
+  account: Account;
+  previousPlan: Plan;
+  plan: Plan;
+}) {
+  const { account, previousPlan, plan } = args;
+
+  try {
+    await notifyDiscord({
+      content: [
+        `GitHub • 🔀 Plan changed: ${formatGithubPlan(previousPlan)} → ${formatGithubPlan(plan)}`,
+        ...formatAccountLines(account, "github"),
       ].join("\n"),
     });
   } catch (error) {
