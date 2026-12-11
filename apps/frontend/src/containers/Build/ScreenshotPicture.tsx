@@ -30,7 +30,7 @@ export type ScreenshotPictureProps = Omit<
 export function useImageRendering() {
   const transform = useZoomTransform();
   const [imgScale] = useScaleContext();
-  return transform.scale * imgScale > 1.99 ? "pixelated" : undefined;
+  return transform.scale * imgScale > 1.99 ? ("pixelated" as const) : undefined;
 }
 
 export function ScreenshotPicture(props: ScreenshotPictureProps) {

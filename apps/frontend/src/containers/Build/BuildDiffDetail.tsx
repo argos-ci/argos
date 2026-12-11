@@ -1129,19 +1129,20 @@ function CompareScreenshotChanged(props: {
   const { layoutShift } = diff;
   const aligned = useAlignedView(diff, dimensions);
   const layoutSize = aligned?.layoutSize ?? dimensions;
-  const headRows = aligned?.rows.head;
   const clipUrl = useLayoutShiftClipUrl(diff);
   const toggleReached = useAtomValue(layoutShiftToggleReachedAtom);
   invariant(url);
   // Lined up, the changes are those of the rows as they are paired: a mask
   // of its own, as large as the aligned view, with nothing to leave out.
-  const capturedMask = { url, size: dimensions, exclude: layoutShift?.hidden };
+  const capturedMask = { url, exclude: layoutShift?.hidden };
   const linedMask = aligned
-    ? { url: aligned.maskUrl, size: aligned.layoutSize, exclude: undefined }
+    ? { url: aligned.maskUrl, exclude: undefined }
     : null;
-  const mask = aligned?.lined && linedMask ? linedMask : capturedMask;
-  // The mask the layout shift toggle swaps in.
-  const otherMask = mask === capturedMask ? linedMask : capturedMask;
+  // The other is the mask the layout shift toggle swaps in.
+  const [mask, otherMask] =
+    linedMask && aligned?.lined
+      ? [linedMask, capturedMask]
+      : [capturedMask, linedMask];
   const [paneSize, setPaneSize] = useState<{
     width: number;
     height: number;
@@ -1155,10 +1156,7 @@ function CompareScreenshotChanged(props: {
     });
   });
   const jpgUrl = useMemo(() => getChangesDetectionUrl(mask.url), [mask.url]);
-  const maskStyle: React.CSSProperties = {
-    // Only when hidden: an `opacity` key, even undefined, would override the
-    // overlay opacity the reviewer set.
-    ...(diffVisible ? {} : { opacity: 0 }),
+  const maskStyle = {
     // In swipe view, the overlay only applies to the changes side of the
     // divider.
     clipPath:
@@ -1220,7 +1218,7 @@ function CompareScreenshotChanged(props: {
                       screenshotDiffId={diff.id}
                       imgSize={dimensions}
                       paneSize={paneSize}
-                      rows={headRows}
+                      rows={aligned?.rows.head}
                     />
                     {/* Placed for the changes image, which a blend mode
                         only partly shows. */}
@@ -1230,7 +1228,7 @@ function CompareScreenshotChanged(props: {
                         side="head"
                         paneSize={paneSize}
                         imgSize={dimensions}
-                        rows={headRows}
+                        rows={aligned?.rows.head}
                       />
                     )}
                     {blendMode === "swipe" && paneSize && (
@@ -1276,6 +1274,7 @@ function CompareScreenshotChanged(props: {
                     url={url}
                     clipUrl={clipUrl}
                     style={maskStyle}
+                    hidden={!diffVisible}
                   />
                 </AlignedLayer>
               </>
@@ -1307,18 +1306,18 @@ function CompareScreenshotChanged(props: {
                   width={diff.width}
                   height={diff.height}
                   style={maskStyle}
+                  hidden={!diffVisible}
                 />
               </>
             )}
           </ScreenshotContainer>
         </ZoomPane>
-        {mask.size && layoutSize && paneSize && (
+        {layoutSize && paneSize && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm">
             <ChangesHighlights
               url={mask.url}
               paneSize={paneSize}
-              imgSize={mask.size}
-              layoutSize={layoutSize}
+              imgSize={layoutSize}
               exclude={mask.exclude}
               others={aligned?.blanks}
             />
@@ -1373,14 +1372,18 @@ function BuildOnionOpacityControl() {
 }
 
 function ChangesScreenshotPicture(
-  props: ScreenshotPictureProps & { clipUrl?: string | undefined },
+  props: ScreenshotPictureProps & {
+    clipUrl?: string | undefined;
+    hidden: boolean;
+  },
 ) {
-  const { clipUrl, ...pictureProps } = props;
+  const { clipUrl, hidden, ...pictureProps } = props;
   const imageRendering = useImageRendering();
   return (
     <ChangesMask
       url={props.src}
       clipUrl={clipUrl}
+      hidden={hidden}
       style={{ imageRendering, ...props.style }}
     >
       <ScreenshotPicture

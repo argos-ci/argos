@@ -41,6 +41,80 @@ function remember(key: string, rects: Rect[]) {
   }
 }
 
+type Detection = {
+  worker: Worker;
+  done: Promise<Rect[] | null>;
+  readers: number;
+  stop: ReturnType<typeof setTimeout> | undefined;
+};
+
+/** Detections under way, by input, shared by every component reading one. */
+const running = new Map<string, Detection>();
+
+function startDetection(key: string): Detection {
+  const worker = new ColorDetectionWorker();
+  const done = new Promise<Rect[] | null>((resolve) => {
+    worker.addEventListener("message", (event: MessageEvent<MessageData>) => {
+      resolve(event.data);
+    });
+    worker.addEventListener("error", (event) => {
+      console.error(event.message);
+      resolve(null);
+    });
+  });
+  // Registered before any reader's: the result is remembered by the time
+  // they are told.
+  done.then((rects) => {
+    running.delete(key);
+    worker.terminate();
+    if (rects) {
+      remember(key, rects);
+    }
+  });
+  const message: MessageInput = JSON.parse(key);
+  worker.postMessage(message);
+  return { worker, done, readers: 0, stop: undefined };
+}
+
+/**
+ * Follows the detection of `key`, started if none is under way, until the
+ * returned function is called. A detection nobody follows any more is
+ * stopped, but only after the components updating in the same commit have
+ * had their turn: one reader often hands over to another (a prefetch to the
+ * strip, as layout shifts are turned on or off).
+ */
+function readDetection(
+  key: string,
+  onDone: (rects: Rect[] | null) => void,
+): () => void {
+  let detection = running.get(key);
+  if (!detection) {
+    detection = startDetection(key);
+    running.set(key, detection);
+  }
+  const followed = detection;
+  followed.readers += 1;
+  clearTimeout(followed.stop);
+  let reading = true;
+  followed.done.then((rects) => {
+    if (reading) {
+      onDone(rects);
+    }
+  });
+  return () => {
+    reading = false;
+    followed.readers -= 1;
+    if (followed.readers === 0) {
+      followed.stop = setTimeout(() => {
+        if (followed.readers === 0 && running.get(key) === followed) {
+          running.delete(key);
+          followed.worker.terminate();
+        }
+      });
+    }
+  };
+}
+
 /**
  * Detects colored areas in the image provided by the URL.
  */
@@ -65,22 +139,7 @@ export function useColoredRects(input: {
     if (detected.has(key)) {
       return undefined;
     }
-    const worker = new ColorDetectionWorker();
-    worker.addEventListener("message", (event: MessageEvent<MessageData>) => {
-      if (event.data) {
-        remember(key, event.data);
-      }
-      setResult({ key, rects: event.data });
-    });
-    worker.addEventListener("error", (event) => {
-      console.error(event.message);
-      setResult({ key, rects: null });
-    });
-    const message: MessageInput = JSON.parse(key);
-    worker.postMessage(message);
-    return () => {
-      worker.terminate();
-    };
+    return readDetection(key, (rects) => setResult({ key, rects }));
   }, [key]);
   const rects = detected.get(key);
   if (rects) {

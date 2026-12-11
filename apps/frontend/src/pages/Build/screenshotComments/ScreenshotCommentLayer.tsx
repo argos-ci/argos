@@ -79,7 +79,7 @@ export function ScreenshotCommentLayer(props: {
   imgSize: { width: number; height: number };
   paneSize: PaneSize | null;
   /** Where the screenshot's rows are drawn, when it is cut (a layout shift). */
-  rows?: AlignedRows | null | undefined;
+  rows?: AlignedRows | undefined;
 }) {
   const { build, screenshotDiffId, imgSize, paneSize, rows } = props;
   const commentsEnabled = use(CommentsEnabledContext);

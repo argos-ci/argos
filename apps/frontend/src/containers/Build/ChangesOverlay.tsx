@@ -95,10 +95,16 @@ export function ChangesMask(props: {
   url: string;
   clipUrl?: string | undefined;
   className?: string;
-  style?: React.CSSProperties;
+  /** Layout only: the opacity is the overlay's, see `hidden` and `dim`. */
+  style?: Omit<React.CSSProperties, "opacity">;
+  /** Kept mounted, the mask loaded, but not painted. */
+  hidden?: boolean;
+  /** A fraction of the overlay's opacity to paint at. */
+  dim?: number;
   /** Laid out inside the span, purely to give it a size. */
   children?: React.ReactNode;
 }) {
+  const { hidden, dim = 1 } = props;
   const style = useOverlayStyle({ src: props.url, clipUrl: props.clipUrl });
   return (
     <span
@@ -113,6 +119,7 @@ export function ChangesMask(props: {
         maskSize: "100% 100%",
         maskPosition: "0 0",
         ...props.style,
+        opacity: hidden ? 0 : style.opacity * dim,
       }}
     >
       {props.children}

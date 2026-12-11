@@ -108,7 +108,7 @@ export function ImageCommentLayer<TComment extends LayerComment>(props: {
    */
   verticalAlign?: "top" | "center";
   /** Where the image's rows are drawn, when it is cut (a layout shift). */
-  rows?: AlignedRows | null | undefined;
+  rows?: AlignedRows | undefined;
   /** The image-anchored threads to draw. */
   threads: ImageCommentThread<TComment>[];
   /**

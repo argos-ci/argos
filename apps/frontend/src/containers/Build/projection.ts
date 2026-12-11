@@ -37,7 +37,7 @@ export function useImageProjection(params: {
    * Where the image's rows are drawn when it is cut to line up with another,
    * top-aligned. Normalized coordinates stay those of the image as captured.
    */
-  rows?: AlignedRows | null | undefined;
+  rows?: AlignedRows | undefined;
 }) {
   const { paneSize, imgSize, verticalAlign = "top", rows } = params;
   const transform = useZoomTransform();

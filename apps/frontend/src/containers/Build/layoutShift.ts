@@ -73,7 +73,16 @@ export function getMaskHolesImageUrl(
         `M${hole.x} ${hole.y}h${hole.width}v${hole.height}h${-hole.width}Z`,
     ),
   ].join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges"><path fill-rule="evenodd" d="${path}"/></svg>`;
+  return getSvgImageUrl(size, `<path fill-rule="evenodd" d="${path}"/>`);
+}
+
+/** An SVG image of `size`, drawing `content` in its pixels. */
+function getSvgImageUrl(
+  size: { width: number; height: number },
+  content: string,
+): string {
+  const { width, height } = size;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges">${content}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -127,22 +136,9 @@ export function getAreasImageUrl(
   areas: ReadonlyArray<Rect>,
   size: { width: number; height: number },
 ): string {
-  const { width, height } = size;
-  const rects = areas
-    .map(
-      (area) =>
-        `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}"/>`,
-    )
-    .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges">${rects}</svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
-/** A transparent image, to give a box the size of the aligned view. */
-export function getBlankImageUrl(size: {
-  width: number;
-  height: number;
-}): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}"/>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  const rects = areas.map(
+    (area) =>
+      `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}"/>`,
+  );
+  return getSvgImageUrl(size, rects.join(""));
 }

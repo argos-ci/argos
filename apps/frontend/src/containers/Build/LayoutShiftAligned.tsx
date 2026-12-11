@@ -9,11 +9,13 @@ import { getBlankRows, type AlignedRows } from "./alignedRows";
 import { ChangesMask } from "./ChangesOverlay";
 import {
   getAreasImageUrl,
-  getBlankImageUrl,
   getLayoutShiftAlignment,
   getSidewaysMoves,
 } from "./layoutShift";
-import { layoutShiftVisibleAtom } from "./OverlayStyle";
+import {
+  layoutShiftToggleReachedAtom,
+  layoutShiftVisibleAtom,
+} from "./OverlayStyle";
 import { useImageProjection } from "./projection";
 import { useScaleContext } from "./ScaleContext";
 import {
@@ -176,34 +178,33 @@ export function useAlignedView(
     ) {
       return null;
     }
-    const maskUrl = alignment.maskUrl;
-    if (!visible) {
-      return {
-        lined: false,
-        layoutSize: dimensions,
-        sizerUrl: getBlankImageUrl(dimensions),
-        rows: {
-          base: [{ sourceY: 0, y: 0, height: baseHeight }],
-          head: [{ sourceY: 0, y: 0, height: headHeight }],
-        },
-        moves: layoutShift.moves,
-        blanks: [],
-        maskUrl,
-      };
-    }
-    const layoutSize = { width: dimensions.width, height: alignment.height };
+    const layoutSize = visible
+      ? { width: dimensions.width, height: alignment.height }
+      : dimensions;
     return {
-      lined: true,
+      lined: visible,
       layoutSize,
-      sizerUrl: getBlankImageUrl(layoutSize),
-      rows: { base: alignment.base, head: alignment.head },
-      moves: getSidewaysMoves(layoutShift.moves),
-      // What a screenshot is left blank for is a change the mask of the
-      // aligned view does not hold: the other one has rows it lacks.
-      blanks: [alignment.base, alignment.head]
-        .flatMap((rows) => getBlankRows(rows, alignment.height))
-        .map((blank) => ({ ...blank, x: 0, width: dimensions.width })),
-      maskUrl,
+      // A transparent image, to give the pane the size of the view.
+      sizerUrl: getAreasImageUrl([], layoutSize),
+      maskUrl: alignment.maskUrl,
+      ...(visible
+        ? {
+            rows: { base: alignment.base, head: alignment.head },
+            moves: getSidewaysMoves(layoutShift.moves),
+            // What a screenshot is left blank for is a change the mask of
+            // the aligned view does not hold: the other one has rows it lacks.
+            blanks: [alignment.base, alignment.head]
+              .flatMap((rows) => getBlankRows(rows, alignment.height))
+              .map((blank) => ({ ...blank, x: 0, width: dimensions.width })),
+          }
+        : {
+            rows: {
+              base: [{ sourceY: 0, y: 0, height: baseHeight }],
+              head: [{ sourceY: 0, y: 0, height: headHeight }],
+            },
+            moves: layoutShift.moves,
+            blanks: [],
+          }),
     };
   }, [visible, alignment, layoutShift, dimensions, baseHeight, headHeight]);
 }
@@ -224,47 +225,57 @@ function getKnownHeight(screenshot: ScreenshotSize | null | undefined) {
  * The changes of a diff with an alignment, in an {@link AlignedLayer}. Lined
  * up, they are those of the rows as they are paired, plus the rows a
  * screenshot is left blank for, which the aligned mask does not hold. As
- * captured, the diff's own mask. Both stay mounted, so turning layout shifts
- * on or off shows one or the other without loading it again.
+ * captured, the diff's own mask. Once the reviewer reaches for the layout
+ * shift toggle, both stay mounted, so turning it shows one or the other
+ * without loading it again.
  */
 export function AlignedChangesMask(props: {
   view: AlignedView;
   /** The diff's own mask. */
   url: string;
   clipUrl: string | undefined;
-  style: React.CSSProperties;
+  style: Omit<React.CSSProperties, "opacity">;
+  hidden: boolean;
 }) {
-  const { view, url, clipUrl, style } = props;
+  const { view, url, clipUrl, hidden } = props;
   const imageRendering = useImageRendering();
-  const { blanks, layoutSize } = view;
+  const toggleReached = useAtomValue(layoutShiftToggleReachedAtom);
+  const { blanks, layoutSize, lined } = view;
   const blanksUrl = useMemo(
     () => getAreasImageUrl(blanks, layoutSize),
     [blanks, layoutSize],
   );
-  const shown: React.CSSProperties = { imageRendering, ...style };
-  const hidden: React.CSSProperties = { ...shown, opacity: 0 };
+  const style = { imageRendering, ...props.style };
   return (
     <>
-      <ChangesMask
-        url={url}
-        clipUrl={clipUrl}
-        className="absolute inset-0"
-        style={view.lined ? hidden : shown}
-      />
-      <ChangesMask
-        url={view.maskUrl}
-        className="absolute inset-0"
-        style={view.lined ? shown : hidden}
-      />
-      {/* Every pixel of these rows differs, so painted as the mask paints a
-          change, they would hide the content the reviewer has to read. */}
-      <span className="absolute inset-0 opacity-30">
+      {(!lined || toggleReached) && (
         <ChangesMask
-          url={blanksUrl}
+          url={url}
+          clipUrl={clipUrl}
           className="absolute inset-0"
-          style={view.lined ? shown : hidden}
+          style={style}
+          hidden={hidden || lined}
         />
-      </span>
+      )}
+      {(lined || toggleReached) && (
+        <>
+          <ChangesMask
+            url={view.maskUrl}
+            className="absolute inset-0"
+            style={style}
+            hidden={hidden || !lined}
+          />
+          {/* Every pixel of these rows differs, so painted as the mask paints
+              a change, they would hide the content the reviewer has to read. */}
+          <ChangesMask
+            url={blanksUrl}
+            className="absolute inset-0"
+            style={style}
+            hidden={hidden || !lined}
+            dim={0.3}
+          />
+        </>
+      )}
     </>
   );
 }
