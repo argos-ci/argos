@@ -13,6 +13,7 @@ import {
   stripe,
 } from "@/stripe";
 import type { Stripe } from "@/stripe";
+import { assertNoUnpaidInvoice } from "@/stripe/unpaid-invoice";
 import { boom, HTTPError } from "@/util/error";
 
 import { allowApp } from "../middlewares/cors";
@@ -119,12 +120,14 @@ router.use(
       const { accountId, successUrl, cancelUrl } = req.body;
       invariant(accountId, "accountId missing");
 
-      const [teamAccount, proPlan, noTrial] = await Promise.all([
-        getAccountWithPermission({
-          id: accountId,
-          auth,
-          permission: "billing",
-        }),
+      const teamAccount = await getAccountWithPermission({
+        id: accountId,
+        auth,
+        permission: "billing",
+      });
+      await assertNoUnpaidInvoice(teamAccount);
+
+      const [proPlan, noTrial] = await Promise.all([
         getStripeProPlanOrThrow(),
         auth.account.$checkHasSubscribedToTrial(),
       ]);

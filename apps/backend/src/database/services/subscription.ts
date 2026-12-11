@@ -141,21 +141,20 @@ export async function notifyPaymentMethodAdded(args: {
 }
 
 /**
- * Notify that a GitHub Marketplace purchase was left unapplied because the
- * team is billed through Stripe.
+ * Notify that a GitHub Marketplace purchase was left unapplied, and why.
  */
 export async function notifyMarketplacePurchaseIgnored(args: {
   account: Account;
   planName: string;
-  stripeStatus: Subscription["status"];
+  reason: string;
 }) {
-  const { account, planName, stripeStatus } = args;
+  const { account, planName, reason } = args;
 
   try {
     await notifyDiscord({
       content: [
         `GitHub • 🚫 Marketplace purchase ignored (${planName})`,
-        `📝 Reason: the team has a Stripe subscription (${stripeStatus})`,
+        `📝 Reason: ${reason}`,
         ...formatAccountLines(account, "stripe"),
       ].join("\n"),
     });

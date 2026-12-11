@@ -5,6 +5,13 @@ import { timestampsSchema } from "../util/schemas";
 export const COUNTED_INVOICE_STATUSES = ["paid", "open"];
 
 /**
+ * Finalized and still owed. "open" is also where a bill sits during Stripe's
+ * payment retries; "uncollectible" is where Stripe leaves it once they are
+ * exhausted.
+ */
+export const UNPAID_INVOICE_STATUSES = ["open", "uncollectible"];
+
+/**
  * One line of a mirrored invoice, as the revenue page reads it.
  *
  * Amounts are in the currency's minor unit, excluding tax and net of the

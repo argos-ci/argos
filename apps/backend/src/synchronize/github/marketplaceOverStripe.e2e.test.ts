@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Subscription } from "@/database/models";
-import type { Account, Plan } from "@/database/models";
+import type { Account, Plan, StripeInvoice } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import * as discord from "@/discord";
 import * as notification from "@/notification";
+import {
+  assertNoUnpaidInvoice,
+  getUnpaidInvoice,
+} from "@/stripe/unpaid-invoice";
 
 import { cancelSubscription, ignorePurchaseOverStripe } from "./eventHelpers";
 import { updateSubscription } from "./updateSubscription";
@@ -130,6 +134,76 @@ describe("GitHub Marketplace events on a team billed through Stripe", () => {
         ignorePurchaseOverStripe({ account, plan: githubPlan }),
       ).resolves.toBe(false);
       expect(send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("with an invoice left unpaid on an ended subscription", () => {
+    async function createEndedSubscriptionInvoice(
+      props: Partial<StripeInvoice>,
+    ) {
+      await account.$query().patch({ stripeCustomerId: "cus_unpaid" });
+      account.stripeCustomerId = "cus_unpaid";
+      const subscription = await createStripeSubscription({
+        status: "canceled",
+        endDate: new Date(Date.now() - 60_000).toISOString(),
+      });
+      return factory.StripeInvoice.create({
+        stripeCustomerId: "cus_unpaid",
+        stripeSubscriptionId: subscription.stripeSubscriptionId,
+        status: "uncollectible",
+        currency: "usd",
+        total: 60_911,
+        ...props,
+      });
+    }
+
+    it.each(["open", "uncollectible"])(
+      "ignores the purchase while the invoice is %s",
+      async (status) => {
+        const send = vi
+          .spyOn(notification, "sendNotification")
+          .mockResolvedValue(undefined);
+        vi.spyOn(discord, "notifyDiscord").mockResolvedValue(undefined);
+        await createEndedSubscriptionInvoice({ status });
+
+        await expect(
+          ignorePurchaseOverStripe({ account, plan: githubPlan }),
+        ).resolves.toBe(true);
+
+        expect(send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "marketplace_purchase_ignored",
+            data: expect.objectContaining({ unpaidInvoiceTotal: "$609.11" }),
+          }),
+        );
+        await expect(assertNoUnpaidInvoice(account)).rejects.toMatchObject({
+          statusCode: 409,
+        });
+      },
+    );
+
+    it.each(["paid", "void"])(
+      "applies the purchase once the invoice is %s",
+      async (status) => {
+        await createEndedSubscriptionInvoice({ status });
+
+        await expect(
+          ignorePurchaseOverStripe({ account, plan: githubPlan }),
+        ).resolves.toBe(false);
+        await expect(assertNoUnpaidInvoice(account)).resolves.toBeUndefined();
+      },
+    );
+
+    it("leaves out the invoice of another team billed on the same customer", async () => {
+      const invoice = await createEndedSubscriptionInvoice({});
+      const other = await factory.TeamAccount.create({
+        stripeCustomerId: "cus_unpaid",
+      });
+
+      await expect(getUnpaidInvoice(other)).resolves.toBeNull();
+      await expect(getUnpaidInvoice(account)).resolves.toMatchObject({
+        id: invoice.id,
+      });
     });
   });
 

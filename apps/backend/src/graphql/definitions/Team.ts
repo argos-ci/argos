@@ -188,6 +188,11 @@ export const typeDefs = gql`
     blockWhenSpendLimitIsReached: Boolean!
     invoices(after: Int = 0, first: Int = 20): InvoiceConnection!
     upcomingInvoice: UpcomingInvoice
+    """
+    The latest invoice the account still owes, which holds back a new
+    subscription until it is paid. Null for who does not manage billing.
+    """
+    unpaidInvoice: Invoice
     "Whether the Billing page offers the team an Enterprise plan: it is on Pro, billed monthly at list prices with no discount, and its current or previous billing period came to $1,500 or more before tax, euros converted at a fixed rate. Always false for members who cannot manage billing."
     showEnterpriseOffer: Boolean!
 

@@ -7,6 +7,7 @@ import {
   RUNNING_SUBSCRIPTION_STATUSES,
   StripeInvoice,
   Subscription,
+  UNPAID_INVOICE_STATUSES,
 } from "../models";
 
 /**
@@ -16,12 +17,6 @@ import {
  * and reading the last one of those would understate what the team paid.
  */
 const CYCLE_BILLING_REASONS = ["subscription_create", "subscription_cycle"];
-
-/**
- * Finalized and still owed. "open" is also where a bill sits during Stripe's
- * payment retries; "uncollectible" is where they give up, if so configured.
- */
-const UNPAID_INVOICE_STATUSES = ["open", "uncollectible"];
 
 const MONTH_MS = (365.25 / 12) * 24 * 3600 * 1000;
 

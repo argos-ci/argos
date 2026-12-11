@@ -21,6 +21,7 @@ import {
 } from "@/database/services/subscription";
 import { createTeamAccount } from "@/database/services/team";
 import { sendNotification } from "@/notification";
+import { formatInvoiceTotal, getUnpaidInvoice } from "@/stripe/unpaid-invoice";
 
 export type MarketplacePurchasePurchasedEvent =
   EmitterWebhookEvent<"marketplace_purchase.purchased">["payload"];
@@ -222,11 +223,14 @@ async function getBilledStripeSubscription(
 }
 
 /**
- * Leave a GitHub Marketplace purchase unapplied for a team billed through
- * Stripe. A Marketplace plan recorded next to the Stripe subscription takes
- * over as soon as it includes more screenshots, which stops the usage from
- * being reported to Stripe: the team would get out of its metered plan without
- * ending it.
+ * Leave a GitHub Marketplace purchase unapplied for a team that Stripe bills
+ * or that owes a Stripe invoice.
+ *
+ * A Marketplace plan recorded next to a Stripe subscription takes over as soon
+ * as it includes more screenshots, which stops the usage from being reported
+ * to Stripe: the team would get out of its metered plan without ending it. And
+ * a team that let a Stripe invoice go unpaid would get a plan back by buying it
+ * elsewhere.
  *
  * GitHub charges the purchase whatever Argos does with it, so the team's
  * billing users are told to cancel it, and staff is notified.
@@ -238,10 +242,20 @@ export async function ignorePurchaseOverStripe(input: {
   plan: Plan;
 }): Promise<boolean> {
   const { account, plan } = input;
-  const stripeSubscription = await getBilledStripeSubscription(account);
-  if (!stripeSubscription) {
+  const [stripeSubscription, unpaidInvoice] = await Promise.all([
+    getBilledStripeSubscription(account),
+    getUnpaidInvoice(account),
+  ]);
+  if (!stripeSubscription && !unpaidInvoice) {
     return false;
   }
+
+  // A running subscription is named first: its unpaid invoice, if any, is
+  // settled from the same billing page.
+  const unpaidInvoiceTotal =
+    !stripeSubscription && unpaidInvoice
+      ? formatInvoiceTotal(unpaidInvoice)
+      : null;
 
   // The purchase is ignored either way: failing to tell about it must not
   // turn the webhook into an error.
@@ -251,7 +265,9 @@ export async function ignorePurchaseOverStripe(input: {
       notifyMarketplacePurchaseIgnored({
         account,
         planName: plan.displayName,
-        stripeStatus: stripeSubscription.status,
+        reason: stripeSubscription
+          ? `the team has a Stripe subscription (${stripeSubscription.status})`
+          : `the team has an unpaid Stripe invoice (${unpaidInvoiceTotal})`,
       }),
       recipients.length > 0
         ? sendNotification({
@@ -260,6 +276,7 @@ export async function ignorePurchaseOverStripe(input: {
               accountName: account.name,
               accountSlug: account.slug,
               planName: plan.displayName,
+              unpaidInvoiceTotal,
             },
             recipients,
           })
