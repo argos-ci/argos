@@ -194,6 +194,56 @@ describe("GitHub Marketplace events on a team billed through Stripe", () => {
       },
     );
 
+    const PLAN_LINE = {
+      amount: 10_000,
+      periodStart: "2026-01-15T00:00:00.000Z",
+      periodEnd: "2026-02-15T00:00:00.000Z",
+      interval: "month",
+      usageType: "licensed",
+      flatFee: false,
+      proration: false,
+    };
+    const USAGE_LINE = { ...PLAN_LINE, amount: 50_911, usageType: "metered" };
+
+    it("does not hold the first charge of a converted trial against the team", async () => {
+      await createEndedSubscriptionInvoice({
+        total: 10_000,
+        lines: [PLAN_LINE, { ...USAGE_LINE, amount: 0 }],
+      });
+
+      await expect(getUnpaidInvoice(account)).resolves.toBeNull();
+      await expect(
+        ignorePurchaseOverStripe({ account, plan: githubPlan }),
+      ).resolves.toBe(false);
+    });
+
+    it("holds a first charge that bills usage", async () => {
+      const invoice = await createEndedSubscriptionInvoice({
+        lines: [PLAN_LINE, USAGE_LINE],
+      });
+
+      await expect(getUnpaidInvoice(account)).resolves.toMatchObject({
+        id: invoice.id,
+      });
+    });
+
+    it("holds a plan-only charge once the subscription has paid an invoice", async () => {
+      const invoice = await createEndedSubscriptionInvoice({
+        total: 10_000,
+        lines: [PLAN_LINE],
+      });
+      await factory.StripeInvoice.create({
+        stripeCustomerId: invoice.stripeCustomerId,
+        stripeSubscriptionId: invoice.stripeSubscriptionId,
+        status: "paid",
+        lines: [PLAN_LINE],
+      });
+
+      await expect(getUnpaidInvoice(account)).resolves.toMatchObject({
+        id: invoice.id,
+      });
+    });
+
     it("leaves out the invoice of another team billed on the same customer", async () => {
       const invoice = await createEndedSubscriptionInvoice({});
       const other = await factory.TeamAccount.create({
