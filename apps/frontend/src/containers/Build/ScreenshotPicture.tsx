@@ -18,6 +18,13 @@ export type ScreenshotPictureProps = Omit<
   src: string;
   width?: number | null | undefined;
   height?: number | null | undefined;
+  /**
+   * Load a new `src` into the same image, which keeps its previous size until
+   * the new one is loaded, rather than into a new one, sizeless until then.
+   * For a sizer whose size changes with the view: the pane would collapse for
+   * a frame.
+   */
+  swapInPlace?: boolean;
 };
 
 export function useImageRendering() {
@@ -27,7 +34,7 @@ export function useImageRendering() {
 }
 
 export function ScreenshotPicture(props: ScreenshotPictureProps) {
-  const { src, style, width, height, ...attrs } = props;
+  const { src, style, width, height, swapInPlace, ...attrs } = props;
   const imageRef = useRef<HTMLImageElement>(null);
   const [, setImgScale] = useScaleContext();
   const imageRendering = useImageRendering();
@@ -65,7 +72,7 @@ export function ScreenshotPicture(props: ScreenshotPictureProps) {
 
   return (
     <CdnPicture
-      key={src}
+      key={swapInPlace ? undefined : src}
       ref={ref}
       src={src}
       original

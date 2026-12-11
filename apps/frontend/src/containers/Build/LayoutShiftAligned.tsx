@@ -154,24 +154,28 @@ export const AlignedBlanks = memo(function AlignedBlanks(props: {
  */
 export function useAlignedView(
   diff: Parameters<typeof getLayoutShiftAlignment>[0] & {
-    baseScreenshot?: { height?: number | null | undefined } | null;
-    compareScreenshot?: { height?: number | null | undefined } | null;
+    baseScreenshot?: ScreenshotSize | null;
+    compareScreenshot?: ScreenshotSize | null;
   },
   dimensions: Size | undefined,
 ) {
   const visible = useAtomValue(layoutShiftVisibleAtom);
   const alignment = getLayoutShiftAlignment(diff);
   const { layoutShift } = diff;
-  const baseHeight = diff.baseScreenshot?.height;
-  const headHeight = diff.compareScreenshot?.height;
+  const baseHeight = getKnownHeight(diff.baseScreenshot);
+  const headHeight = getKnownHeight(diff.compareScreenshot);
   return useMemo(() => {
-    if (!alignment || !layoutShift || !dimensions) {
+    // A screenshot whose size was not stored cannot be cut into rows: the
+    // diff is drawn as captured.
+    if (
+      !alignment ||
+      !layoutShift ||
+      !dimensions ||
+      !baseHeight ||
+      !headHeight
+    ) {
       return null;
     }
-    invariant(
-      baseHeight && headHeight,
-      "A screenshot of unknown size was aligned on a layout shift",
-    );
     const maskUrl = alignment.maskUrl;
     if (!visible) {
       return {
@@ -205,6 +209,16 @@ export function useAlignedView(
 }
 
 export type AlignedView = NonNullable<ReturnType<typeof useAlignedView>>;
+
+type ScreenshotSize = {
+  width?: number | null | undefined;
+  height?: number | null | undefined;
+};
+
+/** The height of a screenshot whose width and height are both known. */
+function getKnownHeight(screenshot: ScreenshotSize | null | undefined) {
+  return screenshot?.width && screenshot.height ? screenshot.height : null;
+}
 
 /**
  * The changes of a diff with an alignment, in an {@link AlignedLayer}. Lined

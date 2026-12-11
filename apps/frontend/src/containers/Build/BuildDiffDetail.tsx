@@ -83,6 +83,7 @@ import {
 } from "./LayoutShiftAligned";
 import { LayoutShiftMoves } from "./LayoutShiftMoves";
 import {
+  layoutShiftToggleReachedAtom,
   overlayColorAtom,
   overlayOpacityAtom,
   overlayVisibleAtom,
@@ -827,6 +828,7 @@ function BaseScreenshotChanged(props: {
         <ScreenshotPicture
           className={clsx("relative opacity-0", contained && "max-h-full")}
           src={aligned?.sizerUrl ?? diff.url}
+          swapInPlace={Boolean(aligned)}
           width={layoutSize?.width}
           height={layoutSize?.height}
         />
@@ -1129,6 +1131,7 @@ function CompareScreenshotChanged(props: {
   const layoutSize = aligned?.layoutSize ?? dimensions;
   const headRows = aligned?.rows.head;
   const clipUrl = useLayoutShiftClipUrl(diff);
+  const toggleReached = useAtomValue(layoutShiftToggleReachedAtom);
   invariant(url);
   // Lined up, the changes are those of the rows as they are paired: a mask
   // of its own, as large as the aligned view, with nothing to leave out.
@@ -1152,8 +1155,10 @@ function CompareScreenshotChanged(props: {
     });
   });
   const jpgUrl = useMemo(() => getChangesDetectionUrl(mask.url), [mask.url]);
-  const maskStyle = {
-    opacity: diffVisible ? undefined : 0,
+  const maskStyle: React.CSSProperties = {
+    // Only when hidden: an `opacity` key, even undefined, would override the
+    // overlay opacity the reviewer set.
+    ...(diffVisible ? {} : { opacity: 0 }),
     // In swipe view, the overlay only applies to the changes side of the
     // divider.
     clipPath:
@@ -1249,6 +1254,7 @@ function CompareScreenshotChanged(props: {
                   )}
                   alt="Changes screenshot"
                   src={aligned.sizerUrl}
+                  swapInPlace
                   width={aligned.layoutSize.width}
                   height={aligned.layoutSize.height}
                 />
@@ -1318,7 +1324,7 @@ function CompareScreenshotChanged(props: {
             />
           </div>
         )}
-        {otherMask && (
+        {otherMask && toggleReached && (
           <ChangesDetectionPrefetch
             url={otherMask.url}
             exclude={otherMask.exclude}
