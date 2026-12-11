@@ -34,18 +34,20 @@ export const handler = defineEmailTemplate({
     const { email, accountSlug, projectName, confirmUrl } = props;
     const project = `${accountSlug}/${projectName}`;
     return {
-      subject: `Confirm build emails from ${project}`,
+      // The team only: a project's name is free text, which could pass for a
+      // domain or a sender in an inbox.
+      subject: `Confirm automation emails from the ${accountSlug} team on Argos`,
       body: (
         <EmailLayout
-          preview={`The ${accountSlug} team wants to email you builds of ${project}.`}
+          preview={`The ${accountSlug} team wants to email you about ${project}.`}
           footer={false}
         >
-          <H1>Confirm build emails</H1>
+          <H1>Confirm automation emails</H1>
           <Paragraph>
             The <strong>{accountSlug}</strong> team added{" "}
             <strong>{email}</strong> to an automation of{" "}
-            <strong>{project}</strong> on Argos. It emails a summary of builds,
-            such as which screenshots changed.
+            <strong>{project}</strong> on Argos. It emails builds, such as which
+            screenshots changed, or a summary of the project's activity.
           </Paragraph>
           <Paragraph>
             Confirm to get these emails. Until you do, Argos sends you nothing

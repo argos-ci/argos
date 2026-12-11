@@ -16,12 +16,20 @@ import {
   addTestCommentReactionOperation,
 } from "./handlers/addCommentReaction";
 import {
+  getAutomationActionTargetsOperation,
+  resendAutomationEmailConfirmationOperation,
+  testAutomationActionsOperation,
+} from "./handlers/automationActions";
+import {
+  activateAutomationRuleOperation,
   createAutomationRuleOperation,
   deactivateAutomationRuleOperation,
+  deleteAutomationRuleOperation,
   getAutomationRuleOperation,
   listAutomationRulesOperation,
   updateAutomationRuleOperation,
 } from "./handlers/automationRules";
+import { listAutomationRuleRunsOperation } from "./handlers/automationRuns";
 import {
   addBuildReviewersOperation,
   listBuildReviewersOperation,
@@ -292,7 +300,7 @@ export const zodSchema = {
       name: "Automations",
       parent: "Integrations",
       description:
-        "Run actions when a build event matches your conditions: post to Slack, Microsoft Teams or Discord when a build completes or is reviewed.",
+        "Build workflows that run when a build completes or is reviewed, a test regresses, or on a schedule. They branch on conditions, wait for a delay or a review, post to Slack, Microsoft Teams or Discord, email people, call a webhook or request a review. Test actions before saving, and follow each run's path and results.",
       "x-page-icon": "diagram-project",
     },
     {
@@ -468,9 +476,25 @@ export const zodSchema = {
     "/projects/{owner}/{project}/automation-rules/{ruleId}": {
       get: getAutomationRuleOperation,
       put: updateAutomationRuleOperation,
+      delete: deleteAutomationRuleOperation,
     },
     "/projects/{owner}/{project}/automation-rules/{ruleId}/deactivate": {
       post: deactivateAutomationRuleOperation,
+    },
+    "/projects/{owner}/{project}/automation-rules/{ruleId}/activate": {
+      post: activateAutomationRuleOperation,
+    },
+    "/projects/{owner}/{project}/automation-rules/{ruleId}/runs": {
+      get: listAutomationRuleRunsOperation,
+    },
+    "/projects/{owner}/{project}/automation-actions/targets": {
+      get: getAutomationActionTargetsOperation,
+    },
+    "/projects/{owner}/{project}/automation-actions/test": {
+      post: testAutomationActionsOperation,
+    },
+    "/projects/{owner}/{project}/automation-actions/email-confirmations": {
+      post: resendAutomationEmailConfirmationOperation,
     },
     "/projects/{owner}/{project}/contributors": {
       get: listProjectContributorsOperation,

@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { invariant } from "@argos/util/invariant";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AutomationRunStatus } from "@/gql/graphql";
 
 import { AutomationEditor } from "./AutomationEditor";
 import { createEmptyGraph, type EditorGraph } from "./graph";
+import { getAutomationRecipe, type AutomationRecipeId } from "./recipes";
 import type { EditorRun } from "./run-view";
 import { createStoryTargets } from "./story-targets";
 
@@ -88,7 +90,6 @@ const meta = {
     projectBuildNames: ["default", "storybook"],
     targets: createStoryTargets(),
     defaultValues: { name: "Notify visual changes", graph },
-    readOnly: false,
     submitLabel: "Save changes",
     cancelHref: "/acme/web/automations",
     onSubmit: noop,
@@ -123,6 +124,27 @@ export const NewRule: Story = {
 
 export const Branched: Story = {};
 
-export const ReadOnly: Story = {
-  args: { readOnly: true },
-};
+/**
+ * A new rule opened from a recipe: what is left to pick shows as a problem,
+ * and the first of it is open.
+ */
+function createRecipeStory(id: AutomationRecipeId): Story {
+  const recipe = getAutomationRecipe(id);
+  invariant(recipe, `No ${id} recipe`);
+  return {
+    args: {
+      defaultValues: { name: recipe.name, graph: recipe.createGraph() },
+      submitLabel: "Create rule",
+      revealProblems: true,
+      runs: { list: [], shownId: null, onShow: noop },
+    },
+  };
+}
+
+export const SlackReviewRecipe = createRecipeStory("slack-review");
+
+export const ReviewReminderRecipe = createRecipeStory("review-reminder");
+
+export const WeeklySummaryRecipe = createRecipeStory("weekly-summary");
+
+export const TestRegressedRecipe = createRecipeStory("test-regressed");

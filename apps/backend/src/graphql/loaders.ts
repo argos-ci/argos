@@ -831,10 +831,10 @@ function createProjectPermissionsLoader() {
 
 function createAutomationRunActionRunsLoader() {
   return new DataLoader<string, AutomationActionRun[]>(async (ids) => {
-    const runs = await AutomationActionRun.query().whereIn(
-      "automationRunId",
-      ids as string[],
-    );
+    const runs = await AutomationActionRun.query()
+      .whereIn("automationRunId", ids as string[])
+      // In the order they ran: a run that resumed adds actions later.
+      .orderBy("id");
     const runsMap = runs.reduce<Record<string, AutomationActionRun[]>>(
       (map, run) => ({
         ...map,

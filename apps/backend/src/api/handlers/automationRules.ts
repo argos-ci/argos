@@ -1,21 +1,19 @@
-import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
-import { AutomationConditionSchema } from "@argos/schemas/automation-condition";
-import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import {
-  createAutomationGraphSchema,
   createLinearAutomationGraph,
+  getAutomationGraphActions,
   getLinearAutomationRule,
 } from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
-import { getFlatAutomationRule } from "@/automation/graph";
 import type { AutomationRule } from "@/database/models";
 import {
   createAutomationRule as createRule,
   createSlackChannelLoader,
+  activateAutomationRule as activateRule,
   deactivateAutomationRule as deactivateRule,
+  deleteAutomationRule as deleteRule,
   getAutomationGraphInput,
   getAutomationRuleForAdmin,
   queryAutomationRules,
@@ -25,6 +23,12 @@ import {
 import { boom } from "@/util/error";
 
 import { ADMIN_PROJECT_ACCESS, getProjectForAuth } from "../auth/project";
+import {
+  AutomationActionInput,
+  AutomationCondition,
+  AutomationEvent,
+  AutomationGraph,
+} from "../schema/primitives/automation";
 import { BooleanQueryParamSchema } from "../schema/primitives/boolean";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
@@ -39,46 +43,15 @@ import {
 import { patOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
 
-const ProjectPathSchema = z.object({
+export const ProjectPathSchema = z.object({
   owner: AccountSlug,
   project: ProjectName,
 });
 
-const RulePathSchema = ProjectPathSchema.extend({
+export const RulePathSchema = ProjectPathSchema.extend({
   ruleId: z
     .string()
     .meta({ description: "Identifier of the automation rule." }),
-});
-
-const AutomationEvent = AutomationEventSchema.meta({
-  description: "An event an automation rule can react to.",
-  id: "AutomationEvent",
-});
-
-const AutomationCondition = AutomationConditionSchema.meta({
-  description:
-    "A condition about the build or, when `build.reviewed` is the trigger's only event, its review (`review-state`, `review-by`). A `schedule` trigger has no build and takes none. Wrap a condition comparing one value in `{ not: … }` to negate it, or a branch in `{ glob: … }` to match it by pattern.",
-  id: "AutomationCondition",
-});
-
-const AutomationActionInput = AutomationActionInputSchema.meta({
-  description:
-    "An action to run. Slack channels are addressed by `slackId` when known, otherwise by `name`; Teams and Discord by the id of a webhook registered on the project's account. `callWebhook` sends the triggering event to one of the account's webhooks covering the project, by its id, once. `requestReview` asks project members to review the build, by user id. `sendEmail` emails project members a summary of the build, or on a schedule of the project's activity, by user id, with an optional note.",
-  id: "AutomationActionInput",
-});
-
-const AutomationGraph = createAutomationGraphSchema(AutomationActionInput, {
-  stepId: "AutomationStep",
-}).meta({
-  description: [
-    "A rule as a tree: `{ version: 1, trigger: { events, when, schedule }, steps }`, the steps running in order when an event matches `when`.",
-    'With `schedule` as its only event, the trigger runs at the time `schedule` sets, `{ frequency: "daily" | "weekdays" | "weekly", day, time, timeZone }`, and the steps send a summary of the project\'s activity since its previous time. A period without activity sends nothing.',
-    'A step is an action, `{ id, type: "action", action }`, or a branch, `{ id, type: "branch", paths, otherwise }`.',
-    "A branch runs the steps of its first path whose `when` matches, each path being `{ id, name, when, steps }`, or else the steps of `otherwise`, `{ id, steps }`. A path has one condition at least. Nothing follows a branch: put the steps in its paths.",
-    '`when` is `{ match: "all" | "any", conditions }`; with no conditions, it matches every build.',
-    "Ids are unique in the graph, up to 64 letters, digits, `-` or `_`. Branches nest 5 deep, a branch has 10 paths and a graph 50 steps at most.",
-  ].join(" "),
-  id: "AutomationGraph",
 });
 
 const AutomationRuleSchema = z
@@ -87,16 +60,17 @@ const AutomationRuleSchema = z
     name: z.string(),
     active: z.boolean().meta({
       description:
-        "Whether the rule still fires. Deactivated rules keep their run history.",
+        "Whether the rule still runs. A deactivated rule keeps its run history.",
     }),
     linear: z.boolean().meta({
       description:
-        "Whether `events`, `conditions` and `actions` describe the rule exactly: actions run one after the other when every condition matches. `false` for a rule that branches, waits, runs on a schedule or matches any of several conditions: `conditions` then lists the trigger's only, `actions` the actions of every path, and `graph` is the rule.",
+        "Whether `events`, `conditions` and `actions` describe the rule exactly: the actions run one after the other when every condition matches. `false` for a rule that branches, waits, runs on a schedule or matches any of several conditions: `conditions` then lists the trigger's only, `actions` the actions of every path, and `graph` is the rule. Such a rule is updated with a `graph` only.",
     }),
     graph: AutomationGraph,
     events: z.array(AutomationEvent),
     conditions: z.array(AutomationCondition).meta({
-      description: "The trigger's conditions, all of which must match.",
+      description:
+        "The trigger's conditions. `graph.trigger.when.match` says whether all or any of them must match.",
     }),
     actions: z
       .array(
@@ -126,12 +100,17 @@ async function serializeAutomationRule(
   rule: AutomationRule,
   slackChannels = createSlackChannelLoader(),
 ): Promise<z.infer<typeof AutomationRuleSchema>> {
-  const { events, conditions, actions } = getFlatAutomationRule(rule.graph);
+  const linear = getLinearAutomationRule(rule.graph);
+  const { events, conditions, actions } = linear ?? {
+    events: rule.graph.trigger.events,
+    conditions: rule.graph.trigger.when.conditions,
+    actions: getAutomationGraphActions(rule.graph),
+  };
   return {
     id: rule.id,
     name: rule.name,
     active: rule.active,
-    linear: getLinearAutomationRule(rule.graph) !== null,
+    linear: linear !== null,
     graph: await getAutomationGraphInput(rule.graph, slackChannels),
     events,
     conditions,
@@ -203,7 +182,7 @@ export const listAutomationRulesOperation = {
   operationId: "listAutomationRules",
   summary: "List a project's automation rules",
   description:
-    "List the automation rules of a project, most recent first. Requires administrator access to the project.",
+    "List the automation rules of a project, most recent first. `listAutomationRuleRuns` tells how each one ran. Requires administrator access to the project.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:read"]),
   requestParams: {
@@ -262,7 +241,7 @@ export const getAutomationRuleOperation = {
   operationId: "getAutomationRule",
   summary: "Get an automation rule",
   description:
-    "Retrieve a single automation rule. Requires administrator access to the project.",
+    "Retrieve a single automation rule, with the `graph` to edit and send back to `updateAutomationRule`. Requires administrator access to the project.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:read"]),
   requestParams: { path: RulePathSchema },
@@ -303,7 +282,7 @@ export const createAutomationRuleOperation = {
   operationId: "createAutomationRule",
   summary: "Create an automation rule",
   description:
-    "Create an automation rule on a project, from a `graph`, or from `events`, `conditions` and `actions` for a rule without branches. Requires administrator access to the project. Action targets must belong to the project's account.",
+    "Create an automation rule on a project, from a `graph`, or from `events`, `conditions` and `actions` for a rule whose actions run one after the other when every condition matches. Requires administrator access to the project. `getAutomationActionTargets` lists what actions can reach, and `testAutomationActions` sends an action once to check it.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: { path: ProjectPathSchema },
@@ -346,7 +325,7 @@ export const updateAutomationRuleOperation = {
   operationId: "updateAutomationRule",
   summary: "Update an automation rule",
   description:
-    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced: send the `graph` the rule should end up with, or its `events`, `conditions` and `actions` when it has no branches. A rule with branches, or matching any of several conditions, is replaced with a `graph` only.",
+    "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced: send the `graph` the rule should end up with, or its `events`, `conditions` and `actions` for a rule without branches. Edit the `graph` that `getAutomationRule` returns and send it back. A rule that isn't `linear` (it branches, waits, runs on a schedule or matches any of several conditions) is replaced with a `graph` only: sending it `events`, `conditions` and `actions` is a 409. Runs waiting at a delay or a Wait for review go on with the new graph, and stop if it no longer has their step.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   requestParams: { path: RulePathSchema },
@@ -402,16 +381,16 @@ export const updateAutomationRule: CreateAPIHandler = ({ put }) => {
 
 export const deactivateAutomationRuleOperation = {
   operationId: "deactivateAutomationRule",
-  summary: "Deactivate an automation rule",
+  summary: "Pause an automation rule",
   description:
-    "Stop a rule from firing. Rules are never deleted: a deactivated one keeps its run history, which is what tells you why something fired. Requires administrator access to the project.",
+    "Stop a rule from running, and cancel its runs waiting at a delay or a Wait for review. A paused rule keeps its definition and run history: resume it with `activateAutomationRule`. Requires administrator access to the project.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   "x-mcp": { destructive: true },
   requestParams: { path: RulePathSchema },
   responses: {
     "200": {
-      description: "The deactivated rule",
+      description: "The paused rule",
       content: { "application/json": { schema: AutomationRuleSchema } },
     },
     "400": invalidParameters,
@@ -438,6 +417,86 @@ export const deactivateAutomationRule: CreateAPIHandler = ({ post }) => {
       });
 
       res.send(await serializeAutomationRule(rule));
+    },
+  );
+};
+
+export const activateAutomationRuleOperation = {
+  operationId: "activateAutomationRule",
+  summary: "Resume an automation rule",
+  description:
+    "Resume a paused rule: it runs again from the next event, or the next scheduled time. A project runs up to 100 rules at once. Requires administrator access to the project.",
+  tags: ["Automations"],
+  security: patOrOAuthAuth(["projects:write"]),
+  requestParams: { path: RulePathSchema },
+  responses: {
+    "200": {
+      description: "The resumed rule",
+      content: { "application/json": { schema: AutomationRuleSchema } },
+    },
+    "400": invalidParameters,
+    "401": unauthorized,
+    "403": forbidden,
+    "404": notFound,
+    "500": serverError,
+  },
+} satisfies ZodOpenApiOperationObject;
+
+export const activateAutomationRule: CreateAPIHandler = ({ post }) => {
+  post(
+    "/projects/{owner}/{project}/automation-rules/{ruleId}/activate",
+    async (req, res) => {
+      const [project, auth] = await Promise.all([
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, null),
+        req.ctx.auth(),
+      ]);
+
+      const rule = await activateRule({
+        id: req.ctx.params.ruleId,
+        auth,
+        projectId: project.id,
+      });
+
+      res.send(await serializeAutomationRule(rule));
+    },
+  );
+};
+
+export const deleteAutomationRuleOperation = {
+  operationId: "deleteAutomationRule",
+  summary: "Delete an automation rule",
+  description:
+    "Delete a rule, and cancel its runs waiting at a delay or a Wait for review. To stop it for a while instead, pause it with `deactivateAutomationRule`. Requires administrator access to the project.",
+  tags: ["Automations"],
+  security: patOrOAuthAuth(["projects:write"]),
+  "x-mcp": { destructive: true },
+  requestParams: { path: RulePathSchema },
+  responses: {
+    "204": { description: "Rule deleted" },
+    "400": invalidParameters,
+    "401": unauthorized,
+    "403": forbidden,
+    "404": notFound,
+    "500": serverError,
+  },
+} satisfies ZodOpenApiOperationObject;
+
+export const deleteAutomationRule: CreateAPIHandler = ({ delete: del }) => {
+  del(
+    "/projects/{owner}/{project}/automation-rules/{ruleId}",
+    async (req, res) => {
+      const [project, auth] = await Promise.all([
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, null),
+        req.ctx.auth(),
+      ]);
+
+      await deleteRule({
+        id: req.ctx.params.ruleId,
+        auth,
+        projectId: project.id,
+      });
+
+      res.status(204).send();
     },
   );
 };

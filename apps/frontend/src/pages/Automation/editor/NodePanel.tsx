@@ -18,7 +18,7 @@ import {
   AutomationBranchPathNameSchema,
   AutomationConditionGroupSchema,
   AutomationEventsInputSchema,
-  MAX_AUTOMATION_BRANCH_PATHS,
+  checkAutomationStepEndsPath,
   MAX_AUTOMATION_WAIT_MINUTES,
 } from "@argos/schemas/automation-graph";
 import {
@@ -29,10 +29,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { clsx } from "clsx";
 import {
   CheckIcon,
-  ClockIcon,
-  HourglassIcon,
+  CopyIcon,
   SendIcon,
-  SplitIcon,
   Trash2Icon,
   ZapIcon,
 } from "lucide-react";
@@ -46,10 +44,12 @@ import { z } from "zod/v4";
 
 import { graphql } from "@/gql";
 import { Button, ButtonIcon } from "@/ui/Button";
+import { Callout } from "@/ui/Callout";
 import { Checkbox } from "@/ui/Checkbox";
 import { CheckboxGroupField } from "@/ui/CheckboxGroup";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
+import { FieldHint } from "@/ui/FieldHint";
 import { handleFormError } from "@/ui/Form";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormTextInput } from "@/ui/FormTextInput";
@@ -63,9 +63,9 @@ import { Tooltip } from "@/ui/Tooltip";
 import { useFormFieldState } from "@/ui/useFormFieldState";
 import { getAutomationEventLabel } from "@/util/automation";
 
-import { ActionFields, type ActionForm } from "../ActionFields";
+import { ActionFields, useActionTest, type ActionForm } from "../ActionFields";
 import { ConditionGroupFields, ConditionMatchField } from "../ConditionFields";
-import { getActionDefinition } from "./actions";
+import { getActionDefinition, getStepDefinition } from "./actions";
 import {
   DURATION_UNITS,
   formatWaitDuration,
@@ -74,13 +74,17 @@ import {
   toMinutes,
 } from "./duration";
 import {
+  formatEventPlace,
+  getAddPathBlocker,
   getPathName,
   getWaitMinutes,
+  type ConditionGroup,
   type EditorAction,
   type EditorBranchStep,
   type EditorGraph,
   type EditorPath,
   type EditorWaitStep,
+  type StepMisfit,
 } from "./graph";
 import type { StepRunResult } from "./run-view";
 import { ActionRunResult, WaitRunResult } from "./runs";
@@ -93,6 +97,7 @@ import {
   getTimeZoneLabels,
   SCHEDULE_TIMES,
 } from "./schedule";
+import { REMOVE_STEP_LABEL, STEPS } from "./steps";
 
 /**
  * Keep a node's form and the graph in step: every change to the form is
@@ -135,6 +140,32 @@ function NodePanelHeader(props: {
   );
 }
 
+function NodeProblems(props: { problems: readonly string[] | undefined }) {
+  const { problems } = props;
+  if (!problems?.length) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      {problems.map((problem) => (
+        <ErrorMessage key={problem}>{problem}</ErrorMessage>
+      ))}
+    </div>
+  );
+}
+
+/** A copy of the step, right after it: the right-click menu's, by a press. */
+function DuplicateButton(props: { onDuplicate: () => void }) {
+  return (
+    <Button variant="secondary" onClick={props.onDuplicate}>
+      <ButtonIcon>
+        <CopyIcon />
+      </ButtonIcon>
+      Duplicate
+    </Button>
+  );
+}
+
 function PanelSection(props: {
   title: string;
   /** For a control the title names, by `aria-labelledby`. */
@@ -158,8 +189,6 @@ function PanelSection(props: {
 }
 
 const EventsFormSchema = z.object({ events: AutomationEventsInputSchema });
-
-type ConditionGroup = EditorGraph["trigger"]["when"];
 
 /** The conditions of a trigger or a path, in a form of their own. */
 function ConditionGroupSection(props: {
@@ -336,22 +365,60 @@ function EventTriggerSections(props: {
   );
 }
 
+/** The steps the trigger's events no longer run, as soon as they change. */
+function MisfitStepsCallout(props: { misfits: readonly StepMisfit[] }) {
+  const { misfits } = props;
+  if (misfits.length === 0) {
+    return null;
+  }
+  const [event, ...otherEvents] = new Set(
+    misfits.map((misfit) => misfit.event),
+  );
+  const place =
+    event && otherEvents.length === 0
+      ? formatEventPlace(event)
+      : "all of these events";
+  const labels = new Set(
+    misfits.map((misfit) => getStepDefinition(misfit.step).label),
+  );
+  return (
+    <Callout>
+      {misfits.length === 1
+        ? "1 step doesn't"
+        : `${misfits.length} steps don't`}{" "}
+      run on {place}: {[...labels].join(", ")}.
+    </Callout>
+  );
+}
+
 export function TriggerPanel(props: {
   trigger: Trigger;
   projectBuildNames: string[];
+  /** The steps the trigger's events can't run. */
+  misfitSteps: readonly StepMisfit[];
   showErrors: boolean;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
   onChange: (changes: Partial<Trigger>) => void;
 }) {
-  const { trigger, projectBuildNames, showErrors, onChange } = props;
+  const {
+    trigger,
+    projectBuildNames,
+    misfitSteps,
+    showErrors,
+    problems,
+    onChange,
+  } = props;
   const runsId = useId();
   const { schedule } = trigger;
   return (
     <>
       <NodePanelHeader icon={<ZapIcon />} title="Trigger">
         {schedule
-          ? "Runs the steps below on a schedule, with a summary of the project's activity since its previous run. A period without activity sends nothing."
-          : "Runs the steps below when one of these events happens."}
+          ? "Starts the rule on a schedule, with a summary of the project's activity since its previous run. A period without activity sends nothing."
+          : "Starts the rule when one of these events happens."}
       </NodePanelHeader>
+      <NodeProblems problems={problems} />
       <PanelSection title="Runs" titleId={runsId}>
         <RadioOptionGroup
           aria-labelledby={runsId}
@@ -372,11 +439,8 @@ export function TriggerPanel(props: {
             )
           }
         >
-          <RadioOption
-            value="events"
-            label="When an event happens"
-            description="A build completes or is reviewed, or a test regresses."
-          />
+          {/* The events' checkboxes below say which. */}
+          <RadioOption value="events" label="When an event happens" />
           <RadioOption
             value="schedule"
             label="On a schedule"
@@ -398,6 +462,7 @@ export function TriggerPanel(props: {
           onChange={onChange}
         />
       )}
+      <MisfitStepsCallout misfits={misfitSteps} />
     </>
   );
 }
@@ -436,9 +501,13 @@ export function useTestAction(projectId: string): TestAction {
 function TestActionButton(props: {
   form: ActionForm;
   event: string | undefined;
+  label: string;
+  disabled: boolean;
+  /** The id of what the button's hint says, under the buttons. */
+  hintId: string | undefined;
   onTest: TestAction;
 }) {
-  const { form, event, onTest } = props;
+  const { form, event, label, disabled, hintId, onTest } = props;
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
 
   useEffect(() => {
@@ -469,11 +538,12 @@ function TestActionButton(props: {
     }
   }
 
-  const button = (
+  return (
     <Button
       variant="secondary"
-      disabled={!event}
+      disabled={disabled}
       pending={status === "sending"}
+      aria-describedby={hintId}
       onClick={() => void send()}
     >
       {/* Always one icon, the button's spinner while sending, so the button
@@ -487,38 +557,34 @@ function TestActionButton(props: {
           )}
         </ButtonIcon>
       )}
-      Send test notification
+      {label}
     </Button>
   );
-
-  if (!event) {
-    return (
-      <Tooltip content="Select an event in the trigger first">{button}</Tooltip>
-    );
-  }
-  return button;
 }
 
 export function ActionPanel(props: {
   action: EditorAction;
   event: string | undefined;
   showErrors: boolean;
-  readOnly: boolean;
   onChange: (action: EditorAction) => void;
   onTest: TestAction;
+  onDuplicate: () => void;
   onRemove: () => void;
   /** What the action did in the run shown on the canvas. */
   run?: StepRunResult | null;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
   const {
     action,
     event,
     showErrors,
-    readOnly,
     onChange,
     onTest,
+    onDuplicate,
     onRemove,
     run,
+    problems,
   } = props;
   const definition = getActionDefinition(action.type);
   const form = useForm({
@@ -527,83 +593,109 @@ export function ActionPanel(props: {
     mode: "onChange",
   });
   useSyncForm(form, (values) => onChange(values.action), showErrors);
+  const test = useActionTest(form.watch("action"));
+  const testHintId = useId();
+  const testBlockedReason =
+    test &&
+    (test.blockedReason ??
+      (event ? null : "Select an event in the trigger to send a test."));
+  const testHint = testBlockedReason ?? test?.hint;
 
   return (
     <>
       <NodePanelHeader icon={<definition.icon />} title={definition.label} />
+      <NodeProblems problems={problems} />
       {run && <ActionRunResult result={run} />}
-      <ActionFields form={form} />
-      {!readOnly && (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap gap-2">
-            {definition.testable && (
-              <TestActionButton form={form} event={event} onTest={onTest} />
-            )}
-            <Button variant="secondary" onClick={onRemove}>
-              <ButtonIcon>
-                <Trash2Icon />
-              </ButtonIcon>
-              Remove step
-            </Button>
-          </div>
-          {/* Below the buttons: a failed test leaves them where they were. */}
-          <FormRootError control={form.control} />
+      <ActionFields
+        form={form}
+        isScheduled={event === AutomationEvents.Schedule}
+      />
+      {test && (
+        <div>
+          <TestActionButton
+            form={form}
+            event={event}
+            label={test.label}
+            disabled={Boolean(testBlockedReason)}
+            hintId={testHint ? testHintId : undefined}
+            onTest={onTest}
+          />
+          {testHint && <FieldHint id={testHintId}>{testHint}</FieldHint>}
         </div>
       )}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <DuplicateButton onDuplicate={onDuplicate} />
+          <Button variant="secondary" onClick={onRemove}>
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
+            {REMOVE_STEP_LABEL}
+          </Button>
+        </div>
+        {/* Below the buttons: a failed test leaves them where they were. */}
+        <FormRootError control={form.control} />
+      </div>
     </>
   );
 }
 
 export function BranchPanel(props: {
   branch: EditorBranchStep;
-  readOnly: boolean;
   onSelect: (id: string) => void;
   onAddPath: () => void;
   onRemove: () => void;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
-  const { branch, readOnly, onSelect, onAddPath, onRemove } = props;
-  const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
+  const { branch, onSelect, onAddPath, onRemove, problems } = props;
+  const addPathBlocker = getAddPathBlocker(branch);
+  const { icon: Icon, label, removeLabel } = STEPS.branch;
   return (
     <>
-      <NodePanelHeader icon={<SplitIcon />} title="Branch">
+      <NodePanelHeader icon={<Icon />} title={label}>
         Runs the first path whose conditions match. Otherwise runs when none
         does.
       </NodePanelHeader>
-      <PanelSection title="Paths">
-        <div className="flex flex-col gap-1">
-          {branch.paths.map((path) => (
-            <Button
-              key={path.id}
-              variant="secondary"
-              className="justify-start"
-              onClick={() => onSelect(path.id)}
-            >
-              <span className="truncate">{getPathName(path)}</span>
-            </Button>
+      <NodeProblems problems={problems} />
+      <PanelSection title="Tested in order">
+        <ol className="flex flex-col gap-1">
+          {branch.paths.map((path, index) => (
+            <li key={path.id} className="flex">
+              <Button
+                variant="secondary"
+                className="min-w-0 flex-1 justify-start"
+                onClick={() => onSelect(path.id)}
+              >
+                <span className="truncate">
+                  {index + 1}. {getPathName(path)}
+                </span>
+              </Button>
+            </li>
           ))}
-        </div>
+          {/* Not a node of its own: it has no conditions to edit. */}
+          <li className="text-low rounded-full border border-dashed px-3 py-1.5 text-sm">
+            Otherwise
+          </li>
+        </ol>
       </PanelSection>
-      {!readOnly && (
-        <div className="flex flex-wrap gap-2">
-          <Tooltip
-            content={
-              isFull
-                ? `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most`
-                : null
-            }
+      <div className="flex flex-wrap gap-2">
+        <Tooltip content={addPathBlocker}>
+          <Button
+            variant="secondary"
+            disabled={addPathBlocker !== null}
+            onClick={onAddPath}
           >
-            <Button variant="secondary" disabled={isFull} onClick={onAddPath}>
-              Add path
-            </Button>
-          </Tooltip>
-          <Button variant="secondary" onClick={onRemove}>
-            <ButtonIcon>
-              <Trash2Icon />
-            </ButtonIcon>
-            Remove branch and its steps
+            Add path
           </Button>
-        </div>
-      )}
+        </Tooltip>
+        <Button variant="secondary" onClick={onRemove}>
+          <ButtonIcon>
+            <Trash2Icon />
+          </ButtonIcon>
+          {removeLabel}
+        </Button>
+      </div>
     </>
   );
 }
@@ -612,24 +704,26 @@ const PathNameFormSchema = z.object({ name: AutomationBranchPathNameSchema });
 
 export function PathPanel(props: {
   path: EditorPath;
-  canRemove: boolean;
+  /** Why the path can't be removed, or null when it can. */
+  removeBlocker: string | null;
   projectBuildNames: string[];
   /** The trigger's events, which say what the conditions can test. */
   events: AutomationEvent[];
   showErrors: boolean;
-  readOnly: boolean;
   onChange: (changes: Partial<Pick<EditorPath, "name" | "when">>) => void;
   onRemove: () => void;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
   const {
     path,
-    canRemove,
+    removeBlocker,
     projectBuildNames,
     events,
     showErrors,
-    readOnly,
     onChange,
     onRemove,
+    problems,
   } = props;
   const nameForm = useForm({
     resolver: zodResolver(PathNameFormSchema),
@@ -640,10 +734,11 @@ export function PathPanel(props: {
 
   return (
     <>
-      <NodePanelHeader icon={<SplitIcon />} title="Path">
+      <NodePanelHeader icon={<STEPS.branch.icon />} title="Path">
         Runs its steps when its conditions match, unless a path before it
         matched first.
       </NodePanelHeader>
+      <NodeProblems problems={problems} />
       <FormTextInput
         control={nameForm.control}
         {...nameForm.register("name")}
@@ -651,7 +746,7 @@ export function PathPanel(props: {
         placeholder="Release branches"
       />
       <ConditionGroupSection
-        title="Runs when"
+        title="Only when"
         schema={AutomationBranchPathConditionGroupInputSchema}
         when={path.when}
         projectBuildNames={projectBuildNames}
@@ -659,24 +754,20 @@ export function PathPanel(props: {
         showErrors={showErrors}
         onChange={(when) => onChange({ when })}
       />
-      {!readOnly && (
-        <div>
-          <Tooltip
-            content={canRemove ? null : "A branch keeps at least one path"}
+      <div>
+        <Tooltip content={removeBlocker}>
+          <Button
+            variant="secondary"
+            disabled={removeBlocker !== null}
+            onClick={onRemove}
           >
-            <Button
-              variant="secondary"
-              disabled={!canRemove}
-              onClick={onRemove}
-            >
-              <ButtonIcon>
-                <Trash2Icon />
-              </ButtonIcon>
-              Remove path and its steps
-            </Button>
-          </Tooltip>
-        </div>
-      )}
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
+            Remove path and its steps
+          </Button>
+        </Tooltip>
+      </div>
     </>
   );
 }
@@ -758,11 +849,7 @@ function DurationField(props: {
           </ListBox>
         </SelectField>
       </div>
-      {hint && (
-        <p id={hintId} className="text-low mt-1.5 text-xs">
-          {hint}
-        </p>
-      )}
+      {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       {error?.message && (
         <ErrorMessage className="mt-2">{error.message}</ErrorMessage>
       )}
@@ -772,41 +859,47 @@ function DurationField(props: {
 
 const WAIT_PANELS = {
   delay: {
-    icon: <ClockIcon />,
-    title: "Delay",
     description: "Holds the run, then goes on with the steps below.",
     label: "Duration",
     hint: undefined,
-    removeLabel: "Remove step",
   },
   waitForReview: {
-    icon: <HourglassIcon />,
-    title: "Wait for review",
     description:
       "Runs Approved or Rejected once the build is reviewed, or Timed out when no review comes in time.",
     label: "Timeout",
     hint: "Waits for an approval or a rejection: a comment doesn't end the wait. A newer build on the pull request cancels it.",
-    removeLabel: "Remove wait for review and its steps",
   },
 } satisfies Record<EditorWaitStep["type"], unknown>;
 
 export function WaitPanel(props: {
   step: EditorWaitStep;
   showErrors: boolean;
-  readOnly: boolean;
   onChange: (minutes: number) => void;
+  onDuplicate: () => void;
   onRemove: () => void;
   /** The run shown on the canvas, when it waits here or was cancelled here. */
-  waitRun?: ComponentProps<typeof WaitRunResult> | null;
+  waitRun?: Omit<ComponentProps<typeof WaitRunResult>, "kind"> | null;
+  /** What stops saving that no field of the panel shows, once a save failed. */
+  problems?: readonly string[];
 }) {
-  const { step, showErrors, readOnly, onChange, onRemove, waitRun } = props;
+  const {
+    step,
+    showErrors,
+    onChange,
+    onDuplicate,
+    onRemove,
+    waitRun,
+    problems,
+  } = props;
   const panel = WAIT_PANELS[step.type];
+  const { icon: Icon, label, removeLabel } = STEPS[step.type];
   return (
     <>
-      <NodePanelHeader icon={panel.icon} title={panel.title}>
+      <NodePanelHeader icon={<Icon />} title={label}>
         {panel.description}
       </NodePanelHeader>
-      {waitRun && <WaitRunResult {...waitRun} />}
+      <NodeProblems problems={problems} />
+      {waitRun && <WaitRunResult {...waitRun} kind={step.type} />}
       <DurationField
         label={panel.label}
         hint={panel.hint}
@@ -814,16 +907,18 @@ export function WaitPanel(props: {
         showErrors={showErrors}
         onChange={onChange}
       />
-      {!readOnly && (
-        <div>
-          <Button variant="secondary" onClick={onRemove}>
-            <ButtonIcon>
-              <Trash2Icon />
-            </ButtonIcon>
-            {panel.removeLabel}
-          </Button>
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {/* A Wait for review ends its path: a copy couldn't follow it. */}
+        {!checkAutomationStepEndsPath(step) && (
+          <DuplicateButton onDuplicate={onDuplicate} />
+        )}
+        <Button variant="secondary" onClick={onRemove}>
+          <ButtonIcon>
+            <Trash2Icon />
+          </ButtonIcon>
+          {removeLabel}
+        </Button>
+      </div>
     </>
   );
 }

@@ -196,6 +196,8 @@ const AUDIT_TRAIL_DATA_SCHEMAS = {
   "automation_rule.created": NameSchema,
   "automation_rule.updated": NameSchema,
   "automation_rule.deactivated": NameSchema,
+  "automation_rule.activated": NameSchema,
+  "automation_rule.deleted": NameSchema,
   "media.deleted": NameSchema,
   "files.ignored": NoDataSchema,
   "files.unignored": NoDataSchema,

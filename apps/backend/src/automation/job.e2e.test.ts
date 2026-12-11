@@ -12,8 +12,8 @@ import {
 import { factory, setupDatabase } from "@/database/testing";
 import { postMessageToSlackChannel } from "@/slack/channel";
 
-vi.mock("@/slack/channel", () => ({
-  __esModule: true,
+vi.mock("@/slack/channel", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/slack/channel")>()),
   postMessageToSlackChannel: vi.fn(),
 }));
 
@@ -96,7 +96,68 @@ describe("automation/job", () => {
     );
     expect(updatedActionRun?.jobStatus).toBe("complete");
     expect(updatedActionRun?.conclusion).toBe("failed");
-    expect(updatedActionRun?.failureReason).toMatch(/Slack channel removed/);
+    expect(updatedActionRun?.failureReason).toMatch(
+      /no longer finds this Slack channel/,
+    );
+  });
+
+  async function processAction(action: AutomationActionTypeDef) {
+    const automationRule = await factory.AutomationRule.create({
+      projectId: project.id,
+      graph: createLinearAutomationGraph({
+        events: ["build.completed"],
+        conditions: [],
+        actions: [action],
+      }),
+    });
+    const automationRun = await factory.AutomationRun.create({
+      automationRuleId: automationRule.id,
+      buildId: build.id,
+    });
+    const actionRun = await factory.AutomationActionRun.create({
+      automationRunId: automationRun.id,
+      ...action,
+      jobStatus: "pending",
+    });
+    await processAutomationActionRun(actionRun);
+    return AutomationActionRun.query().findById(actionRun.id).throwIfNotFound();
+  }
+
+  it("fails with what to fix when Slack refuses the message", async () => {
+    mockPostMessageToSlackChannel.mockRejectedValueOnce(
+      Object.assign(new Error("An API error occurred: not_in_channel"), {
+        data: { ok: false, error: "not_in_channel" },
+      }),
+    );
+    const actionRun = await processAction({
+      action: "sendSlackMessage",
+      actionPayload: { channelId: slackChannel.slackId },
+    });
+    expect(actionRun).toMatchObject({
+      jobStatus: "complete",
+      conclusion: "failed",
+      failureReason: `The Argos app isn't in #${slackChannel.name}. Invite it to the channel, or choose another one.`,
+    });
+  });
+
+  it("fails with Discord's reason when it refuses the webhook for good", async () => {
+    const webhook = await factory.DiscordWebhook.create();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response('{"message": "Unknown Webhook", "code": 10015}', {
+        status: 404,
+      }),
+    );
+    const actionRun = await processAction({
+      action: "sendDiscordMessage",
+      actionPayload: { webhookId: webhook.id },
+    });
+    expect(actionRun).toMatchObject({
+      jobStatus: "complete",
+      conclusion: "failed",
+      failureReason: expect.stringMatching(
+        /^Discord rejected the message \(HTTP 404\)/,
+      ),
+    });
   });
 
   it("should throw if action payload does not match schema", async () => {

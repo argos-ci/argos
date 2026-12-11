@@ -12,6 +12,7 @@ import { Form } from "@/ui/Form";
 import { FormRootError } from "@/ui/FormRootError";
 import { FormSubmit } from "@/ui/FormSubmit";
 import { FormTextInput } from "@/ui/FormTextInput";
+import { useEventCallback } from "@/ui/useEventCallback";
 
 import {
   AutomationTargetsContext,
@@ -28,8 +29,11 @@ import {
   findNodeIdAt,
   findStepSlot,
   getGraphProblems,
+  getMisfitSteps,
   getNewPathName,
+  getRemovePathBlocker,
   insertStep,
+  moveNode,
   removePath,
   removeStep,
   setWaitMinutes,
@@ -40,6 +44,8 @@ import {
   type EditorGraph,
   type EditorNode,
   type EditorStep,
+  type MoveOffset,
+  type StepKind,
   type StepSlot,
 } from "./graph";
 import {
@@ -79,11 +85,15 @@ export function AutomationEditor(props: {
   /** Where actions can post and who they can ask, loaded by the page. */
   targets: AutomationTargets;
   defaultValues: AutomationEditorValues;
-  readOnly: boolean;
   submitLabel: string;
   cancelHref: string;
   /** Shown at the start of the footer, such as a delete button. */
   footerStart?: ReactNode;
+  /**
+   * Show what is left to complete from the start, as a rule started from a
+   * recipe has targets to pick, and open the first of it.
+   */
+  revealProblems?: boolean;
   onSubmit: (values: AutomationEditorValues) => Promise<void>;
   onTestAction: TestAction;
   /** Recent runs the canvas can show, and the one it shows. */
@@ -97,38 +107,47 @@ export function AutomationEditor(props: {
     projectBuildNames,
     targets,
     defaultValues,
-    readOnly,
     submitLabel,
     cancelHref,
     footerStart,
+    revealProblems = false,
     onSubmit,
     onTestAction,
     runs,
   } = props;
   const formId = useId();
   const [graph, setGraph] = useState(defaultValues.graph);
-  const [selectedId, setSelectedId] = useState(TRIGGER_ID);
-  const runView = useMemo(() => {
-    if (!runs) {
-      return null;
-    }
-    const run = runs.list.find((run) => run.id === runs.shownId);
-    return run ? getRunView(graph, run) : null;
-  }, [runs, graph]);
   const targetNames = useMemo(() => getTargetNames(targets), [targets]);
-  const problems = useMemo(
-    () => getGraphProblems(graph, targetNames),
-    [graph, targetNames],
-  );
+  const [selectedId, setSelectedId] = useState(() => {
+    if (!revealProblems) {
+      return TRIGGER_ID;
+    }
+    const [firstProblem] = getGraphProblems(
+      defaultValues.graph,
+      targetNames,
+    ).nodes.keys();
+    return firstProblem ?? TRIGGER_ID;
+  });
+  const runList = runs?.list;
+  const shownRunId = runs?.shownId;
+  const runView = useMemo(() => {
+    const run = runList?.find((run) => run.id === shownRunId);
+    return run ? getRunView(graph, run) : null;
+  }, [runList, shownRunId, graph]);
   const form = useForm({
     resolver: zodResolver(NameSchema),
     defaultValues: { name: defaultValues.name },
   });
   // Once a save was attempted, the canvas and the panels show what is missing.
-  const showErrors = form.formState.isSubmitted;
+  const showErrors = revealProblems || form.formState.isSubmitted;
+  const problems = useMemo(
+    () => (showErrors ? getGraphProblems(graph, targetNames) : null),
+    [showErrors, graph, targetNames],
+  );
 
   const node = findNode(graph, selectedId);
   invariant(node, "The selected node was removed without selecting another");
+  const nodeProblems = problems?.panels.get(selectedId);
 
   function insert(slot: StepSlot, step: EditorStep) {
     setGraph((graph) => insertStep(graph, slot, step));
@@ -166,6 +185,24 @@ export function AutomationEditor(props: {
     setSelectedId(path.id);
   }
 
+  // Stable, so the canvas keeps its nodes as they were while a panel changes.
+  const handleCanvasInsert = useEventCallback(
+    (slot: StepSlot, kind: StepKind) => insert(slot, createStep(kind)),
+  );
+  const handleCanvasDuplicate = useEventCallback(duplicate);
+  const handleCanvasRemove = useEventCallback(remove);
+  const handleCanvasMove = useEventCallback((id: string, offset: MoveOffset) =>
+    setGraph((graph) => moveNode(graph, id, offset)),
+  );
+  const handleCanvasAddPath = useEventCallback((branchId: string) => {
+    const node = findNode(graph, branchId);
+    invariant(
+      node?.kind === "step" && node.step.type === "branch",
+      "Added a path to a node that is not a branch",
+    );
+    addPathTo(node.step);
+  });
+
   function renderStepPanel(step: EditorStep) {
     switch (step.type) {
       case "action":
@@ -176,7 +213,8 @@ export function AutomationEditor(props: {
             showErrors={showErrors}
             onTest={onTestAction}
             run={runView && getStepRunResult(runView, step.id)}
-            readOnly={readOnly}
+            problems={nodeProblems}
+            onDuplicate={() => duplicate(step.id)}
             onChange={(action) =>
               setGraph((graph) =>
                 updateStep(graph, step.id, (step) =>
@@ -191,7 +229,7 @@ export function AutomationEditor(props: {
         return (
           <BranchPanel
             branch={step}
-            readOnly={readOnly}
+            problems={nodeProblems}
             onSelect={setSelectedId}
             onAddPath={() => addPathTo(step)}
             onRemove={() => remove(step.id)}
@@ -203,8 +241,9 @@ export function AutomationEditor(props: {
           <WaitPanel
             step={step}
             waitRun={runView && getStepWaitRun(runView, step.id)}
+            problems={nodeProblems}
+            onDuplicate={() => duplicate(step.id)}
             showErrors={showErrors}
-            readOnly={readOnly}
             onChange={(minutes) =>
               setGraph((graph) =>
                 updateStep(graph, step.id, (step) =>
@@ -227,7 +266,9 @@ export function AutomationEditor(props: {
           <TriggerPanel
             trigger={graph.trigger}
             projectBuildNames={projectBuildNames}
+            misfitSteps={getMisfitSteps(graph)}
             showErrors={showErrors}
+            problems={nodeProblems}
             onChange={(changes) =>
               setGraph((graph) => ({
                 ...graph,
@@ -241,11 +282,11 @@ export function AutomationEditor(props: {
         return (
           <PathPanel
             path={path}
-            canRemove={branch.paths.length > 1}
+            removeBlocker={getRemovePathBlocker(branch)}
             projectBuildNames={projectBuildNames}
             events={graph.trigger.events}
             showErrors={showErrors}
-            readOnly={readOnly}
+            problems={nodeProblems}
             onChange={(changes) =>
               setGraph((graph) =>
                 updatePath(graph, path.id, (path) => ({ ...path, ...changes })),
@@ -287,6 +328,7 @@ export function AutomationEditor(props: {
           form={form}
           mapErrorField={mapErrorField}
           onSubmit={async ({ name }) => {
+            const problems = getGraphProblems(graph, targetNames);
             const [firstProblem] = problems.nodes.keys();
             if (problems.graph || firstProblem) {
               if (firstProblem) {
@@ -306,7 +348,6 @@ export function AutomationEditor(props: {
               {...form.register("name")}
               label="Name"
               placeholder="Notify the design team about visual changes"
-              disabled={readOnly}
             />
           </CardBody>
         </Form>
@@ -329,21 +370,14 @@ export function AutomationEditor(props: {
                 graph={graph}
                 run={runView}
                 selectedId={selectedId}
-                problems={showErrors ? problems.nodes : NO_PROBLEMS}
+                problems={problems?.nodes ?? NO_PROBLEMS}
                 targetNames={targetNames}
-                readOnly={readOnly}
                 onSelect={setSelectedId}
-                onInsert={(slot, kind) => insert(slot, createStep(kind))}
-                onDuplicate={duplicate}
-                onRemove={remove}
-                onAddPath={(branchId) => {
-                  const node = findNode(graph, branchId);
-                  invariant(
-                    node?.kind === "step" && node.step.type === "branch",
-                    "Added a path to a node that is not a branch",
-                  );
-                  addPathTo(node.step);
-                }}
+                onInsert={handleCanvasInsert}
+                onDuplicate={handleCanvasDuplicate}
+                onRemove={handleCanvasRemove}
+                onAddPath={handleCanvasAddPath}
+                onMove={handleCanvasMove}
               />
             </div>
           </div>
@@ -352,13 +386,9 @@ export function AutomationEditor(props: {
             key={selectedId}
             className="animate-in fade-in min-w-0 [scrollbar-gutter:stable] p-4 duration-150 ease-out motion-reduce:animate-none max-md:border-t md:w-96 md:shrink-0 md:overflow-y-auto md:border-l"
           >
-            {/* A fieldset is as wide as its content by default. */}
-            <fieldset
-              disabled={readOnly}
-              className="flex min-w-0 flex-col gap-5"
-            >
+            <div className="flex min-w-0 flex-col gap-5">
               {renderPanel(node)}
-            </fieldset>
+            </div>
           </aside>
         </div>
         <CardFooter className="flex items-center justify-between gap-4">
@@ -366,13 +396,11 @@ export function AutomationEditor(props: {
           <CardFooterActions>
             <FormRootError control={form.control} />
             <LinkButton href={cancelHref} variant="secondary">
-              {readOnly ? "Back" : "Cancel"}
+              Cancel
             </LinkButton>
-            {!readOnly && (
-              <FormSubmit control={form.control} form={formId}>
-                {submitLabel}
-              </FormSubmit>
-            )}
+            <FormSubmit control={form.control} form={formId}>
+              {submitLabel}
+            </FormSubmit>
           </CardFooterActions>
         </CardFooter>
       </Card>

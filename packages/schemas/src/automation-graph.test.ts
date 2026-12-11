@@ -93,7 +93,8 @@ describe("createAutomationGraphSchema", () => {
       [branch("b", [[action("a")]]), action("c")],
       [
         {
-          message: "Nothing can follow a branch. Add the steps to its paths.",
+          message:
+            "Nothing can come after paths. Add the steps to one of them.",
           path: "steps.0",
         },
       ],
@@ -133,7 +134,7 @@ describe("createAutomationGraphSchema", () => {
       ],
       [
         {
-          message: `A branch has ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
+          message: `Add ${MAX_AUTOMATION_BRANCH_PATHS} paths at most. Remove one.`,
           path: "steps.0.paths",
         },
       ],
@@ -269,6 +270,51 @@ describe("createAutomationGraphInputSchema", () => {
       "no event",
       { version: 1, trigger: { ...trigger, events: [] }, steps: [action("a")] },
       [{ message: "Select at least one event", path: "trigger.events" }],
+    ],
+    [
+      "more conditions than a group holds",
+      {
+        version: 1,
+        trigger: {
+          ...trigger,
+          when: {
+            match: "any",
+            conditions: Array.from({ length: 21 }, () => ({
+              type: "build-name",
+              value: "default",
+            })),
+          },
+        },
+        steps: [action("a")],
+      },
+      [
+        {
+          message: "Add 20 conditions at most. Remove one.",
+          path: "trigger.when.conditions",
+        },
+      ],
+    ],
+    [
+      "a branch pattern longer than a branch name",
+      {
+        version: 1,
+        trigger: {
+          ...trigger,
+          when: {
+            match: "all",
+            conditions: [
+              { glob: { type: "build-branch", value: "{a,b}".repeat(52) } },
+            ],
+          },
+        },
+        steps: [action("a")],
+      },
+      [
+        {
+          message: "Must be 255 characters or less",
+          path: "trigger.when.conditions.0.glob.value",
+        },
+      ],
     ],
     [
       "no action on any path",

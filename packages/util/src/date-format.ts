@@ -16,6 +16,8 @@ const DEFAULT_LOCALE = "en-US";
 export type DateFormat =
   /** `Sep 4` */
   | "monthDay"
+  /** `Sep 4, 3:04 PM` */
+  | "monthDayTime"
   /** `September 4` */
   | "longMonthDay"
   /** `Sep` */
@@ -41,6 +43,12 @@ export type DateFormat =
 
 const DATE_FORMAT_OPTIONS: Record<DateFormat, Intl.DateTimeFormatOptions> = {
   monthDay: { month: "short", day: "numeric" },
+  monthDayTime: {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  },
   longMonthDay: { month: "long", day: "numeric" },
   month: { month: "short" },
   monthYear: { month: "long", year: "numeric" },

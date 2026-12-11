@@ -1,15 +1,17 @@
 import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 
-import { AutomationEmailSubscription } from "@/database/models";
+import type { AutomationEmailSubscription } from "@/database/models";
 import {
   findAutomationEmailSubscription,
+  listProjectEmailSubscriptions,
+  resendAutomationEmailConfirmation,
   setAutomationEmailSubscription,
 } from "@/database/services/automation-email-subscription";
 
 import type { IResolvers } from "../__generated__/resolver-types";
 import type { Context } from "../context";
-import { notFound } from "../util";
+import { assertAuth, notFound, toGraphQLError } from "../util";
 
 const { gql } = gqlTag;
 
@@ -46,7 +48,16 @@ export const typeDefs = gql`
     automationEmailSubscription(token: String!): AutomationEmailSubscription
   }
 
+  input ResendAutomationEmailConfirmationInput {
+    projectId: ID!
+    email: String!
+  }
+
   extend type Mutation {
+    "Send the confirmation email again to an address outside the team, once a day at most"
+    resendAutomationEmailConfirmation(
+      input: ResendAutomationEmailConfirmationInput!
+    ): AutomationEmailSubscription!
     "Confirm, or unsubscribe from, the automation emails a link names"
     setAutomationEmailSubscription(
       input: SetAutomationEmailSubscriptionInput!
@@ -80,9 +91,7 @@ export const resolvers: IResolvers = {
       if (!permissions.includes("admin")) {
         return null;
       }
-      return AutomationEmailSubscription.query()
-        .where("projectId", project.id)
-        .orderBy("email");
+      return listProjectEmailSubscriptions(project);
     },
   },
   Query: {
@@ -90,6 +99,18 @@ export const resolvers: IResolvers = {
       findAutomationEmailSubscription(args.token),
   },
   Mutation: {
+    resendAutomationEmailConfirmation: async (_root, args, ctx) => {
+      const auth = assertAuth(ctx.auth);
+      try {
+        return await resendAutomationEmailConfirmation({
+          projectId: args.input.projectId,
+          email: args.input.email,
+          auth,
+        });
+      } catch (error) {
+        throw toGraphQLError(error);
+      }
+    },
     setAutomationEmailSubscription: async (_root, args) => {
       const subscription = await setAutomationEmailSubscription({
         secret: args.input.token,

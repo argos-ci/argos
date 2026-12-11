@@ -59,13 +59,22 @@ const branch: EditorBranchStep = {
   otherwise: { id: "otherwise", steps: [] },
 };
 
+const delay: EditorWaitStep = { id: "delay", type: "delay", minutes: 120 };
+
+const reviewWait: EditorWaitStep = {
+  id: "wait",
+  type: "waitForReview",
+  timeoutMinutes: 24 * 60,
+  approved: { id: "approved", steps: [] },
+  rejected: { id: "rejected", steps: [] },
+  timedOut: { id: "timed-out", steps: [] },
+};
+
 /** The editor's side panel, as wide as on the page. */
 function Aside(props: { children: ReactNode }) {
   return (
     <aside className="w-96 border p-4">
-      <fieldset className="flex min-w-0 flex-col gap-5">
-        {props.children}
-      </fieldset>
+      <div className="flex min-w-0 flex-col gap-5">{props.children}</div>
     </aside>
   );
 }
@@ -88,20 +97,30 @@ function Action(props: {
   event?: string;
   targets?: ReturnType<typeof createStoryTargets>;
   run?: StepRunResult;
+  problems?: string[];
+  showErrors?: boolean;
 }) {
-  const { action, event = "build.completed", targets, run } = props;
+  const {
+    action,
+    event = "build.completed",
+    targets,
+    run,
+    problems,
+    showErrors = false,
+  } = props;
   return (
     <AutomationTargetsContext value={targets ?? createStoryTargets()}>
       <Aside>
         <ActionPanel
           action={action}
           event={event}
-          showErrors={false}
-          readOnly={false}
+          showErrors={showErrors}
           onChange={noop}
           onTest={sendTest}
+          onDuplicate={noop}
           onRemove={noop}
           run={run}
+          problems={problems}
         />
       </Aside>
     </AutomationTargetsContext>
@@ -178,6 +197,19 @@ export const SendEmailToFormerMember: Story = {
   ),
 };
 
+/** On a schedule, the email is a summary of the project's activity. */
+export const SendEmailOnSchedule: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: ["ada"], emails: [], note: "" },
+      }}
+      event="schedule"
+    />
+  ),
+};
+
 /** One address of each status, and one the rule doesn't save yet. */
 export const SendEmailToOtherAddresses: Story = {
   render: () => (
@@ -195,6 +227,32 @@ export const SendEmailToOtherAddresses: Story = {
           note: "",
         },
       }}
+    />
+  ),
+};
+
+/** Outside addresses can't open the builds of a private project. */
+export const SendEmailOnPrivateProject: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: [], emails: ["client@example.com"], note: "" },
+      }}
+      targets={{ ...createStoryTargets(), isProjectPrivate: true }}
+    />
+  ),
+};
+
+/** A recipe's email step, nobody picked yet. */
+export const SendEmailWithoutRecipient: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: [], emails: [], note: "" },
+      }}
+      showErrors
     />
   ),
 };
@@ -260,6 +318,20 @@ export const ActionAddedAfterRun: Story = {
   render: () => <Action action={discordAction} run="added" />,
 };
 
+/** A save failed: the trigger listens to an event the action can't run on. */
+export const ActionNotOnTriggerEvent: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: ["ada"], emails: [], note: "" },
+      }}
+      event="test.regressed"
+      problems={["This action doesn't run on Test Regressed"]}
+    />
+  ),
+};
+
 export const ActionWithoutEvent: Story = {
   render: () => <Action action={discordAction} event="" />,
 };
@@ -270,6 +342,7 @@ export const Trigger: Story = {
       <TriggerPanel
         trigger={trigger}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -292,6 +365,72 @@ export const ScheduleTrigger: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
+/** Switched to a schedule: two steps need a build. */
+export const ScheduleTriggerWithMisfitSteps: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["schedule"],
+          when: { match: "all", conditions: [] },
+          schedule: {
+            frequency: "weekly",
+            day: "monday",
+            time: "09:00",
+            timeZone: "Europe/Paris",
+          },
+        }}
+        projectBuildNames={projectBuildNames}
+        misfitSteps={[
+          {
+            step: {
+              id: "request-review",
+              type: "action",
+              action: { type: "requestReview", payload: { userIds: ["ada"] } },
+            },
+            event: "schedule",
+          },
+          { step: reviewWait, event: "schedule" },
+        ]}
+        showErrors={false}
+        onChange={noop}
+      />
+    </Aside>
+  ),
+};
+
+/** Test Regressed added: an email and a wait for review no longer run. */
+export const TriggerWithMisfitSteps: Story = {
+  render: () => (
+    <Aside>
+      <TriggerPanel
+        trigger={{
+          events: ["build.completed", "test.regressed"],
+          when: { match: "all", conditions: [] },
+        }}
+        projectBuildNames={projectBuildNames}
+        misfitSteps={[
+          {
+            step: {
+              id: "email",
+              type: "action",
+              action: {
+                type: "sendEmail",
+                payload: { userIds: ["ada"], emails: [], note: "" },
+              },
+            },
+            event: "test.regressed",
+          },
+          { step: reviewWait, event: "test.regressed" },
+        ]}
         showErrors={false}
         onChange={noop}
       />
@@ -315,6 +454,7 @@ export const TriggerWithConditions: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -344,6 +484,7 @@ export const TriggerWithReviewConditions: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -368,6 +509,7 @@ export const TriggerWithTestNameCondition: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -407,6 +549,7 @@ export const TriggerWithFlakyChangeConditions: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors={false}
         onChange={noop}
       />
@@ -429,6 +572,7 @@ export const TriggerWithErrors: Story = {
           },
         }}
         projectBuildNames={projectBuildNames}
+        misfitSteps={[]}
         showErrors
         onChange={noop}
       />
@@ -441,11 +585,10 @@ export const Path: Story = {
     <Aside>
       <PathPanel
         path={releasePath}
-        canRemove
+        removeBlocker={null}
         projectBuildNames={projectBuildNames}
         events={trigger.events}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />
@@ -453,52 +596,26 @@ export const Path: Story = {
   ),
 };
 
-export const Branch: Story = {
+export const Paths: Story = {
   render: () => (
     <Aside>
       <BranchPanel
         branch={branch}
-        readOnly={false}
         onSelect={noop}
         onAddPath={noop}
         onRemove={noop}
       />
     </Aside>
   ),
-};
-
-export const BranchReadOnly: Story = {
-  render: () => (
-    <Aside>
-      <BranchPanel
-        branch={branch}
-        readOnly
-        onSelect={noop}
-        onAddPath={noop}
-        onRemove={noop}
-      />
-    </Aside>
-  ),
-};
-
-const delay: EditorWaitStep = { id: "delay", type: "delay", minutes: 120 };
-
-const reviewWait: EditorWaitStep = {
-  id: "wait",
-  type: "waitForReview",
-  timeoutMinutes: 24 * 60,
-  approved: { id: "approved", steps: [] },
-  rejected: { id: "rejected", steps: [] },
-  timedOut: { id: "timed-out", steps: [] },
 };
 
 export const Delay: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={delay}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />
@@ -510,9 +627,9 @@ export const DelayTooLong: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={{ ...delay, minutes: 45 * 24 * 60 }}
         showErrors
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />
@@ -525,9 +642,9 @@ export const DelayWaitingRun: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={delay}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
         waitRun={{
@@ -548,9 +665,9 @@ export const WaitForReviewCancelledRun: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={reviewWait}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
         waitRun={{
@@ -566,13 +683,52 @@ export const WaitForReviewCancelledRun: Story = {
   ),
 };
 
+/** The run shown waited at this delay when the rule was paused. */
+export const DelayCancelledByPause: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        onDuplicate={noop}
+        step={delay}
+        showErrors={false}
+        onChange={noop}
+        onRemove={noop}
+        waitRun={{
+          event: "build.completed",
+          wait: {
+            stepId: "delay",
+            state: "cancelled",
+            reason: AutomationRunCancelReason.RuleDeactivated,
+          },
+        }}
+      />
+    </Aside>
+  ),
+};
+
+/** A save failed: the trigger has an event besides Build Completed. */
+export const WaitForReviewNotOnTriggerEvent: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        onDuplicate={noop}
+        step={reviewWait}
+        showErrors
+        onChange={noop}
+        onRemove={noop}
+        problems={["Wait for review doesn't run on Build Reviewed"]}
+      />
+    </Aside>
+  ),
+};
+
 export const WaitForReview: Story = {
   render: () => (
     <Aside>
       <WaitPanel
+        onDuplicate={noop}
         step={reviewWait}
         showErrors={false}
-        readOnly={false}
         onChange={noop}
         onRemove={noop}
       />

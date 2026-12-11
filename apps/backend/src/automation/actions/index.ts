@@ -60,9 +60,12 @@ export async function processAutomationAction<Name extends ActionName>(args: {
   });
 }
 
-/** Whether an action can be sent once as a test. */
-export function checkIsTestableAction(action: AutomationActionTypeDef) {
-  return AUTOMATION_ACTIONS[action.action].test !== undefined;
+/**
+ * Whether a rule being edited can send an action once, as a test: a webhook
+ * call or a review request would be a real one.
+ */
+export function checkIsTestableAction(type: ActionName) {
+  return AUTOMATION_ACTIONS[type].test !== undefined;
 }
 
 /**

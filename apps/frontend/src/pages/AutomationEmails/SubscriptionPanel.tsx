@@ -17,22 +17,22 @@ function getCopy(subscription: Subscription) {
   switch (status) {
     case AutomationEmailSubscriptionStatus.Pending:
       return {
-        title: "Confirm build emails",
+        title: "Confirm automation emails",
         description: (
           <>
-            The <strong>{accountSlug}</strong> team wants to email{" "}
-            <strong>{email}</strong> a summary of builds of{" "}
-            <strong>{project}</strong>, such as which screenshots changed.
+            The <strong>{accountSlug}</strong> team wants its automations of{" "}
+            <strong>{project}</strong> to email <strong>{email}</strong>, such
+            as which screenshots of a build changed.
           </>
         ),
         button: "Confirm",
       };
     case AutomationEmailSubscriptionStatus.Confirmed:
       return {
-        title: `Build emails from ${project}`,
+        title: `Automation emails from ${project}`,
         description: (
           <>
-            <strong>{email}</strong> gets the build emails that automations of{" "}
+            <strong>{email}</strong> gets the emails that automations of{" "}
             <strong>{project}</strong> send.
           </>
         ),
@@ -43,7 +43,7 @@ function getCopy(subscription: Subscription) {
         title: "Unsubscribed",
         description: (
           <>
-            <strong>{email}</strong> no longer gets build emails from{" "}
+            <strong>{email}</strong> no longer gets automation emails from{" "}
             <strong>{project}</strong>.
           </>
         ),
@@ -63,16 +63,18 @@ export function SubscriptionPanel(props: {
   /** Null when the link names nothing, or a deleted project. */
   subscription: Subscription | null;
   pending: boolean;
-  error: string | null;
+  /** Confirming or unsubscribing failed: the link no longer works. */
+  failed: boolean;
   onSubscribedChange: (subscribed: boolean) => void;
 }) {
-  const { subscription, pending, error, onSubscribedChange } = props;
+  const { subscription, pending, failed, onSubscribedChange } = props;
   if (!subscription) {
     return (
       <>
         <Heading>Invalid link</Heading>
         <p className="text-low">
-          This link names no build emails. The project may have been deleted.
+          This link names no automation emails. The project may have been
+          deleted.
         </p>
       </>
     );
@@ -84,21 +86,28 @@ export function SubscriptionPanel(props: {
     <>
       <Heading>{copy.title}</Heading>
       <p className="text-low">{copy.description}</p>
-      {error ? <p className="text-danger-low">{error}</p> : null}
-      <div className="mt-4">
-        <Button
-          variant={
-            subscription.status === AutomationEmailSubscriptionStatus.Pending
-              ? "primary"
-              : "secondary"
-          }
-          size="large"
-          pending={pending}
-          onClick={() => onSubscribedChange(!confirmed)}
-        >
-          {copy.button}
-        </Button>
-      </div>
+      {failed ? (
+        <p className="text-danger-low">
+          This link no longer works. Ask the{" "}
+          <strong>{subscription.accountSlug}</strong> team to add your address
+          again.
+        </p>
+      ) : (
+        <div className="mt-4">
+          <Button
+            variant={
+              subscription.status === AutomationEmailSubscriptionStatus.Pending
+                ? "primary"
+                : "secondary"
+            }
+            size="large"
+            pending={pending}
+            onClick={() => onSubscribedChange(!confirmed)}
+          >
+            {copy.button}
+          </Button>
+        </div>
+      )}
     </>
   );
 }

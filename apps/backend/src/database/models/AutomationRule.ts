@@ -43,6 +43,7 @@ export class AutomationRule extends Model {
           properties: {
             graph: { type: "object" },
             nextScheduledAt: { type: ["string", "null"] },
+            deletedAt: { type: ["string", "null"] },
           },
         },
       ],
@@ -70,6 +71,8 @@ export class AutomationRule extends Model {
   graph!: AutomationRuleGraph;
   /** When a rule with a Schedule trigger runs next. Null for any other rule. */
   nextScheduledAt?: string | null;
+  /** A paused rule is inactive; a deleted one is inactive and gone. */
+  deletedAt?: string | null;
 
   static override relationMappings = {
     project: {

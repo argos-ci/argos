@@ -1,9 +1,11 @@
-import { createLinearAutomationGraph } from "@argos/schemas/automation-graph";
+import {
+  createLinearAutomationGraph,
+  getAutomationGraphActions,
+} from "@argos/schemas/automation-graph";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { getFlatAutomationRule } from "@/automation/graph";
 import { AutomationRule, DiscordWebhook } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
@@ -112,7 +114,7 @@ describe("GraphQL Discord automation", () => {
       .findById(res.body.data.createAutomationRule.id)
       .throwIfNotFound();
 
-    expect(getFlatAutomationRule(rule.graph).actions).toEqual([
+    expect(getAutomationGraphActions(rule.graph)).toEqual([
       {
         action: "sendMsTeamsMessage",
         actionPayload: { webhookId: msTeamsWebhook.id },
@@ -207,7 +209,7 @@ describe("GraphQL Discord automation", () => {
         },
       });
 
-    expect(res.body.errors[0].message).toMatch(/Discord webhook not found/);
+    expect(res.body.errors[0].message).toMatch(/Discord channel not found/);
     expect(res.body.errors[0].extensions.code).toBe("BAD_USER_INPUT");
   });
 });

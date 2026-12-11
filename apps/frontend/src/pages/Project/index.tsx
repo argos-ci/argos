@@ -47,7 +47,7 @@ function ProjectTabs(props: {
   const ignoreEnabled = project.ignoreConfig.enabled;
   const isTeam = account.__typename === "Team";
   const showAutomationsTab =
-    isTeam && permissions.includes(ProjectPermission.ViewSettings);
+    isTeam && permissions.includes(ProjectPermission.Admin);
   return (
     <TabsLink className="flex min-h-0 flex-1 flex-col">
       <TabLinkList

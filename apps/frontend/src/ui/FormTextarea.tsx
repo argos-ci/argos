@@ -2,6 +2,7 @@ import clsx from "clsx";
 import type { Control, FieldValues, Path } from "react-hook-form";
 
 import { ErrorMessage } from "./ErrorMessage";
+import { FieldHint } from "./FieldHint";
 import { Label } from "./Label";
 import { Textarea, type TextareaProps } from "./TextInput";
 import { useFormFieldState } from "./useFormFieldState";
@@ -52,11 +53,7 @@ export function FormTextarea<
         disabled={disabled || isSubmitting}
         {...otherProps}
       />
-      {hint && (
-        <p id={hintId} className="text-low mt-1.5 text-xs">
-          {hint}
-        </p>
-      )}
+      {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
       {typeof error?.message === "string" && (
         <ErrorMessage className="mt-2">{error.message}</ErrorMessage>
       )}

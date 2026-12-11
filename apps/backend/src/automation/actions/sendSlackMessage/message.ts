@@ -4,8 +4,10 @@ import { invariant } from "@argos/util/invariant";
 import { getBuildCommit } from "@/commit/read";
 import { Build } from "@/database/models";
 import { type SlackMessageBlock } from "@/slack/channel";
+import { escapeSlackText } from "@/slack/message";
 
 import { type AutomationMessage } from "../../types/events";
+import { getReviewLabel } from "../message";
 import { getRegressionSummary } from "../regression";
 import {
   getSummaryCounts,
@@ -39,7 +41,6 @@ export async function buildSlackMessage(args: {
   const { build, compareScreenshotBucket } = message.payload;
 
   const blocks: SlackMessageBlock[] = [];
-  let text: string;
 
   if (isTestMessage) {
     blocks.push(testDisclaimerBlock());
@@ -73,23 +74,32 @@ export async function buildSlackMessage(args: {
   blocks.push(contextBlock({ build, buildUrl }));
   blocks.push(projectBlock({ project: richBuild.project }));
 
-  if (message.event === "build.completed") {
-    invariant(buildStatus, "build status not found");
-    blocks.push(labelBlock({ build, buildStatus }));
-  } else if (message.event === "build.reviewed") {
-    const richBuildReview = await message.payload.buildReview
-      .$clone()
-      .$fetchGraph("user.account");
-    blocks.push(
-      buildReviewBlock({
-        buildReview: message.payload.buildReview,
-        reviewerAccount: richBuildReview.user?.account ?? null,
-      }),
-    );
-  } else if (message.event === "test.regressed") {
-    blocks.push(
-      testRegressedBlock(await getRegressionSummary(message.payload)),
-    );
+  let text: string;
+  switch (message.event) {
+    case "build.completed": {
+      invariant(buildStatus, "build status not found");
+      blocks.push(labelBlock({ build, buildStatus }));
+      text = `Build #${build.number} completed`;
+      break;
+    }
+    case "build.reviewed": {
+      const label = await getReviewLabel(
+        message.payload.buildReview,
+        escapeSlackText,
+      );
+      blocks.push(buildReviewBlock(label));
+      text = `Build #${build.number}: ${label.text}`;
+      break;
+    }
+    case "test.regressed": {
+      blocks.push(
+        testRegressedBlock(await getRegressionSummary(message.payload)),
+      );
+      text = `Test ${escapeSlackText(message.payload.test.name)} regressed`;
+      break;
+    }
+    default:
+      assertNever(message);
   }
 
   blocks.push({ type: "divider" });
@@ -102,20 +112,6 @@ export async function buildSlackMessage(args: {
       pullRequest: richBuild.pullRequest ?? richBuild.originPullRequest ?? null,
     }),
   );
-
-  switch (message.event) {
-    case "build.completed":
-      text = `Build #${build.number} completed`;
-      break;
-    case "build.reviewed":
-      text = `Build #${build.number} has been ${message.payload.buildReview.state}`;
-      break;
-    case "test.regressed":
-      text = `Test ${message.payload.test.name} regressed`;
-      break;
-    default:
-      assertNever(message);
-  }
 
   return { blocks, text };
 }
@@ -148,5 +144,8 @@ async function buildSlackSummaryMessage(
       })),
     },
   );
-  return { blocks, text: `${SUMMARY_TITLE} of ${project.name}` };
+  return {
+    blocks,
+    text: `${SUMMARY_TITLE} of ${escapeSlackText(project.name)}`,
+  };
 }

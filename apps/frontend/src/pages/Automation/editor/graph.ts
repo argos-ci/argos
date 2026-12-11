@@ -1,10 +1,29 @@
-import { AutomationActionInputSchema } from "@argos/schemas/automation-action";
-import type { AutomationInputCondition } from "@argos/schemas/automation-condition";
 import {
+  AutomationActionInputSchema,
+  checkActionFitsEvents,
+} from "@argos/schemas/automation-action";
+import {
+  checkConditionFitsEvents,
+  getBuildCondition,
+  getConditionEventsIssue,
+  type AutomationInputCondition,
+} from "@argos/schemas/automation-condition";
+import {
+  AUTOMATION_EVENT_LABELS,
+  AutomationEvents,
+  BUILD_AUTOMATION_EVENTS,
+  type AutomationEvent,
+} from "@argos/schemas/automation-event";
+import {
+  checkAutomationStepEndsPath,
+  checkIsConditionsEventsIssue,
+  checkReviewWaitFitsEvents,
   createAutomationGraphInputSchema,
   createAutomationGraphSchema,
   getAutomationStepPaths,
+  getAutomationStepsAt,
   mapAutomationStepPaths,
+  MAX_AUTOMATION_BRANCH_PATHS,
   type AutomationBranchPath,
   type AutomationBranchStep,
   type AutomationGraph,
@@ -12,7 +31,12 @@ import {
   type AutomationStep,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
+import { invariant } from "@argos/util/invariant";
 import type { z } from "zod/v4";
+
+import { checkIsNotCondition } from "@/util/automation";
+
+import { STEP_TYPES, STEPS } from "./steps";
 
 /** An action as its form holds it. */
 export type EditorAction = z.input<typeof AutomationActionInputSchema>;
@@ -22,6 +46,7 @@ export type EditorGraph = AutomationGraph<
   EditorAction,
   AutomationInputCondition
 >;
+export type ConditionGroup = EditorGraph["trigger"]["when"];
 export type EditorStep = AutomationStep<EditorAction, AutomationInputCondition>;
 export type EditorBranchStep = AutomationBranchStep<
   EditorAction,
@@ -50,11 +75,7 @@ export const ROOT_LIST_ID = "root";
 /** Where a new step goes: a position in a list of steps. */
 export type StepSlot = { listId: string; index: number };
 
-export type StepKind =
-  | EditorAction["type"]
-  | "branch"
-  | "delay"
-  | "waitForReview";
+export type StepKind = EditorAction["type"] | (typeof STEP_TYPES)[number];
 
 const EditorGraphSchema = createAutomationGraphInputSchema(
   AutomationActionInputSchema,
@@ -64,12 +85,58 @@ const StoredGraphSchema = createAutomationGraphSchema(
   AutomationActionInputSchema,
 );
 
+/** A build runs in one of two modes: not in one is in the other. */
+const OTHER_BUILD_MODES = { ci: "monitoring", monitoring: "ci" } as const;
+
+/**
+ * A condition as the panel can edit it. Rules from before the panel offered
+ * only "is" for a build mode may test one with "is not": the other mode.
+ */
+function normalizeCondition(
+  condition: AutomationInputCondition,
+): AutomationInputCondition {
+  if (!checkIsNotCondition(condition)) {
+    return condition;
+  }
+  const negated = getBuildCondition(condition);
+  if (negated.type !== "build-mode") {
+    return condition;
+  }
+  return {
+    type: "build-mode",
+    value: negated.value ? OTHER_BUILD_MODES[negated.value] : null,
+  };
+}
+
+function normalizeConditionGroup<T extends { when: ConditionGroup }>(
+  node: T,
+): T {
+  const { when } = node;
+  return {
+    ...node,
+    when: { ...when, conditions: when.conditions.map(normalizeCondition) },
+  };
+}
+
 /**
  * A rule's graph as the API returns it. A stored graph may lack an event or
  * an action, which saving it again asks for.
  */
 export function parseEditorGraph(value: unknown): EditorGraph {
-  return StoredGraphSchema.parse(value);
+  const graph: EditorGraph = StoredGraphSchema.parse(value);
+  return updateBranchPaths(
+    { ...graph, trigger: normalizeConditionGroup(graph.trigger) },
+    (paths) => paths.map(normalizeConditionGroup),
+  );
+}
+
+/**
+ * A rule's graph as the API returns it, or null when this page can't read
+ * it, for a list to fall back on what it can show without it.
+ */
+export function safeParseEditorGraph(value: unknown): EditorGraph | null {
+  const result = StoredGraphSchema.safeParse(value);
+  return result.success ? result.data : null;
 }
 
 function createNodeId() {
@@ -301,6 +368,96 @@ export function removePath(graph: EditorGraph, pathId: string): EditorGraph {
   );
 }
 
+/** One place back (-1), towards the trigger or the left, or forward (1). */
+export type MoveOffset = -1 | 1;
+
+/** The items with the one of id `id` swapped with its neighbour. */
+function swapById<T extends { id: string }>(
+  items: T[],
+  id: string,
+  offset: MoveOffset,
+): T[] {
+  const index = items.findIndex((item) => item.id === id);
+  const item = items[index];
+  const other = items[index + offset];
+  if (!item || !other) {
+    return items;
+  }
+  const next = [...items];
+  next[index] = other;
+  next[index + offset] = item;
+  return next;
+}
+
+/**
+ * Why a step can't move one place up or down its path, or null when it can.
+ * A step with paths ends its own, so no step can go below one.
+ */
+export function getStepMoveBlocker(
+  graph: EditorGraph,
+  stepId: string,
+  offset: MoveOffset,
+): string | null {
+  const place = findStepPlace(graph, stepId);
+  invariant(place, "A step not in the graph was moved");
+  const other = place.steps[place.slot.index + offset];
+  if (!other) {
+    return offset < 0 ? "Already first" : "Already last";
+  }
+  const above = offset < 0 ? place.step : other;
+  if (above.type !== "action" && checkAutomationStepEndsPath(above)) {
+    return `Nothing can go after ${STEPS[above.type].label}`;
+  }
+  return null;
+}
+
+/** Why a path can't move one place left or right, or null when it can. */
+export function getPathMoveBlocker(
+  branch: EditorBranchStep,
+  pathId: string,
+  offset: MoveOffset,
+): string | null {
+  const index = branch.paths.findIndex((path) => path.id === pathId);
+  invariant(index !== -1, "A path was moved out of a branch it isn't in");
+  const target = index + offset;
+  if (target < 0) {
+    return "Already first";
+  }
+  return target >= branch.paths.length ? "Otherwise stays last" : null;
+}
+
+/**
+ * Move a step one place up or down its path, or a path one place left or
+ * right: Otherwise stays last.
+ */
+export function moveNode(
+  graph: EditorGraph,
+  id: string,
+  offset: MoveOffset,
+): EditorGraph {
+  return updateBranchPaths(
+    updateStepLists(graph, (_listId, steps) => swapById(steps, id, offset)),
+    (paths) => swapById(paths, id, offset),
+  );
+}
+
+/** Why no path can be added to a branch, or null when one can. */
+export function getAddPathBlocker(branch: EditorBranchStep) {
+  return branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS
+    ? `Up to ${MAX_AUTOMATION_BRANCH_PATHS} paths`
+    : null;
+}
+
+/** Why a path can't be removed from its branch, or null when it can. */
+export function getRemovePathBlocker(branch: EditorBranchStep) {
+  return branch.paths.length === 1 ? "The only path can't be removed" : null;
+}
+
+/** The names of a branch's paths, in the order they are tested. */
+export function getBranchPathNames(branch: EditorBranchStep) {
+  return [...branch.paths.map(getPathName), "Otherwise"];
+}
+
 export type EditorNode =
   | { kind: "trigger" }
   | { kind: "step"; step: EditorStep }
@@ -334,15 +491,14 @@ export function findNode(graph: EditorGraph, id: string): EditorNode | null {
   return search(graph.steps);
 }
 
-/** Where a step sits: its list, and its index in that list. */
-export function findStepSlot(
-  graph: EditorGraph,
-  stepId: string,
-): StepSlot | null {
-  function search(listId: string, steps: EditorStep[]): StepSlot | null {
+/** Where a step sits, with the steps of its list. */
+type StepPlace = { step: EditorStep; slot: StepSlot; steps: EditorStep[] };
+
+function findStepPlace(graph: EditorGraph, stepId: string): StepPlace | null {
+  function search(listId: string, steps: EditorStep[]): StepPlace | null {
     for (const [index, step] of steps.entries()) {
       if (step.id === stepId) {
-        return { listId, index };
+        return { step, slot: { listId, index }, steps };
       }
       for (const { path } of getAutomationStepPaths(step)) {
         const found = search(path.id, path.steps);
@@ -356,11 +512,22 @@ export function findStepSlot(
   return search(ROOT_LIST_ID, graph.steps);
 }
 
+/** Where a step sits: its list, and its index in that list. */
+export function findStepSlot(
+  graph: EditorGraph,
+  stepId: string,
+): StepSlot | null {
+  return findStepPlace(graph, stepId)?.slot ?? null;
+}
+
 function getChild(value: unknown, key: PropertyKey): unknown {
   return typeof value === "object" && value !== null
     ? Reflect.get(value, key)
     : undefined;
 }
+
+/** A node, and the path to a field under it. */
+type NodeField = { id: string; node: EditorNode; field: PropertyKey[] };
 
 /**
  * The trigger, step or path a field of the graph belongs to, such as one an
@@ -368,40 +535,259 @@ function getChild(value: unknown, key: PropertyKey): unknown {
  * selected. Otherwise and the paths of a Wait for review can't, so what is
  * about them is about their step.
  */
-export function findNodeIdAt(
+function findNodeFieldAt(
   graph: EditorGraph,
   path: readonly PropertyKey[],
-): string | null {
+): NodeField | null {
   if (path[0] === "trigger") {
-    return TRIGGER_ID;
+    return { id: TRIGGER_ID, node: { kind: "trigger" }, field: path.slice(1) };
   }
   let value: unknown = graph;
-  let nodeId: string | null = null;
-  for (const key of path) {
+  let found: NodeField | null = null;
+  for (const [index, key] of path.entries()) {
     value = getChild(value, key);
     const id = getChild(value, "id");
-    if (typeof id === "string" && findNode(graph, id)) {
-      nodeId = id;
+    const node = typeof id === "string" ? findNode(graph, id) : null;
+    if (typeof id === "string" && node) {
+      found = { id, node, field: path.slice(index + 1) };
     }
   }
-  return nodeId;
+  return found;
+}
+
+export function findNodeIdAt(graph: EditorGraph, path: readonly PropertyKey[]) {
+  return findNodeFieldAt(graph, path)?.id ?? null;
 }
 
 type GraphProblems = {
   /** The first problem of each node, by node id. */
   nodes: Map<string, string>;
+  /**
+   * The problems no field of a node's panel shows, by node id, for the panel
+   * to list: a step the trigger's events can't run, a branch nested too deep.
+   */
+  panels: Map<string, string[]>;
   /** A problem about the graph as a whole, such as having no action. */
   graph: string | null;
 };
 
+/**
+ * Whether a field of a conditions form shows an issue at `field`, under the
+ * group: the conditions' events are checked against the trigger, which the
+ * form knows nothing of.
+ */
+function checkIsConditionsFieldIssue(
+  field: PropertyKey[],
+  issue: z.core.$ZodIssue,
+) {
+  const [key, ...rest] = field;
+  if (key === "conditions" && rest.length === 0) {
+    return !checkIsConditionsEventsIssue(issue);
+  }
+  return key === "conditions" || key === "match";
+}
+
+/**
+ * Whether a field of the node's panel shows an issue about it, rather than
+ * the panel listing it: each panel's form checks its own fields with the
+ * schema the graph's come from.
+ */
+function checkIsFieldIssue(
+  { node, field }: NodeField,
+  issue: z.core.$ZodIssue,
+) {
+  const [key, ...rest] = field;
+  switch (node.kind) {
+    case "trigger":
+      if (key === "when") {
+        return checkIsConditionsFieldIssue(rest, issue);
+      }
+      return key === "events" || (key === "schedule" && rest.length > 0);
+    case "path":
+      if (key === "when") {
+        return checkIsConditionsFieldIssue(rest, issue);
+      }
+      return key === "name";
+    case "step":
+      return checkIsStepFieldIssue(node.step, field);
+    default:
+      assertNever(node);
+  }
+}
+
+function checkIsStepFieldIssue(step: EditorStep, field: PropertyKey[]) {
+  const [key, ...rest] = field;
+  switch (step.type) {
+    case "action":
+      // Right on the action: the trigger's events can't run it.
+      return key === "action" && rest.length > 0;
+    case "delay":
+      return key === "minutes";
+    case "waitForReview":
+      return key === "timeoutMinutes";
+    case "branch":
+      return false;
+    default:
+      assertNever(step);
+  }
+}
+
+/** Every step, on every path, in the order the canvas draws them. */
+export function getAllSteps(steps: EditorStep[]): EditorStep[] {
+  return getAutomationStepsAt(steps).map(({ step }) => step);
+}
+
+export function countSteps(graph: EditorGraph) {
+  return getAllSteps(graph.steps).length;
+}
+
+/**
+ * How deep each list of steps is, by list id: the steps under the trigger
+ * are at 0, those in the paths of one of them at 1.
+ */
+export function getListDepths(graph: EditorGraph) {
+  const depths = new Map<string, number>([[ROOT_LIST_ID, 0]]);
+  function visit(steps: EditorStep[], depth: number) {
+    for (const step of steps) {
+      for (const { path } of getAutomationStepPaths(step)) {
+        depths.set(path.id, depth + 1);
+        visit(path.steps, depth + 1);
+      }
+    }
+  }
+  visit(graph.steps, 0);
+  return depths;
+}
+
 function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
-  return steps.flatMap((step) =>
-    step.type === "action"
-      ? [step]
-      : getAutomationStepPaths(step).flatMap(({ path }) =>
-          getActionSteps(path.steps),
-        ),
+  return getAllSteps(steps).filter((step) => step.type === "action");
+}
+
+function getStepKind(step: EditorStep): StepKind {
+  return step.type === "action" ? step.action.type : step.type;
+}
+
+function checkStepFitsEvent(kind: StepKind, event: AutomationEvent) {
+  switch (kind) {
+    case "branch":
+      // A branch tests conditions, and a branch condition fits every event
+      // with a build.
+      return checkConditionFitsEvents("build-branch", [event]);
+    case "delay":
+      return true;
+    case "waitForReview":
+      return checkReviewWaitFitsEvents([event]);
+    default:
+      return checkActionFitsEvents(kind, [event]);
+  }
+}
+
+/** The first of the trigger's events a step can't run on, if any. */
+function getStepMisfitEvent(
+  kind: StepKind,
+  events: readonly AutomationEvent[],
+) {
+  return events.find((event) => !checkStepFitsEvent(kind, event)) ?? null;
+}
+
+/** "a schedule", or the event's name, as a sentence ends with it. */
+export function formatEventPlace(event: AutomationEvent) {
+  return event === AutomationEvents.Schedule
+    ? "a schedule"
+    : AUTOMATION_EVENT_LABELS[event];
+}
+
+/**
+ * Why a step can't run on the trigger's events, short enough for its node
+ * and the menu adding it, or null when it can.
+ */
+export function getStepMisfit(
+  kind: StepKind,
+  events: readonly AutomationEvent[],
+): string | null {
+  const event = getStepMisfitEvent(kind, events);
+  if (!event) {
+    return null;
+  }
+  if (kind === "waitForReview") {
+    return `Needs ${AUTOMATION_EVENT_LABELS[AutomationEvents.BuildCompleted]} only`;
+  }
+  return `Doesn't run on ${formatEventPlace(event)}`;
+}
+
+/** A step the trigger's events can't run, and the first event it can't. */
+export type StepMisfit = { step: EditorStep; event: AutomationEvent };
+
+/** The steps the trigger's events can't run, in the order the canvas draws them. */
+export function getMisfitSteps(graph: EditorGraph): StepMisfit[] {
+  return getAllSteps(graph.steps).flatMap((step) => {
+    const event = getStepMisfitEvent(getStepKind(step), graph.trigger.events);
+    return event ? [{ step, event }] : [];
+  });
+}
+
+/**
+ * Why the trigger's events can't test a group's conditions, short enough for
+ * its node, or null when they can. Like the API, nothing is checked against
+ * a trigger without events.
+ */
+function getConditionsMisfit(
+  when: ConditionGroup,
+  events: readonly AutomationEvent[],
+) {
+  if (events.length === 0) {
+    return null;
+  }
+  const type = when.conditions
+    .map((condition) => getBuildCondition(condition).type)
+    .find((type) => !checkConditionFitsEvents(type, events));
+  if (!type) {
+    return null;
+  }
+  if (events.includes(AutomationEvents.Schedule)) {
+    return "No conditions on a schedule";
+  }
+  const [only, ...others] = BUILD_AUTOMATION_EVENTS.filter((event) =>
+    checkConditionFitsEvents(type, [event]),
   );
+  return only && others.length === 0
+    ? `Needs ${AUTOMATION_EVENT_LABELS[only]} only`
+    : getConditionEventsIssue(type, events);
+}
+
+/**
+ * What the trigger's events can't run, by node id: a short message for the
+ * node, and one for its panel when the API has none to say about the node.
+ */
+function getEventMisfits(graph: EditorGraph) {
+  const { trigger } = graph;
+  const misfits = new Map<string, { node: string; panel: string | null }>();
+  const triggerMisfit = getConditionsMisfit(trigger.when, trigger.events);
+  if (triggerMisfit) {
+    misfits.set(TRIGGER_ID, { node: triggerMisfit, panel: null });
+  }
+  for (const step of getAllSteps(graph.steps)) {
+    const kind = getStepKind(step);
+    const misfit = getStepMisfit(kind, trigger.events);
+    if (misfit) {
+      misfits.set(step.id, {
+        node: misfit,
+        panel:
+          kind === "branch"
+            ? "Paths don't run on a schedule, which has no build to test."
+            : null,
+      });
+    }
+    if (step.type === "branch") {
+      for (const path of step.paths) {
+        const pathMisfit = getConditionsMisfit(path.when, trigger.events);
+        if (pathMisfit) {
+          misfits.set(path.id, { node: pathMisfit, panel: null });
+        }
+      }
+    }
+  }
+  return misfits;
 }
 
 /** A condition's own problem reads "Required": the node names its group. */
@@ -468,15 +854,30 @@ export function getGraphProblems(
   names: TargetNames,
 ): GraphProblems {
   const result = EditorGraphSchema.safeParse(graph);
-  const problems: GraphProblems = { nodes: new Map(), graph: null };
+  const problems: GraphProblems = {
+    nodes: new Map(),
+    panels: new Map(),
+    graph: null,
+  };
+  // First, in a few words: the trigger, or the step, is what to change.
+  for (const [id, misfit] of getEventMisfits(graph)) {
+    problems.nodes.set(id, misfit.node);
+    if (misfit.panel) {
+      problems.panels.set(id, [misfit.panel]);
+    }
+  }
   for (const issue of result.error?.issues ?? []) {
-    const nodeId = findNodeIdAt(graph, issue.path);
-    if (!nodeId) {
+    const at = findNodeFieldAt(graph, issue.path);
+    if (!at) {
       problems.graph ??= issue.message;
       continue;
     }
-    if (!problems.nodes.has(nodeId)) {
-      problems.nodes.set(nodeId, getIssueMessage(issue));
+    if (!problems.nodes.has(at.id)) {
+      problems.nodes.set(at.id, getIssueMessage(issue));
+    }
+    const listed = problems.panels.get(at.id) ?? [];
+    if (!checkIsFieldIssue(at, issue) && !listed.includes(issue.message)) {
+      problems.panels.set(at.id, [...listed, issue.message]);
     }
   }
   for (const { id, action } of getActionSteps(graph.steps)) {

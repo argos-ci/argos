@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { Trash2Icon } from "lucide-react";
@@ -14,6 +14,7 @@ import {
   Page,
   PageContainer,
   PageHeader,
+  PageHeaderActions,
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
@@ -22,18 +23,18 @@ import { getScrollBehavior } from "@/util/motion";
 
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
-import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import {
-  useAutomationTargetsQuery,
-  usePrefetchAutomationTargets,
-} from "./ActionFields";
+import { usePrefetchAutomationTargets } from "./ActionFields";
 import { useAutomationParams } from "./AutomationParams";
+import {
+  AutomationStatusControl,
+  useSetAutomationActive,
+} from "./AutomationStatus";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { parseEditorGraph } from "./editor/graph";
-import { useTestAction } from "./editor/NodePanel";
 import { toEditorRun } from "./editor/run-view";
 import { RunHistory } from "./RunHistory";
+import { useAutomationEditorPage } from "./useAutomationEditorPage";
 
 const AutomationRuleQuery = graphql(`
   query ProjectEditAutomation_automationRule(
@@ -53,6 +54,7 @@ const AutomationRuleQuery = graphql(`
     automationRule(id: $id) {
       id
       name
+      active
       graph
       runs {
         id
@@ -103,65 +105,57 @@ type AutomationRule = NonNullable<AllDocument["automationRule"]>;
 function EditAutomationForm(props: {
   automationRule: AutomationRule;
   project: Project;
-  hasEditPermission: boolean;
   runId: string | null;
   onRunIdChange: (runId: string | null) => void;
 }) {
-  const { automationRule, project, hasEditPermission, runId, onRunIdChange } =
-    props;
-  const params = useProjectParams();
-  invariant(params, "Project params are required");
+  const { automationRule, project, runId, onRunIdChange } = props;
   const client = useApolloClient();
   const navigate = useNavigate();
-  const listURL = `${getProjectURL(params)}/automations`;
-  const targets = useAutomationTargetsQuery();
-  const testAction = useTestAction(project.id);
+  const page = useAutomationEditorPage(project.id);
+  // The editor reads its graph once, when it mounts.
+  const [graph] = useState(() => parseEditorGraph(automationRule.graph));
+  const runs = useMemo(
+    () => automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
+    [automationRule.runs],
+  );
 
   return (
     <AutomationEditor
+      {...page.editorProps}
       projectBuildNames={project.buildNames}
-      targets={targets}
-      onTestAction={testAction}
       runs={{
-        list: automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
+        list: runs,
         shownId: runId,
         onShow: onRunIdChange,
       }}
       defaultValues={{
         name: automationRule.name,
-        graph: parseEditorGraph(automationRule.graph),
+        graph,
       }}
-      readOnly={!hasEditPermission}
       submitLabel="Save changes"
-      cancelHref={listURL}
       footerStart={
-        hasEditPermission && (
-          <DialogTrigger>
-            <Button variant="destructive">
-              <ButtonIcon>
-                <Trash2Icon />
-              </ButtonIcon>
-              Delete
-            </Button>
-            <Modal>
-              <DeleteAutomationDialog
-                automationRuleId={automationRule.id}
-                projectId={project.id}
-                onCompleted={() => navigate(listURL, { replace: true })}
-              />
-            </Modal>
-          </DialogTrigger>
-        )
+        <DialogTrigger>
+          <Button variant="destructive">
+            <ButtonIcon>
+              <Trash2Icon />
+            </ButtonIcon>
+            Delete
+          </Button>
+          <Modal>
+            <DeleteAutomationDialog
+              automationRule={automationRule}
+              projectId={project.id}
+              onDeleted={() => navigate(page.listURL, { replace: true })}
+            />
+          </Modal>
+        </DialogTrigger>
       }
       onSubmit={async ({ name, graph }) => {
         await client.mutate({
           mutation: UpdateAutomationMutation,
           variables: { id: automationRule.id, name, graph },
         });
-        // Saving asked the rule's new addresses to confirm. Not awaited: the
-        // next visit to the rule shows it.
-        targets.refetch().catch(() => {});
-        navigate(listURL, { replace: true });
+        page.onUpdated();
       }}
     />
   );
@@ -171,10 +165,9 @@ function AutomationPage() {
   const params = useAutomationParams();
   invariant(params, "Automation params are required");
 
-  const { permissions } = useProjectOutletContext();
-  const hasEditPermission = permissions.includes(ProjectPermission.Admin);
   const [runId, setRunId] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+  const setAutomationActive = useSetAutomationActive();
 
   usePrefetchAutomationTargets();
   const {
@@ -216,13 +209,20 @@ function AutomationPage() {
               recent runs.
             </PageHeaderHeadline>
           </PageHeaderContent>
+          <PageHeaderActions>
+            <AutomationStatusControl
+              active={automationRule.active}
+              onChange={(active) =>
+                setAutomationActive(automationRule.id, active)
+              }
+            />
+          </PageHeaderActions>
         </PageHeader>
         <div className="mb-6 flex flex-col gap-6">
           <div ref={editorRef} className="scroll-mt-4">
             <EditAutomationForm
               automationRule={automationRule}
               project={project}
-              hasEditPermission={hasEditPermission}
               runId={runId}
               onRunIdChange={setRunId}
             />
@@ -235,14 +235,10 @@ function AutomationPage() {
 }
 
 export function Component() {
-  const params = useAutomationParams();
-  invariant(params, "Automation params are required");
   const { permissions } = useProjectOutletContext();
-  const hasReadPermission = permissions.includes(
-    ProjectPermission.ViewSettings,
-  );
+  const hasAdminPermission = permissions.includes(ProjectPermission.Admin);
 
-  if (!hasReadPermission) {
+  if (!hasAdminPermission) {
     return <NotFound />;
   }
 

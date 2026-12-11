@@ -1,8 +1,9 @@
 import { invariant } from "@argos/util/invariant";
 
-import { knex } from "@/database";
+import { transaction } from "@/database";
 import { Build, BuildRequestedReviewer, User } from "@/database/models";
-import { sendNotification } from "@/notification";
+import { createNotificationWorkflow } from "@/notification";
+import { notificationWorkflowJob } from "@/notification/workflow-job";
 import {
   getAccountUserIds,
   resolveProjectMemberUserIds,
@@ -35,26 +36,31 @@ export async function addBuildReviewers(input: {
     return [];
   }
 
-  // Insert atomically: `onConflict().ignore()` makes concurrent requests safe
-  // and the returning rows tell us which reviewers were actually added, so we
-  // notify each person only once. `createdAt`/`updatedAt` fall back to their
-  // database defaults.
-  const inserted = await knex("build_requested_reviewers")
-    .insert(
-      userIds.map((userId) => ({ buildId: build.id, userId, requestedById })),
-    )
-    .onConflict(["buildId", "userId"])
-    .ignore()
-    .returning("userId");
-
-  const newReviewerIds = inserted.map((row) => row.userId as string);
-
-  if (newReviewerIds.length > 0) {
-    await notifyReviewersRequested({
-      build,
-      requester,
-      recipients: newReviewerIds,
-    });
+  const data = await getReviewRequestedData({ build, requester });
+  const workflow = await transaction(async (trx) => {
+    // Insert atomically: `onConflict().ignore()` makes concurrent requests
+    // safe and the returning rows tell us which reviewers were actually added,
+    // so we notify each person only once. `createdAt`/`updatedAt` fall back to
+    // their database defaults.
+    const inserted = await trx("build_requested_reviewers")
+      .insert(
+        userIds.map((userId) => ({ buildId: build.id, userId, requestedById })),
+      )
+      .onConflict(["buildId", "userId"])
+      .ignore()
+      .returning("userId");
+    const newReviewerIds = inserted.map((row) => row.userId as string);
+    // In the insert's transaction: a retry (an automation's job) finds them
+    // requested already and notifies nobody.
+    return newReviewerIds.length > 0
+      ? createNotificationWorkflow(
+          { type: "review_requested", data, recipients: newReviewerIds },
+          trx,
+        )
+      : null;
+  });
+  if (workflow) {
+    await notificationWorkflowJob.push(workflow.id);
   }
 
   return userIds;
@@ -84,34 +90,26 @@ async function getUserDisplayName(userId: string): Promise<string | null> {
   return user?.account?.displayName ?? null;
 }
 
-/**
- * Notify the newly-requested reviewers that their review was requested. The
- * requester is never notified of their own request.
- */
-async function notifyReviewersRequested(input: {
+/** What the newly requested reviewers are told about the request. */
+async function getReviewRequestedData(input: {
   build: Build;
   requester: ReviewRequester;
-  recipients: string[];
-}): Promise<void> {
-  const { build, requester, recipients } = input;
+}) {
+  const { build, requester } = input;
   const { project } = build;
   invariant(project?.account, "project account not found");
   const [requesterName, buildUrl] = await Promise.all([
     "userId" in requester ? getUserDisplayName(requester.userId) : null,
     build.getUrl(),
   ]);
-  await sendNotification({
-    type: "review_requested",
-    data: {
-      accountSlug: project.account.slug,
-      projectName: project.name,
-      buildNumber: build.number,
-      buildName: build.name,
-      buildUrl,
-      requesterName,
-      automationRuleName:
-        "automationRuleName" in requester ? requester.automationRuleName : null,
-    },
-    recipients,
-  });
+  return {
+    accountSlug: project.account.slug,
+    projectName: project.name,
+    buildNumber: build.number,
+    buildName: build.name,
+    buildUrl,
+    requesterName,
+    automationRuleName:
+      "automationRuleName" in requester ? requester.automationRuleName : null,
+  };
 }

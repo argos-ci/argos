@@ -8,10 +8,15 @@ import {
   findStepSlot,
   getGraphProblems,
   getNewPathName,
+  getPathMoveBlocker,
+  getStepMoveBlocker,
   insertStep,
+  moveNode,
+  parseEditorGraph,
   removeStep,
   ROOT_LIST_ID,
   TRIGGER_ID,
+  type EditorBranchStep,
   type EditorGraph,
   type EditorStep,
 } from "./graph";
@@ -167,6 +172,76 @@ describe("removeStep", () => {
   });
 });
 
+describe("moveNode on a step", () => {
+  const graph = graphOf([
+    discord("a"),
+    delay("b"),
+    branch("x", [discord("in-path"), discord("next-in-path")]),
+  ]);
+
+  it.each([
+    ["up", "b", -1, ["b", "a", "x"]],
+    ["down", "a", 1, ["b", "a", "x"]],
+  ] as const)("moves a step %s its path", (_name, id, offset, expected) => {
+    expect(ids(moveNode(graph, id, offset).steps)).toEqual(expected);
+  });
+
+  it("moves a step within a branch path", () => {
+    const moved = moveNode(graph, "next-in-path", -1);
+    expect(moved.steps[2]).toMatchObject({
+      paths: [{ steps: [{ id: "next-in-path" }, { id: "in-path" }] }],
+    });
+  });
+
+  it.each([
+    ["the first step up", "a", -1, "Already first"],
+    ["the last step of a path down", "next-in-path", 1, "Already last"],
+    ["a step below Paths", "b", 1, "Nothing can go after Paths"],
+    ["Paths up", "x", -1, "Nothing can go after Paths"],
+    ["Paths down", "x", 1, "Already last"],
+    ["a step that can", "a", 1, null],
+  ] as const)("says why it can't move %s", (_name, id, offset, expected) => {
+    expect(getStepMoveBlocker(graph, id, offset)).toBe(expected);
+  });
+
+  it("keeps a step above a Wait for review", () => {
+    const withWait = graphOf([discord("a"), reviewWait("w")]);
+    expect(getStepMoveBlocker(withWait, "a", 1)).toBe(
+      "Nothing can go after Wait for review",
+    );
+  });
+});
+
+describe("moveNode on a path", () => {
+  const step: EditorBranchStep = {
+    id: "x",
+    type: "branch",
+    paths: ["one", "two", "three"].map((id) => ({
+      id,
+      name: id,
+      when: { match: "all", conditions: [] },
+      steps: [],
+    })),
+    otherwise: { id: "otherwise", steps: [] },
+  };
+
+  it("swaps a path with its neighbour", () => {
+    const moved = moveNode(graphOf([step]), "two", 1).steps[0];
+    expect(moved).toMatchObject({
+      paths: [{ id: "one" }, { id: "three" }, { id: "two" }],
+      otherwise: { id: "otherwise" },
+    });
+  });
+
+  it.each([
+    ["the first path left", "one", -1, "Already first"],
+    ["the last path right", "three", 1, "Otherwise stays last"],
+    ["a path that can", "two", -1, null],
+  ] as const)("says why it can't move %s", (_name, id, offset, expected) => {
+    expect(getPathMoveBlocker(step, id, offset)).toBe(expected);
+  });
+});
+
 describe("findStepSlot", () => {
   const graph = graphOf([
     discord("a"),
@@ -185,6 +260,51 @@ describe("findStepSlot", () => {
     ["nothing for a path", "x-path", null],
   ])("finds %s", (_name, id, expected) => {
     expect(findStepSlot(graph, id)).toEqual(expected);
+  });
+});
+
+describe("parseEditorGraph", () => {
+  it("reads a build mode that is not one mode as the other", () => {
+    const notCi = { not: { type: "build-mode", value: "ci" } } as const;
+    const graph = parseEditorGraph({
+      ...createEmptyGraph(),
+      trigger: {
+        events: ["build.completed"],
+        when: { match: "all", conditions: [notCi] },
+      },
+      steps: [
+        {
+          id: "x",
+          type: "branch",
+          paths: [
+            {
+              id: "x-path",
+              name: "Path 1",
+              when: {
+                match: "any",
+                conditions: [
+                  { not: { type: "build-mode", value: "monitoring" } },
+                  { not: { type: "build-name", value: "storybook" } },
+                ],
+              },
+              steps: [],
+            },
+          ],
+          otherwise: { id: "x-otherwise", steps: [] },
+        },
+      ],
+    });
+    expect(graph.trigger.when.conditions).toEqual([
+      { type: "build-mode", value: "monitoring" },
+    ]);
+    const [step] = graph.steps;
+    expect(step?.type === "branch" && step.paths[0]?.when).toEqual({
+      match: "any",
+      conditions: [
+        { type: "build-mode", value: "ci" },
+        { not: { type: "build-name", value: "storybook" } },
+      ],
+    });
   });
 });
 
@@ -236,8 +356,55 @@ describe("getGraphProblems", () => {
   it("has none for a complete graph", () => {
     expect(getGraphProblems(graphOf([discord("a")]), names)).toEqual({
       nodes: new Map(),
+      panels: new Map(),
       graph: null,
     });
+  });
+
+  it("lists in a panel only what none of its fields shows", () => {
+    const empty = createEmptyGraph();
+    const graph: EditorGraph = {
+      ...empty,
+      trigger: { ...empty.trigger, events: ["build.reviewed"] },
+      steps: [
+        discord("a", ""),
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "tests",
+              name: "Checkout tests",
+              when: {
+                match: "all",
+                conditions: [{ type: "test-name", value: "checkout/*" }],
+              },
+              steps: [reviewWait("wait")],
+            },
+            {
+              id: "empty",
+              name: "",
+              when: { match: "all", conditions: [] },
+              steps: [],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [] },
+        },
+      ],
+    };
+    const problems = getGraphProblems(graph, names);
+    expect(problems.nodes.get("tests")).toBe("Needs Test Regressed only");
+    expect(problems.panels).toEqual(
+      new Map([
+        [
+          "tests",
+          [
+            "Test name conditions need Test Regressed as the trigger's only event",
+          ],
+        ],
+        ["wait", ["Wait for review doesn't run on Build Reviewed"]],
+      ]),
+    );
   });
 
   it("puts each problem on the node to fix", () => {
@@ -340,7 +507,7 @@ describe("getGraphProblems", () => {
       ],
     };
     expect(getGraphProblems(graph, names).nodes).toEqual(
-      new Map([["email", "This action doesn't run on Test Regressed"]]),
+      new Map([["email", "Doesn't run on Test Regressed"]]),
     );
   });
 
@@ -363,9 +530,53 @@ describe("getGraphProblems", () => {
     expect(getGraphProblems(graph, names).nodes).toEqual(
       new Map([
         ["delay", "Must be 30 days or less"],
-        ["wait", "Wait for review doesn't run on Build Reviewed"],
+        ["wait", "Needs Build Completed only"],
       ]),
     );
+  });
+
+  it("marks a branch on a schedule, and the conditions of its paths", () => {
+    const graph: EditorGraph = {
+      ...createEmptyGraph(),
+      trigger: {
+        events: ["schedule"],
+        when: { match: "all", conditions: [] },
+        schedule: {
+          frequency: "daily",
+          day: "monday",
+          time: "09:00",
+          timeZone: "Europe/Paris",
+        },
+      },
+      steps: [
+        {
+          id: "x",
+          type: "branch",
+          paths: [
+            {
+              id: "x-path",
+              name: "Release",
+              when: {
+                match: "all",
+                conditions: [{ type: "build-branch", value: "release/*" }],
+              },
+              steps: [discord("a")],
+            },
+          ],
+          otherwise: { id: "x-otherwise", steps: [] },
+        },
+      ],
+    };
+    const problems = getGraphProblems(graph, names);
+    expect(problems.nodes).toEqual(
+      new Map([
+        ["x", "Doesn't run on a schedule"],
+        ["x-path", "No conditions on a schedule"],
+      ]),
+    );
+    expect(problems.panels.get("x")).toEqual([
+      "Paths don't run on a schedule, which has no build to test.",
+    ]);
   });
 
   it("reports a graph without any action as a whole", () => {

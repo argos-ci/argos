@@ -1,25 +1,33 @@
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
-import { test as base, beforeEach, describe, expect, vi } from "vitest";
+import { test as base, describe, expect, vi } from "vitest";
 
 import {
   Account,
   Build,
   BuildRequestedReviewer,
+  NotificationWorkflow,
   Project,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
-import { sendNotification } from "@/notification";
+import { notificationWorkflowJob } from "@/notification/workflow-job";
 
 import { apolloServer, createApolloMiddleware } from "../apollo";
 import { expectNoGraphQLError } from "../testing";
 import { createApolloServerApp } from "./util";
 
-vi.mock("@/notification", () => ({
-  sendNotification: vi.fn(),
-}));
+vi.spyOn(notificationWorkflowJob, "push").mockResolvedValue();
 
-const mockSendNotification = vi.mocked(sendNotification);
+/** The review requests notified so far, oldest first. */
+async function getReviewRequestNotifications() {
+  const workflows = await NotificationWorkflow.query()
+    .where("type", "review_requested")
+    .withGraphFetched("recipients")
+    .orderBy("id");
+  return workflows.map((workflow) => ({
+    recipients: workflow.recipients.map((recipient) => recipient.userId),
+  }));
+}
 
 const ADD_MUTATION = `
   mutation AddBuildReviewers($input: AddBuildReviewersInput!) {
@@ -117,10 +125,6 @@ function appAs(account: Account) {
 }
 
 describe("GraphQL build reviewers mutations", () => {
-  beforeEach(() => {
-    mockSendNotification.mockReset();
-  });
-
   test("requests reviewers, lists them and notifies them", async ({
     fixture,
   }) => {
@@ -154,10 +158,9 @@ describe("GraphQL build reviewers mutations", () => {
       rows.every((row) => row.requestedById === fixture.ownerAccount.userId),
     ).toBe(true);
 
-    expect(mockSendNotification).toHaveBeenCalledTimes(1);
-    const call = mockSendNotification.mock.calls[0]?.[0];
-    invariant(call);
-    expect(call.type).toBe("review_requested");
+    const [call, ...others] = await getReviewRequestNotifications();
+    invariant(call, "Nobody was notified");
+    expect(others).toEqual([]);
     expect([...call.recipients].sort()).toEqual(
       [
         getAccountUserId(fixture.member1),
@@ -188,9 +191,9 @@ describe("GraphQL build reviewers mutations", () => {
     );
     expect(reviewerIds).toEqual([fixture.member1.id]);
 
-    expect(mockSendNotification).toHaveBeenCalledTimes(1);
-    const call = mockSendNotification.mock.calls[0]?.[0];
-    invariant(call);
+    const [call, ...others] = await getReviewRequestNotifications();
+    invariant(call, "Nobody was notified");
+    expect(others).toEqual([]);
     expect(call.recipients).toEqual([getAccountUserId(fixture.member1)]);
   });
 
@@ -207,8 +210,7 @@ describe("GraphQL build reviewers mutations", () => {
         },
       });
     expectNoGraphQLError(firstRes);
-    expect(mockSendNotification).toHaveBeenCalledTimes(1);
-    mockSendNotification.mockReset();
+    expect(await getReviewRequestNotifications()).toHaveLength(1);
 
     const secondRes = await request(app)
       .post("/graphql")
@@ -231,10 +233,11 @@ describe("GraphQL build reviewers mutations", () => {
     expect(rows).toHaveLength(2);
 
     // Only member2 (the newly added one) is notified.
-    expect(mockSendNotification).toHaveBeenCalledTimes(1);
-    const call = mockSendNotification.mock.calls[0]?.[0];
-    invariant(call);
-    expect(call.recipients).toEqual([getAccountUserId(fixture.member2)]);
+    const notifications = await getReviewRequestNotifications();
+    expect(notifications).toHaveLength(2);
+    expect(notifications[1]?.recipients).toEqual([
+      getAccountUserId(fixture.member2),
+    ]);
   });
 
   test("does not notify the requester when requesting themselves", async ({
@@ -254,9 +257,9 @@ describe("GraphQL build reviewers mutations", () => {
       });
 
     expectNoGraphQLError(res);
-    expect(mockSendNotification).toHaveBeenCalledTimes(1);
-    const call = mockSendNotification.mock.calls[0]?.[0];
-    invariant(call);
+    const [call, ...others] = await getReviewRequestNotifications();
+    invariant(call, "Nobody was notified");
+    expect(others).toEqual([]);
     expect(call.recipients).toEqual([getAccountUserId(fixture.member1)]);
   });
 
@@ -315,6 +318,6 @@ describe("GraphQL build reviewers mutations", () => {
       fixture.build.id,
     );
     expect(rows).toHaveLength(0);
-    expect(mockSendNotification).not.toHaveBeenCalled();
+    expect(await getReviewRequestNotifications()).toEqual([]);
   });
 });

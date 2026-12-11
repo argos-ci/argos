@@ -24,7 +24,11 @@ import {
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import DataLoader from "dataloader";
-import type { QueryBuilder } from "objection";
+import type {
+  QueryBuilder,
+  TransactionOrKnex,
+  WithGraphModel,
+} from "objection";
 import { z } from "zod";
 
 import { recordAuditTrail } from "@/audit-log/record";
@@ -46,7 +50,7 @@ import { findProjectWebhook } from "@/webhook/manage";
 import { AutomationRule } from "../models/AutomationRule";
 import { DiscordWebhook } from "../models/DiscordWebhook";
 import { MsTeamsWebhook } from "../models/MsTeamsWebhook";
-import type { Project } from "../models/Project";
+import { Project } from "../models/Project";
 import { SlackChannel } from "../models/SlackChannel";
 import type { SlackInstallation } from "../models/SlackInstallation";
 import { transaction } from "../transaction";
@@ -141,7 +145,10 @@ function createAutomationActionResolver(project: Project) {
       slackInstallation = account.slackInstallation;
     }
     if (!slackInstallation) {
-      throw boom(400, "Slack installation not found for the project account.");
+      throw boom(
+        400,
+        "Slack isn't connected to this team. Connect it in team settings.",
+      );
     }
     return slackInstallation;
   }
@@ -164,15 +171,17 @@ function createAutomationActionResolver(project: Project) {
   ): Promise<AutomationActionTypeDef> => {
     switch (action.type) {
       case "sendMsTeamsMessage": {
-        const webhook = await MsTeamsWebhook.query().findOne({
-          id: action.payload.webhookId,
-          accountId: project.accountId,
-        });
+        const webhook = isValidPgBigInt(action.payload.webhookId)
+          ? await MsTeamsWebhook.query().findOne({
+              id: action.payload.webhookId,
+              accountId: project.accountId,
+            })
+          : null;
 
         if (!webhook) {
           throw boom(
             400,
-            "Microsoft Teams webhook not found for the project account.",
+            "Microsoft Teams channel not found. Choose one added in team settings.",
           );
         }
 
@@ -182,13 +191,18 @@ function createAutomationActionResolver(project: Project) {
         };
       }
       case "sendDiscordMessage": {
-        const webhook = await DiscordWebhook.query().findOne({
-          id: action.payload.webhookId,
-          accountId: project.accountId,
-        });
+        const webhook = isValidPgBigInt(action.payload.webhookId)
+          ? await DiscordWebhook.query().findOne({
+              id: action.payload.webhookId,
+              accountId: project.accountId,
+            })
+          : null;
 
         if (!webhook) {
-          throw boom(400, "Discord webhook not found for the project account.");
+          throw boom(
+            400,
+            "Discord channel not found. Choose one added in team settings.",
+          );
         }
 
         return {
@@ -213,7 +227,7 @@ function createAutomationActionResolver(project: Project) {
         if (!slackChannel) {
           throw boom(
             400,
-            `Slack channel "${action.payload.name}" not found in ${installation.teamName} workspace.`,
+            `Slack channel "${action.payload.name}" not found in the ${installation.teamName} workspace. Check its name, or invite the Argos app if it's private.`,
           );
         }
 
@@ -228,7 +242,10 @@ function createAutomationActionResolver(project: Project) {
           action.payload.webhookId,
         );
         if (!webhook) {
-          throw boom(400, "Webhook not found for the project.");
+          throw boom(
+            400,
+            "This webhook doesn't exist or doesn't cover the project. Choose another one.",
+          );
         }
         return {
           action: "callWebhook",
@@ -415,6 +432,7 @@ export function queryAutomationRules(args: {
 }): QueryBuilder<AutomationRule, AutomationRule[]> {
   const query = AutomationRule.query()
     .where("projectId", args.projectId)
+    .whereNull("deletedAt")
     .orderBy("id", "desc");
   if (typeof args.active === "boolean") {
     query.where("active", args.active);
@@ -439,12 +457,14 @@ export async function checkHasActiveAutomationRule(
 /**
  * Load a rule and assert the user administers the project it belongs to.
  */
-export async function getAutomationRuleForAdmin(args: {
+type AutomationRuleTarget = {
   id: string;
   auth: AuthViewer;
   /** When set, the rule must belong to this project. */
   projectId?: string;
-}) {
+};
+
+export async function getAutomationRuleForAdmin(args: AutomationRuleTarget) {
   // The id reaches us from a URL path or a GraphQL argument, and the column is
   // a bigint: handing Postgres a non-numeric one raises a cast error, which the
   // API surfaces as a 500 carrying the query text. A malformed id is simply a
@@ -455,6 +475,7 @@ export async function getAutomationRuleForAdmin(args: {
 
   const automationRule = await AutomationRule.query()
     .findById(args.id)
+    .whereNull("deletedAt")
     .withGraphFetched("project");
 
   // A rule addressed through the wrong project is indistinguishable from one
@@ -474,6 +495,27 @@ export async function getAutomationRuleForAdmin(args: {
   return automationRule;
 }
 
+/** Active rules a project runs: each one is tested on every event. */
+const MAX_ACTIVE_AUTOMATION_RULES = 100;
+
+/** Refuse a rule that would take the project over its active rules. */
+async function assertCanActivateAutomationRule(
+  projectId: string,
+  trx: TransactionOrKnex,
+) {
+  // Two activations at once would each count without the other.
+  await Project.query(trx).findById(projectId).forUpdate();
+  const active = await AutomationRule.query(trx)
+    .where({ projectId, active: true })
+    .resultSize();
+  if (active >= MAX_ACTIVE_AUTOMATION_RULES) {
+    throw boom(
+      400,
+      `A project runs up to ${MAX_ACTIVE_AUTOMATION_RULES} automations. Pause or delete one first.`,
+    );
+  }
+}
+
 export async function createAutomationRule(args: {
   projectId: string;
   auth: AuthViewer;
@@ -483,6 +525,7 @@ export async function createAutomationRule(args: {
   await assertProjectAdmin({ project, auth: args.auth });
   const data = await buildAutomationRuleData({ project, input: args.input });
   const { automationRule, subscriptionIds } = await transaction(async (trx) => {
+    await assertCanActivateAutomationRule(project.id, trx);
     const automationRule = await AutomationRule.query(trx).insertAndFetch({
       ...data,
       active: true,
@@ -508,17 +551,16 @@ export async function createAutomationRule(args: {
   return automationRule;
 }
 
-export async function updateAutomationRule(args: {
-  id: string;
-  auth: AuthViewer;
-  projectId?: string;
-  input: AutomationRuleInput;
-  /**
-   * Throws when the rule as it stands, read in the transaction of the write,
-   * must not be replaced by this caller.
-   */
-  assertReplaceable?: (current: AutomationRule) => void;
-}): Promise<AutomationRule> {
+export async function updateAutomationRule(
+  args: AutomationRuleTarget & {
+    input: AutomationRuleInput;
+    /**
+     * Throws when the rule as it stands, read in the transaction of the
+     * write, must not be replaced by this caller.
+     */
+    assertReplaceable?: (current: AutomationRule) => void;
+  },
+): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
   // Before resolving the actions, which calls Slack and saves the channels it
   // finds: a refused update must leave nothing behind.
@@ -531,7 +573,11 @@ export async function updateAutomationRule(args: {
   const { updated, subscriptionIds } = await transaction(async (trx) => {
     // Again on the locked row: the rule may have changed since it was read.
     args.assertReplaceable?.(await automationRule.$query(trx).forUpdate());
-    const updated = await automationRule.$query(trx).patchAndFetch(data);
+    const updated = await automationRule.$query(trx).patchAndFetch({
+      ...data,
+      // A deactivated rule has no next time, whatever its trigger says.
+      nextScheduledAt: automationRule.active ? data.nextScheduledAt : null,
+    });
     const subscriptionIds = await insertEmailSubscriptions({
       project,
       emails: getRuleEmails(updated.graph),
@@ -554,35 +600,88 @@ export async function updateAutomationRule(args: {
 }
 
 /**
- * Deactivate a rule. Rules are never deleted — a deactivated one keeps its run
- * history, which is what tells you why something fired last week.
+ * Activate a rule within the project's cap, or stop it and cancel its runs
+ * waiting on a delay or a review.
  */
-export async function deactivateAutomationRule(args: {
-  id: string;
-  auth: AuthViewer;
-  projectId?: string;
-}): Promise<AutomationRule> {
-  const automationRule = await getAutomationRuleForAdmin(args);
-  if (!automationRule.active) {
-    return automationRule;
-  }
+async function changeAutomationRuleState(
+  automationRule: WithGraphModel<AutomationRule, "project">,
+  auth: AuthViewer,
+  change: {
+    action:
+      | "automation_rule.deactivated"
+      | "automation_rule.activated"
+      | "automation_rule.deleted";
+    patch: Pick<AutomationRule, "active" | "nextScheduledAt"> &
+      Partial<Pick<AutomationRule, "deletedAt">>;
+  },
+): Promise<AutomationRule> {
+  const { action, patch } = change;
   const { project } = automationRule;
   return transaction(async (trx) => {
-    const updated = await automationRule
-      .$query(trx)
-      .patchAndFetch({ active: false, nextScheduledAt: null });
-    await cancelAutomationRuleWaits({
-      automationRuleId: automationRule.id,
-      trx,
-    });
+    if (patch.active) {
+      await assertCanActivateAutomationRule(project.id, trx);
+    }
+    const updated = await automationRule.$query(trx).patchAndFetch(patch);
+    if (!patch.active) {
+      await cancelAutomationRuleWaits({
+        automationRuleId: automationRule.id,
+        trx,
+      });
+    }
     await recordAuditTrail({
       trx,
-      actor: args.auth,
-      action: "automation_rule.deactivated",
+      actor: auth,
+      action,
       accountId: project.accountId,
       projectId: project.id,
       data: { name: updated.name },
     });
     return updated;
+  });
+}
+
+/** Pause a rule. Resume it with {@link activateAutomationRule}. */
+export async function deactivateAutomationRule(
+  args: AutomationRuleTarget,
+): Promise<AutomationRule> {
+  const automationRule = await getAutomationRuleForAdmin(args);
+  if (!automationRule.active) {
+    return automationRule;
+  }
+  return changeAutomationRuleState(automationRule, args.auth, {
+    action: "automation_rule.deactivated",
+    patch: { active: false, nextScheduledAt: null },
+  });
+}
+
+/** Resume a paused rule, from the next event or scheduled time on. */
+export async function activateAutomationRule(
+  args: AutomationRuleTarget,
+): Promise<AutomationRule> {
+  const automationRule = await getAutomationRuleForAdmin(args);
+  if (automationRule.active) {
+    return automationRule;
+  }
+  return changeAutomationRuleState(automationRule, args.auth, {
+    action: "automation_rule.activated",
+    patch: {
+      active: true,
+      nextScheduledAt: getNextScheduledAt(automationRule.graph),
+    },
+  });
+}
+
+/** Delete a rule. Its runs stay for the history. */
+export async function deleteAutomationRule(
+  args: AutomationRuleTarget,
+): Promise<AutomationRule> {
+  const automationRule = await getAutomationRuleForAdmin(args);
+  return changeAutomationRuleState(automationRule, args.auth, {
+    action: "automation_rule.deleted",
+    patch: {
+      active: false,
+      nextScheduledAt: null,
+      deletedAt: new Date().toISOString(),
+    },
   });
 }

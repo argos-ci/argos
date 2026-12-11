@@ -18,7 +18,7 @@ async function expandPayload(payload: Payload): Promise<MsTeamsWebhook> {
 
   if (!webhook) {
     throw new AutomationActionFailureError(
-      `Microsoft Teams webhook removed ${webhookId}`,
+      "This Microsoft Teams channel was removed from team settings. Choose another channel.",
     );
   }
 

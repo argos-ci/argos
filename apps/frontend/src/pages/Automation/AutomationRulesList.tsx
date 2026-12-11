@@ -1,80 +1,156 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useRef } from "react";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
-import { invariant } from "@argos/util/invariant";
+import { getAutomationGraphActions } from "@argos/schemas/automation-graph";
 import { MoreVerticalIcon, PencilIcon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/ui/Button";
 import { DialogTrigger } from "@/ui/Dialog";
 import { HeadlessLink } from "@/ui/Link";
 import { List, ListHeaderRow, ListRow } from "@/ui/List";
-import { Menu, MenuItem, MenuRoot, MenuTrigger } from "@/ui/menu-kit";
-import { Modal } from "@/ui/Modal";
+import {
+  Menu,
+  MenuItem,
+  MenuRoot,
+  MenuSeparator,
+  MenuTrigger,
+} from "@/ui/menu-kit";
 import { Time } from "@/ui/Time";
 import { Tooltip } from "@/ui/Tooltip";
-import { useLatestTruethyValue } from "@/ui/useLatestTruethyValue";
 import { getAutomationEventLabel } from "@/util/automation";
 
 import { AutomationRule } from ".";
-import { ProjectPermission } from "../../gql/graphql";
 import { Popover } from "../../ui/Popover";
-import { useProjectOutletContext } from "../Project/ProjectOutletContext";
-import { useProjectParams } from "../Project/ProjectParams";
+import type { ProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
-import { DeleteAutomationDialog } from "./DeleteAutomation";
-import { getActionLabel } from "./editor/actions";
-import { ActionRunStatus, RunStatusIcon } from "./editor/runs";
+import { AutomationStatusChip, getActiveToggle } from "./AutomationStatus";
+import type { DeletedAutomationRule } from "./DeleteAutomation";
+import {
+  getActionDestination,
+  getActionLabel,
+  type ActionDestination,
+} from "./editor/actions";
+import { safeParseEditorGraph } from "./editor/graph";
+import { ActionRunStatus, RunIcon, RunOutcomeLabel } from "./editor/runs";
+import { describeSchedule } from "./editor/schedule";
 
-function LastTriggerStatusIcon({
-  automationRun,
-}: {
-  automationRun: AutomationRule["lastAutomationRun"];
-}) {
-  if (!automationRun) {
-    return null;
-  }
+type LastRun = NonNullable<AutomationRule["lastAutomationRun"]>;
 
+/**
+ * What a rule's last run did: each action and how it went, or how the run
+ * went when it ran none, worded as the run history words it.
+ */
+export function LastRunDetails(props: { run: LastRun }) {
+  const { run } = props;
+  return (
+    <div className="flex flex-col gap-2 p-3">
+      <div className="text-xs font-semibold">Last run</div>
+      {run.actionRuns.length === 0 ? (
+        <div className="flex items-center gap-1 border-t pt-2 text-xs whitespace-nowrap">
+          <RunOutcomeLabel run={run} iconClassName="size-3" />
+        </div>
+      ) : (
+        run.actionRuns.map((actionRun) => (
+          <div
+            key={actionRun.id}
+            className="flex items-center gap-6 border-t pt-2 text-sm whitespace-nowrap"
+          >
+            <div>{getActionLabel(actionRun.actionName)}</div>
+            <div className="flex items-center gap-1 text-xs">
+              <ActionRunStatus
+                status={actionRun.status}
+                iconClassName="size-3"
+              />
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function LastTriggerStatusIcon(props: { automationRun: LastRun }) {
+  const { automationRun } = props;
   return (
     <DialogTrigger>
-      <Tooltip content="View latest automation runs">
+      <Tooltip content="View the last run">
         <Button variant="secondary" iconOnly className="relative">
-          <RunStatusIcon status={automationRun.status} className="size-4" />
+          <RunIcon run={automationRun} className="size-4" />
         </Button>
       </Tooltip>
       <Popover className="bg-app">
-        <div className="flex flex-col gap-2 p-3">
-          <div className="text-xs font-semibold">Runs</div>
-          {automationRun.actionRuns.map((actionRun) => (
-            <div
-              key={actionRun.id}
-              className="flex items-center gap-6 border-t pt-2 text-sm whitespace-nowrap"
-            >
-              <div>{getActionLabel(actionRun.actionName)}</div>
-              <div className="flex items-center gap-1 text-xs">
-                <ActionRunStatus
-                  status={actionRun.status}
-                  iconClassName="size-3"
-                />
-              </div>
-            </div>
-          ))}
-        </div>
+        <LastRunDetails run={automationRun} />
       </Popover>
     </DialogTrigger>
   );
 }
 
+/** Destinations shown in a row before "+2 more". */
+const VISIBLE_DESTINATIONS = 2;
+
+/**
+ * What a rule runs on and where it sends, read from its graph: its schedule,
+ * or its events, and each place its actions go, once.
+ */
+function getRuleSummary(
+  automationRule: AutomationRule,
+  channelNames: Record<string, string>,
+) {
+  const graph = safeParseEditorGraph(automationRule.graph);
+  const schedule = graph?.trigger.schedule;
+  const triggers = schedule
+    ? [describeSchedule(schedule)]
+    : automationRule.on.map((event) =>
+        getAutomationEventLabel(AutomationEventSchema.parse(event)),
+      );
+  const destinations = new Map<string, ActionDestination>();
+  for (const action of graph ? getAutomationGraphActions(graph) : []) {
+    const destination = getActionDestination(action, channelNames);
+    destinations.set(destination.key, destination);
+  }
+  return { triggers, destinations: [...destinations.values()] };
+}
+
+function Destinations(props: { destinations: ActionDestination[] }) {
+  const { destinations } = props;
+  const visible = destinations.slice(0, VISIBLE_DESTINATIONS);
+  const hiddenCount = destinations.length - visible.length;
+  if (destinations.length === 0) {
+    return <span className="text-low">No actions</span>;
+  }
+  return (
+    <ul className="flex min-w-0 flex-col">
+      {visible.map((destination) => (
+        <li key={destination.key} className="flex min-w-0 items-center gap-1.5">
+          <destination.icon className="size-3.5 shrink-0" />
+          <span className="truncate">{destination.label}</span>
+        </li>
+      ))}
+      {hiddenCount > 0 && <li className="text-low">+{hiddenCount} more</li>}
+    </ul>
+  );
+}
+
 type AutomationRowProps = {
   automationRule: AutomationRule;
-  onDelete: (id: string) => void;
+  params: ProjectParams;
+  /** The name of each Teams and Discord channel, by webhook id. */
+  channelNames: Record<string, string>;
+  onDelete: (automationRule: DeletedAutomationRule) => void;
+  /** Pause or resume the rule: it settles once done, or refused. */
+  onSetActive: (
+    automationRule: AutomationRule,
+    active: boolean,
+  ) => Promise<void>;
 };
 
 function AutomationRow(props: AutomationRowProps) {
-  const { automationRule, onDelete } = props;
-  const params = useProjectParams();
-  invariant(params, "Project params must be defined");
-  const { permissions } = useProjectOutletContext();
-  const hasEditPermission = permissions.includes(ProjectPermission.Admin);
+  const { automationRule, params, channelNames, onDelete, onSetActive } = props;
   const url = getAutomationURL({ ...params, automationId: automationRule.id });
+  const toggle = getActiveToggle(automationRule.active);
+  const { triggers, destinations } = useMemo(
+    () => getRuleSummary(automationRule, channelNames),
+    [automationRule, channelNames],
+  );
 
   return (
     <ListRow
@@ -87,15 +163,22 @@ function AutomationRow(props: AutomationRowProps) {
         href={url}
         // Sized by the row, never by its name: a name wider than its share
         // would push this row's other columns out of line with the header's.
-        className="min-w-44 flex-1 py-2 after:absolute after:inset-0 focus:outline-hidden"
+        className="min-w-32 flex-1 py-2 after:absolute after:inset-0 focus:outline-hidden"
       >
         <div className="truncate">{automationRule.name}</div>
       </HeadlessLink>
-      <div className="text-low flex w-32 shrink-0 flex-col truncate overflow-hidden py-2 text-sm whitespace-nowrap">
-        {automationRule.on.map((rawEvent) => {
-          const event = AutomationEventSchema.parse(rawEvent);
-          return <div key={event}>{getAutomationEventLabel(event)}</div>;
-        })}
+      <div className="w-20 shrink-0 py-2">
+        <AutomationStatusChip active={automationRule.active} />
+      </div>
+      <div className="text-low flex w-40 shrink-0 flex-col truncate overflow-hidden py-2 text-sm whitespace-nowrap">
+        {triggers.map((trigger) => (
+          <div key={trigger} className="truncate">
+            {trigger}
+          </div>
+        ))}
+      </div>
+      <div className="w-40 shrink-0 overflow-hidden py-2 whitespace-nowrap">
+        <Destinations destinations={destinations} />
       </div>
       <div
         className="text-low w-36 shrink-0 truncate overflow-hidden py-2 whitespace-nowrap"
@@ -109,30 +192,38 @@ function AutomationRow(props: AutomationRowProps) {
             />
           </div>
         ) : (
-          "Not triggered yet"
+          "No runs yet"
         )}
-      </div>
-      <div
-        className="w-28 shrink-0 truncate overflow-hidden py-2 whitespace-nowrap"
-        data-visual-test="transparent"
-      >
-        <Time date={automationRule.createdAt} className="text-low" />
       </div>
       <div className="relative w-8 shrink-0 py-2">
         <MenuRoot>
           <MenuTrigger>
-            <Button variant="ghost" size="small" iconOnly>
+            <Button
+              variant="ghost"
+              size="small"
+              iconOnly
+              aria-label={`Options for ${automationRule.name}`}
+            >
               <MoreVerticalIcon />
             </Button>
           </MenuTrigger>
           <Menu>
             <MenuItem icon={<PencilIcon />} href={url}>
-              {hasEditPermission ? "Edit" : "View"}
+              Edit
             </MenuItem>
+            <MenuItem
+              icon={<toggle.icon />}
+              onAction={() =>
+                onSetActive(automationRule, !automationRule.active)
+              }
+            >
+              {toggle.label}
+            </MenuItem>
+            <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
               variant="danger"
-              onAction={() => onDelete(automationRule.id)}
+              onAction={() => onDelete(automationRule)}
             >
               Delete
             </MenuItem>
@@ -143,67 +234,26 @@ function AutomationRow(props: AutomationRowProps) {
   );
 }
 
-type DeleteAutomationState = {
-  deletedId: string | null;
-  setDeletedId: Dispatch<SetStateAction<string | null>>;
-};
-
-export function useDeleteAutomationState(): DeleteAutomationState {
-  const [deletedId, setDeletedId] = useState<string | null>(null);
-  return { deletedId, setDeletedId };
-}
-
-export function DeleteAutomation(props: {
-  projectId: string;
-  state: DeleteAutomationState;
-}) {
-  const { projectId, state } = props;
-  const { deletedId, setDeletedId } = state;
-  const latestDeletedId = useLatestTruethyValue(deletedId);
-
-  if (!latestDeletedId) {
-    return null;
-  }
-
-  return (
-    <Modal
-      open={Boolean(deletedId)}
-      onOpenChange={(isOpen) => {
-        if (!isOpen) {
-          setDeletedId(null);
-        }
-      }}
-    >
-      <DeleteAutomationDialog
-        projectId={projectId}
-        automationRuleId={latestDeletedId}
-        onCompleted={() => {
-          setDeletedId(null);
-        }}
-      />
-    </Modal>
-  );
-}
-
 export function AutomationRulesList(
-  props: Pick<AutomationRowProps, "onDelete"> & {
+  props: Omit<AutomationRowProps, "automationRule"> & {
     automationRules: AutomationRule[];
   },
 ) {
-  const { automationRules, onDelete } = props;
+  const { automationRules, ...rowProps } = props;
   const parentRef = useRef<HTMLDivElement>(null);
 
   return (
     <List
       ref={parentRef}
-      className="absolute max-h-full w-full max-md:min-w-192"
+      className="absolute max-h-full w-full max-md:min-w-216"
     >
       <div className="relative">
         <ListHeaderRow>
-          <div className="min-w-44 flex-1">Name</div>
-          <div className="w-32 shrink-0">Triggers</div>
+          <div className="min-w-32 flex-1">Name</div>
+          <div className="w-20 shrink-0">Status</div>
+          <div className="w-40 shrink-0">Trigger</div>
+          <div className="w-40 shrink-0">Actions</div>
           <div className="w-36 shrink-0">Last triggered</div>
-          <div className="w-28 shrink-0">Created</div>
           <div className="w-8 shrink-0" />
         </ListHeaderRow>
 
@@ -211,7 +261,7 @@ export function AutomationRulesList(
           <AutomationRow
             key={`automation-${automationRule.id}`}
             automationRule={automationRule}
-            onDelete={onDelete}
+            {...rowProps}
           />
         ))}
       </div>

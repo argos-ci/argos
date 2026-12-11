@@ -231,7 +231,12 @@ export const errorHandler: ErrorRequestHandler = (
     );
   }
 
-  res.status(statusCode).json({ error: message, details });
+  // A server error's message is ours (a query, a stack frame): it goes to
+  // the logs, not to the client.
+  res.status(statusCode).json({
+    error: statusCode >= 500 ? "Internal server error" : message,
+    details,
+  });
 };
 
 type HandlerParams<T> = (T | T[])[];

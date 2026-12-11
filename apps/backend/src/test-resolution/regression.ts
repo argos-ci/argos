@@ -6,11 +6,10 @@ import type { WithGraphModel } from "objection";
 import type { TestChangeRate } from "@/audit-log/data";
 import { recordAuditTrail } from "@/audit-log/record";
 import { getProjectEventMessage } from "@/automation";
-import { job as automationJob } from "@/automation/job";
+import { pushAutomationActionRuns } from "@/automation/job";
 import {
-  insertAutomationRuns,
+  insertAutomationRunsWithEvent,
   planAutomationRuns,
-  setAutomationRunsEvent,
 } from "@/automation/triggerAutomation";
 import type { AutomationMessage } from "@/automation/types/events";
 import { gitProviders } from "@/build/strategy/strategies/ci/base";
@@ -27,11 +26,7 @@ import {
   type WebhookDelivery,
 } from "@/database/models";
 import { getTestSubscribedUserIds } from "@/database/services/test-notification-subscription";
-import {
-  insertProjectEvent,
-  prepareProjectEvent,
-  pushWebhookDeliveries,
-} from "@/event/send";
+import { prepareProjectEvent, pushWebhookDeliveries } from "@/event/send";
 import { createJob, UnretryableError } from "@/job-core";
 import logger from "@/logger";
 import { getTestAllMetrics } from "@/metrics/test";
@@ -408,21 +403,11 @@ async function markRegressed(input: {
         data: changeRate ? { changeRate } : null,
       }),
     ]);
-    // Before the event, whose lock every event insert waits on: under it,
-    // only one statement sets the event on them.
-    const { runIds, actionRuns } = await insertAutomationRuns(automationRuns, {
-      projectEventId: null,
-      trx,
-    });
-    const { event: projectEvent, deliveries } = await insertProjectEvent(
+    const { actionRuns, deliveries } = await insertAutomationRunsWithEvent(
+      automationRuns,
       event,
       trx,
     );
-    await setAutomationRunsEvent({
-      runIds,
-      projectEventId: projectEvent.id,
-      trx,
-    });
     return { workflow, deliveries, actionRuns };
   });
 }
@@ -508,9 +493,7 @@ export async function detectTestRegressions(buildId: string): Promise<void> {
         ? notificationWorkflowJob.push(regression.workflow.id)
         : null,
       pushWebhookDeliveries(regression.deliveries),
-      regression.actionRuns.length > 0
-        ? automationJob.push(...regression.actionRuns.map((run) => run.id))
-        : null,
+      pushAutomationActionRuns(regression.actionRuns),
     ]);
   }
 }

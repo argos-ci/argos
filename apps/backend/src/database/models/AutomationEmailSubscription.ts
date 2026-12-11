@@ -14,10 +14,14 @@ import {
 } from "../util/schemas";
 import { Project } from "./Project";
 
+export const AUTOMATION_EMAIL_SUBSCRIPTION_STATUSES = [
+  "pending",
+  "confirmed",
+  "unsubscribed",
+] as const;
+
 export type AutomationEmailSubscriptionStatus =
-  | "pending"
-  | "confirmed"
-  | "unsubscribed";
+  (typeof AUTOMATION_EMAIL_SUBSCRIPTION_STATUSES)[number];
 
 /**
  * An address outside the team that a project's automations email. It gets
@@ -41,6 +45,7 @@ export class AutomationEmailSubscription extends Model {
           projectId: { type: "string" },
           email: { type: "string", format: "email" },
           secret: { type: "string" },
+          confirmationSentAt: { type: ["string", "null"] },
         },
       },
     ],
@@ -54,6 +59,8 @@ export class AutomationEmailSubscription extends Model {
   jobStatus!: JobStatus;
   subscribedAt!: string | null;
   unsubscribedAt!: string | null;
+  /** When Argos last sent it the confirmation email. */
+  confirmationSentAt?: string | null;
 
   static generateSecret() {
     return generateRandomString(32);

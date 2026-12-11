@@ -131,6 +131,7 @@ export type SelectButtonProps = {
   size?: "sm" | "md";
   className?: string;
   "aria-label"?: string;
+  "aria-describedby"?: string;
 };
 
 /**

@@ -1,6 +1,6 @@
 import { invariant } from "@argos/util/invariant";
 
-import { getBuildLabel, getBuildReviewLabelParts } from "@/build/label";
+import { getBuildLabel } from "@/build/label";
 import {
   getBranchUrl,
   getCommitUrl,
@@ -10,8 +10,6 @@ import { getStatsMessage } from "@/build/stats";
 import { getBuildCommit, type BuildCommit } from "@/commit/read";
 import {
   Build,
-  type Account,
-  type BuildReview,
   type GithubPullRequest,
   type OriginPullRequest,
   type Project,
@@ -25,18 +23,18 @@ import {
 } from "@/msteams/card";
 
 import { type AutomationMessage } from "../../types/events";
+import { getReviewLabel } from "../message";
 import { getRegressionSummary } from "../regression";
 import {
   getSummaryCounts,
   getSummaryPeriod,
   SUMMARY_TEST_DISCLAIMER,
+  TEST_DISCLAIMER,
   SUMMARY_TITLE,
   type SummaryMessageArgs,
 } from "../summary";
 
-function testDisclaimerBlock(
-  text = "This notification is a test message. It uses the latest build of your project and ignores any configured conditions. This is for preview purposes only.",
-): AdaptiveCardElement {
+function testDisclaimerBlock(text = TEST_DISCLAIMER): AdaptiveCardElement {
   return {
     type: "TextBlock",
     text,
@@ -78,18 +76,6 @@ function statusBlock(props: { text: string }): AdaptiveCardElement {
     wrap: true,
     spacing: "medium",
   };
-}
-
-function buildReviewText(props: {
-  buildReview: BuildReview;
-  reviewerAccount: Account | null;
-}): string {
-  const { buildReview, reviewerAccount } = props;
-  const { emoji, text } = getBuildReviewLabelParts(
-    buildReview.state,
-    escapeMsTeamsText(reviewerAccount?.name ?? "Unknown"),
-  );
-  return `${emoji} ${text}`;
 }
 
 function detailsBlock(props: {
@@ -212,17 +198,11 @@ export async function buildMsTeamsCard(args: {
     invariant(buildStatus, "build status not found");
     body.push(statusBlock({ text: getBuildLabel(build.type, buildStatus) }));
   } else if (message.event === "build.reviewed") {
-    const richBuildReview = await message.payload.buildReview
-      .$clone()
-      .$fetchGraph("user.account");
-    body.push(
-      statusBlock({
-        text: buildReviewText({
-          buildReview: message.payload.buildReview,
-          reviewerAccount: richBuildReview.user?.account ?? null,
-        }),
-      }),
+    const { emoji, text } = await getReviewLabel(
+      message.payload.buildReview,
+      escapeMsTeamsText,
     );
+    body.push(statusBlock({ text: `${emoji} ${text}` }));
   } else if (message.event === "test.regressed") {
     const { testName, testUrl, reason } = await getRegressionSummary(
       message.payload,

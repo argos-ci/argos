@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import {
   checkConditionFitsEvents,
   getBuildCondition,
@@ -58,19 +58,19 @@ export type ConditionGroupForm = UseFormReturn<
   z.output<typeof AutomationConditionGroupSchema>
 >;
 
-function Task(props: { children: ReactNode; onRemove: () => void }) {
+function ConditionBox(props: { children: ReactNode; onRemove: () => void }) {
   const { children, onRemove } = props;
   return (
     <div className="bg-subtle grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 rounded-lg border px-3 py-2 text-sm">
       {children}
       <div className="col-start-2 row-start-1">
-        <Tooltip content="Remove">
+        <Tooltip content="Remove condition">
           <Button
             variant="secondary"
             size="small"
             iconOnly
             onClick={onRemove}
-            aria-label="Remove"
+            aria-label="Remove condition"
           >
             <Trash2Icon />
           </Button>
@@ -254,39 +254,12 @@ const buildModeOptions: IconOption[] = [
 
 const buildModeLabels = getValueLabels(buildModeOptions);
 
-/** A build runs in one of two modes: not in one is in the other. */
-function getOtherBuildMode(mode: string | null) {
-  switch (mode) {
-    case BuildMode.Ci:
-      return BuildMode.Monitoring;
-    case BuildMode.Monitoring:
-      return BuildMode.Ci;
-    default:
-      return null;
-  }
-}
-
 function BuildModeCondition(props: {
   form: ConditionGroupForm;
-  conditionName: `conditions.${number}`;
   name: ConditionValueName;
 }) {
-  const { form, conditionName, name } = props;
+  const { form, name } = props;
   const id = useId();
-  const condition = form.watch(conditionName);
-
-  useEffect(() => {
-    if (!checkIsNotCondition(condition)) {
-      return;
-    }
-    const buildCondition = getBuildCondition(condition);
-    invariant(buildCondition.type === "build-mode");
-    form.setValue(conditionName, {
-      type: "build-mode",
-      value: getOtherBuildMode(buildCondition.value),
-    });
-  }, [condition, conditionName, form]);
-
   return (
     <ConditionRow
       label={<label htmlFor={id}>Build mode</label>}
@@ -598,9 +571,7 @@ function ConditionDetail(props: {
       );
 
     case "build-mode":
-      return (
-        <BuildModeCondition conditionName={name} form={form} name={valueName} />
-      );
+      return <BuildModeCondition form={form} name={valueName} />;
 
     case "build-name":
       return (
@@ -805,11 +776,6 @@ const CONDITION_TYPES = Object.keys(conditionSubjects).filter(
     Object.hasOwn(conditionSubjects, key),
 );
 
-/** Whether a condition can be tested on these events: a branch path needs one. */
-export function checkHasConditionsFor(events: readonly AutomationEvent[]) {
-  return CONDITION_TYPES.some((type) => checkConditionFitsEvents(type, events));
-}
-
 function getOptionLabel(options: IconOption[], value: string | null) {
   return options.find((option) => option.value === value)?.label ?? null;
 }
@@ -840,17 +806,12 @@ export function describeCondition(condition: AutomationInputCondition): {
           buildCondition.value,
         ),
       };
-    case "build-mode": {
-      // Worded as the panel shows it: not in one mode is in the other.
-      const mode = negated
-        ? getOtherBuildMode(buildCondition.value)
-        : buildCondition.value;
+    case "build-mode":
       return {
         subject,
-        operator: "is",
-        value: getOptionLabel(buildModeOptions, mode),
+        operator: is,
+        value: getOptionLabel(buildModeOptions, buildCondition.value),
       };
-    }
     case "build-name":
       return { subject, operator: is, value: buildCondition.value || null };
     case "test-name":
@@ -950,18 +911,18 @@ export function ConditionGroupFields(props: {
     control: form.control,
     name,
   });
-  const conditionTypes = CONDITION_TYPES.filter((type) =>
-    // Without a build, there is no build name to pick.
-    type === "build-name"
-      ? projectBuildNames.length > 0
-      : checkConditionFitsEvents(type, events),
+  const conditionTypes = CONDITION_TYPES.filter(
+    (type) =>
+      checkConditionFitsEvents(type, events) &&
+      // Without a build yet, there is no build name to pick.
+      (type !== "build-name" || projectBuildNames.length > 0),
   );
   const { error } = form.getFieldState(name, form.formState);
 
   return (
     <div className="flex flex-col gap-2">
       {fields.map((field, index) => (
-        <Task
+        <ConditionBox
           key={field.id}
           onRemove={() => {
             remove(index);
@@ -977,7 +938,7 @@ export function ConditionGroupFields(props: {
             form={form}
             name={`${name}.${index}`}
           />
-        </Task>
+        </ConditionBox>
       ))}
 
       <Select<AutomationInputBuildCondition["type"]>

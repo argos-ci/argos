@@ -95,6 +95,8 @@ export function createStoryTargets(
       },
     ],
     accountSlug: "acme",
+    isProjectPrivate: false,
     refetch: async () => {},
+    resendEmailConfirmation: async () => {},
   };
 }

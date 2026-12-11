@@ -16,6 +16,7 @@ import {
 import { AutomationEvents } from "@argos/schemas/automation-event";
 import type {
   AutomationConditionGroup,
+  AutomationReviewOutcome,
   AutomationStep,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
@@ -31,8 +32,11 @@ import {
   AutomationActionRun,
   AutomationRule,
   AutomationRun,
+  Build,
   type BuildReview,
+  type WebhookDelivery,
 } from "@/database/models";
+import { insertProjectEvent, type PreparedProjectEvent } from "@/event/send";
 
 import type { AutomationActionTypeDef } from "./actions/schema";
 import type { AutomationRuleGraph } from "./graph";
@@ -95,8 +99,15 @@ function checkBuildNameCondition(
 }
 
 /**
- * Checks if the build branch matches the condition glob.
+ * A rule's author writes the pattern, and every event of the project tests
+ * it, on the web process or a worker. Brace expansion grows exponentially
+ * (`{a,b}{a,b}…`), so capping it keeps a crafted pattern from blocking the
+ * event loop. Real patterns expand to a handful.
  */
+function matchGlob(value: string, pattern: string) {
+  return minimatch(value, pattern, { braceExpandMax: 50 });
+}
+
 function checkBuildBranchCondition(
   condition: BuildBranchCondition,
   message: BuildAutomationMessage,
@@ -104,7 +115,7 @@ function checkBuildBranchCondition(
 ): boolean {
   const { compareScreenshotBucket } = message.payload;
   return options.glob
-    ? minimatch(compareScreenshotBucket.branch, condition.value)
+    ? matchGlob(compareScreenshotBucket.branch, condition.value)
     : compareScreenshotBucket.branch === condition.value;
 }
 
@@ -116,6 +127,9 @@ function checkBuildMergeQueueCondition(
   return build.mergeQueue === condition.value;
 }
 
+/** How a build's review ended, as a Wait for review reads it. */
+type ReviewDecision = Exclude<AutomationReviewOutcome, "timedOut">;
+
 export type ConditionFacts = {
   message: AutomationMessage;
   /**
@@ -123,7 +137,28 @@ export type ConditionFacts = {
    * every change.
    */
   getFlakinessCounts: () => Promise<FlakinessCounts>;
+  /**
+   * The build's review as it stands, null until approved or rejected: a review
+   * can land before a run reaches its Wait for review (during a delay, or
+   * while the run is being recorded), when no review event reaches it.
+   */
+  getReviewDecision: () => Promise<ReviewDecision | null>;
 };
+
+async function getReviewDecision(build: Build): Promise<ReviewDecision | null> {
+  const [status] = await Build.getReviewStatuses([build]);
+  switch (status) {
+    case "accepted":
+      return "approved";
+    case "rejected":
+      return "rejected";
+    case null:
+    case undefined:
+      return null;
+    default:
+      assertNever(status);
+  }
+}
 
 async function getScreenshotCount(
   status: BuildScreenshotCountCondition["status"],
@@ -201,7 +236,7 @@ function checkTestNameCondition(
     message.event === AutomationEvents.TestRegressed,
     `A test name condition was tested on ${message.event}, which has no test`,
   );
-  return minimatch(message.payload.test.name, condition.value);
+  return matchGlob(message.payload.test.name, condition.value);
 }
 
 function unwrapCondition(condition: AutomationCondition): {
@@ -365,6 +400,13 @@ export async function planSteps(
           break;
         }
         case "waitForReview": {
+          const decision = await facts.getReviewDecision();
+          if (decision) {
+            const path = step[decision];
+            plan.visitedNodeIds.push(path.id);
+            await visit(path.steps);
+            break;
+          }
           plan.wait = { stepId: step.id, minutes: step.timeoutMinutes };
           break;
         }
@@ -382,10 +424,15 @@ export function createConditionFacts(
   message: AutomationMessage,
 ): ConditionFacts {
   let flakinessCounts: Promise<FlakinessCounts> | null = null;
+  let reviewDecision: Promise<ReviewDecision | null> | null = null;
   return {
     message,
     getFlakinessCounts: () =>
       (flakinessCounts ??= countBuildFlakyChanges(
+        getBuildMessage(message).payload.build,
+      )),
+    getReviewDecision: () =>
+      (reviewDecision ??= getReviewDecision(
         getBuildMessage(message).payload.build,
       )),
   };
@@ -499,7 +546,7 @@ function getAutomationRunColumns(message: AutomationMessage) {
  * Record the planned runs in the caller's transaction. Returns their ids, and
  * their action runs to push to the automation job once it commits.
  */
-export async function insertAutomationRuns(
+async function insertAutomationRuns(
   planned: PlannedAutomationRuns,
   options: {
     /** The event recorded for the message, null when not recorded (yet). */
@@ -536,10 +583,43 @@ export async function insertAutomationRuns(
 }
 
 /**
+ * Record the planned runs and the event they are about in the caller's
+ * transaction, the event last: its lock is held until that transaction
+ * commits, and every event insert across Argos waits on it. Push the action
+ * runs and the deliveries once it commits.
+ */
+export async function insertAutomationRunsWithEvent(
+  planned: PlannedAutomationRuns,
+  event: PreparedProjectEvent | null,
+  trx: TransactionOrKnex,
+): Promise<{
+  actionRuns: AutomationActionRun[];
+  deliveries: WebhookDelivery[];
+}> {
+  const { runIds, actionRuns } = await insertAutomationRuns(planned, {
+    projectEventId: null,
+    trx,
+  });
+  if (!event) {
+    return { actionRuns, deliveries: [] };
+  }
+  const { event: projectEvent, deliveries } = await insertProjectEvent(
+    event,
+    trx,
+  );
+  await setAutomationRunsEvent({
+    runIds,
+    projectEventId: projectEvent.id,
+    trx,
+  });
+  return { actionRuns, deliveries };
+}
+
+/**
  * Record the event runs were triggered with, once their transaction recorded
  * it: a rule calling a webhook sends it.
  */
-export async function setAutomationRunsEvent(input: {
+async function setAutomationRunsEvent(input: {
   runIds: string[];
   projectEventId: string;
   trx: TransactionOrKnex;

@@ -70,7 +70,7 @@ describe("sendMsTeamsMessage", () => {
         payload: { webhookId: "1234567" },
         ctx: { automationActionRun },
       }),
-    ).rejects.toThrow("Microsoft Teams webhook removed");
+    ).rejects.toThrow("This Microsoft Teams channel was removed");
 
     expect(mockPostCardToMsTeamsWebhook).not.toHaveBeenCalled();
   });

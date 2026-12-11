@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { invariant } from "@argos/util/invariant";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { screen } from "storybook/test";
 
 import { AutomationActionRunStatus, AutomationRunStatus } from "@/gql/graphql";
+import { openOverlayParameters } from "@/ui/storyOverlay";
 
 import { getTargetNames } from "../ActionFields";
 import { AutomationCanvas } from "./AutomationCanvas";
@@ -85,10 +88,9 @@ function noop() {}
 function StatefulCanvas(props: {
   graph: EditorGraph;
   initialSelectedId?: string | null;
-  readOnly?: boolean;
   run?: EditorRun;
 }) {
-  const { graph, initialSelectedId = null, readOnly, run } = props;
+  const { graph, initialSelectedId = null, run } = props;
   const [selectedId, setSelectedId] = useState(initialSelectedId);
   return (
     <div className="bg-subtle border">
@@ -97,13 +99,13 @@ function StatefulCanvas(props: {
         selectedId={selectedId}
         problems={getGraphProblems(graph, targetNames).nodes}
         targetNames={targetNames}
-        readOnly={readOnly}
         run={run ? getRunView(graph, run) : null}
         onSelect={setSelectedId}
         onInsert={noop}
         onDuplicate={noop}
         onRemove={noop}
         onAddPath={noop}
+        onMove={noop}
       />
     </div>
   );
@@ -179,7 +181,7 @@ export const Conditions: Story = {
           match: "any",
           conditions: [
             { type: "build-type", value: "check" },
-            { not: { type: "build-mode", value: "monitoring" } },
+            { type: "build-mode", value: "ci" },
             { type: "build-name", value: "storybook" },
             { not: { glob: { type: "build-branch", value: "renovate/*" } } },
           ],
@@ -254,6 +256,20 @@ export const TestRegressed: Story = {
   },
 };
 
+/** Every regression, posted as it happens. */
+export const EveryRegression: Story = {
+  args: {
+    graph: {
+      version: 1,
+      trigger: {
+        events: ["test.regressed"],
+        when: { match: "all", conditions: [] },
+      },
+      steps: [slack],
+    },
+  },
+};
+
 export const Schedule: Story = {
   args: {
     graph: {
@@ -270,6 +286,21 @@ export const Schedule: Story = {
       },
       steps: [slack, discord],
     },
+  },
+};
+
+/** The steps a schedule can't run are in the menu, disabled, with why. */
+export const AddStepOnSchedule: Story = {
+  args: Schedule.args,
+  parameters: openOverlayParameters,
+  play: async ({ userEvent }) => {
+    const buttons = await screen.findAllByRole("button", {
+      name: "Add a step",
+    });
+    const last = buttons.at(-1);
+    invariant(last, "The canvas has a button adding a step");
+    await userEvent.click(last);
+    await screen.findByRole("listbox", { name: "Add a step" });
   },
 };
 
@@ -549,6 +580,35 @@ export const Run: Story = {
   },
 };
 
+/** A run waiting for its build's review, a day at most. */
+export const WaitingForReviewRun: Story = {
+  args: {
+    ...ReviewReminder.args,
+    run: {
+      id: "run",
+      createdAt: "2026-12-08T10:00:00.000Z",
+      event: "build.completed",
+      status: AutomationRunStatus.Waiting,
+      visitedNodeIds: ["request-review", "wait"],
+      wait: {
+        stepId: "wait",
+        state: "waiting",
+        until: "2026-12-09T10:00:00.000Z",
+      },
+      build: { number: 482, branch: "fix-header" },
+      actionRuns: [
+        {
+          id: "request-review-run",
+          stepId: "request-review",
+          status: AutomationActionRunStatus.Success,
+          failureReason: null,
+          completedAt: "2026-12-08T10:00:02.000Z",
+        },
+      ],
+    },
+  },
+};
+
 /** A run waiting at the delay after a review timed out. */
 export const WaitingRun: Story = {
   args: {
@@ -585,6 +645,62 @@ export const WaitingRun: Story = {
   },
 };
 
-export const ReadOnly: Story = {
-  args: { graph: branched, readOnly: true },
+/** A step's "⋯" opens its menu, with the moves its path allows. */
+export const StepMenu: Story = {
+  args: { graph: branched },
+  parameters: openOverlayParameters,
+  play: async ({ userEvent }) => {
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Options for Action: Post in Slack",
+      }),
+    );
+    await screen.findByRole("listbox", { name: "Node actions" });
+  },
+};
+
+/** A path moves left or right, Otherwise staying last. */
+export const PathMenu: Story = {
+  args: {
+    graph: {
+      ...branched,
+      steps: [
+        slack,
+        {
+          id: "branch",
+          type: "branch",
+          paths: [
+            {
+              id: "release",
+              name: "Release branches",
+              when: {
+                match: "all",
+                conditions: [
+                  { glob: { type: "build-branch", value: "release/*" } },
+                ],
+              },
+              steps: [teams],
+            },
+            {
+              id: "main",
+              name: "Main",
+              when: {
+                match: "all",
+                conditions: [{ type: "build-branch", value: "main" }],
+              },
+              steps: [],
+            },
+          ],
+          otherwise: { id: "otherwise", steps: [discord] },
+        },
+      ],
+    },
+  },
+  parameters: openOverlayParameters,
+  play: async ({ userEvent }) => {
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Options for Path: Main" }),
+    );
+    await screen.findByRole("listbox", { name: "Node actions" });
+  },
 };

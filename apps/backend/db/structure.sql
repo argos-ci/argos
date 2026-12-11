@@ -327,7 +327,8 @@ CREATE TABLE public.automation_email_subscriptions (
     secret text NOT NULL,
     "jobStatus" public.job_status NOT NULL,
     "subscribedAt" timestamp with time zone,
-    "unsubscribedAt" timestamp with time zone
+    "unsubscribedAt" timestamp with time zone,
+    "confirmationSentAt" timestamp with time zone
 );
 
 
@@ -366,7 +367,9 @@ CREATE TABLE public.automation_rules (
     name character varying(255) NOT NULL,
     "projectId" bigint NOT NULL,
     graph jsonb NOT NULL,
-    "nextScheduledAt" timestamp with time zone
+    "nextScheduledAt" timestamp with time zone,
+    "deletedAt" timestamp with time zone,
+    CONSTRAINT automation_rules_deleted_inactive_check CHECK ((("deletedAt" IS NULL) OR (active = false)))
 );
 
 
@@ -5818,10 +5821,24 @@ CREATE INDEX automation_action_runs_pending_createdat_index ON public.automation
 
 
 --
+-- Name: automation_email_subscriptions_email_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_email_subscriptions_email_index ON public.automation_email_subscriptions USING btree (email);
+
+
+--
 -- Name: automation_rules_nextscheduledat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
 CREATE INDEX automation_rules_nextscheduledat_index ON public.automation_rules USING btree ("nextScheduledAt") WHERE ("nextScheduledAt" IS NOT NULL);
+
+
+--
+-- Name: automation_rules_projectid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX automation_rules_projectid_index ON public.automation_rules USING btree ("projectId");
 
 
 --
@@ -8680,3 +8697,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100000_automation-schedule.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100100_automation-rules-next-scheduled-at-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212120000_github-replaced-subscriptions-status.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261213100000_automation-rules-project-id-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214100000_automation-rule-delete-and-confirmation-sent.js', 1, NOW());

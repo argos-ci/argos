@@ -237,7 +237,11 @@ const SUMMARIES: Summaries = {
   "automation_rule.updated": (data, { project }) =>
     `updated the automation "${data.name}" in the project ${project}`,
   "automation_rule.deactivated": (data, { project }) =>
-    `deactivated the automation "${data.name}" in the project ${project}`,
+    `paused the automation "${data.name}" in the project ${project}`,
+  "automation_rule.activated": (data, { project }) =>
+    `resumed the automation "${data.name}" in the project ${project}`,
+  "automation_rule.deleted": (data, { project }) =>
+    `deleted the automation "${data.name}" in the project ${project}`,
   "media.deleted": (data, { project }) =>
     `deleted the media "${data.name}" in the project ${project}`,
   "files.ignored": (_data, { project, test }) =>

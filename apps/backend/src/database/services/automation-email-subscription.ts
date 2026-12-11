@@ -4,14 +4,18 @@
  * make Argos send their own text to strangers.
  */
 
+import { assertNever } from "@argos/util/assertNever";
 import { addDays } from "@argos/util/date";
 import type { TransactionOrKnex } from "objection";
 
+import type { AuthViewer } from "@/auth/payload";
+import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import config from "@/config";
 import { boom } from "@/util/error";
 
 import { AutomationEmailSubscription, Project } from "../models";
 import { encryptDeterministic } from "./encrypt";
+import { assertProjectAdmin, loadProjectById } from "./project";
 
 /**
  * Confirmation emails a project sends in a day. A team adds a handful of
@@ -84,6 +88,72 @@ export async function insertEmailSubscriptions(args: {
   return inserted.flatMap((subscription) =>
     subscription.id ? [subscription.id] : [],
   );
+}
+
+/**
+ * Whether Argos sent the address a confirmation email in the last day, from
+ * any project: an address gets one a day, whoever adds it.
+ */
+export async function checkHasRecentConfirmation(email: string) {
+  const recent = await AutomationEmailSubscription.query()
+    .select("id")
+    .where("email", email)
+    .where("confirmationSentAt", ">", addDays(new Date(), -1).toISOString())
+    .first();
+  return Boolean(recent);
+}
+
+/**
+ * Send the confirmation email again to an address the project's rules name,
+ * which hasn't confirmed or unsubscribed.
+ */
+export async function resendAutomationEmailConfirmation(args: {
+  projectId: string;
+  email: string;
+  auth: AuthViewer;
+}): Promise<AutomationEmailSubscription> {
+  const project = await loadProjectById(args.projectId);
+  await assertProjectAdmin({ project, auth: args.auth });
+  const subscription = await AutomationEmailSubscription.query().findOne({
+    projectId: project.id,
+    email: args.email,
+  });
+  if (!subscription) {
+    throw boom(404, "No automation of this project emails this address.");
+  }
+  switch (subscription.status) {
+    case "confirmed":
+      throw boom(400, "This address already confirmed.");
+    case "unsubscribed":
+      throw boom(
+        400,
+        "This address unsubscribed. Argos doesn't email it again.",
+      );
+    case "pending":
+      break;
+    default:
+      assertNever(subscription.status);
+  }
+  if (await checkHasRecentConfirmation(subscription.email)) {
+    throw boom(
+      400,
+      "Argos sends an address one confirmation email a day. Try again tomorrow.",
+    );
+  }
+  const updated = await subscription
+    .$query()
+    .patchAndFetch({ jobStatus: "pending" });
+  await automationEmailConfirmationJob.push(updated.id);
+  return updated;
+}
+
+/** The addresses outside the team that the project's rules name. */
+export async function listProjectEmailSubscriptions(
+  project: Project,
+): Promise<AutomationEmailSubscription[]> {
+  return AutomationEmailSubscription.query()
+    .where("projectId", project.id)
+    .orderBy("email");
 }
 
 /** The addresses that confirmed they want the project's automation emails. */

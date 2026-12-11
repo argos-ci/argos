@@ -18,7 +18,7 @@ async function expandPayload(payload: Payload): Promise<DiscordWebhook> {
 
   if (!webhook) {
     throw new AutomationActionFailureError(
-      `Discord webhook removed ${webhookId}`,
+      "This Discord channel was removed from team settings. Choose another channel.",
     );
   }
 

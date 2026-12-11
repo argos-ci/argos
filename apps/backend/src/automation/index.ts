@@ -3,20 +3,13 @@ import { assertNever } from "@argos/util/assertNever";
 import type { EventMessage } from "@/api/schema/primitives/event";
 import { trySendProjectEvent } from "@/event/send";
 
-import { testAutomationAction } from "./actions";
-import { type AutomationActionTypeDef } from "./actions/schema";
-import { job } from "./job";
+import { pushAutomationActionRuns } from "./job";
 import { triggerAutomation } from "./triggerAutomation";
-import {
-  type AutomationMessage,
-  type BuildAutomationMessage,
-} from "./types/events";
+import { type BuildAutomationMessage } from "./types/events";
 import {
   cancelReplacedAutomationRunWaits,
   resumeAutomationRunsOnReview,
 } from "./wait";
-
-export { checkIsTestableAction } from "./actions";
 
 /** The project event an automation message records. */
 export function getProjectEventMessage(
@@ -61,9 +54,7 @@ export async function sendBuildEvent(args: {
     ...args,
     projectEventId: projectEvent?.id ?? null,
   });
-  if (actionRuns.length > 0) {
-    await job.push(...actionRuns.map((run) => run.id));
-  }
+  await pushAutomationActionRuns(actionRuns);
   switch (message.event) {
     case "build.completed":
       await cancelReplacedAutomationRunWaits(message.payload);
@@ -75,19 +66,5 @@ export async function sendBuildEvent(args: {
       break;
     default:
       assertNever(message);
-  }
-}
-
-/**
- * Tests an automation by simulating the event and payload.
- * This is useful for verifying that the action behaves as expected without
- * actually executing it in a live environment.
- */
-export async function testAutomation(args: {
-  message: AutomationMessage;
-  actions: AutomationActionTypeDef[];
-}): Promise<void> {
-  for (const action of args.actions) {
-    await testAutomationAction({ action, message: args.message });
   }
 }

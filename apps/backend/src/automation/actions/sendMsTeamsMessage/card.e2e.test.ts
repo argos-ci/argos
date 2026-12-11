@@ -155,7 +155,7 @@ describe("buildMsTeamsCard", () => {
 
       expect(card.body[0]).toMatchObject({
         type: "TextBlock",
-        text: expect.stringContaining("test message"),
+        text: expect.stringContaining("This is a test."),
       });
     });
   });

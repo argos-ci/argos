@@ -185,3 +185,84 @@ describe("GraphQL automation rule graph", () => {
     });
   });
 });
+
+const ProjectAutomationRulesQuery = `
+  query ProjectAutomationRules($accountSlug: String!, $projectName: String!) {
+    project(accountSlug: $accountSlug, projectName: $projectName) {
+      automationRules {
+        edges {
+          id
+          graph
+        }
+      }
+    }
+  }
+`;
+
+describe("Project.automationRules", () => {
+  async function queryRules(
+    viewer: { user: User; account: Account },
+    project: Project,
+  ) {
+    const [account] = await Promise.all([
+      project.$relatedQuery("account").throwIfNotFound(),
+      project.$query().patch({ private: false }),
+      factory.AutomationRule.create({ projectId: project.id }),
+    ]);
+    const app = await createApolloServerApp(
+      apolloServer,
+      createApolloMiddleware,
+      viewer,
+    );
+    return request(app)
+      .post("/graphql")
+      .send({
+        query: ProjectAutomationRulesQuery,
+        variables: { accountSlug: account.slug, projectName: project.name },
+      });
+  }
+
+  async function createViewer() {
+    const account = await factory.UserAccount.create();
+    const { user } = await account.$fetchGraph("user");
+    invariant(user, "A user account has a user");
+    return { user, account };
+  }
+
+  test("lists the rules to an administrator", async ({ owner, project }) => {
+    const res = await queryRules(owner, project);
+    expectNoGraphQLError(res);
+    expect(res.body.data.project.automationRules.edges).toHaveLength(1);
+  });
+
+  test("hides them from a signed-in visitor of a public project", async ({
+    project,
+  }) => {
+    const res = await queryRules(await createViewer(), project);
+    expectNoGraphQLError(res);
+    expect(res.body.data.project).toEqual({ automationRules: null });
+  });
+
+  test("hides them from a contributor who can view the project", async ({
+    project,
+  }) => {
+    const viewer = await createViewer();
+    const account = await project.$relatedQuery("account").throwIfNotFound();
+    invariant(account.teamId, "The project belongs to a team");
+    await Promise.all([
+      factory.TeamUser.create({
+        teamId: account.teamId,
+        userId: viewer.user.id,
+        userLevel: "contributor",
+      }),
+      factory.ProjectUser.create({
+        projectId: project.id,
+        userId: viewer.user.id,
+        userLevel: "viewer",
+      }),
+    ]);
+    const res = await queryRules(viewer, project);
+    expectNoGraphQLError(res);
+    expect(res.body.data.project).toEqual({ automationRules: null });
+  });
+});

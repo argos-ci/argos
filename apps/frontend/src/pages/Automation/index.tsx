@@ -1,11 +1,12 @@
+import { useMemo } from "react";
 import { useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { FilterIcon, PlusCircleIcon, SendIcon, ZapIcon } from "lucide-react";
-import { useParams } from "react-router";
+import { PlusCircleIcon } from "lucide-react";
 
 import { AutomationsIllustration } from "@/containers/EmptyStateIllustrations";
 import { DocumentType, graphql } from "@/gql";
 import { ButtonIcon, LinkButton, LinkButtonProps } from "@/ui/Button";
+import { useDialogValueState } from "@/ui/Dialog";
 import { Heading } from "@/ui/Heading";
 import {
   EmptyState,
@@ -13,8 +14,6 @@ import {
   EmptyStateDescription,
   EmptyStateIllustration,
   EmptyStateLearnMore,
-  EmptyStateStep,
-  EmptyStateSteps,
   Page,
   PageContainer,
   PageHeader,
@@ -22,15 +21,23 @@ import {
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
+import { Modal } from "@/ui/Modal";
 
 import { NotFound } from "../NotFound";
-import { useProjectParams, type ProjectParams } from "../Project/ProjectParams";
-import { ProjectTitle } from "../Project/ProjectTitle";
 import {
-  AutomationRulesList,
-  DeleteAutomation,
-  useDeleteAutomationState,
-} from "./AutomationRulesList";
+  getProjectURL,
+  useProjectParams,
+  type ProjectParams,
+} from "../Project/ProjectParams";
+import { ProjectTitle } from "../Project/ProjectTitle";
+import { AutomationRecipes } from "./AutomationRecipes";
+import { AutomationRulesList } from "./AutomationRulesList";
+import { useSetAutomationActive } from "./AutomationStatus";
+import {
+  DeleteAutomationDialog,
+  type DeletedAutomationRule,
+} from "./DeleteAutomation";
+import { getChannelNames } from "./editor/actions";
 
 const ProjectQuery = graphql(`
   query ProjectAutomations_project_Automations(
@@ -44,6 +51,14 @@ const ProjectQuery = graphql(`
       account {
         __typename
         id
+        msTeamsWebhooks {
+          id
+          name
+        }
+        discordWebhooks {
+          id
+          name
+        }
       }
       automationRules(first: $first, after: $after) {
         pageInfo {
@@ -52,9 +67,10 @@ const ProjectQuery = graphql(`
         }
         edges {
           id
-          createdAt
           name
+          active
           on
+          graph
           lastAutomationRun {
             id
             createdAt
@@ -77,20 +93,23 @@ type ProjectDocument = NonNullable<
   DocumentType<typeof ProjectQuery>["project"]
 >;
 
-export type AutomationRule =
-  ProjectDocument["automationRules"]["edges"][number];
+type AutomationRuleConnection = NonNullable<ProjectDocument["automationRules"]>;
 
-function AddAutomationButton(props: Omit<LinkButtonProps, "children">) {
-  const { accountSlug, projectName } = useParams();
+export type AutomationRule = AutomationRuleConnection["edges"][number];
+
+function AddAutomationButton(
+  props: Omit<LinkButtonProps, "children" | "href"> & {
+    params: ProjectParams;
+    children: string;
+  },
+) {
+  const { params, children, ...rest } = props;
   return (
-    <LinkButton
-      href={`/${accountSlug}/${projectName}/automations/new`}
-      {...props}
-    >
+    <LinkButton href={`${getProjectURL(params)}/automations/new`} {...rest}>
       <ButtonIcon>
         <PlusCircleIcon />
       </ButtonIcon>
-      New Automation
+      {children}
     </LinkButton>
   );
 }
@@ -110,27 +129,38 @@ function PageContent(props: { params: ProjectParams }) {
 
   const automationRuleConnection = project?.automationRules;
   const account = project?.account;
-  const isTeam = account?.__typename === "Team";
 
-  if (!project || !automationRuleConnection || !isTeam) {
+  if (!project || !automationRuleConnection || account?.__typename !== "Team") {
     return <NotFound />;
   }
 
   return (
     <PageContainer>
-      <PageContentFound project={project} />
+      <PageContentFound
+        params={params}
+        projectId={project.id}
+        account={account}
+        automationRules={automationRuleConnection}
+      />
     </PageContainer>
   );
 }
 
-function PageContentFound(props: { project: ProjectDocument }) {
-  const { project } = props;
+function PageContentFound(props: {
+  params: ProjectParams;
+  projectId: string;
+  account: NonNullable<ProjectDocument["account"]>;
+  automationRules: AutomationRuleConnection;
+}) {
+  const { params, projectId, account, automationRules } = props;
 
-  const deleteAutomationState = useDeleteAutomationState();
+  const deleting = useDialogValueState<DeletedAutomationRule | null>(null);
+  const setAutomationActive = useSetAutomationActive();
+  const channelNames = useMemo(() => getChannelNames(account), [account]);
 
   return (
     <>
-      {project.automationRules.pageInfo.totalCount === 0 ? (
+      {automationRules.pageInfo.totalCount === 0 ? (
         <EmptyState>
           <EmptyStateIllustration>
             <AutomationsIllustration />
@@ -138,51 +168,36 @@ function PageContentFound(props: { project: ProjectDocument }) {
           <Heading>No automations yet</Heading>
           <EmptyStateDescription>
             An automation watches for something happening on this project and
-            reacts to it, so nobody has to notice and relay it by hand.
+            reacts to it, so nobody has to notice and relay it by hand. Start
+            from a recipe and pick where it sends.
           </EmptyStateDescription>
+          <AutomationRecipes
+            className="mt-7 max-w-5xl"
+            getHref={(recipeId) =>
+              `${getProjectURL(params)}/automations/new?recipe=${recipeId}`
+            }
+          />
           <EmptyStateActions>
-            <AddAutomationButton />
+            <AddAutomationButton params={params} variant="secondary">
+              Start from scratch
+            </AddAutomationButton>
           </EmptyStateActions>
           <EmptyStateLearnMore href="https://argos-ci.com/docs/learn/review-workflow/automations" />
-          <EmptyStateSteps>
-            <EmptyStateStep
-              icon={<ZapIcon />}
-              step="When"
-              title="Pick a trigger"
-            >
-              Start from a build event: a review submitted, a build failing, an
-              auto-approved build finishing.
-            </EmptyStateStep>
-            <EmptyStateStep
-              icon={<FilterIcon />}
-              step="If"
-              title="Narrow it down"
-            >
-              Add conditions so the rule only fires on the branches or build
-              names you actually care about.
-            </EmptyStateStep>
-            <EmptyStateStep
-              icon={<SendIcon />}
-              step="Then"
-              title="Send it somewhere"
-            >
-              Post to Slack or Microsoft Teams, so the right channel hears about
-              it the moment it happens.
-            </EmptyStateStep>
-          </EmptyStateSteps>
         </EmptyState>
       ) : (
         <>
           <PageHeader>
             <PageHeaderContent>
-              <Heading>Automations Rules</Heading>
+              <Heading>Automations</Heading>
               <PageHeaderHeadline>
                 Set up rules to trigger actions or notifications when specific
                 events happen in your project.
               </PageHeaderHeadline>
             </PageHeaderContent>
             <PageHeaderActions>
-              <AddAutomationButton variant="secondary" />
+              <AddAutomationButton params={params} variant="secondary">
+                New automation
+              </AddAutomationButton>
             </PageHeaderActions>
           </PageHeader>
           {/* On a phone the header above takes half the screen: the table keeps
@@ -191,14 +206,27 @@ function PageContentFound(props: { project: ProjectDocument }) {
               this box, which holds the screen width. */}
           <div className="relative flex-1 max-md:min-h-[75dvh] max-md:overflow-x-auto">
             <AutomationRulesList
-              automationRules={project.automationRules.edges}
-              onDelete={deleteAutomationState.setDeletedId}
+              automationRules={automationRules.edges}
+              params={params}
+              channelNames={channelNames}
+              onDelete={deleting.open}
+              onSetActive={(automationRule, active) =>
+                setAutomationActive(automationRule.id, active)
+              }
             />
           </div>
         </>
       )}
-      {/* When we delete the last automation we want to preserve the animation*/}
-      <DeleteAutomation state={deleteAutomationState} projectId={project.id} />
+      {/* Outside the list: deleting the last rule swaps it for the empty
+          state, and the dialog still fades out. */}
+      {deleting.value && (
+        <Modal open={deleting.isOpen} onOpenChange={deleting.onOpenChange}>
+          <DeleteAutomationDialog
+            projectId={projectId}
+            automationRule={deleting.value}
+          />
+        </Modal>
+      )}
     </>
   );
 }

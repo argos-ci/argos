@@ -20,9 +20,12 @@ import * as emailTemplate from "@/email/send-email-template";
 import logger from "@/logger";
 
 import { createTestHandlerApp } from "../test-util";
+import { resendAutomationEmailConfirmationHandler } from "./automationActions";
 import {
+  activateAutomationRule,
   createAutomationRule,
   deactivateAutomationRule,
+  deleteAutomationRule,
   getAutomationRule,
   listAutomationRules,
   updateAutomationRule,
@@ -34,6 +37,9 @@ const app = createTestHandlerApp(
   createAutomationRule,
   updateAutomationRule,
   deactivateAutomationRule,
+  activateAutomationRule,
+  deleteAutomationRule,
+  resendAutomationEmailConfirmationHandler,
 );
 
 async function createScopedPatToken(input: {
@@ -187,8 +193,25 @@ describe("createAutomationRule", () => {
       .send(ruleBody(otherWebhook))
       .expect(400);
 
-    expect(res.body.error).toMatch(/webhook not found/i);
+    expect(res.body.error).toMatch(/channel not found/i);
   });
+
+  test.for(["sendDiscordMessage", "sendMsTeamsMessage"])(
+    "400s on a malformed %s webhook id",
+    async (type, { webhook, token }) => {
+      const res = await request(app)
+        .post("/projects/acme/web/automation-rules")
+        .set("Authorization", `Bearer ${token}`)
+        .send(
+          ruleBody(webhook, {
+            actions: [{ type, payload: { webhookId: "1 or 1=1" } }],
+          }),
+        )
+        .expect(400);
+
+      expect(res.body.error).toMatch(/channel not found/i);
+    },
+  );
 
   test("stores the reviewers a rule asks", async ({ user, webhook, token }) => {
     const account = await Account.query().findOne({ userId: user.id });
@@ -331,6 +354,66 @@ describe("createAutomationRule", () => {
       sendEmailTemplate.mockRestore();
     });
 
+    test("sends an address one confirmation a day, across Argos", async ({
+      webhook,
+      token,
+    }) => {
+      const push = vi
+        .spyOn(automationEmailConfirmationJob, "push")
+        .mockResolvedValue();
+      const sendEmailTemplate = vi
+        .spyOn(emailTemplate, "sendEmailTemplate")
+        .mockResolvedValue(undefined);
+      // Another team added the address an hour ago.
+      await factory.AutomationEmailSubscription.create({
+        email: "design@agency.dev",
+        confirmationSentAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      });
+
+      await postRule(token, webhook, {
+        userIds: [],
+        emails: ["design@agency.dev"],
+      }).expect(201);
+      const [id] = push.mock.calls.flat();
+      invariant(id, "No confirmation was asked");
+      await automationEmailConfirmationJob.run(id, { logger });
+
+      expect(sendEmailTemplate).not.toHaveBeenCalled();
+      const subscription = await AutomationEmailSubscription.query()
+        .findById(id)
+        .throwIfNotFound();
+      expect(subscription).toMatchObject({
+        status: "pending",
+        confirmationSentAt: null,
+      });
+
+      // A resend waits for the day to pass.
+      const resend = () =>
+        request(app)
+          .post("/projects/acme/web/automation-actions/email-confirmations")
+          .set("Authorization", `Bearer ${token}`)
+          .send({ email: "design@agency.dev" });
+      const refused = await resend().expect(400);
+      expect(refused.body.error).toBe(
+        "Argos sends an address one confirmation email a day. Try again tomorrow.",
+      );
+      await AutomationEmailSubscription.query()
+        .whereNot("id", id)
+        .patch({
+          confirmationSentAt: new Date(
+            Date.now() - 2 * 24 * 60 * 60 * 1000,
+          ).toISOString(),
+        });
+      const resent = await resend().expect(200);
+      expect(resent.body).toEqual({
+        email: "design@agency.dev",
+        status: "pending",
+      });
+      expect(push).toHaveBeenLastCalledWith(id);
+      push.mockRestore();
+      sendEmailTemplate.mockRestore();
+    });
+
     test("limits the confirmation emails a project sends in a day", async ({
       project,
       webhook,
@@ -408,7 +491,9 @@ describe("createAutomationRule", () => {
 
       for (const target of [ofOtherAccount, ofOtherProject]) {
         const res = await postRule(token, webhook, target.id).expect(400);
-        expect(res.body.error).toBe("Webhook not found for the project.");
+        expect(res.body.error).toBe(
+          "This webhook doesn't exist or doesn't cover the project. Choose another one.",
+        );
       }
     });
   });
@@ -520,6 +605,66 @@ describe("listAutomationRules / getAutomationRule", () => {
       .set("Authorization", `Bearer ${token}`)
       .expect(200);
     expect(inactive.body.results).toHaveLength(1);
+  });
+});
+
+describe("pausing, resuming and deleting", () => {
+  async function createRule(token: string, webhook: DiscordWebhook) {
+    const res = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send(ruleBody(webhook))
+      .expect(201);
+    return res.body.id as string;
+  }
+
+  test("pauses a rule, then resumes it", async ({ webhook, token }) => {
+    const id = await createRule(token, webhook);
+    const paused = await request(app)
+      .post(`/projects/acme/web/automation-rules/${id}/deactivate`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(paused.body.active).toBe(false);
+
+    const resumed = await request(app)
+      .post(`/projects/acme/web/automation-rules/${id}/activate`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(resumed.body.active).toBe(true);
+  });
+
+  test("deletes a rule", async ({ webhook, token }) => {
+    const id = await createRule(token, webhook);
+    await request(app)
+      .delete(`/projects/acme/web/automation-rules/${id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(204);
+
+    await request(app)
+      .get(`/projects/acme/web/automation-rules/${id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .expect(404);
+    const list = await request(app)
+      .get("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(list.body.results).toEqual([]);
+  });
+
+  test("refuses a rule over the project's 100 active ones", async ({
+    project,
+    webhook,
+    token,
+  }) => {
+    await factory.AutomationRule.createMany(100, { projectId: project.id });
+    const res = await request(app)
+      .post("/projects/acme/web/automation-rules")
+      .set("Authorization", `Bearer ${token}`)
+      .send(ruleBody(webhook))
+      .expect(400);
+    expect(res.body.error).toBe(
+      "A project runs up to 100 automations. Pause or delete one first.",
+    );
   });
 });
 

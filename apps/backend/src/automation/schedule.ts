@@ -8,21 +8,16 @@ import type { TransactionOrKnex, WithGraphModel } from "objection";
 
 import { transaction } from "@/database";
 import { AutomationRule } from "@/database/models";
-import {
-  insertProjectEvent,
-  prepareProjectEvent,
-  pushWebhookDeliveries,
-} from "@/event/send";
+import { prepareProjectEvent, pushWebhookDeliveries } from "@/event/send";
 import { chunk } from "@/util/chunk";
 
 import type { AutomationRuleGraph } from "./graph";
-import { job as automationJob } from "./job";
+import { pushAutomationActionRuns } from "./job";
 import { checkIsActivitySummaryEmpty, getActivitySummary } from "./summary";
 import {
   createConditionFacts,
-  insertAutomationRuns,
+  insertAutomationRunsWithEvent,
   planSteps,
-  setAutomationRunsEvent,
 } from "./triggerAutomation";
 import type { AutomationMessage } from "./types/events";
 
@@ -109,33 +104,18 @@ async function runScheduledAutomationRule(
     if (!(await advanceScheduledAt(automationRule, now, trx))) {
       return null;
     }
-    // Before the event, whose lock every event insert waits on.
-    const { runIds, actionRuns } = await insertAutomationRuns(
+    return insertAutomationRunsWithEvent(
       { message, rules: [{ automationRule, plan }] },
-      { projectEventId: null, trx },
-    );
-    if (!event) {
-      return { actionRuns, deliveries: [] };
-    }
-    const { event: projectEvent, deliveries } = await insertProjectEvent(
       event,
       trx,
     );
-    await setAutomationRunsEvent({
-      runIds,
-      projectEventId: projectEvent.id,
-      trx,
-    });
-    return { actionRuns, deliveries };
   });
   if (!recorded) {
     return;
   }
   await Promise.all([
     pushWebhookDeliveries(recorded.deliveries),
-    recorded.actionRuns.length > 0
-      ? automationJob.push(...recorded.actionRuns.map((run) => run.id))
-      : null,
+    pushAutomationActionRuns(recorded.actionRuns),
   ]);
 }
 

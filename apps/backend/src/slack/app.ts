@@ -154,7 +154,7 @@ const installationStore: Bolt.InstallationStore = {
   },
 };
 
-export const SLACK_BOT_SCOPES = [
+const SLACK_BOT_SCOPES = [
   "links:read",
   "links:write",
   "team:read",
@@ -163,6 +163,20 @@ export const SLACK_BOT_SCOPES = [
   "chat:write",
   "chat:write.public",
 ];
+
+/**
+ * Whether an installation grants every scope Argos asks for now: one from
+ * before a scope was added must be connected again.
+ */
+export function checkSlackInstallationIsUpToDate(
+  installation: SlackInstallation,
+): boolean {
+  const bot = installation.installation?.bot;
+  if (!bot) {
+    return false;
+  }
+  return SLACK_BOT_SCOPES.every((scope) => bot.scopes.includes(scope));
+}
 
 const ExpressReceiver = (Bolt.ExpressReceiver ||
   (Bolt.default as any).ExpressReceiver) as typeof Bolt.ExpressReceiver;

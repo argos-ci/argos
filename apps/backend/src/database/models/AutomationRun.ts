@@ -12,7 +12,7 @@ import { Build } from "./Build";
 import { BuildReview } from "./BuildReview";
 import { TestResolution } from "./TestResolution";
 
-const AUTOMATION_RUN_CANCEL_REASONS = [
+export const AUTOMATION_RUN_CANCEL_REASONS = [
   /** A newer build of the pull request replaced the run's build. */
   "replaced",
   "ruleDeactivated",

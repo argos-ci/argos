@@ -1,15 +1,18 @@
+import { useState } from "react";
 import { useApolloClient, useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { Helmet } from "react-helmet";
-import { useNavigate } from "react-router";
+import { useSearchParams } from "react-router";
 
 import { graphql, type DocumentType } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
+import { LinkButton } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
 import {
   Page,
   PageContainer,
   PageHeader,
+  PageHeaderActions,
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
@@ -17,13 +20,12 @@ import {
 import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { getProjectURL, useProjectParams } from "../Project/ProjectParams";
-import {
-  useAutomationTargetsQuery,
-  usePrefetchAutomationTargets,
-} from "./ActionFields";
+import { usePrefetchAutomationTargets } from "./ActionFields";
+import { AutomationRecipes } from "./AutomationRecipes";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { createEmptyGraph } from "./editor/graph";
-import { useTestAction } from "./editor/NodePanel";
+import { getAutomationRecipe, type AutomationRecipe } from "./editor/recipes";
+import { useAutomationEditorPage } from "./useAutomationEditorPage";
 
 const ProjectQuery = graphql(`
   query ProjectNewAutomation_project(
@@ -55,9 +57,13 @@ const CreateAutomationMutation = graphql(`
       input: { projectId: $projectId, name: $name, graph: $graph }
     ) {
       id
-      createdAt
       name
+      active
       on
+      graph
+      lastAutomationRun {
+        id
+      }
     }
   }
 `);
@@ -67,6 +73,9 @@ function NewAutomationPage() {
   invariant(params, "Project params are required");
 
   usePrefetchAutomationTargets();
+  const [searchParams] = useSearchParams();
+  const recipe = getAutomationRecipe(searchParams.get("recipe"));
+  const newURL = `${getProjectURL(params)}/automations/new`;
   const {
     data: { project },
   } = useSuspenseQuery(ProjectQuery, {
@@ -84,49 +93,68 @@ function NewAutomationPage() {
     <Page>
       <Helmet>
         <title>
-          New Automation Rule • {params.accountSlug}/{params.projectName}
+          New automation • {params.accountSlug}/{params.projectName}
         </title>
       </Helmet>
       <PageContainer>
         <PageHeader>
           <PageHeaderContent>
-            <Heading>New Automation Rule</Heading>
+            <Heading>New automation</Heading>
             <PageHeaderHeadline>
-              Choose what triggers the rule, then add the steps it runs.
+              Start from a recipe, or choose what triggers the rule and add the
+              steps it runs.
             </PageHeaderHeadline>
           </PageHeaderContent>
+          {recipe && (
+            <PageHeaderActions>
+              <LinkButton href={newURL} variant="secondary">
+                Start from scratch
+              </LinkButton>
+            </PageHeaderActions>
+          )}
         </PageHeader>
 
+        <AutomationRecipes
+          className="mb-6"
+          currentId={recipe?.id}
+          getHref={(recipeId) => `${newURL}?recipe=${recipeId}`}
+        />
+
         <div className="mb-6">
-          <NewAutomationForm project={project} />
+          {/* Keyed: picking another recipe starts the editor over. */}
+          <NewAutomationForm
+            key={recipe?.id ?? "scratch"}
+            project={project}
+            recipe={recipe}
+          />
         </div>
       </PageContainer>
     </Page>
   );
 }
 
-function NewAutomationForm(props: { project: ProjectDocument }) {
-  const { project } = props;
-  const params = useProjectParams();
-  invariant(params, "Project params are required");
+function NewAutomationForm(props: {
+  project: ProjectDocument;
+  recipe: AutomationRecipe | null;
+}) {
+  const { project, recipe } = props;
   const client = useApolloClient();
-  const navigate = useNavigate();
-
-  const listURL = `${getProjectURL(params)}/automations`;
-  const targets = useAutomationTargetsQuery();
-  const testAction = useTestAction(project.id);
+  const page = useAutomationEditorPage(project.id);
+  const [defaultValues] = useState(() =>
+    recipe
+      ? { name: recipe.name, graph: recipe.createGraph() }
+      : { name: "", graph: createEmptyGraph() },
+  );
 
   return (
     <AutomationEditor
+      {...page.editorProps}
       projectBuildNames={project.buildNames}
-      targets={targets}
-      onTestAction={testAction}
-      defaultValues={{ name: "", graph: createEmptyGraph() }}
-      readOnly={false}
+      defaultValues={defaultValues}
+      revealProblems={recipe !== null}
       submitLabel="Create rule"
-      cancelHref={listURL}
       onSubmit={async ({ name, graph }) => {
-        await client.mutate({
+        const { data } = await client.mutate({
           mutation: CreateAutomationMutation,
           variables: { projectId: project.id, name, graph },
           update(cache, { data }) {
@@ -164,10 +192,8 @@ function NewAutomationForm(props: { project: ProjectDocument }) {
             });
           },
         });
-        // Saving asked the rule's new addresses to confirm. Not awaited: the
-        // next visit to the rule shows it.
-        targets.refetch().catch(() => {});
-        navigate(listURL, { replace: true });
+        invariant(data, "A rule was created without the API returning it");
+        page.onCreated(data.createAutomationRule.id);
       }}
     />
   );

@@ -120,7 +120,7 @@ function handleSlackError(error: unknown) {
       case "missing_scope":
         throw boom(
           400,
-          "Missing scope in Slack integration. Please reinstall the Argos Slack app in team settings.",
+          "The Argos Slack app is missing a permission. Reinstall it in team settings.",
           {
             cause: error,
             code: "MISSING_SLACK_SCOPE",
@@ -136,7 +136,7 @@ function handleSlackError(error: unknown) {
 /**
  * Get the Slack error code from an error object.
  */
-function getSlackErrorCode(error: unknown) {
+export function getSlackErrorCode(error: unknown) {
   if (
     error instanceof Error &&
     "data" in error &&

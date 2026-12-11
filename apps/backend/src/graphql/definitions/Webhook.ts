@@ -16,7 +16,7 @@ import {
   findAccountWebhook,
   findWebhookDelivery,
   listAccountWebhooks,
-  listProjectWebhooks,
+  listProjectWebhooksForViewer,
   listWebhookDeliveries,
   loadAccountProjects,
   resendWebhookDelivery,
@@ -303,8 +303,11 @@ export const resolvers: IResolvers = {
     webhooks: async (project, _args, ctx) => {
       const account = await ctx.loaders.Account.load(project.accountId);
       invariant(account, "A project has no account");
-      const isAdmin = await checkIsAccountAdmin(account, assertAuth(ctx.auth));
-      return isAdmin ? listProjectWebhooks(project) : null;
+      return listProjectWebhooksForViewer({
+        project,
+        account,
+        auth: assertAuth(ctx.auth),
+      });
     },
   },
   Mutation: {
