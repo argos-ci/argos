@@ -3,7 +3,7 @@ import { Subscription } from "@/database/models";
 import type { Account } from "@/database/models";
 import { notifySubscriptionStatusUpdate } from "@/database/services/subscription";
 
-import { getGithubPlan } from "./eventHelpers";
+import { getGithubPlan, getRunningGithubSubscription } from "./eventHelpers";
 
 export async function updateSubscription(
   payload: {
@@ -15,9 +15,12 @@ export async function updateSubscription(
   },
   account: Account,
 ) {
-  const plan = await getGithubPlan(payload);
-  const manager = account.$getSubscriptionManager();
-  const activeSubscription = await manager.getActiveSubscription();
+  // Only a Marketplace subscription is replaced: a Stripe one running next to
+  // it is not GitHub's to end.
+  const [plan, activeSubscription] = await Promise.all([
+    getGithubPlan(payload),
+    getRunningGithubSubscription(account),
+  ]);
   const effectiveDate = payload.effective_date || new Date().toISOString();
 
   if (!activeSubscription) {

@@ -141,6 +141,29 @@ export async function notifyPaymentMethodAdded(args: {
 }
 
 /**
+ * Notify that a GitHub Marketplace purchase was left unapplied, and why.
+ */
+export async function notifyMarketplacePurchaseIgnored(args: {
+  account: Account;
+  planName: string;
+  reason: string;
+}) {
+  const { account, planName, reason } = args;
+
+  try {
+    await notifyDiscord({
+      content: [
+        `GitHub • 🚫 Marketplace purchase ignored (${planName})`,
+        `📝 Reason: ${reason}`,
+        ...formatAccountLines(account, "stripe"),
+      ].join("\n"),
+    });
+  } catch (error) {
+    captureException(error);
+  }
+}
+
+/**
  * Build the shared account identity used by every subscription notification:
  * the team name linked to the team in the app (the name falls back to the slug
  * so it is never "null"), and, for Stripe, a link to the customer in the Stripe

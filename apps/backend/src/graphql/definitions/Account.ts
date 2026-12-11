@@ -47,6 +47,7 @@ import {
 import { boltApp } from "@/slack/app";
 import { uninstallSlackInstallation } from "@/slack/helpers";
 import { encodeStripeClientReferenceId } from "@/stripe";
+import { getUnpaidInvoice } from "@/stripe/unpaid-invoice";
 import { getUpcomingInvoice } from "@/stripe/upcoming-invoice";
 import { HTTPError } from "@/util/error";
 
@@ -252,6 +253,11 @@ export const typeDefs = gql`
     invoices(after: Int = 0, first: Int = 20): InvoiceConnection!
     "The invoice to come, previewed from Stripe at read time. Admins only."
     upcomingInvoice: UpcomingInvoice
+    """
+    The latest invoice the account still owes, which holds back a new
+    subscription until it is paid. Null for who does not manage billing.
+    """
+    unpaidInvoice: Invoice
   }
 
   input UpdateAccountInput {
@@ -515,6 +521,16 @@ export const commonAccountResolvers: IResolvers["Team"] = {
   upcomingInvoice: async (account, _args, ctx) => {
     await assertAccountPermission(account, ctx.auth, "billing");
     return getUpcomingInvoice(account);
+  },
+  unpaidInvoice: async (account, _args, ctx) => {
+    if (!ctx.auth) {
+      return null;
+    }
+    const permissions = await account.$getPermissions(ctx.auth);
+    if (!permissions.includes("billing")) {
+      return null;
+    }
+    return getUnpaidInvoice(account);
   },
   includedScreenshots: async (account) => {
     const manager = account.$getSubscriptionManager();
