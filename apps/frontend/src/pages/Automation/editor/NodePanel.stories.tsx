@@ -98,15 +98,23 @@ function Action(props: {
   targets?: ReturnType<typeof createStoryTargets>;
   run?: StepRunResult;
   problems?: string[];
+  showErrors?: boolean;
 }) {
-  const { action, event = "build.completed", targets, run, problems } = props;
+  const {
+    action,
+    event = "build.completed",
+    targets,
+    run,
+    problems,
+    showErrors = false,
+  } = props;
   return (
     <AutomationTargetsContext value={targets ?? createStoryTargets()}>
       <Aside>
         <ActionPanel
           action={action}
           event={event}
-          showErrors={false}
+          showErrors={showErrors}
           onChange={noop}
           onTest={sendTest}
           onDuplicate={noop}
@@ -219,6 +227,32 @@ export const SendEmailToOtherAddresses: Story = {
           note: "",
         },
       }}
+    />
+  ),
+};
+
+/** Outside addresses can't open the builds of a private project. */
+export const SendEmailOnPrivateProject: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: [], emails: ["client@example.com"], note: "" },
+      }}
+      targets={{ ...createStoryTargets(), isProjectPrivate: true }}
+    />
+  ),
+};
+
+/** A recipe's email step, nobody picked yet. */
+export const SendEmailWithoutRecipient: Story = {
+  render: () => (
+    <Action
+      action={{
+        type: "sendEmail",
+        payload: { userIds: [], emails: [], note: "" },
+      }}
+      showErrors
     />
   ),
 };

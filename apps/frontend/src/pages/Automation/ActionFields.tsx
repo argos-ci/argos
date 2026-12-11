@@ -7,7 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useBackgroundQuery, useSuspenseQuery } from "@apollo/client/react";
+import {
+  useApolloClient,
+  useBackgroundQuery,
+  useSuspenseQuery,
+} from "@apollo/client/react";
 import {
   AutomationEmailAddressSchema,
   checkIsTestableActionType,
@@ -30,7 +34,6 @@ import {
 } from "@/gql/graphql";
 import { Button, LinkButton } from "@/ui/Button";
 import { Callout } from "@/ui/Callout";
-import { CheckboxListField } from "@/ui/CheckboxListField";
 import { Chip, type ChipColor } from "@/ui/Chip";
 import { ErrorMessage } from "@/ui/ErrorMessage";
 import { FieldError } from "@/ui/FieldError";
@@ -44,6 +47,7 @@ import {
   ListBoxItemDescription,
   ListBoxItemLabel,
 } from "@/ui/ListBox";
+import { MultiSelectField } from "@/ui/MultiSelect";
 import {
   SelectButton,
   SelectField,
@@ -51,6 +55,7 @@ import {
   SelectValueLabel,
 } from "@/ui/Select";
 import { TextInput } from "@/ui/TextInput";
+import { toast } from "@/ui/Toaster";
 import { useFormFieldState } from "@/ui/useFormFieldState";
 
 import { useProjectParams } from "../Project/ProjectParams";
@@ -89,6 +94,7 @@ const AutomationTargetsQuery = graphql(`
     }
     project(accountSlug: $accountSlug, projectName: $projectName) {
       id
+      public
       webhooks {
         id
         url
@@ -107,6 +113,21 @@ const AutomationTargetsQuery = graphql(`
         email
         status
       }
+    }
+  }
+`);
+
+const ResendEmailConfirmationMutation = graphql(`
+  mutation ActionFields_resendAutomationEmailConfirmation(
+    $projectId: ID!
+    $email: String!
+  ) {
+    resendAutomationEmailConfirmation(
+      input: { projectId: $projectId, email: $email }
+    ) {
+      id
+      email
+      status
     }
   }
 `);
@@ -144,8 +165,12 @@ export type AutomationTargets = {
     AutomationTargetsData["project"]
   >["automationEmailSubscriptions"];
   accountSlug: string;
+  /** Outside addresses can't open its builds. */
+  isProjectPrivate: boolean;
   /** Read them again, once a channel may have been connected in another tab. */
   refetch: () => Promise<unknown>;
+  /** Email a pending address its confirmation again. */
+  resendEmailConfirmation: (email: string) => Promise<unknown>;
 };
 
 /** The names the editor shows for what actions reach. */
@@ -178,6 +203,7 @@ export const AutomationTargetsContext = createContext<AutomationTargets | null>(
 export function useAutomationTargetsQuery(): AutomationTargets {
   const params = useProjectParams();
   invariant(params, "Automation targets are read on a project page");
+  const client = useApolloClient();
   const { data, refetch } = useSuspenseQuery(AutomationTargetsQuery, {
     variables: params,
   });
@@ -196,6 +222,7 @@ export function useAutomationTargetsQuery(): AutomationTargets {
       webhooks: project.webhooks,
       emailSubscriptions: project.automationEmailSubscriptions,
       accountSlug,
+      isProjectPrivate: !project.public,
       // In a transition: outside one, a refetch suspends the page, which
       // swaps the editor for its loading state until the targets are back.
       refetch: () =>
@@ -204,8 +231,13 @@ export function useAutomationTargetsQuery(): AutomationTargets {
             refetch().then(resolve, reject);
           });
         }),
+      resendEmailConfirmation: (email) =>
+        client.mutate({
+          mutation: ResendEmailConfirmationMutation,
+          variables: { projectId: project.id, email },
+        }),
     }),
-    [account, project, accountSlug, refetch],
+    [account, project, accountSlug, refetch, client],
   );
 }
 
@@ -283,7 +315,7 @@ export function useActionTest(action: EditorAction): ActionTest | null {
       return {
         label: "Send test email",
         blockedReason: null,
-        hint: "Goes to every recipient, outside addresses included.",
+        hint: "Sends a test to you only.",
       };
     case "callWebhook":
     case "requestReview":
@@ -560,8 +592,8 @@ function CallWebhookAction(props: { form: ActionForm }) {
 }
 
 /**
- * Project members to tick. Someone who left the project stays listed, ticked,
- * until unticked: the API refuses them.
+ * Project members to pick. Someone who left the project keeps a chip, named
+ * a former member, until removed: the API refuses them.
  */
 function MembersField(props: {
   form: ActionForm;
@@ -575,42 +607,42 @@ function MembersField(props: {
   const userIds = form.watch("action.payload.userIds");
   const labelId = useId();
   const hintId = useId();
-  const formerMemberIds = userIds.filter(
+  const hasFormerMember = userIds.some(
     (userId) => !members.some((member) => member.id === userId),
   );
 
   return (
     <div>
       <Label id={labelId}>{label}</Label>
-      <CheckboxListField
+      <MultiSelectField
         control={form.control}
         name="action.payload.userIds"
         aria-labelledby={labelId}
         aria-describedby={hintId}
-        options={[
-          ...members.map((member) => ({
+        options={members.map((member) => {
+          const name = member.name || member.slug;
+          return {
             value: member.id,
-            label: (
-              <span className="flex items-center gap-2">
-                <AccountAvatar
-                  avatar={member.avatar}
-                  className="size-5 shrink-0"
-                  alt={member.name || member.slug}
-                />
-                {member.name || member.slug}
-              </span>
+            label: name,
+            description: name === member.slug ? undefined : member.slug,
+            icon: (
+              <AccountAvatar
+                avatar={member.avatar}
+                className="size-5 shrink-0"
+              />
             ),
-          })),
-          ...formerMemberIds.map((userId) => ({
-            value: userId,
-            label: <span className="text-low">Former member</span>,
-          })),
-        ]}
+          };
+        })}
+        getMissingOption={() => ({ label: "Former member" })}
+        addLabel={`Add ${noun}`}
+        searchPlaceholder="Search members…"
+        noResultsPlaceholder="No members found"
+        emptyPlaceholder="No members"
       />
       <FieldHint id={hintId}>{hint}</FieldHint>
-      {formerMemberIds.length > 0 && (
+      {hasFormerMember && (
         <ErrorMessage className="mt-2">
-          A {noun} left the project. Untick them to save.
+          A {noun} left the project. Remove them to save.
         </ErrorMessage>
       )}
     </div>
@@ -639,9 +671,28 @@ const EMAIL_STATUS_CHIPS: Record<
   unsubscribed: { color: "danger", label: "Unsubscribed" },
 };
 
+/** A pending address's confirmation, sent again. A refusal toasts why. */
+function ResendConfirmationButton(props: { email: string }) {
+  const { email } = props;
+  const { resendEmailConfirmation } = useAutomationTargets();
+  return (
+    <Button
+      variant="ghost"
+      size="small"
+      onAsyncAction={async () => {
+        await resendEmailConfirmation(email);
+        toast.success("Confirmation sent");
+      }}
+    >
+      Resend
+    </Button>
+  );
+}
+
 function EmailAddressesField(props: { form: ActionForm }) {
   const { form } = props;
-  const { emailSubscriptions, refetch } = useAutomationTargets();
+  const { emailSubscriptions, isProjectPrivate, refetch } =
+    useAutomationTargets();
   const emails = form.watch("action.payload.emails") ?? [];
   const getStatus = (email: string) =>
     emailSubscriptions?.find((subscription) => subscription.email === email)
@@ -722,17 +773,25 @@ function EmailAddressesField(props: { form: ActionForm }) {
         <ErrorMessage className="mt-2">{errorMessage}</ErrorMessage>
       )}
       {emails.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1" aria-label="Other addresses">
+        <ul className="mt-2 flex flex-col gap-2" aria-label="Other addresses">
           {emails.map((email) => {
-            const chip = EMAIL_STATUS_CHIPS[getStatus(email)];
+            const status = getStatus(email);
+            const chip = EMAIL_STATUS_CHIPS[status];
             return (
-              <li key={email} className="flex items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate">{email}</span>
-                {emailSubscriptions && (
-                  <Chip color={chip.color} scale="xs">
-                    {chip.label}
-                  </Chip>
-                )}
+              <li key={email} className="flex items-start gap-2 text-sm">
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                  <span className="max-w-full truncate">{email}</span>
+                  {emailSubscriptions && (
+                    <div className="flex items-center gap-2">
+                      <Chip color={chip.color} scale="xs">
+                        {chip.label}
+                      </Chip>
+                      {status === AutomationEmailSubscriptionStatus.Pending && (
+                        <ResendConfirmationButton email={email} />
+                      )}
+                    </div>
+                  )}
+                </div>
                 <Button
                   variant="ghost"
                   size="small"
@@ -748,6 +807,9 @@ function EmailAddressesField(props: { form: ActionForm }) {
             );
           })}
         </ul>
+      )}
+      {isProjectPrivate && (
+        <FieldHint>They can't open builds of a private project.</FieldHint>
       )}
     </div>
   );
