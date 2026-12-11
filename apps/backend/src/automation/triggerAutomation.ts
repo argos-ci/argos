@@ -131,7 +131,7 @@ function checkBuildMergeQueueCondition(
 }
 
 /** How a build's review ended, as a Wait for review reads it. */
-export type ReviewDecision = Exclude<AutomationReviewOutcome, "timedOut">;
+type ReviewDecision = Exclude<AutomationReviewOutcome, "timedOut">;
 
 export type ConditionFacts = {
   message: AutomationMessage;
@@ -549,7 +549,7 @@ function getAutomationRunColumns(message: AutomationMessage) {
  * Record the planned runs in the caller's transaction. Returns their ids, and
  * their action runs to push to the automation job once it commits.
  */
-export async function insertAutomationRuns(
+async function insertAutomationRuns(
   planned: PlannedAutomationRuns,
   options: {
     /** The event recorded for the message, null when not recorded (yet). */
