@@ -2,11 +2,8 @@ import {
   memo,
   startTransition,
   Suspense,
-  useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -40,7 +37,6 @@ import { DiffCommentLayer } from "@/pages/Build/diffComments/DiffCommentLayer";
 import { BranchLink, CommitLink } from "@/pages/Build/GitLink";
 import { ScreenshotCommentLayer } from "@/pages/Build/screenshotComments/ScreenshotCommentLayer";
 import { useProjectParams } from "@/pages/Project/ProjectParams";
-import { CdnPicture } from "@/ui/CdnPicture";
 import { Link } from "@/ui/Link";
 import { MenuItem, MenuSeparator } from "@/ui/menu-kit";
 import { Tooltip } from "@/ui/Tooltip";
@@ -69,21 +65,37 @@ import {
   type BlendViewMode,
 } from "./BuildViewMode";
 import {
+  ChangesDetectionPrefetch,
   ChangesHighlights,
   ChangesMask,
   getChangesDetectionUrl,
+  INDICATOR_BLOCK_SIZE,
+  useChangedRects,
 } from "./ChangesOverlay";
 import { Editor, getLanguageFromContentType } from "./DiffEditor";
 import { useLayoutShiftClipUrl } from "./layoutShift";
+import {
+  AlignedBlanks,
+  AlignedChangesMask,
+  AlignedLayer,
+  AlignedScreenshotPicture,
+  useAlignedView,
+} from "./LayoutShiftAligned";
 import { LayoutShiftMoves } from "./LayoutShiftMoves";
 import {
+  layoutShiftToggleReachedAtom,
   overlayColorAtom,
   overlayOpacityAtom,
   overlayVisibleAtom,
 } from "./OverlayStyle";
 import { useIsPhoneLayout } from "./PhoneLayout";
-import { getImageScale } from "./projection";
 import { ScaleProvider, useScaleContext } from "./ScaleContext";
+import {
+  getAspectRatio,
+  ScreenshotPicture,
+  useImageRendering,
+  type ScreenshotPictureProps,
+} from "./ScreenshotPicture";
 import { SnapshotLoader } from "./SnapshotLoader";
 import { useZoomTransform, ZoomPane } from "./Zoomer";
 
@@ -138,6 +150,9 @@ const _DiffFragment = graphql(`
     group
     layoutShift {
       ...LayoutShift_LayoutShift
+      alignment {
+        ...LayoutShift_LayoutShiftAlignment
+      }
     }
     baseScreenshot {
       id
@@ -556,10 +571,6 @@ const MissingScreenshotInfo = memo(
   },
 );
 
-function getAspectRatio(dimensions: { width: number; height: number }) {
-  return `${dimensions.width}/${dimensions.height}`;
-}
-
 function getScreenshotPictureProps(screenshot: {
   url: string;
   width?: number | null | undefined;
@@ -570,76 +581,6 @@ function getScreenshotPictureProps(screenshot: {
     width: screenshot.width,
     height: screenshot.height,
   };
-}
-
-type ScreenshotPictureProps = Omit<
-  React.ComponentProps<typeof CdnPicture>,
-  "width" | "height"
-> & {
-  src: string;
-  width?: number | null | undefined;
-  height?: number | null | undefined;
-};
-
-function useImageRendering() {
-  const transform = useZoomTransform();
-  const [imgScale] = useScaleContext();
-  return transform.scale * imgScale > 1.99 ? "pixelated" : undefined;
-}
-
-function ScreenshotPicture(props: ScreenshotPictureProps) {
-  const { src, style, width, height, ...attrs } = props;
-  const imageRef = useRef<HTMLImageElement>(null);
-  const [, setImgScale] = useScaleContext();
-  const imageRendering = useImageRendering();
-  // Absolute images do not affect the scale context.
-  const canAffectScale = !props.className?.includes("absolute");
-
-  const updateScale = useCallback(() => {
-    if (canAffectScale) {
-      const img = imageRef.current;
-      if (img && img.complete) {
-        const imgScale = getImageScale(img);
-        if (imgScale !== null) {
-          startTransition(() => {
-            setImgScale(imgScale);
-          });
-        }
-      }
-    }
-  }, [setImgScale, canAffectScale]);
-
-  const ref = useResizeObserver(() => updateScale(), imageRef);
-
-  // Update scale when image is loaded.
-  useEffect(() => {
-    updateScale();
-  }, [updateScale]);
-
-  // Reset scale when component is unmounted.
-  useEffect(() => {
-    if (!canAffectScale) {
-      return undefined;
-    }
-    return () => setImgScale(1);
-  }, [canAffectScale, setImgScale]);
-
-  return (
-    <CdnPicture
-      key={src}
-      ref={ref}
-      src={src}
-      original
-      style={{
-        ...style,
-        aspectRatio:
-          width && height ? getAspectRatio({ width, height }) : undefined,
-        imageRendering,
-      }}
-      onLoad={() => updateScale()}
-      {...attrs}
-    />
-  );
 }
 
 function ScreenshotContainer(props: {
@@ -846,11 +787,13 @@ function BaseScreenshotChanged(props: {
   const contained = useAtomValue(buildDiffFitContainedAtom);
   const dimensions = useMemo(() => extractDimensions(diff), [diff]);
   const { layoutShift } = diff;
+  const aligned = useAlignedView(diff, dimensions);
+  const layoutSize = aligned?.layoutSize ?? dimensions;
   invariant(diff.url, "Expected diff.url to be defined");
   invariant(diff.baseScreenshot, "Expected diff.baseScreenshot to be defined");
   return (
     <ZoomPane
-      dimensions={dimensions}
+      dimensions={layoutSize}
       controls={
         <BaseScreenshotActionsMenu
           diff={diff}
@@ -860,28 +803,50 @@ function BaseScreenshotChanged(props: {
       overlay={
         dimensions && layoutShift
           ? (paneSize) => (
-              <LayoutShiftMoves
-                moves={layoutShift.moves}
-                side="base"
-                paneSize={paneSize}
-                imgSize={dimensions}
-              />
+              <>
+                {aligned?.lined && (
+                  <AlignedBlanks
+                    rows={aligned.rows.base}
+                    change="added"
+                    paneSize={paneSize}
+                    layoutSize={aligned.layoutSize}
+                  />
+                )}
+                <LayoutShiftMoves
+                  moves={aligned?.moves ?? layoutShift.moves}
+                  side="base"
+                  paneSize={paneSize}
+                  imgSize={dimensions}
+                  rows={aligned?.rows.base}
+                />
+              </>
             )
           : undefined
       }
     >
-      <ScreenshotContainer dimensions={dimensions} contained={contained}>
+      <ScreenshotContainer dimensions={layoutSize} contained={contained}>
         <ScreenshotPicture
           className={clsx("relative opacity-0", contained && "max-h-full")}
-          src={diff.url}
-          width={diff.width}
-          height={diff.height}
+          src={aligned?.sizerUrl ?? diff.url}
+          swapInPlace={Boolean(aligned)}
+          width={layoutSize?.width}
+          height={layoutSize?.height}
         />
-        <ScreenshotPicture
-          className="absolute top-0 left-0 w-full"
-          alt="Baseline screenshot"
-          {...getScreenshotPictureProps(diff.baseScreenshot)}
-        />
+        {aligned ? (
+          <AlignedLayer layoutSize={aligned.layoutSize}>
+            <AlignedScreenshotPicture
+              alt="Baseline screenshot"
+              screenshot={diff.baseScreenshot}
+              rows={aligned.rows.base}
+            />
+          </AlignedLayer>
+        ) : (
+          <ScreenshotPicture
+            className="absolute top-0 left-0 w-full"
+            alt="Baseline screenshot"
+            {...getScreenshotPictureProps(diff.baseScreenshot)}
+          />
+        )}
       </ScreenshotContainer>
     </ZoomPane>
   );
@@ -1162,8 +1127,22 @@ function CompareScreenshotChanged(props: {
   const { url } = diff;
   const dimensions = useMemo(() => extractDimensions(diff), [diff]);
   const { layoutShift } = diff;
+  const aligned = useAlignedView(diff, dimensions);
+  const layoutSize = aligned?.layoutSize ?? dimensions;
   const clipUrl = useLayoutShiftClipUrl(diff);
+  const toggleReached = useAtomValue(layoutShiftToggleReachedAtom);
   invariant(url);
+  // Lined up, the changes are those of the rows as they are paired: a mask
+  // of its own, as large as the aligned view, with nothing to leave out.
+  const capturedMask = { url, exclude: layoutShift?.hidden };
+  const linedMask = aligned
+    ? { url: aligned.maskUrl, exclude: undefined }
+    : null;
+  // The other is the mask the layout shift toggle swaps in.
+  const [mask, otherMask] =
+    linedMask && aligned?.lined
+      ? [linedMask, capturedMask]
+      : [capturedMask, linedMask];
   const [paneSize, setPaneSize] = useState<{
     width: number;
     height: number;
@@ -1176,13 +1155,46 @@ function CompareScreenshotChanged(props: {
       });
     });
   });
-  const jpgUrl = useMemo(() => getChangesDetectionUrl(url), [url]);
+  const jpgUrl = useMemo(() => getChangesDetectionUrl(mask.url), [mask.url]);
+  const maskStyle = {
+    // In swipe view, the overlay only applies to the changes side of the
+    // divider.
+    clipPath:
+      blendMode === "swipe"
+        ? `inset(0 0 0 ${swipePosition * 100}%)`
+        : undefined,
+  };
+  const basePicture = blendMode && {
+    className: clsx(blendMode === "onion" && diffVisible && "opacity-disabled"),
+    alt: "Baseline screenshot",
+  };
+  const headPicture = {
+    className: clsx(blendMode !== "onion" && diffVisible && "opacity-disabled"),
+    alt: blendMode ? "Changes screenshot" : undefined,
+    style:
+      blendMode === "onion"
+        ? {
+            // An inline opacity overrides the `opacity-disabled` class, so
+            // the overlay dimming is folded in here.
+            opacity: diffVisible
+              ? `calc(${onionOpacity} * var(--opacity-disabled))`
+              : onionOpacity,
+          }
+        : blendMode === "swipe"
+          ? { clipPath: `inset(0 0 0 ${swipePosition * 100}%)` }
+          : undefined,
+  };
+  invariant(diff.baseScreenshot, "Expected diff.baseScreenshot to be defined");
+  invariant(
+    diff.compareScreenshot,
+    "Expected diff.compareScreenshot to be defined",
+  );
   return (
     <>
       <div className="relative flex min-h-0 min-w-0 flex-1 select-none">
         <ZoomPane
           ref={paneRef}
-          dimensions={dimensions}
+          dimensions={layoutSize}
           controls={
             <CompareScreenshotActionsMenu
               diff={diff}
@@ -1190,29 +1202,39 @@ function CompareScreenshotChanged(props: {
             />
           }
           overlay={
-            dimensions
+            dimensions && layoutSize
               ? (paneSize) => (
                   <>
+                    {aligned?.lined && (
+                      <AlignedBlanks
+                        rows={aligned.rows.head}
+                        change="removed"
+                        paneSize={paneSize}
+                        layoutSize={aligned.layoutSize}
+                      />
+                    )}
                     <ScreenshotCommentLayer
                       build={build}
                       screenshotDiffId={diff.id}
                       imgSize={dimensions}
                       paneSize={paneSize}
+                      rows={aligned?.rows.head}
                     />
                     {/* Placed for the changes image, which a blend mode
                         only partly shows. */}
                     {layoutShift && !blendMode && (
                       <LayoutShiftMoves
-                        moves={layoutShift.moves}
+                        moves={aligned?.moves ?? layoutShift.moves}
                         side="head"
                         paneSize={paneSize}
                         imgSize={dimensions}
+                        rows={aligned?.rows.head}
                       />
                     )}
                     {blendMode === "swipe" && paneSize && (
                       <BuildSwipeDivider
                         paneSize={paneSize}
-                        imgSize={dimensions}
+                        imgSize={layoutSize}
                       />
                     )}
                   </>
@@ -1220,74 +1242,101 @@ function CompareScreenshotChanged(props: {
               : undefined
           }
         >
-          <ScreenshotContainer dimensions={dimensions} contained={contained}>
-            {blendMode && (
-              <ScreenshotPicture
-                className={clsx(
-                  "absolute top-0 left-0 w-full",
-                  blendMode === "onion" && diffVisible && "opacity-disabled",
+          <ScreenshotContainer dimensions={layoutSize} contained={contained}>
+            {aligned ? (
+              <>
+                <ScreenshotPicture
+                  className={clsx(
+                    "relative opacity-0",
+                    contained && "max-h-full",
+                  )}
+                  alt="Changes screenshot"
+                  src={aligned.sizerUrl}
+                  swapInPlace
+                  width={aligned.layoutSize.width}
+                  height={aligned.layoutSize.height}
+                />
+                <AlignedLayer layoutSize={aligned.layoutSize}>
+                  {basePicture && (
+                    <AlignedScreenshotPicture
+                      {...basePicture}
+                      screenshot={diff.baseScreenshot}
+                      rows={aligned.rows.base}
+                    />
+                  )}
+                  <AlignedScreenshotPicture
+                    {...headPicture}
+                    screenshot={diff.compareScreenshot}
+                    rows={aligned.rows.head}
+                  />
+                  <AlignedChangesMask
+                    view={aligned}
+                    url={url}
+                    clipUrl={clipUrl}
+                    style={maskStyle}
+                    hidden={!diffVisible}
+                  />
+                </AlignedLayer>
+              </>
+            ) : (
+              <>
+                {basePicture && (
+                  <ScreenshotPicture
+                    {...basePicture}
+                    className={clsx(
+                      "absolute top-0 left-0 w-full",
+                      basePicture.className,
+                    )}
+                    {...getScreenshotPictureProps(diff.baseScreenshot)}
+                  />
                 )}
-                alt="Baseline screenshot"
-                {...getScreenshotPictureProps(diff.baseScreenshot!)}
-              />
+                <ScreenshotPicture
+                  {...headPicture}
+                  className={clsx(
+                    "absolute top-0 left-0",
+                    headPicture.className,
+                  )}
+                  {...getScreenshotPictureProps(diff.compareScreenshot)}
+                />
+                <ChangesScreenshotPicture
+                  className={clsx("relative z-10", contained && "max-h-full")}
+                  alt="Changes screenshot"
+                  src={url}
+                  clipUrl={clipUrl}
+                  width={diff.width}
+                  height={diff.height}
+                  style={maskStyle}
+                  hidden={!diffVisible}
+                />
+              </>
             )}
-            <ScreenshotPicture
-              className={clsx(
-                "absolute top-0 left-0",
-                blendMode !== "onion" && diffVisible && "opacity-disabled",
-              )}
-              alt={blendMode ? "Changes screenshot" : undefined}
-              style={
-                blendMode === "onion"
-                  ? {
-                      // An inline opacity overrides the `opacity-disabled`
-                      // class, so the overlay dimming is folded in here.
-                      opacity: diffVisible
-                        ? `calc(${onionOpacity} * var(--opacity-disabled))`
-                        : onionOpacity,
-                    }
-                  : blendMode === "swipe"
-                    ? { clipPath: `inset(0 0 0 ${swipePosition * 100}%)` }
-                    : undefined
-              }
-              {...getScreenshotPictureProps(diff.compareScreenshot!)}
-            />
-            <ChangesScreenshotPicture
-              className={clsx("relative z-10", contained && "max-h-full")}
-              alt="Changes screenshot"
-              src={url}
-              clipUrl={clipUrl}
-              width={diff.width}
-              height={diff.height}
-              style={{
-                opacity: diffVisible ? undefined : 0,
-                // In swipe view, the overlay only applies to the changes
-                // side of the divider.
-                clipPath:
-                  blendMode === "swipe"
-                    ? `inset(0 0 0 ${swipePosition * 100}%)`
-                    : undefined,
-              }}
-            />
           </ScreenshotContainer>
         </ZoomPane>
-        {dimensions && paneSize && (
+        {layoutSize && paneSize && (
           <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm">
             <ChangesHighlights
-              url={url}
+              url={mask.url}
               paneSize={paneSize}
-              imgSize={dimensions}
-              exclude={layoutShift?.hidden}
+              imgSize={layoutSize}
+              exclude={mask.exclude}
+              others={aligned?.blanks}
             />
           </div>
         )}
+        {otherMask && toggleReached && (
+          <ChangesDetectionPrefetch
+            url={otherMask.url}
+            exclude={otherMask.exclude}
+          />
+        )}
         {blendMode === "onion" && <BuildOnionOpacityControl />}
       </div>
-      {dimensions && paneSize && (
+      {layoutSize && paneSize && (
         <DiffIndicator
           url={jpgUrl}
-          imgSize={dimensions}
-          exclude={layoutShift?.hidden}
+          imgSize={layoutSize}
+          exclude={mask.exclude}
+          others={aligned?.blanks}
         />
       )}
     </>
@@ -1323,14 +1372,18 @@ function BuildOnionOpacityControl() {
 }
 
 function ChangesScreenshotPicture(
-  props: ScreenshotPictureProps & { clipUrl?: string | undefined },
+  props: ScreenshotPictureProps & {
+    clipUrl?: string | undefined;
+    hidden: boolean;
+  },
 ) {
-  const { clipUrl, ...pictureProps } = props;
+  const { clipUrl, hidden, ...pictureProps } = props;
   const imageRendering = useImageRendering();
   return (
     <ChangesMask
       url={props.src}
       clipUrl={clipUrl}
+      hidden={hidden}
       style={{ imageRendering, ...props.style }}
     >
       <ScreenshotPicture
@@ -1350,11 +1403,18 @@ const DiffIndicator = memo(function DiffIndicator(props: {
   imgSize: { width: number; height: number };
   /** Areas of the mask that are not changes. */
   exclude?: ReadonlyArray<Rect> | undefined;
+  /** Changed areas the mask does not hold. */
+  others?: ReadonlyArray<Rect> | undefined;
 }) {
-  const { imgSize, url, exclude } = props;
+  const { imgSize, url, exclude, others } = props;
   const isPhone = useIsPhoneLayout();
   const [imgScale] = useScaleContext();
-  const { rects, loading } = useColoredRects({ url, blockSize: 5, exclude });
+  const { rects: maskRects, loading } = useColoredRects({
+    url,
+    blockSize: INDICATOR_BLOCK_SIZE,
+    exclude,
+  });
+  const rects = useChangedRects(maskRects, others);
   const color = useAtomValue(overlayColorAtom);
   const transform = useZoomTransform();
   const [containerSize, setContainerSize] = useState<{

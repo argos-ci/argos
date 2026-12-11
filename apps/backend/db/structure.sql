@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict mf4TaTQgVcgj5mh8nhMELGSHndcPTkNmdpJarZCglFhXNqgJUx98iwSiTb2cPUK
+\restrict c6DhAncLt3go8ZVlNOxDl8ldWtfuMQeFdJvzy4RJh6kNb2X5fdIqqmsxiPRq6EL
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.6 (Homebrew)
@@ -8365,7 +8365,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict mf4TaTQgVcgj5mh8nhMELGSHndcPTkNmdpJarZCglFhXNqgJUx98iwSiTb2cPUK
+\unrestrict c6DhAncLt3go8ZVlNOxDl8ldWtfuMQeFdJvzy4RJh6kNb2X5fdIqqmsxiPRq6EL
 
 -- Knex migrations
 
@@ -8696,5 +8696,6 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261211130100_automation-runs-wait-until-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100000_automation-schedule.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212100100_automation-rules-next-scheduled-at-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212120000_github-replaced-subscriptions-status.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261213100000_automation-rules-project-id-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214100000_automation-rule-delete-and-confirmation-sent.js', 1, NOW());

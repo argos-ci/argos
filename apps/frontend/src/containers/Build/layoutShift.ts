@@ -24,9 +24,30 @@ const _LayoutShiftFragment = graphql(`
   }
 `);
 
+const _LayoutShiftAlignmentFragment = graphql(`
+  fragment LayoutShift_LayoutShiftAlignment on LayoutShiftAlignment {
+    height
+    base {
+      sourceY
+      y
+      height
+    }
+    head {
+      sourceY
+      y
+      height
+    }
+    maskUrl
+  }
+`);
+
 type LayoutShift = DocumentType<typeof _LayoutShiftFragment>;
 
 export type LayoutShiftMove = LayoutShift["moves"][number];
+
+export type LayoutShiftAlignment = DocumentType<
+  typeof _LayoutShiftAlignmentFragment
+>;
 
 /** Whether a diff has moved blocks to draw, and so a toggle to show them. */
 export function checkDiffHasLayoutShift(diff: {
@@ -52,7 +73,16 @@ export function getMaskHolesImageUrl(
         `M${hole.x} ${hole.y}h${hole.width}v${hole.height}h${-hole.width}Z`,
     ),
   ].join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges"><path fill-rule="evenodd" d="${path}"/></svg>`;
+  return getSvgImageUrl(size, `<path fill-rule="evenodd" d="${path}"/>`);
+}
+
+/** An SVG image of `size`, drawing `content` in its pixels. */
+function getSvgImageUrl(
+  size: { width: number; height: number },
+  content: string,
+): string {
+  const { width, height } = size;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges">${content}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -70,4 +100,45 @@ export function useLayoutShiftClipUrl(diff: {
         : undefined,
     [layoutShift, width, height],
   );
+}
+
+/**
+ * How to lay out a diff's two screenshots for moved content to sit side by
+ * side, or null when no cut lines them up. Null too without a move to draw:
+ * the toolbar then has no layout shift toggle to turn the view off.
+ */
+export function getLayoutShiftAlignment(diff: {
+  layoutShift?:
+    | (LayoutShift & { alignment?: LayoutShiftAlignment | null })
+    | null;
+}): LayoutShiftAlignment | null {
+  return (checkDiffHasLayoutShift(diff) && diff.layoutShift?.alignment) || null;
+}
+
+/**
+ * The moves left to draw in the aligned view, where every block sits at the
+ * same height in both screenshots: those that also went sideways, by that
+ * distance alone.
+ */
+export function getSidewaysMoves(
+  moves: ReadonlyArray<LayoutShiftMove>,
+): LayoutShiftMove[] {
+  return moves
+    .filter((move) => move.dx !== 0)
+    .map((move) => ({ ...move, dy: 0 }));
+}
+
+/**
+ * An image of `size`, opaque in `areas` only: a mask that paints them, as the
+ * diff's mask paints the pixels that changed.
+ */
+export function getAreasImageUrl(
+  areas: ReadonlyArray<Rect>,
+  size: { width: number; height: number },
+): string {
+  const rects = areas.map(
+    (area) =>
+      `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}"/>`,
+  );
+  return getSvgImageUrl(size, rects.join(""));
 }

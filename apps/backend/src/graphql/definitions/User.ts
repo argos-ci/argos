@@ -147,6 +147,11 @@ export const typeDefs = gql`
     blockWhenSpendLimitIsReached: Boolean!
     invoices(after: Int = 0, first: Int = 20): InvoiceConnection!
     upcomingInvoice: UpcomingInvoice
+    """
+    The latest invoice the account still owes, which holds back a new
+    subscription until it is paid. Null for who does not manage billing.
+    """
+    unpaidInvoice: Invoice
 
     hasSubscribedToTrial: Boolean!
     lastSubscription: AccountSubscription

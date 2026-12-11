@@ -1013,10 +1013,8 @@ function MediaImage(props: {
                     }%)`,
                   }
                 : null),
-              // An explicit 0 beats the overlay's own opacity; leaving it out
-              // when visible keeps whatever the reviewer set.
-              ...(overlayVisible ? null : { opacity: 0 }),
             }}
+            hidden={!overlayVisible}
           >
             {/*
              * Argos waits for every `img` to load before capturing, but not for

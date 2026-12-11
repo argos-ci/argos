@@ -1,3 +1,4 @@
+import { atom } from "jotai";
 import { useAtomValue } from "jotai/react";
 import { atomWithStorage } from "jotai/utils";
 
@@ -20,6 +21,13 @@ export const layoutShiftVisibleAtom = atomWithStorage<boolean>(
   "preferences.overlay.layoutShift",
   true,
 );
+
+/**
+ * Whether the reviewer has reached for the layout shift toggle (pointed at it,
+ * focused it or used it) in this visit. Until then, the mask the toggle would
+ * swap in is not read ahead: most reviewers never turn it.
+ */
+export const layoutShiftToggleReachedAtom = atom(false);
 
 export function useOverlayStyle(props: {
   src: string;

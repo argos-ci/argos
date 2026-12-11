@@ -11,6 +11,7 @@ import * as email_removed from "./email_removed";
 import * as github_ip_allow_list from "./github_ip_allow_list";
 import * as gitlab_status_forbidden from "./gitlab_status_forbidden";
 import * as invalid_gitlab_token from "./invalid_gitlab_token";
+import * as marketplace_purchase_ignored from "./marketplace_purchase_ignored";
 import * as overage_alert from "./overage_alert";
 import * as plan_limit from "./plan_limit";
 import * as project_deleted from "./project_deleted";
@@ -38,6 +39,7 @@ export const notificationHandlers = [
   github_ip_allow_list.handler,
   gitlab_status_forbidden.handler,
   invalid_gitlab_token.handler,
+  marketplace_purchase_ignored.handler,
   overage_alert.handler,
   plan_limit.handler,
   project_deleted.handler,

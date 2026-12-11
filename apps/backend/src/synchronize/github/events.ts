@@ -36,6 +36,7 @@ import {
   getGithubPlan,
   getOrCreateAccountFromEvent,
   getOrCreateInstallation,
+  ignorePurchaseOverStripe,
 } from "./eventHelpers";
 import { updateSubscription } from "./updateSubscription";
 
@@ -59,6 +60,10 @@ export async function handleGitHubEvents(
           const manager = account.$getSubscriptionManager();
           const activeSubscription = await manager.getActiveSubscription();
           if (activeSubscription && activeSubscription.planId === plan.id) {
+            return;
+          }
+
+          if (await ignorePurchaseOverStripe({ account, plan })) {
             return;
           }
 
@@ -101,6 +106,10 @@ export async function handleGitHubEvents(
               },
               "Cannot update purchase, account not found",
             );
+            return;
+          }
+          const plan = await getGithubPlan(payload);
+          if (await ignorePurchaseOverStripe({ account, plan })) {
             return;
           }
           await updateSubscription(payload, account);

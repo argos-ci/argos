@@ -1,9 +1,12 @@
 import { transaction } from "@/database";
 import { Subscription } from "@/database/models";
 import type { Account } from "@/database/models";
-import { notifySubscriptionStatusUpdate } from "@/database/services/subscription";
+import {
+  notifyGithubPlanChange,
+  notifySubscriptionStatusUpdate,
+} from "@/database/services/subscription";
 
-import { getGithubPlan } from "./eventHelpers";
+import { getGithubPlan, getRunningGithubSubscription } from "./eventHelpers";
 
 export async function updateSubscription(
   payload: {
@@ -15,9 +18,12 @@ export async function updateSubscription(
   },
   account: Account,
 ) {
-  const plan = await getGithubPlan(payload);
-  const manager = account.$getSubscriptionManager();
-  const activeSubscription = await manager.getActiveSubscription();
+  // Only a Marketplace subscription is replaced: a Stripe one running next to
+  // it is not GitHub's to end.
+  const [plan, activeSubscription] = await Promise.all([
+    getGithubPlan(payload),
+    getRunningGithubSubscription(account),
+  ]);
   const effectiveDate = payload.effective_date || new Date().toISOString();
 
   if (!activeSubscription) {
@@ -55,23 +61,26 @@ export async function updateSubscription(
     status: "active" as const,
     paymentMethodFilled: true,
   };
+  // The replaced subscription is over, not canceled by the team: it takes the
+  // status of an ended one and keeps `canceledAt` empty. One replaced at a
+  // later date runs until then, so it keeps its status.
+  const replaced = new Date(effectiveDate) <= new Date();
   await Promise.all([
     transaction(async (trx) => {
       await Promise.all([
         Subscription.query(trx)
           .patch({
             endDate: effectiveDate,
-            status:
-              new Date(effectiveDate) > new Date() ? "canceled" : "active",
+            ...(replaced ? { status: "canceled" as const } : null),
           })
           .findById(activeSubscription.id),
         Subscription.query(trx).insert(subscriptionData),
       ]);
     }),
-    notifySubscriptionStatusUpdate({
-      provider: "github",
-      status: subscriptionData.status,
+    notifyGithubPlanChange({
       account,
+      previousPlan: activePlan,
+      plan,
     }),
   ]);
 }

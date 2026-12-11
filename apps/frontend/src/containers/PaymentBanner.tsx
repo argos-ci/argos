@@ -19,6 +19,7 @@ import { Button, LinkButton } from "@/ui/Button";
 import { Container } from "@/ui/Container";
 import { StripePortalLink } from "@/ui/StripeLink";
 import { Time } from "@/ui/Time";
+import { formatCurrency } from "@/util/intl";
 
 const _PaymentBannerFragment = graphql(`
   fragment PaymentBanner_Account on Account {
@@ -28,6 +29,12 @@ const _PaymentBannerFragment = graphql(`
     permissions
     stripeCustomerId
     canExtendTrial
+    unpaidInvoice {
+      id
+      total
+      currency
+      hostedUrl
+    }
     subscription {
       id
       trialDaysRemaining
@@ -306,6 +313,30 @@ export const PaymentBanner = memo(
         );
       }
       case AccountSubscriptionStatus.Canceled: {
+        // Only billing managers are told about the invoice: it is null for
+        // everyone else, who are asked to reach them as usual.
+        if (account.unpaidInvoice) {
+          return (
+            <BannerTemplate color="danger">
+              <p>
+                Your team has an unpaid invoice of{" "}
+                {formatCurrency(
+                  account.unpaidInvoice.total,
+                  account.unpaidInvoice.currency,
+                )}
+                . Pay it to subscribe to the Pro plan again.
+              </p>
+              {account.unpaidInvoice.hostedUrl ? (
+                <LinkButton
+                  href={account.unpaidInvoice.hostedUrl}
+                  target="_blank"
+                >
+                  Pay invoice
+                </LinkButton>
+              ) : null}
+            </BannerTemplate>
+          );
+        }
         return (
           <BannerTemplate color="danger">
             <p>
