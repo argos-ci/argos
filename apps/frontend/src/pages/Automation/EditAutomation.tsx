@@ -112,6 +112,8 @@ function EditAutomationForm(props: {
   const client = useApolloClient();
   const navigate = useNavigate();
   const page = useAutomationEditorPage(project.id);
+  // The editor reads its graph once, when it mounts.
+  const [graph] = useState(() => parseEditorGraph(automationRule.graph));
   const runs = useMemo(
     () => automationRule.runs.flatMap((run) => toEditorRun(run) ?? []),
     [automationRule.runs],
@@ -128,7 +130,7 @@ function EditAutomationForm(props: {
       }}
       defaultValues={{
         name: automationRule.name,
-        graph: parseEditorGraph(automationRule.graph),
+        graph,
       }}
       submitLabel="Save changes"
       footerStart={

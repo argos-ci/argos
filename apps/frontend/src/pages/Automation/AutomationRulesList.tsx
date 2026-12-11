@@ -1,5 +1,6 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useRef } from "react";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
+import { getAutomationGraphActions } from "@argos/schemas/automation-graph";
 import {
   MoreVerticalIcon,
   PauseIcon,
@@ -19,10 +20,8 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/ui/menu-kit";
-import { Modal } from "@/ui/Modal";
 import { Time } from "@/ui/Time";
 import { Tooltip } from "@/ui/Tooltip";
-import { useLatestTruethyValue } from "@/ui/useLatestTruethyValue";
 import { getAutomationEventLabel } from "@/util/automation";
 
 import { AutomationRule } from ".";
@@ -30,16 +29,13 @@ import { Popover } from "../../ui/Popover";
 import type { ProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
 import { AutomationStatusChip } from "./AutomationStatus";
-import {
-  DeleteAutomationDialog,
-  type DeletedAutomationRule,
-} from "./DeleteAutomation";
+import type { DeletedAutomationRule } from "./DeleteAutomation";
 import {
   getActionDestination,
   getActionLabel,
   type ActionDestination,
 } from "./editor/actions";
-import { getGraphActions, safeParseEditorGraph } from "./editor/graph";
+import { safeParseEditorGraph } from "./editor/graph";
 import { ActionRunStatus, RunIcon, RunOutcomeLabel } from "./editor/runs";
 import { describeSchedule } from "./editor/schedule";
 
@@ -113,7 +109,7 @@ function getRuleSummary(
         getAutomationEventLabel(AutomationEventSchema.parse(event)),
       );
   const destinations = new Map<string, ActionDestination>();
-  for (const action of graph ? getGraphActions(graph) : []) {
+  for (const action of graph ? getAutomationGraphActions(graph) : []) {
     const destination = getActionDestination(action, channelNames);
     destinations.set(destination.key, destination);
   }
@@ -156,9 +152,9 @@ type AutomationRowProps = {
 function AutomationRow(props: AutomationRowProps) {
   const { automationRule, params, channelNames, onDelete, onSetActive } = props;
   const url = getAutomationURL({ ...params, automationId: automationRule.id });
-  const { triggers, destinations } = getRuleSummary(
-    automationRule,
-    channelNames,
+  const { triggers, destinations } = useMemo(
+    () => getRuleSummary(automationRule, channelNames),
+    [automationRule, channelNames],
   );
 
   return (
@@ -220,21 +216,14 @@ function AutomationRow(props: AutomationRowProps) {
             <MenuItem icon={<PencilIcon />} href={url}>
               Edit
             </MenuItem>
-            {automationRule.active ? (
-              <MenuItem
-                icon={<PauseIcon />}
-                onAction={() => onSetActive(automationRule, false)}
-              >
-                Pause
-              </MenuItem>
-            ) : (
-              <MenuItem
-                icon={<PlayIcon />}
-                onAction={() => onSetActive(automationRule, true)}
-              >
-                Resume
-              </MenuItem>
-            )}
+            <MenuItem
+              icon={automationRule.active ? <PauseIcon /> : <PlayIcon />}
+              onAction={() =>
+                onSetActive(automationRule, !automationRule.active)
+              }
+            >
+              {automationRule.active ? "Pause" : "Resume"}
+            </MenuItem>
             <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
@@ -247,46 +236,6 @@ function AutomationRow(props: AutomationRowProps) {
         </MenuRoot>
       </div>
     </ListRow>
-  );
-}
-
-type DeleteAutomationState = {
-  deleted: DeletedAutomationRule | null;
-  setDeleted: Dispatch<SetStateAction<DeletedAutomationRule | null>>;
-};
-
-export function useDeleteAutomationState(): DeleteAutomationState {
-  const [deleted, setDeleted] = useState<DeletedAutomationRule | null>(null);
-  return { deleted, setDeleted };
-}
-
-export function DeleteAutomation(props: {
-  projectId: string;
-  state: DeleteAutomationState;
-}) {
-  const { projectId, state } = props;
-  const { deleted, setDeleted } = state;
-  // Kept while the dialog fades out.
-  const latestDeleted = useLatestTruethyValue(deleted);
-
-  if (!latestDeleted) {
-    return null;
-  }
-
-  return (
-    <Modal
-      open={Boolean(deleted)}
-      onOpenChange={(isOpen) => {
-        if (!isOpen) {
-          setDeleted(null);
-        }
-      }}
-    >
-      <DeleteAutomationDialog
-        projectId={projectId}
-        automationRule={latestDeleted}
-      />
-    </Modal>
   );
 }
 

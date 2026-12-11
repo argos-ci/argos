@@ -31,9 +31,9 @@ import {
   getGraphProblems,
   getMisfitSteps,
   getNewPathName,
+  getRemovePathBlocker,
   insertStep,
-  movePath,
-  moveStep,
+  moveNode,
   removePath,
   removeStep,
   setWaitMinutes,
@@ -134,20 +134,20 @@ export function AutomationEditor(props: {
     const run = runList?.find((run) => run.id === shownRunId);
     return run ? getRunView(graph, run) : null;
   }, [runList, shownRunId, graph]);
-  const problems = useMemo(
-    () => getGraphProblems(graph, targetNames),
-    [graph, targetNames],
-  );
   const form = useForm({
     resolver: zodResolver(NameSchema),
     defaultValues: { name: defaultValues.name },
   });
   // Once a save was attempted, the canvas and the panels show what is missing.
   const showErrors = revealProblems || form.formState.isSubmitted;
+  const problems = useMemo(
+    () => (showErrors ? getGraphProblems(graph, targetNames) : null),
+    [showErrors, graph, targetNames],
+  );
 
   const node = findNode(graph, selectedId);
   invariant(node, "The selected node was removed without selecting another");
-  const nodeProblems = showErrors ? problems.panels.get(selectedId) : undefined;
+  const nodeProblems = problems?.panels.get(selectedId);
 
   function insert(slot: StepSlot, step: EditorStep) {
     setGraph((graph) => insertStep(graph, slot, step));
@@ -191,19 +191,8 @@ export function AutomationEditor(props: {
   );
   const handleCanvasDuplicate = useEventCallback(duplicate);
   const handleCanvasRemove = useEventCallback(remove);
-  const handleCanvasMove = useEventCallback(
-    (id: string, offset: MoveOffset) => {
-      const node = findNode(graph, id);
-      invariant(
-        node && node.kind !== "trigger",
-        "Moved a node not in the graph",
-      );
-      setGraph((graph) =>
-        node.kind === "path"
-          ? movePath(graph, id, offset)
-          : moveStep(graph, id, offset),
-      );
-    },
+  const handleCanvasMove = useEventCallback((id: string, offset: MoveOffset) =>
+    setGraph((graph) => moveNode(graph, id, offset)),
   );
   const handleCanvasAddPath = useEventCallback((branchId: string) => {
     const node = findNode(graph, branchId);
@@ -293,7 +282,7 @@ export function AutomationEditor(props: {
         return (
           <PathPanel
             path={path}
-            canRemove={branch.paths.length > 1}
+            removeBlocker={getRemovePathBlocker(branch)}
             projectBuildNames={projectBuildNames}
             events={graph.trigger.events}
             showErrors={showErrors}
@@ -339,6 +328,7 @@ export function AutomationEditor(props: {
           form={form}
           mapErrorField={mapErrorField}
           onSubmit={async ({ name }) => {
+            const problems = getGraphProblems(graph, targetNames);
             const [firstProblem] = problems.nodes.keys();
             if (problems.graph || firstProblem) {
               if (firstProblem) {
@@ -380,7 +370,7 @@ export function AutomationEditor(props: {
                 graph={graph}
                 run={runView}
                 selectedId={selectedId}
-                problems={showErrors ? problems.nodes : NO_PROBLEMS}
+                problems={problems?.nodes ?? NO_PROBLEMS}
                 targetNames={targetNames}
                 onSelect={setSelectedId}
                 onInsert={handleCanvasInsert}

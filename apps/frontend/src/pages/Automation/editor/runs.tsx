@@ -344,12 +344,6 @@ function getCancelReasonLabel(
   }
 }
 
-/** "Dec 9, 12:00 PM": when a waiting run goes on. */
-function formatResumeTime(date: string) {
-  const value = new Date(date);
-  return `${formatDate(value, "monthDay")}, ${formatDate(value, "time")}`;
-}
-
 /**
  * When a run waiting at a step goes on. Its node has room for the time alone,
  * after the step's title; its panel says the date too.
@@ -363,7 +357,7 @@ export function WaitRunTime(props: {
   const isNode = place === "node";
   const time = (
     <Time date={until} tooltip={isNode ? "none" : "tooltip"}>
-      {isNode ? formatDate(new Date(until), "time") : formatResumeTime(until)}
+      {formatDate(new Date(until), isNode ? "time" : "monthDayTime")}
     </Time>
   );
   if (kind === "delay") {

@@ -23,6 +23,8 @@ import {
 
 export const MAX_AUTOMATION_STEPS = 50;
 export const MAX_AUTOMATION_BRANCH_DEPTH = 5;
+export const MAX_AUTOMATION_STEPS_MESSAGE = `An automation has ${MAX_AUTOMATION_STEPS} steps at most`;
+export const MAX_AUTOMATION_BRANCH_DEPTH_MESSAGE = `Paths can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`;
 export const MAX_AUTOMATION_BRANCH_PATHS = 10;
 const MAX_AUTOMATION_WAIT_DAYS = 30;
 /** A delay or a review timeout. */
@@ -311,7 +313,7 @@ function checkAutomationGraph<TAction>(
       if (depth === MAX_AUTOMATION_BRANCH_DEPTH) {
         ctx.addIssue({
           code: "custom",
-          message: `Paths can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`,
+          message: MAX_AUTOMATION_BRANCH_DEPTH_MESSAGE,
           path: stepPath,
         });
       }
@@ -327,7 +329,7 @@ function checkAutomationGraph<TAction>(
   if (stepCount > MAX_AUTOMATION_STEPS) {
     ctx.addIssue({
       code: "custom",
-      message: `An automation has ${MAX_AUTOMATION_STEPS} steps at most`,
+      message: MAX_AUTOMATION_STEPS_MESSAGE,
       path: ["steps"],
     });
   }
@@ -417,10 +419,10 @@ export function createAutomationGraphSchema<TAction>(
 }
 
 /** Every step of a graph, on all its paths, in order, with its place. */
-function getAutomationStepsAt<TAction>(
-  steps: AutomationStep<TAction>[],
+export function getAutomationStepsAt<TAction, TCondition>(
+  steps: AutomationStep<TAction, TCondition>[],
   path: PropertyKey[] = ["steps"],
-): { step: AutomationStep<TAction>; at: PropertyKey[] }[] {
+): { step: AutomationStep<TAction, TCondition>; at: PropertyKey[] }[] {
   return steps.flatMap((step, index) => {
     const at = [...path, index];
     return [
@@ -448,14 +450,26 @@ function getAutomationBranchPaths<TAction>(
 }
 
 /** Every action step of a graph, with its place in the graph. */
-function getAutomationActionSteps<TAction>(
-  steps: AutomationStep<TAction>[],
+function getAutomationActionSteps<TAction, TCondition>(
+  steps: AutomationStep<TAction, TCondition>[],
 ): { action: TAction; at: PropertyKey[] }[] {
   return getAutomationStepsAt(steps).flatMap(({ step, at }) =>
     step.type === "action"
       ? [{ action: step.action, at: [...at, "action"] }]
       : [],
   );
+}
+
+/**
+ * Marks the issue saying the trigger's events can't test a group's
+ * conditions: it is about the trigger, which a form of the conditions alone
+ * knows nothing of.
+ */
+const EVENTS_ISSUE_PARAMS = { isEventsIssue: true };
+
+/** Whether an issue says the trigger's events can't test the conditions. */
+export function checkIsConditionsEventsIssue(issue: z.core.$ZodIssue) {
+  return issue.code === "custom" && issue.params?.["isEventsIssue"] === true;
 }
 
 /**
@@ -503,6 +517,7 @@ export function createAutomationGraphInputSchema<
             code: "custom",
             message,
             path: [...at, "conditions"],
+            params: EVENTS_ISSUE_PARAMS,
           });
         }
       }
@@ -604,8 +619,8 @@ export function getLinearAutomationRule<TAction>(
 /**
  * Every action of a graph, on all its paths, in order.
  */
-export function getAutomationGraphActions<TAction>(
-  graph: AutomationGraph<TAction>,
+export function getAutomationGraphActions<TAction, TCondition>(
+  graph: AutomationGraph<TAction, TCondition>,
 ): TAction[] {
   return getAutomationActionSteps(graph.steps).map(({ action }) => action);
 }

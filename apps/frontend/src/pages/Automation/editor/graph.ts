@@ -15,11 +15,15 @@ import {
   type AutomationEvent,
 } from "@argos/schemas/automation-event";
 import {
+  checkAutomationStepEndsPath,
+  checkIsConditionsEventsIssue,
   checkReviewWaitFitsEvents,
   createAutomationGraphInputSchema,
   createAutomationGraphSchema,
   getAutomationStepPaths,
+  getAutomationStepsAt,
   mapAutomationStepPaths,
+  MAX_AUTOMATION_BRANCH_PATHS,
   type AutomationBranchPath,
   type AutomationBranchStep,
   type AutomationGraph,
@@ -32,6 +36,8 @@ import type { z } from "zod/v4";
 
 import { checkIsNotCondition } from "@/util/automation";
 
+import { STEPS } from "./steps";
+
 /** An action as its form holds it. */
 export type EditorAction = z.input<typeof AutomationActionInputSchema>;
 
@@ -40,7 +46,7 @@ export type EditorGraph = AutomationGraph<
   EditorAction,
   AutomationInputCondition
 >;
-type ConditionGroup = EditorGraph["trigger"]["when"];
+export type ConditionGroup = EditorGraph["trigger"]["when"];
 export type EditorStep = AutomationStep<EditorAction, AutomationInputCondition>;
 export type EditorBranchStep = AutomationBranchStep<
   EditorAction,
@@ -369,10 +375,16 @@ export function removePath(graph: EditorGraph, pathId: string): EditorGraph {
 /** One place back (-1), towards the trigger or the left, or forward (1). */
 export type MoveOffset = -1 | 1;
 
-function swap<T>(items: T[], index: number, offset: MoveOffset): T[] {
-  const other = items[index + offset];
+/** The items with the one of id `id` swapped with its neighbour. */
+function swapById<T extends { id: string }>(
+  items: T[],
+  id: string,
+  offset: MoveOffset,
+): T[] {
+  const index = items.findIndex((item) => item.id === id);
   const item = items[index];
-  if (item === undefined || other === undefined) {
+  const other = items[index + offset];
+  if (!item || !other) {
     return items;
   }
   const next = [...items];
@@ -380,31 +392,6 @@ function swap<T>(items: T[], index: number, offset: MoveOffset): T[] {
   next[index + offset] = item;
   return next;
 }
-
-/** The steps of a list, by its id. */
-function findStepList(graph: EditorGraph, listId: string): EditorStep[] | null {
-  if (listId === ROOT_LIST_ID) {
-    return graph.steps;
-  }
-  function search(steps: EditorStep[]): EditorStep[] | null {
-    for (const step of steps) {
-      for (const { path } of getAutomationStepPaths(step)) {
-        const found = path.id === listId ? path.steps : search(path.steps);
-        if (found) {
-          return found;
-        }
-      }
-    }
-    return null;
-  }
-  return search(graph.steps);
-}
-
-/** The steps nothing can follow, as their node names them. */
-const PATH_ENDING_STEP_TITLES = {
-  branch: "Paths",
-  waitForReview: "Wait for review",
-} as const;
 
 /**
  * Why a step can't move one place up or down its path, or null when it can.
@@ -415,31 +402,18 @@ export function getStepMoveBlocker(
   stepId: string,
   offset: MoveOffset,
 ): string | null {
-  const slot = findStepSlot(graph, stepId);
-  const steps = slot && findStepList(graph, slot.listId);
-  const step = slot && steps?.[slot.index];
-  invariant(slot && step, "A step not in the graph was moved");
-  const other = steps[slot.index + offset];
+  const place = findStepPlace(graph, stepId);
+  const step = place?.steps[place.slot.index];
+  invariant(place && step, "A step not in the graph was moved");
+  const other = place.steps[place.slot.index + offset];
   if (!other) {
     return offset < 0 ? "Already first" : "Already last";
   }
   const above = offset < 0 ? step : other;
-  if (above.type === "branch" || above.type === "waitForReview") {
-    return `Nothing can go after ${PATH_ENDING_STEP_TITLES[above.type]}`;
+  if (above.type !== "action" && checkAutomationStepEndsPath(above)) {
+    return `Nothing can go after ${STEPS[above.type].label}`;
   }
   return null;
-}
-
-/** Move a step one place up or down its path. */
-export function moveStep(
-  graph: EditorGraph,
-  stepId: string,
-  offset: MoveOffset,
-): EditorGraph {
-  return updateStepLists(graph, (_listId, steps) => {
-    const index = steps.findIndex((step) => step.id === stepId);
-    return index === -1 ? steps : swap(steps, index, offset);
-  });
 }
 
 /** Why a path can't move one place left or right, or null when it can. */
@@ -457,16 +431,34 @@ export function getPathMoveBlocker(
   return target >= branch.paths.length ? "Otherwise stays last" : null;
 }
 
-/** Move a path one place left or right: Otherwise stays last. */
-export function movePath(
+/**
+ * Move a step one place up or down its path, or a path one place left or
+ * right: Otherwise stays last.
+ */
+export function moveNode(
   graph: EditorGraph,
-  pathId: string,
+  id: string,
   offset: MoveOffset,
 ): EditorGraph {
-  return updateBranchPaths(graph, (paths) => {
-    const index = paths.findIndex((path) => path.id === pathId);
-    return index === -1 ? paths : swap(paths, index, offset);
-  });
+  return updateStepLists(graph, (_listId, steps) =>
+    swapById(steps, id, offset).map((step) =>
+      step.type === "branch"
+        ? { ...step, paths: swapById(step.paths, id, offset) }
+        : step,
+    ),
+  );
+}
+
+/** Why no path can be added to a branch, or null when one can. */
+export function getAddPathBlocker(branch: EditorBranchStep) {
+  return branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS
+    ? `Up to ${MAX_AUTOMATION_BRANCH_PATHS} paths`
+    : null;
+}
+
+/** Why a path can't be removed from its branch, or null when it can. */
+export function getRemovePathBlocker(branch: EditorBranchStep) {
+  return branch.paths.length === 1 ? "The only path can't be removed" : null;
 }
 
 /** The names of a branch's paths, in the order they are tested. */
@@ -507,15 +499,18 @@ export function findNode(graph: EditorGraph, id: string): EditorNode | null {
   return search(graph.steps);
 }
 
-/** Where a step sits: its list, and its index in that list. */
-export function findStepSlot(
+/** Where a step sits, and the steps of its list. */
+function findStepPlace(
   graph: EditorGraph,
   stepId: string,
-): StepSlot | null {
-  function search(listId: string, steps: EditorStep[]): StepSlot | null {
+): { slot: StepSlot; steps: EditorStep[] } | null {
+  function search(
+    listId: string,
+    steps: EditorStep[],
+  ): { slot: StepSlot; steps: EditorStep[] } | null {
     for (const [index, step] of steps.entries()) {
       if (step.id === stepId) {
-        return { listId, index };
+        return { slot: { listId, index }, steps };
       }
       for (const { path } of getAutomationStepPaths(step)) {
         const found = search(path.id, path.steps);
@@ -527,6 +522,14 @@ export function findStepSlot(
     return null;
   }
   return search(ROOT_LIST_ID, graph.steps);
+}
+
+/** Where a step sits: its list, and its index in that list. */
+export function findStepSlot(
+  graph: EditorGraph,
+  stepId: string,
+): StepSlot | null {
+  return findStepPlace(graph, stepId)?.slot ?? null;
 }
 
 function getChild(value: unknown, key: PropertyKey): unknown {
@@ -580,37 +583,18 @@ type GraphProblems = {
   graph: string | null;
 };
 
-/** What the trigger's events make of a group's first condition they can't run. */
-function getConditionsEventsIssue(
-  when: ConditionGroup,
-  events: readonly AutomationEvent[],
-) {
-  for (const condition of when.conditions) {
-    const issue = getConditionEventsIssue(
-      getBuildCondition(condition).type,
-      events,
-    );
-    if (issue) {
-      return issue;
-    }
-  }
-  return null;
-}
-
 /**
  * Whether a field of a conditions form shows an issue at `field`, under the
  * group: the conditions' events are checked against the trigger, which the
  * form knows nothing of.
  */
 function checkIsConditionsFieldIssue(
-  when: ConditionGroup,
   field: PropertyKey[],
-  message: string,
-  events: readonly AutomationEvent[],
+  issue: z.core.$ZodIssue,
 ) {
   const [key, ...rest] = field;
   if (key === "conditions" && rest.length === 0) {
-    return message !== getConditionsEventsIssue(when, events);
+    return !checkIsConditionsEventsIssue(issue);
   }
   return key === "conditions" || key === "match";
 }
@@ -621,31 +605,19 @@ function checkIsConditionsFieldIssue(
  * schema the graph's come from.
  */
 function checkIsFieldIssue(
-  graph: EditorGraph,
   { node, field }: NodeField,
-  message: string,
+  issue: z.core.$ZodIssue,
 ) {
   const [key, ...rest] = field;
-  const { events } = graph.trigger;
   switch (node.kind) {
     case "trigger":
       if (key === "when") {
-        return checkIsConditionsFieldIssue(
-          graph.trigger.when,
-          rest,
-          message,
-          events,
-        );
+        return checkIsConditionsFieldIssue(rest, issue);
       }
       return key === "events" || (key === "schedule" && rest.length > 0);
     case "path":
       if (key === "when") {
-        return checkIsConditionsFieldIssue(
-          node.path.when,
-          rest,
-          message,
-          events,
-        );
+        return checkIsConditionsFieldIssue(rest, issue);
       }
       return key === "name";
     case "step":
@@ -673,13 +645,8 @@ function checkIsStepFieldIssue(step: EditorStep, field: PropertyKey[]) {
 }
 
 /** Every step, on every path, in the order the canvas draws them. */
-function getAllSteps(steps: EditorStep[]): EditorStep[] {
-  return steps.flatMap((step) => [
-    step,
-    ...getAutomationStepPaths(step).flatMap(({ path }) =>
-      getAllSteps(path.steps),
-    ),
-  ]);
+export function getAllSteps(steps: EditorStep[]): EditorStep[] {
+  return getAutomationStepsAt(steps).map(({ step }) => step);
 }
 
 export function countSteps(graph: EditorGraph) {
@@ -706,11 +673,6 @@ export function getListDepths(graph: EditorGraph) {
 
 function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
   return getAllSteps(steps).filter((step) => step.type === "action");
-}
-
-/** The actions of every path, in the order the canvas draws them. */
-export function getGraphActions(graph: EditorGraph): EditorAction[] {
-  return getActionSteps(graph.steps).map((step) => step.action);
 }
 
 function getStepKind(step: EditorStep): StepKind {
@@ -926,10 +888,7 @@ export function getGraphProblems(
       problems.nodes.set(at.id, getIssueMessage(issue));
     }
     const listed = problems.panels.get(at.id) ?? [];
-    if (
-      !checkIsFieldIssue(graph, at, issue.message) &&
-      !listed.includes(issue.message)
-    ) {
+    if (!checkIsFieldIssue(at, issue) && !listed.includes(issue.message)) {
       problems.panels.set(at.id, [...listed, issue.message]);
     }
   }

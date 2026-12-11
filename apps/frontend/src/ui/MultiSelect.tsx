@@ -10,7 +10,10 @@ import {
 
 import { Button, ButtonIcon } from "./Button";
 import { ErrorMessage } from "./ErrorMessage";
+import { FieldHint } from "./FieldHint";
+import { Label } from "./Label";
 import { Menu, MenuItem, MenuRoot, MenuTrigger } from "./menu-kit";
+import { useFormFieldState } from "./useFormFieldState";
 
 export type MultiSelectOption = {
   value: string;
@@ -21,9 +24,6 @@ export type MultiSelectOption = {
   icon?: ReactNode;
 };
 
-/** A chosen value the options no longer have, as its chip names it. */
-type MissingOption = Pick<MultiSelectOption, "label" | "icon">;
-
 type MultiSelectProps = {
   options: MultiSelectOption[];
   value: string[];
@@ -31,9 +31,9 @@ type MultiSelectProps = {
   /**
    * The chip of a chosen value the options don't have, such as someone who
    * left: it stays until removed, since what was chosen may no longer be
-   * allowed.
+   * allowed. Without it, the chip shows the value.
    */
-  getMissingOption?: (value: string) => MissingOption;
+  missingLabel?: string;
   /** The button opening the list: "Add reviewer". */
   addLabel: string;
   searchPlaceholder?: string;
@@ -54,7 +54,7 @@ export function MultiSelect(props: MultiSelectProps) {
     options,
     value,
     onChange,
-    getMissingOption,
+    missingLabel,
     addLabel,
     searchPlaceholder = "Search…",
     noResultsPlaceholder,
@@ -63,11 +63,9 @@ export function MultiSelect(props: MultiSelectProps) {
   } = props;
   const chosen = value.map((item) => {
     const option = options.find((option) => option.value === item);
-    if (option) {
-      return { ...option, isMissing: false };
-    }
-    const missing = getMissingOption?.(item) ?? { label: item };
-    return { ...missing, value: item, isMissing: true };
+    return option
+      ? { ...option, isMissing: false }
+      : { value: item, label: missingLabel ?? item, isMissing: true };
   });
 
   function toggle(item: string, checked: boolean) {
@@ -159,25 +157,42 @@ export function MultiSelect(props: MultiSelectProps) {
   );
 }
 
-/** A {@link MultiSelect} bound to a form field holding the chosen values. */
+/**
+ * A labelled {@link MultiSelect} bound to a form field holding the chosen
+ * values.
+ */
 export function MultiSelectField<TFieldValues extends FieldValues>(
-  props: Omit<MultiSelectProps, "value" | "onChange" | "invalid"> & {
+  props: Omit<
+    MultiSelectProps,
+    "value" | "onChange" | "invalid" | "aria-labelledby" | "aria-describedby"
+  > & {
     control: Control<TFieldValues>;
     name: Path<TFieldValues>;
+    label: ReactNode;
+    /** Help under the field. */
+    hint?: ReactNode;
   },
 ) {
-  const { control, name, ...rest } = props;
-  const { field, fieldState } = useController({ control, name });
+  const { control, name, label, hint, ...rest } = props;
+  const { field } = useController({ control, name });
+  const { id, hintId, error, invalid } = useFormFieldState({ control, name });
+  const labelId = `${id}-label`;
   return (
     <div className="flex flex-col">
+      <Label id={labelId} invalid={invalid}>
+        {label}
+      </Label>
       <MultiSelect
         {...rest}
         value={field.value}
         onChange={field.onChange}
-        invalid={Boolean(fieldState.error)}
+        invalid={invalid}
+        aria-labelledby={labelId}
+        aria-describedby={hint ? hintId : undefined}
       />
-      {fieldState.error?.message && (
-        <ErrorMessage className="mt-2">{fieldState.error.message}</ErrorMessage>
+      {hint && <FieldHint id={hintId}>{hint}</FieldHint>}
+      {error?.message && (
+        <ErrorMessage className="mt-2">{error.message}</ErrorMessage>
       )}
     </div>
   );

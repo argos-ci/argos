@@ -6,6 +6,7 @@ import { PlusCircleIcon } from "lucide-react";
 import { AutomationsIllustration } from "@/containers/EmptyStateIllustrations";
 import { DocumentType, graphql } from "@/gql";
 import { ButtonIcon, LinkButton, LinkButtonProps } from "@/ui/Button";
+import { useDialogValueState } from "@/ui/Dialog";
 import { Heading } from "@/ui/Heading";
 import {
   EmptyState,
@@ -20,6 +21,7 @@ import {
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
+import { Modal } from "@/ui/Modal";
 
 import { NotFound } from "../NotFound";
 import {
@@ -29,12 +31,13 @@ import {
 } from "../Project/ProjectParams";
 import { ProjectTitle } from "../Project/ProjectTitle";
 import { AutomationRecipes } from "./AutomationRecipes";
-import {
-  AutomationRulesList,
-  DeleteAutomation,
-  useDeleteAutomationState,
-} from "./AutomationRulesList";
+import { AutomationRulesList } from "./AutomationRulesList";
 import { useSetAutomationActive } from "./AutomationStatus";
+import {
+  DeleteAutomationDialog,
+  type DeletedAutomationRule,
+} from "./DeleteAutomation";
+import { getChannelNames } from "./editor/actions";
 
 const ProjectQuery = graphql(`
   query ProjectAutomations_project_Automations(
@@ -151,17 +154,9 @@ function PageContentFound(props: {
 }) {
   const { params, projectId, account, automationRules } = props;
 
-  const deleteAutomationState = useDeleteAutomationState();
+  const deleting = useDialogValueState<DeletedAutomationRule | null>(null);
   const setAutomationActive = useSetAutomationActive();
-  const channelNames = useMemo(
-    () =>
-      Object.fromEntries(
-        [...account.msTeamsWebhooks, ...account.discordWebhooks].map(
-          (webhook) => [webhook.id, webhook.name],
-        ),
-      ),
-    [account],
-  );
+  const channelNames = useMemo(() => getChannelNames(account), [account]);
 
   return (
     <>
@@ -214,7 +209,7 @@ function PageContentFound(props: {
               automationRules={automationRules.edges}
               params={params}
               channelNames={channelNames}
-              onDelete={deleteAutomationState.setDeleted}
+              onDelete={deleting.open}
               onSetActive={(automationRule, active) =>
                 setAutomationActive(automationRule.id, active)
               }
@@ -222,8 +217,16 @@ function PageContentFound(props: {
           </div>
         </>
       )}
-      {/* When we delete the last automation we want to preserve the animation*/}
-      <DeleteAutomation state={deleteAutomationState} projectId={projectId} />
+      {/* Outside the list: deleting the last rule swaps it for the empty
+          state, and the dialog still fades out. */}
+      {deleting.value && (
+        <Modal open={deleting.isOpen} onOpenChange={deleting.onOpenChange}>
+          <DeleteAutomationDialog
+            projectId={projectId}
+            automationRule={deleting.value}
+          />
+        </Modal>
+      )}
     </>
   );
 }

@@ -19,23 +19,18 @@ import {
   AutomationConditionGroupSchema,
   AutomationEventsInputSchema,
   checkAutomationStepEndsPath,
-  MAX_AUTOMATION_BRANCH_PATHS,
   MAX_AUTOMATION_WAIT_MINUTES,
 } from "@argos/schemas/automation-graph";
 import {
   AutomationScheduleSchema,
   type AutomationSchedule,
 } from "@argos/schemas/automation-schedule";
-import { assertNever } from "@argos/util/assertNever";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { clsx } from "clsx";
 import {
   CheckIcon,
-  ClockIcon,
   CopyIcon,
-  HourglassIcon,
   SendIcon,
-  SplitIcon,
   Trash2Icon,
   ZapIcon,
 } from "lucide-react";
@@ -70,7 +65,7 @@ import { getAutomationEventLabel } from "@/util/automation";
 
 import { ActionFields, useActionTest, type ActionForm } from "../ActionFields";
 import { ConditionGroupFields, ConditionMatchField } from "../ConditionFields";
-import { getActionDefinition } from "./actions";
+import { getActionDefinition, getStepDefinition } from "./actions";
 import {
   DURATION_UNITS,
   formatWaitDuration,
@@ -80,13 +75,14 @@ import {
 } from "./duration";
 import {
   formatEventPlace,
+  getAddPathBlocker,
   getPathName,
   getWaitMinutes,
+  type ConditionGroup,
   type EditorAction,
   type EditorBranchStep,
   type EditorGraph,
   type EditorPath,
-  type EditorStep,
   type EditorWaitStep,
   type StepMisfit,
 } from "./graph";
@@ -101,6 +97,7 @@ import {
   getTimeZoneLabels,
   SCHEDULE_TIMES,
 } from "./schedule";
+import { STEPS } from "./steps";
 
 /**
  * Keep a node's form and the graph in step: every change to the form is
@@ -192,8 +189,6 @@ function PanelSection(props: {
 }
 
 const EventsFormSchema = z.object({ events: AutomationEventsInputSchema });
-
-type ConditionGroup = EditorGraph["trigger"]["when"];
 
 /** The conditions of a trigger or a path, in a form of their own. */
 function ConditionGroupSection(props: {
@@ -370,21 +365,6 @@ function EventTriggerSections(props: {
   );
 }
 
-function getStepLabel(step: EditorStep) {
-  switch (step.type) {
-    case "action":
-      return getActionDefinition(step.action.type).label;
-    case "branch":
-      return "Paths";
-    case "delay":
-      return "Delay";
-    case "waitForReview":
-      return "Wait for review";
-    default:
-      assertNever(step);
-  }
-}
-
 /** The steps the trigger's events no longer run, as soon as they change. */
 function MisfitStepsCallout(props: { misfits: readonly StepMisfit[] }) {
   const { misfits } = props;
@@ -398,7 +378,9 @@ function MisfitStepsCallout(props: { misfits: readonly StepMisfit[] }) {
     event && otherEvents.length === 0
       ? formatEventPlace(event)
       : "all of these events";
-  const labels = new Set(misfits.map((misfit) => getStepLabel(misfit.step)));
+  const labels = new Set(
+    misfits.map((misfit) => getStepDefinition(misfit.step).label),
+  );
   return (
     <Callout>
       {misfits.length === 1
@@ -667,10 +649,11 @@ export function BranchPanel(props: {
   problems?: readonly string[];
 }) {
   const { branch, onSelect, onAddPath, onRemove, problems } = props;
-  const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
+  const addPathBlocker = getAddPathBlocker(branch);
+  const { icon: Icon, label, removeLabel } = STEPS.branch;
   return (
     <>
-      <NodePanelHeader icon={<SplitIcon />} title="Paths">
+      <NodePanelHeader icon={<Icon />} title={label}>
         Runs the first path whose conditions match. Otherwise runs when none
         does.
       </NodePanelHeader>
@@ -697,10 +680,12 @@ export function BranchPanel(props: {
         </ol>
       </PanelSection>
       <div className="flex flex-wrap gap-2">
-        <Tooltip
-          content={isFull ? `Up to ${MAX_AUTOMATION_BRANCH_PATHS} paths` : null}
-        >
-          <Button variant="secondary" disabled={isFull} onClick={onAddPath}>
+        <Tooltip content={addPathBlocker}>
+          <Button
+            variant="secondary"
+            disabled={addPathBlocker !== null}
+            onClick={onAddPath}
+          >
             Add path
           </Button>
         </Tooltip>
@@ -708,7 +693,7 @@ export function BranchPanel(props: {
           <ButtonIcon>
             <Trash2Icon />
           </ButtonIcon>
-          Remove paths and their steps
+          {removeLabel}
         </Button>
       </div>
     </>
@@ -719,7 +704,8 @@ const PathNameFormSchema = z.object({ name: AutomationBranchPathNameSchema });
 
 export function PathPanel(props: {
   path: EditorPath;
-  canRemove: boolean;
+  /** Why the path can't be removed, or null when it can. */
+  removeBlocker: string | null;
   projectBuildNames: string[];
   /** The trigger's events, which say what the conditions can test. */
   events: AutomationEvent[];
@@ -731,7 +717,7 @@ export function PathPanel(props: {
 }) {
   const {
     path,
-    canRemove,
+    removeBlocker,
     projectBuildNames,
     events,
     showErrors,
@@ -748,7 +734,7 @@ export function PathPanel(props: {
 
   return (
     <>
-      <NodePanelHeader icon={<SplitIcon />} title="Path">
+      <NodePanelHeader icon={<STEPS.branch.icon />} title="Path">
         Runs its steps when its conditions match, unless a path before it
         matched first.
       </NodePanelHeader>
@@ -769,8 +755,12 @@ export function PathPanel(props: {
         onChange={(when) => onChange({ when })}
       />
       <div>
-        <Tooltip content={canRemove ? null : "The only path can't be removed"}>
-          <Button variant="secondary" disabled={!canRemove} onClick={onRemove}>
+        <Tooltip content={removeBlocker}>
+          <Button
+            variant="secondary"
+            disabled={removeBlocker !== null}
+            onClick={onRemove}
+          >
             <ButtonIcon>
               <Trash2Icon />
             </ButtonIcon>
@@ -869,21 +859,15 @@ function DurationField(props: {
 
 const WAIT_PANELS = {
   delay: {
-    icon: <ClockIcon />,
-    title: "Delay",
     description: "Holds the run, then goes on with the steps below.",
     label: "Duration",
     hint: undefined,
-    removeLabel: "Remove step",
   },
   waitForReview: {
-    icon: <HourglassIcon />,
-    title: "Wait for review",
     description:
       "Runs Approved or Rejected once the build is reviewed, or Timed out when no review comes in time.",
     label: "Timeout",
     hint: "Waits for an approval or a rejection: a comment doesn't end the wait. A newer build on the pull request cancels it.",
-    removeLabel: "Remove wait for review and its steps",
   },
 } satisfies Record<EditorWaitStep["type"], unknown>;
 
@@ -908,9 +892,10 @@ export function WaitPanel(props: {
     problems,
   } = props;
   const panel = WAIT_PANELS[step.type];
+  const { icon: Icon, label, removeLabel } = STEPS[step.type];
   return (
     <>
-      <NodePanelHeader icon={panel.icon} title={panel.title}>
+      <NodePanelHeader icon={<Icon />} title={label}>
         {panel.description}
       </NodePanelHeader>
       <NodeProblems problems={problems} />
@@ -931,7 +916,7 @@ export function WaitPanel(props: {
           <ButtonIcon>
             <Trash2Icon />
           </ButtonIcon>
-          {panel.removeLabel}
+          {removeLabel}
         </Button>
       </div>
     </>

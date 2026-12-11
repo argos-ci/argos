@@ -43,7 +43,7 @@ function MultiSelectFixture(props: {
         value={value}
         onChange={setValue}
         invalid={props.invalid}
-        getMissingOption={() => ({ label: "Former member" })}
+        missingLabel="Former member"
         addLabel="Add reviewer"
         searchPlaceholder="Search members…"
         noResultsPlaceholder="No members found"

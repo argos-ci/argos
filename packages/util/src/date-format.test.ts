@@ -18,6 +18,7 @@ describe("#formatDate", () => {
 
   it("formats each preset", () => {
     expect(formatDate(date, "monthDay")).toBe("Sep 4");
+    expect(formatDate(date, "monthDayTime")).toBe("Sep 4, 3:04 PM");
     expect(formatDate(date, "month")).toBe("Sep");
     expect(formatDate(date, "monthYear")).toBe("September 2026");
     expect(formatDate(date, "date")).toBe("Sep 4, 2026");

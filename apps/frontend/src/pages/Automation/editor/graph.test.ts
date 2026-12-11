@@ -11,8 +11,7 @@ import {
   getPathMoveBlocker,
   getStepMoveBlocker,
   insertStep,
-  movePath,
-  moveStep,
+  moveNode,
   parseEditorGraph,
   removeStep,
   ROOT_LIST_ID,
@@ -173,7 +172,7 @@ describe("removeStep", () => {
   });
 });
 
-describe("moveStep", () => {
+describe("moveNode on a step", () => {
   const graph = graphOf([
     discord("a"),
     delay("b"),
@@ -184,11 +183,11 @@ describe("moveStep", () => {
     ["up", "b", -1, ["b", "a", "x"]],
     ["down", "a", 1, ["b", "a", "x"]],
   ] as const)("moves a step %s its path", (_name, id, offset, expected) => {
-    expect(ids(moveStep(graph, id, offset).steps)).toEqual(expected);
+    expect(ids(moveNode(graph, id, offset).steps)).toEqual(expected);
   });
 
   it("moves a step within a branch path", () => {
-    const moved = moveStep(graph, "next-in-path", -1);
+    const moved = moveNode(graph, "next-in-path", -1);
     expect(moved.steps[2]).toMatchObject({
       paths: [{ steps: [{ id: "next-in-path" }, { id: "in-path" }] }],
     });
@@ -213,7 +212,7 @@ describe("moveStep", () => {
   });
 });
 
-describe("movePath", () => {
+describe("moveNode on a path", () => {
   const step: EditorBranchStep = {
     id: "x",
     type: "branch",
@@ -227,7 +226,7 @@ describe("movePath", () => {
   };
 
   it("swaps a path with its neighbour", () => {
-    const moved = movePath(graphOf([step]), "two", 1).steps[0];
+    const moved = moveNode(graphOf([step]), "two", 1).steps[0];
     expect(moved).toMatchObject({
       paths: [{ id: "one" }, { id: "three" }, { id: "two" }],
       otherwise: { id: "otherwise" },

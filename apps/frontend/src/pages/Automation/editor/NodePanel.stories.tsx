@@ -585,7 +585,7 @@ export const Path: Story = {
     <Aside>
       <PathPanel
         path={releasePath}
-        canRemove
+        removeBlocker={null}
         projectBuildNames={projectBuildNames}
         events={trigger.events}
         showErrors={false}

@@ -87,9 +87,7 @@ export async function findAccountWebhook(
 }
 
 /** The webhooks covering the project, which its automation rules can call. */
-export async function listProjectWebhooks(
-  project: Project,
-): Promise<Webhook[]> {
+async function listProjectWebhooks(project: Project): Promise<Webhook[]> {
   return queryProjectWebhooks(project)
     .orderBy("webhooks.createdAt", "desc")
     .orderBy("webhooks.id", "desc");

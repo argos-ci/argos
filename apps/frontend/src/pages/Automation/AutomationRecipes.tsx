@@ -1,27 +1,25 @@
-import { Fragment, type ComponentType } from "react";
+import { Fragment } from "react";
 import { clsx } from "clsx";
-import {
-  CalendarClockIcon,
-  ChevronRightIcon,
-  HourglassIcon,
-  MailIcon,
-  ZapIcon,
-} from "lucide-react";
+import { CalendarClockIcon, ChevronRightIcon, ZapIcon } from "lucide-react";
 
-import { SlackColoredLogo } from "@/containers/Slack";
 import { HeadlessLink } from "@/ui/Link";
 
-import { AUTOMATION_RECIPES, type AutomationRecipeId } from "./editor/recipes";
-
-type Icon = ComponentType<{ className?: string }>;
+import { getStepDefinition } from "./editor/actions";
+import { getAllSteps } from "./editor/graph";
+import {
+  AUTOMATION_RECIPES,
+  type AutomationRecipe,
+  type AutomationRecipeId,
+} from "./editor/recipes";
 
 /** The trigger, then each step the recipe runs, as the canvas draws them. */
-const RECIPE_FLOWS: Record<AutomationRecipeId, Icon[]> = {
-  "slack-review": [ZapIcon, SlackColoredLogo],
-  "review-reminder": [ZapIcon, HourglassIcon, SlackColoredLogo],
-  "weekly-summary": [CalendarClockIcon, MailIcon],
-  "test-regressed": [ZapIcon, SlackColoredLogo],
-};
+function getRecipeFlow(recipe: AutomationRecipe) {
+  const graph = recipe.createGraph();
+  return [
+    graph.trigger.schedule ? CalendarClockIcon : ZapIcon,
+    ...getAllSteps(graph.steps).map((step) => getStepDefinition(step).icon),
+  ];
+}
 
 /** Rules to start from, each a link opening the editor with it. */
 export function AutomationRecipes(props: {
@@ -49,7 +47,7 @@ export function AutomationRecipes(props: {
             className="bg-app border-thin hover:border-hover aria-[current=page]:border-primary aria-[current=page]:ring-primary flex flex-1 flex-col gap-3 rounded-lg p-4 shadow-xs transition-colors aria-[current=page]:ring-1"
           >
             <div aria-hidden className="text-low flex items-center gap-1">
-              {RECIPE_FLOWS[recipe.id].map((FlowIcon, index) => (
+              {getRecipeFlow(recipe).map((FlowIcon, index) => (
                 <Fragment key={index}>
                   {index > 0 && <ChevronRightIcon className="size-3" />}
                   <span className="bg-subtle flex size-7 items-center justify-center rounded-md border">

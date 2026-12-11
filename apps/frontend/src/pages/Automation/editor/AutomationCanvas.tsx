@@ -2,7 +2,6 @@ import {
   createContext,
   memo,
   use,
-  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -24,8 +23,9 @@ import {
   checkAutomationStepEndsPath,
   getAutomationStepPaths,
   MAX_AUTOMATION_BRANCH_DEPTH,
-  MAX_AUTOMATION_BRANCH_PATHS,
+  MAX_AUTOMATION_BRANCH_DEPTH_MESSAGE,
   MAX_AUTOMATION_STEPS,
+  MAX_AUTOMATION_STEPS_MESSAGE,
   type AutomationReviewOutcome,
 } from "@argos/schemas/automation-graph";
 import { assertNever } from "@argos/util/assertNever";
@@ -40,12 +40,9 @@ import {
   ArrowUpToLineIcon,
   CircleAlertIcon,
   CalendarClockIcon,
-  ClockIcon,
   CopyIcon,
-  HourglassIcon,
   MoreHorizontalIcon,
   PlusIcon,
-  SplitIcon,
   TimerOffIcon,
   Trash2Icon,
   ZapIcon,
@@ -71,7 +68,6 @@ import {
 } from "@/ui/menu-kit";
 import { getSurfaceClassName } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
-import { useEventCallback } from "@/ui/useEventCallback";
 import { getAutomationEventLabel } from "@/util/automation";
 import { buildReviewDescriptors } from "@/util/build-review";
 import { getScrollBehavior } from "@/util/motion";
@@ -79,23 +75,27 @@ import { getScrollBehavior } from "@/util/motion";
 import { describeCondition } from "../ConditionFields";
 import {
   ACTIONS,
-  formatChannelName,
   getActionDefinition,
   getActionNodeLabel,
+  getChannelLabel,
+  getStepDefinition,
 } from "./actions";
 import { formatWaitDuration } from "./duration";
 import {
   countSteps,
   findNode,
   findStepSlot,
+  getAddPathBlocker,
   getBranchPathNames,
   getListDepths,
   getPathMoveBlocker,
   getPathName,
+  getRemovePathBlocker,
   getStepMisfit,
   getStepMoveBlocker,
   ROOT_LIST_ID,
   TRIGGER_ID,
+  type ConditionGroup,
   type EditorAction,
   type TargetNames,
   type EditorBranchStep,
@@ -111,6 +111,7 @@ import {
 import { getStepWaitRun, type EditorRunWait, type RunView } from "./run-view";
 import { ActionRunStatusIcon, RunStatusIcon, WaitRunTime } from "./runs";
 import { describeSchedule } from "./schedule";
+import { STEPS } from "./steps";
 
 /**
  * A quick fade and a slightly longer glide, the timing the comment threads
@@ -230,19 +231,7 @@ function getLayoutKey(
 export const AutomationCanvas = memo(function AutomationCanvas(
   props: CanvasProps,
 ) {
-  const {
-    graph,
-    selectedId,
-    problems,
-    targetNames,
-    run,
-    onSelect,
-    onInsert,
-    onDuplicate,
-    onRemove,
-    onAddPath,
-    onMove,
-  } = props;
+  const { graph, selectedId, problems, onSelect } = props;
   const hasMounted = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const revealedId = useRef(selectedId);
@@ -291,14 +280,18 @@ export const AutomationCanvas = memo(function AutomationCanvas(
     }
   }, [selectedId]);
 
-  const toggleExpanded = useCallback((id: string) => {
-    setExpandedIds((ids) =>
-      ids.has(id) ? ids.difference(new Set([id])) : ids.union(new Set([id])),
-    );
-  }, []);
-
-  const openMenu = useEventCallback(
-    (id: string, anchor: MenuAnchor, align: MenuAlign) => {
+  const canvas: CanvasContextValue = {
+    ...props,
+    hasMounted,
+    listDepths,
+    stepCount,
+    layoutKey,
+    expandedIds,
+    toggleExpanded: (id) =>
+      setExpandedIds((ids) =>
+        ids.has(id) ? ids.difference(new Set([id])) : ids.union(new Set([id])),
+      ),
+    openMenu: (id, anchor, align) => {
       const node = findNode(graph, id);
       invariant(node, "A menu was opened on a node missing from the graph");
       onSelect(id);
@@ -311,52 +304,8 @@ export const AutomationCanvas = memo(function AutomationCanvas(
       });
       setIsMenuOpen(true);
     },
-  );
-  const menuNodeId = isMenuOpen && menuTarget ? menuTarget.id : null;
-
-  const canvas = useMemo(
-    (): CanvasContextValue => ({
-      graph,
-      selectedId,
-      problems,
-      targetNames,
-      run,
-      onSelect,
-      onInsert,
-      onDuplicate,
-      onRemove,
-      onAddPath,
-      onMove,
-      hasMounted,
-      listDepths,
-      stepCount,
-      layoutKey,
-      expandedIds,
-      toggleExpanded,
-      openMenu,
-      menuNodeId,
-    }),
-    [
-      graph,
-      selectedId,
-      problems,
-      targetNames,
-      run,
-      onSelect,
-      onInsert,
-      onDuplicate,
-      onRemove,
-      onAddPath,
-      onMove,
-      listDepths,
-      stepCount,
-      layoutKey,
-      expandedIds,
-      toggleExpanded,
-      openMenu,
-      menuNodeId,
-    ],
-  );
+    menuNodeId: isMenuOpen && menuTarget ? menuTarget.id : null,
+  };
 
   return (
     <CanvasContext value={canvas}>
@@ -624,8 +573,6 @@ function CanvasNode(props: {
   );
 }
 
-type ConditionGroup = EditorGraph["trigger"]["when"];
-
 /**
  * The conditions of a trigger or a path, joined by how they match, the first
  * few only until "Show more".
@@ -755,18 +702,9 @@ function getMemberNames(userIds: string[], names: TargetNames) {
 function describeAction(action: EditorAction, names: TargetNames) {
   switch (action.type) {
     case "sendSlackMessage":
-      if (action.payload.name) {
-        return formatChannelName(action.payload.name);
-      }
-      return action.payload.slackId || "No channel yet";
     case "sendMsTeamsMessage":
-    case "sendDiscordMessage": {
-      if (!action.payload.webhookId) {
-        return "No channel yet";
-      }
-      const name = names.channels[action.payload.webhookId];
-      return name ? formatChannelName(name) : "Deleted channel";
-    }
+    case "sendDiscordMessage":
+      return getChannelLabel(action, names.channels);
     case "callWebhook": {
       if (!action.payload.webhookId) {
         return "No webhook yet";
@@ -865,9 +803,9 @@ function DelayNode(props: { step: Extract<EditorStep, { type: "delay" }> }) {
     <CanvasItem>
       <CanvasNode
         id={step.id}
-        icon={<ClockIcon />}
+        icon={<STEPS.delay.icon />}
         eyebrow="Wait"
-        title="Delay"
+        title={STEPS.delay.label}
         detail={
           until ? (
             <WaitRunTime until={until} kind="delay" place="node" />
@@ -896,7 +834,7 @@ type AddStepPlace = {
 /** Why a step can't be added there, or null when it can. */
 function getAddStepBlocker(kind: StepKind, place: AddStepPlace) {
   if (place.stepCount >= MAX_AUTOMATION_STEPS) {
-    return `An automation has ${MAX_AUTOMATION_STEPS} steps at most`;
+    return MAX_AUTOMATION_STEPS_MESSAGE;
   }
   const misfit = getStepMisfit(kind, place.events);
   if (misfit) {
@@ -904,10 +842,12 @@ function getAddStepBlocker(kind: StepKind, place: AddStepPlace) {
   }
   const hasPaths = kind === "branch" || kind === "waitForReview";
   if (hasPaths && place.depth >= MAX_AUTOMATION_BRANCH_DEPTH) {
-    return `Paths can nest ${MAX_AUTOMATION_BRANCH_DEPTH} levels deep at most`;
+    return MAX_AUTOMATION_BRANCH_DEPTH_MESSAGE;
   }
   return null;
 }
+
+const NON_ACTION_STEPS = ["branch", "delay", "waitForReview"] as const;
 
 /**
  * The menu rows adding a step, each disabled with the reason when it can't go
@@ -937,9 +877,10 @@ function renderAddStepItems(
         renderItem(action.type, <action.icon />, action.label),
       )}
       <MenuSeparator />
-      {renderItem("branch", <SplitIcon />, "Split into paths")}
-      {renderItem("delay", <ClockIcon />, "Delay")}
-      {renderItem("waitForReview", <HourglassIcon />, "Wait for review")}
+      {NON_ACTION_STEPS.map((kind) => {
+        const { icon: Icon, addLabel } = STEPS[kind];
+        return renderItem(kind, <Icon />, addLabel);
+      })}
     </>
   );
 }
@@ -1132,8 +1073,8 @@ function BranchNode(props: { step: EditorBranchStep }) {
       <CanvasItem className="flex flex-col items-center">
         <CanvasNode
           id={step.id}
-          icon={<SplitIcon />}
-          eyebrow="Paths"
+          icon={<STEPS.branch.icon />}
+          eyebrow={STEPS.branch.label}
           title={pathNames}
           shortTitle={`${step.paths.length + 1} paths`}
           detail={
@@ -1207,9 +1148,9 @@ function ReviewWaitNode(props: { step: EditorReviewWaitStep }) {
       <CanvasItem className="flex flex-col items-center">
         <CanvasNode
           id={step.id}
-          icon={<HourglassIcon />}
+          icon={<STEPS.waitForReview.icon />}
           eyebrow="Wait"
-          title="Wait for review"
+          title={STEPS.waitForReview.label}
           status={<WaitRunStatusIcon stepId={step.id} />}
           detail={
             until ? (
@@ -1284,6 +1225,18 @@ function getMenuAnchor(event: MouseEvent<HTMLElement>): MenuAnchor {
   };
 }
 
+type NodeMove = { label: string; icon: LucideIcon; offset: MoveOffset };
+
+const STEP_MOVES: readonly NodeMove[] = [
+  { label: "Move up", icon: ArrowUpIcon, offset: -1 },
+  { label: "Move down", icon: ArrowDownIcon, offset: 1 },
+];
+
+const PATH_MOVES: readonly NodeMove[] = [
+  { label: "Move left", icon: ArrowLeftIcon, offset: -1 },
+  { label: "Move right", icon: ArrowRightIcon, offset: 1 },
+];
+
 /**
  * The right-click menu of the trigger, a step or a path.
  *
@@ -1299,65 +1252,25 @@ function NodeMenu(props: {
   const canvas = useCanvas();
   const { graph, onInsert, onDuplicate, onRemove, onAddPath, onMove } = canvas;
 
-  function renderMove(
+  function renderMoves(
     id: string,
-    label: string,
-    icon: ReactNode,
-    offset: MoveOffset,
-    blocker: string | null,
+    moves: readonly NodeMove[],
+    getBlocker: (offset: MoveOffset) => string | null,
   ) {
-    return (
-      <MenuItem
-        icon={icon}
-        disabled={blocker !== null}
-        subtitle={blocker}
-        onAction={() => onMove(id, offset)}
-      >
-        {label}
-      </MenuItem>
-    );
-  }
-
-  function renderStepMoves(stepId: string) {
-    return (
-      <>
-        {renderMove(
-          stepId,
-          "Move up",
-          <ArrowUpIcon />,
-          -1,
-          getStepMoveBlocker(graph, stepId, -1),
-        )}
-        {renderMove(
-          stepId,
-          "Move down",
-          <ArrowDownIcon />,
-          1,
-          getStepMoveBlocker(graph, stepId, 1),
-        )}
-      </>
-    );
-  }
-
-  function renderPathMoves(path: EditorPath, branch: EditorBranchStep) {
-    return (
-      <>
-        {renderMove(
-          path.id,
-          "Move left",
-          <ArrowLeftIcon />,
-          -1,
-          getPathMoveBlocker(branch, path.id, -1),
-        )}
-        {renderMove(
-          path.id,
-          "Move right",
-          <ArrowRightIcon />,
-          1,
-          getPathMoveBlocker(branch, path.id, 1),
-        )}
-      </>
-    );
+    return moves.map(({ label, icon: Icon, offset }) => {
+      const blocker = getBlocker(offset);
+      return (
+        <MenuItem
+          key={label}
+          icon={<Icon />}
+          disabled={blocker !== null}
+          subtitle={blocker}
+          onAction={() => onMove(id, offset)}
+        >
+          {label}
+        </MenuItem>
+      );
+    });
   }
 
   function renderAddStep(label: string, icon: ReactNode, slot: StepSlot) {
@@ -1373,14 +1286,12 @@ function NodeMenu(props: {
   }
 
   function renderAddPath(branch: EditorBranchStep) {
-    const isFull = branch.paths.length >= MAX_AUTOMATION_BRANCH_PATHS;
+    const blocker = getAddPathBlocker(branch);
     return (
       <MenuItem
         icon={<PlusIcon />}
-        disabled={isFull}
-        subtitle={
-          isFull ? `Up to ${MAX_AUTOMATION_BRANCH_PATHS} paths` : undefined
-        }
+        disabled={blocker !== null}
+        subtitle={blocker}
         onAction={() => onAddPath(branch.id)}
       >
         Add path
@@ -1389,17 +1300,14 @@ function NodeMenu(props: {
   }
 
   function renderStepItems(step: EditorStep, slot: StepSlot) {
-    const addAbove = renderAddStep(
-      "Add step above",
-      <ArrowUpToLineIcon />,
-      slot,
-    );
-    switch (step.type) {
-      case "action":
-      case "delay":
-        return (
+    // Nothing follows a step with paths: no step goes below it, nor its copy.
+    // A Wait for review's paths are the review's outcomes, none to add.
+    const endsPath = checkAutomationStepEndsPath(step);
+    return (
+      <>
+        {renderAddStep("Add step above", <ArrowUpToLineIcon />, slot)}
+        {!endsPath && (
           <>
-            {addAbove}
             {renderAddStep("Add step below", <ArrowDownToLineIcon />, {
               ...slot,
               index: slot.index + 1,
@@ -1407,43 +1315,23 @@ function NodeMenu(props: {
             <MenuItem icon={<CopyIcon />} onAction={() => onDuplicate(step.id)}>
               Duplicate
             </MenuItem>
-            <MenuSeparator />
-            {renderStepMoves(step.id)}
-            <MenuSeparator />
-            <MenuItem
-              icon={<Trash2Icon />}
-              variant="danger"
-              onAction={() => onRemove(step.id)}
-            >
-              Remove step
-            </MenuItem>
           </>
-        );
-      case "branch":
-      case "waitForReview":
-        // Nothing follows them: no step goes below. A Wait for review's paths
-        // are the review's outcomes, none to add.
-        return (
-          <>
-            {addAbove}
-            {step.type === "branch" && renderAddPath(step)}
-            <MenuSeparator />
-            {renderStepMoves(step.id)}
-            <MenuSeparator />
-            <MenuItem
-              icon={<Trash2Icon />}
-              variant="danger"
-              onAction={() => onRemove(step.id)}
-            >
-              {step.type === "branch"
-                ? "Remove paths and their steps"
-                : "Remove wait for review and its steps"}
-            </MenuItem>
-          </>
-        );
-      default:
-        assertNever(step);
-    }
+        )}
+        {step.type === "branch" && renderAddPath(step)}
+        <MenuSeparator />
+        {renderMoves(step.id, STEP_MOVES, (offset) =>
+          getStepMoveBlocker(graph, step.id, offset),
+        )}
+        <MenuSeparator />
+        <MenuItem
+          icon={<Trash2Icon />}
+          variant="danger"
+          onAction={() => onRemove(step.id)}
+        >
+          {getStepDefinition(step).removeLabel}
+        </MenuItem>
+      </>
+    );
   }
 
   function renderItems(target: NodeMenuTarget) {
@@ -1456,7 +1344,7 @@ function NodeMenu(props: {
         });
       case "path": {
         const { path, branch } = node;
-        const isLastPath = branch.paths.length === 1;
+        const removeBlocker = getRemovePathBlocker(branch);
         return (
           <>
             {renderAddStep("Add step below", <ArrowDownToLineIcon />, {
@@ -1465,15 +1353,15 @@ function NodeMenu(props: {
             })}
             {renderAddPath(branch)}
             <MenuSeparator />
-            {renderPathMoves(path, branch)}
+            {renderMoves(path.id, PATH_MOVES, (offset) =>
+              getPathMoveBlocker(branch, path.id, offset),
+            )}
             <MenuSeparator />
             <MenuItem
               icon={<Trash2Icon />}
               variant="danger"
-              disabled={isLastPath}
-              subtitle={
-                isLastPath ? "The only path can't be removed" : undefined
-              }
+              disabled={removeBlocker !== null}
+              subtitle={removeBlocker}
               onAction={() => onRemove(path.id)}
             >
               Remove path and its steps

@@ -33,17 +33,12 @@ export function useSetAutomationActive() {
   const client = useApolloClient();
   return async (id: string, active: boolean) => {
     try {
-      if (active) {
-        await client.mutate({
-          mutation: ResumeAutomationRuleMutation,
-          variables: { id },
-        });
-      } else {
-        await client.mutate({
-          mutation: PauseAutomationRuleMutation,
-          variables: { id },
-        });
-      }
+      await client.mutate({
+        mutation: active
+          ? ResumeAutomationRuleMutation
+          : PauseAutomationRuleMutation,
+        variables: { id },
+      });
     } catch (error) {
       toast.error(getErrorMessage(error));
       return;
@@ -53,13 +48,10 @@ export function useSetAutomationActive() {
 }
 
 export function AutomationStatusChip(props: { active: boolean }) {
-  return props.active ? (
-    <Chip color="success" scale="xs">
-      Active
-    </Chip>
-  ) : (
-    <Chip color="neutral" scale="xs">
-      Paused
+  const { active } = props;
+  return (
+    <Chip color={active ? "success" : "neutral"} scale="xs">
+      {active ? "Active" : "Paused"}
     </Chip>
   );
 }

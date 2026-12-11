@@ -14,7 +14,6 @@ import {
 } from "@apollo/client/react";
 import {
   AutomationEmailAddressSchema,
-  checkIsTestableActionType,
   type AutomationActionInput,
 } from "@argos/schemas/automation-action";
 import { assertNever } from "@argos/util/assertNever";
@@ -63,6 +62,7 @@ import {
   formatChannelName,
   formatWebhookUrl,
   getActionDefinition,
+  getChannelNames,
 } from "./editor/actions";
 import type { EditorAction, TargetNames } from "./editor/graph";
 
@@ -177,12 +177,7 @@ export type AutomationTargets = {
 export function getTargetNames(targets: AutomationTargets): TargetNames {
   const { webhooks } = targets;
   return {
-    channels: Object.fromEntries(
-      [
-        ...targets.account.msTeamsWebhooks,
-        ...targets.account.discordWebhooks,
-      ].map((webhook) => [webhook.id, webhook.name]),
-    ),
+    channels: getChannelNames(targets.account),
     members: Object.fromEntries(
       targets.members.map((member) => [member.id, member.name || member.slug]),
     ),
@@ -277,9 +272,6 @@ function getBlockedTest(blockedReason: string): ActionTest {
  */
 export function useActionTest(action: EditorAction): ActionTest | null {
   const { account } = useAutomationTargets();
-  if (!checkIsTestableActionType(action.type)) {
-    return null;
-  }
   switch (action.type) {
     case "sendSlackMessage": {
       const installation = account.slackInstallation;
@@ -605,20 +597,17 @@ function MembersField(props: {
   const { form, label, hint, noun } = props;
   const { members } = useAutomationTargets();
   const userIds = form.watch("action.payload.userIds");
-  const labelId = useId();
-  const hintId = useId();
   const hasFormerMember = userIds.some(
     (userId) => !members.some((member) => member.id === userId),
   );
 
   return (
     <div>
-      <Label id={labelId}>{label}</Label>
       <MultiSelectField
         control={form.control}
         name="action.payload.userIds"
-        aria-labelledby={labelId}
-        aria-describedby={hintId}
+        label={label}
+        hint={hint}
         options={members.map((member) => {
           const name = member.name || member.slug;
           return {
@@ -633,13 +622,12 @@ function MembersField(props: {
             ),
           };
         })}
-        getMissingOption={() => ({ label: "Former member" })}
+        missingLabel="Former member"
         addLabel={`Add ${noun}`}
         searchPlaceholder="Search members…"
         noResultsPlaceholder="No members found"
         emptyPlaceholder="No members"
       />
-      <FieldHint id={hintId}>{hint}</FieldHint>
       {hasFormerMember && (
         <ErrorMessage className="mt-2">
           A {noun} left the project. Remove them to save.
