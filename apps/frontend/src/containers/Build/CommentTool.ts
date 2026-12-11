@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { atom, useAtom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
+
+import { atomWithViewerPreference } from "./viewerPreference";
 
 export type CommentToolMode = "hand" | "comment";
 
@@ -15,7 +16,7 @@ export const commentToolModeAtom = atom<CommentToolMode>("hand");
  * Whether on-screenshot comments (pins and their threads) are shown. Persisted
  * like the other viewer preferences (see `overlayVisibleAtom`).
  */
-export const commentsVisibleAtom = atomWithStorage<boolean>(
+export const commentsVisibleAtom = atomWithViewerPreference<boolean>(
   "preferences.comments.visible",
   true,
 );

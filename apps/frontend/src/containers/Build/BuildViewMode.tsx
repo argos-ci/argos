@@ -1,8 +1,9 @@
 import { atom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
 
 import { ScreenshotDiffStatus } from "@/gql/graphql";
 import { checkIsImageContentType } from "@/util/content-type";
+
+import { atomWithViewerPreference } from "./viewerPreference";
 
 export type ViewMode = "split" | "baseline" | "changes" | "onion" | "swipe";
 
@@ -21,7 +22,7 @@ export const BUILD_SIDE_LABELS: SideLabels = {
 /** View modes blending baseline and changes into a single pane. */
 export type BlendViewMode = Extract<ViewMode, "onion" | "swipe">;
 
-export const buildViewModeAtom = atomWithStorage<ViewMode>(
+export const buildViewModeAtom = atomWithViewerPreference<ViewMode>(
   "preferences.diffViewMode",
   "split",
 );

@@ -151,12 +151,20 @@ export function isPointInImage(point: NormalizedPoint): boolean {
  *
  * Null when there is nothing to scale yet (or ever): an image that failed to
  * load reports zero natural size, and dividing by it yields an `Infinity` that
- * looks like a valid scale and turns every projection into `NaN`.
+ * looks like a valid scale and turns every projection into `NaN`. An image
+ * whose size is known (`size`, its `width` and `height` attributes) is laid out
+ * before it loads, and measured then.
  */
-export function getImageScale(element: HTMLImageElement): number | null {
-  const { naturalWidth, naturalHeight } = element;
-  if (!naturalWidth || !naturalHeight) {
+export function getImageScale(
+  element: HTMLImageElement,
+  size?: { width: number; height: number } | null,
+): number | null {
+  const { width, height } = size ?? {
+    width: element.naturalWidth,
+    height: element.naturalHeight,
+  };
+  if (!width || !height) {
     return null;
   }
-  return Math.min(element.width / naturalWidth, element.height / naturalHeight);
+  return Math.min(element.width / width, element.height / height);
 }
