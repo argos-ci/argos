@@ -36,7 +36,7 @@ import type { z } from "zod/v4";
 
 import { checkIsNotCondition } from "@/util/automation";
 
-import { STEPS } from "./steps";
+import { STEP_TYPES, STEPS } from "./steps";
 
 /** An action as its form holds it. */
 export type EditorAction = z.input<typeof AutomationActionInputSchema>;
@@ -75,11 +75,7 @@ export const ROOT_LIST_ID = "root";
 /** Where a new step goes: a position in a list of steps. */
 export type StepSlot = { listId: string; index: number };
 
-export type StepKind =
-  | EditorAction["type"]
-  | "branch"
-  | "delay"
-  | "waitForReview";
+export type StepKind = EditorAction["type"] | (typeof STEP_TYPES)[number];
 
 const EditorGraphSchema = createAutomationGraphInputSchema(
   AutomationActionInputSchema,
@@ -403,13 +399,12 @@ export function getStepMoveBlocker(
   offset: MoveOffset,
 ): string | null {
   const place = findStepPlace(graph, stepId);
-  const step = place?.steps[place.slot.index];
-  invariant(place && step, "A step not in the graph was moved");
+  invariant(place, "A step not in the graph was moved");
   const other = place.steps[place.slot.index + offset];
   if (!other) {
     return offset < 0 ? "Already first" : "Already last";
   }
-  const above = offset < 0 ? step : other;
+  const above = offset < 0 ? place.step : other;
   if (above.type !== "action" && checkAutomationStepEndsPath(above)) {
     return `Nothing can go after ${STEPS[above.type].label}`;
   }
@@ -440,12 +435,9 @@ export function moveNode(
   id: string,
   offset: MoveOffset,
 ): EditorGraph {
-  return updateStepLists(graph, (_listId, steps) =>
-    swapById(steps, id, offset).map((step) =>
-      step.type === "branch"
-        ? { ...step, paths: swapById(step.paths, id, offset) }
-        : step,
-    ),
+  return updateBranchPaths(
+    updateStepLists(graph, (_listId, steps) => swapById(steps, id, offset)),
+    (paths) => swapById(paths, id, offset),
   );
 }
 
@@ -499,18 +491,14 @@ export function findNode(graph: EditorGraph, id: string): EditorNode | null {
   return search(graph.steps);
 }
 
-/** Where a step sits, and the steps of its list. */
-function findStepPlace(
-  graph: EditorGraph,
-  stepId: string,
-): { slot: StepSlot; steps: EditorStep[] } | null {
-  function search(
-    listId: string,
-    steps: EditorStep[],
-  ): { slot: StepSlot; steps: EditorStep[] } | null {
+/** Where a step sits, with the steps of its list. */
+type StepPlace = { step: EditorStep; slot: StepSlot; steps: EditorStep[] };
+
+function findStepPlace(graph: EditorGraph, stepId: string): StepPlace | null {
+  function search(listId: string, steps: EditorStep[]): StepPlace | null {
     for (const [index, step] of steps.entries()) {
       if (step.id === stepId) {
-        return { slot: { listId, index }, steps };
+        return { step, slot: { listId, index }, steps };
       }
       for (const { path } of getAutomationStepPaths(step)) {
         const found = search(path.id, path.steps);

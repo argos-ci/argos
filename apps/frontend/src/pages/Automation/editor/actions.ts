@@ -8,7 +8,7 @@ import { MsTeamsLogo } from "@/containers/MsTeamsLogo";
 import { SlackColoredLogo } from "@/containers/Slack";
 
 import type { EditorAction, EditorStep } from "./graph";
-import { STEPS, type StepDefinition } from "./steps";
+import { REMOVE_STEP_LABEL, STEPS, type StepDefinition } from "./steps";
 
 export const ACTIONS = [
   { type: "sendSlackMessage", label: "Post in Slack", icon: SlackColoredLogo },
@@ -47,7 +47,7 @@ export function getStepDefinition(step: EditorStep): StepDefinition {
     return STEPS[step.type];
   }
   const { label, icon } = getActionDefinition(step.action.type);
-  return { label, icon, removeLabel: "Remove step" };
+  return { label, icon, removeLabel: REMOVE_STEP_LABEL };
 }
 
 /** An action as its runs name it, which may be one this page predates. */
@@ -131,7 +131,10 @@ export function getActionDestination(
     case "sendMsTeamsMessage":
     case "sendDiscordMessage": {
       const label = getChannelLabel(action, channelNames);
-      return { key: `${action.type}:${label}`, icon, label };
+      // Two Teams or Discord webhooks can share a channel name.
+      const target =
+        action.type === "sendSlackMessage" ? label : action.payload.webhookId;
+      return { key: `${action.type}:${target}`, icon, label };
     }
     case "callWebhook":
       return { key: action.type, icon, label: "Webhook" };

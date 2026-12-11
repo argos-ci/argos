@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { PlusIcon, XIcon } from "lucide-react";
 import {
@@ -13,7 +13,6 @@ import { ErrorMessage } from "./ErrorMessage";
 import { FieldHint } from "./FieldHint";
 import { Label } from "./Label";
 import { Menu, MenuItem, MenuRoot, MenuTrigger } from "./menu-kit";
-import { useFormFieldState } from "./useFormFieldState";
 
 export type MultiSelectOption = {
   value: string;
@@ -174,9 +173,11 @@ export function MultiSelectField<TFieldValues extends FieldValues>(
   },
 ) {
   const { control, name, label, hint, ...rest } = props;
-  const { field } = useController({ control, name });
-  const { id, hintId, error, invalid } = useFormFieldState({ control, name });
+  const { field, fieldState } = useController({ control, name });
+  const { error, invalid } = fieldState;
+  const id = useId();
   const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
   return (
     <div className="flex flex-col">
       <Label id={labelId} invalid={invalid}>

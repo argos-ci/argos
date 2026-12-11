@@ -24,7 +24,11 @@ import {
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import DataLoader from "dataloader";
-import type { QueryBuilder, TransactionOrKnex } from "objection";
+import type {
+  QueryBuilder,
+  TransactionOrKnex,
+  WithGraphModel,
+} from "objection";
 import { z } from "zod";
 
 import { recordAuditTrail } from "@/audit-log/record";
@@ -453,12 +457,14 @@ export async function checkHasActiveAutomationRule(
 /**
  * Load a rule and assert the user administers the project it belongs to.
  */
-export async function getAutomationRuleForAdmin(args: {
+type AutomationRuleTarget = {
   id: string;
   auth: AuthViewer;
   /** When set, the rule must belong to this project. */
   projectId?: string;
-}) {
+};
+
+export async function getAutomationRuleForAdmin(args: AutomationRuleTarget) {
   // The id reaches us from a URL path or a GraphQL argument, and the column is
   // a bigint: handing Postgres a non-numeric one raises a cast error, which the
   // API surfaces as a 500 carrying the query text. A malformed id is simply a
@@ -545,17 +551,16 @@ export async function createAutomationRule(args: {
   return automationRule;
 }
 
-export async function updateAutomationRule(args: {
-  id: string;
-  auth: AuthViewer;
-  projectId?: string;
-  input: AutomationRuleInput;
-  /**
-   * Throws when the rule as it stands, read in the transaction of the write,
-   * must not be replaced by this caller.
-   */
-  assertReplaceable?: (current: AutomationRule) => void;
-}): Promise<AutomationRule> {
+export async function updateAutomationRule(
+  args: AutomationRuleTarget & {
+    input: AutomationRuleInput;
+    /**
+     * Throws when the rule as it stands, read in the transaction of the
+     * write, must not be replaced by this caller.
+     */
+    assertReplaceable?: (current: AutomationRule) => void;
+  },
+): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
   // Before resolving the actions, which calls Slack and saves the channels it
   // finds: a refused update must leave nothing behind.
@@ -594,24 +599,23 @@ export async function updateAutomationRule(args: {
   return updated;
 }
 
-type AutomationRuleStateChange = {
-  action:
-    | "automation_rule.deactivated"
-    | "automation_rule.activated"
-    | "automation_rule.deleted";
-  patch: Pick<AutomationRule, "active" | "nextScheduledAt"> &
-    Partial<Pick<AutomationRule, "deletedAt">>;
-};
-
 /**
  * Activate a rule within the project's cap, or stop it and cancel its runs
  * waiting on a delay or a review.
  */
 async function changeAutomationRuleState(
-  automationRule: Awaited<ReturnType<typeof getAutomationRuleForAdmin>>,
+  automationRule: WithGraphModel<AutomationRule, "project">,
   auth: AuthViewer,
-  { action, patch }: AutomationRuleStateChange,
+  change: {
+    action:
+      | "automation_rule.deactivated"
+      | "automation_rule.activated"
+      | "automation_rule.deleted";
+    patch: Pick<AutomationRule, "active" | "nextScheduledAt"> &
+      Partial<Pick<AutomationRule, "deletedAt">>;
+  },
 ): Promise<AutomationRule> {
+  const { action, patch } = change;
   const { project } = automationRule;
   return transaction(async (trx) => {
     if (patch.active) {
@@ -635,12 +639,6 @@ async function changeAutomationRuleState(
     return updated;
   });
 }
-
-type AutomationRuleTarget = {
-  id: string;
-  auth: AuthViewer;
-  projectId?: string;
-};
 
 /** Pause a rule. Resume it with {@link activateAutomationRule}. */
 export async function deactivateAutomationRule(

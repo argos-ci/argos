@@ -1,6 +1,12 @@
-import { ClockIcon, HourglassIcon, SplitIcon } from "lucide-react";
+import {
+  CalendarClockIcon,
+  ClockIcon,
+  HourglassIcon,
+  SplitIcon,
+  ZapIcon,
+} from "lucide-react";
 
-import type { EditorStep } from "./graph";
+import type { EditorGraph, EditorStep } from "./graph";
 
 export type StepDefinition = {
   /** As the step's node and panel name it. */
@@ -9,8 +15,23 @@ export type StepDefinition = {
   removeLabel: string;
 };
 
-/** The steps that aren't actions. */
-export const STEPS = {
+/** Removes a step that has no steps of its own. */
+export const REMOVE_STEP_LABEL = "Remove step";
+
+/** The steps that aren't actions, in the order the add-step menu lists them. */
+export const STEP_TYPES = [
+  "branch",
+  "delay",
+  "waitForReview",
+] as const satisfies Exclude<EditorStep["type"], "action">[];
+
+export const STEPS: Record<
+  (typeof STEP_TYPES)[number],
+  StepDefinition & {
+    /** As the add-step menu names it, when it differs from `label`. */
+    addLabel?: string;
+  }
+> = {
   branch: {
     label: "Paths",
     addLabel: "Split into paths",
@@ -19,17 +40,17 @@ export const STEPS = {
   },
   delay: {
     label: "Delay",
-    addLabel: "Delay",
     icon: ClockIcon,
-    removeLabel: "Remove step",
+    removeLabel: REMOVE_STEP_LABEL,
   },
   waitForReview: {
     label: "Wait for review",
-    addLabel: "Wait for review",
     icon: HourglassIcon,
     removeLabel: "Remove wait for review and its steps",
   },
-} as const satisfies Record<
-  Exclude<EditorStep["type"], "action">,
-  StepDefinition & { addLabel: string }
->;
+};
+
+/** A trigger as the canvas and the recipes draw it. */
+export function getTriggerIcon(trigger: EditorGraph["trigger"]) {
+  return trigger.schedule ? CalendarClockIcon : ZapIcon;
+}

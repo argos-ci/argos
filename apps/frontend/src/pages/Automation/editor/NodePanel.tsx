@@ -97,7 +97,7 @@ import {
   getTimeZoneLabels,
   SCHEDULE_TIMES,
 } from "./schedule";
-import { STEPS } from "./steps";
+import { REMOVE_STEP_LABEL, STEPS } from "./steps";
 
 /**
  * Keep a node's form and the graph in step: every change to the form is
@@ -630,7 +630,7 @@ export function ActionPanel(props: {
             <ButtonIcon>
               <Trash2Icon />
             </ButtonIcon>
-            Remove step
+            {REMOVE_STEP_LABEL}
           </Button>
         </div>
         {/* Below the buttons: a failed test leaves them where they were. */}

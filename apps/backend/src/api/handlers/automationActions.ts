@@ -112,26 +112,31 @@ async function getAutomationActionTargets(
   project: Project,
   auth: AuthViewer,
 ): Promise<z.infer<typeof AutomationActionTargetsSchema>> {
+  const accountPromise = project
+    .$fetchGraph("account.slackInstallation", { skipFetched: true })
+    .then((loaded) => loaded.account);
   const [
-    { account },
+    account,
+    webhooks,
     msTeamsWebhooks,
     discordWebhooks,
-    memberIds,
+    members,
     emailSubscriptions,
   ] = await Promise.all([
-    project.$fetchGraph("account.slackInstallation", { skipFetched: true }),
+    accountPromise,
+    accountPromise.then((account) =>
+      listProjectWebhooksForViewer({ project, account, auth }),
+    ),
     MsTeamsWebhook.query()
       .where("accountId", project.accountId)
       .orderBy("name"),
     DiscordWebhook.query()
       .where("accountId", project.accountId)
       .orderBy("name"),
-    getProjectMemberIds(project),
+    getProjectMemberIds(project).then((memberIds) =>
+      Account.query().whereIn("userId", memberIds).orderBy("slug"),
+    ),
     listProjectEmailSubscriptions(project),
-  ]);
-  const [webhooks, members] = await Promise.all([
-    listProjectWebhooksForViewer({ project, account, auth }),
-    Account.query().whereIn("userId", memberIds).orderBy("slug"),
   ]);
   const { slackInstallation } = account;
   return {

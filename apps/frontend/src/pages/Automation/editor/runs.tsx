@@ -3,7 +3,6 @@ import {
   AutomationEventSchema,
 } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
-import { formatDate } from "@argos/util/date-format";
 import { clsx } from "clsx";
 import {
   BanIcon,
@@ -356,9 +355,11 @@ export function WaitRunTime(props: {
   const { until, kind, place } = props;
   const isNode = place === "node";
   const time = (
-    <Time date={until} tooltip={isNode ? "none" : "tooltip"}>
-      {formatDate(new Date(until), isNode ? "time" : "monthDayTime")}
-    </Time>
+    <Time
+      date={until}
+      format={isNode ? "time" : "monthDayTime"}
+      tooltip={isNode ? "none" : "tooltip"}
+    />
   );
   if (kind === "delay") {
     return <>Resumes at {time}</>;

@@ -461,13 +461,10 @@ function getAutomationActionSteps<TAction, TCondition>(
 }
 
 /**
- * Marks the issue saying the trigger's events can't test a group's
- * conditions: it is about the trigger, which a form of the conditions alone
- * knows nothing of.
+ * Whether an issue says the trigger's events can't test a group's conditions,
+ * as `params` marks it: it is about the trigger, which a form of the
+ * conditions alone knows nothing of.
  */
-const EVENTS_ISSUE_PARAMS = { isEventsIssue: true };
-
-/** Whether an issue says the trigger's events can't test the conditions. */
 export function checkIsConditionsEventsIssue(issue: z.core.$ZodIssue) {
   return issue.code === "custom" && issue.params?.["isEventsIssue"] === true;
 }
@@ -517,7 +514,7 @@ export function createAutomationGraphInputSchema<
             code: "custom",
             message,
             path: [...at, "conditions"],
-            params: EVENTS_ISSUE_PARAMS,
+            params: { isEventsIssue: true },
           });
         }
       }

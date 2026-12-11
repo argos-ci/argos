@@ -61,6 +61,14 @@ export async function processAutomationAction<Name extends ActionName>(args: {
 }
 
 /**
+ * Whether a rule being edited can send an action once, as a test: a webhook
+ * call or a review request would be a real one.
+ */
+export function checkIsTestableAction(type: ActionName) {
+  return AUTOMATION_ACTIONS[type].test !== undefined;
+}
+
+/**
  * Run an action in test mode, without persisting an action run.
  */
 export async function testAutomationAction<Name extends ActionName>(args: {

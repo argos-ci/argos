@@ -1,5 +1,6 @@
 import {
   createContext,
+  createElement,
   memo,
   use,
   useEffect,
@@ -39,13 +40,11 @@ import {
   ArrowUpIcon,
   ArrowUpToLineIcon,
   CircleAlertIcon,
-  CalendarClockIcon,
   CopyIcon,
   MoreHorizontalIcon,
   PlusIcon,
   TimerOffIcon,
   Trash2Icon,
-  ZapIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -111,7 +110,7 @@ import {
 import { getStepWaitRun, type EditorRunWait, type RunView } from "./run-view";
 import { ActionRunStatusIcon, RunStatusIcon, WaitRunTime } from "./runs";
 import { describeSchedule } from "./schedule";
-import { STEPS } from "./steps";
+import { getTriggerIcon, STEP_TYPES, STEPS } from "./steps";
 
 /**
  * A quick fade and a slightly longer glide, the timing the comment threads
@@ -637,12 +636,13 @@ function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
   const { trigger } = props;
   const hasConditions = trigger.when.conditions.length > 0;
   const conditionsId = useId();
+  const triggerIcon = createElement(getTriggerIcon(trigger));
   if (trigger.schedule) {
     return (
       <CanvasItem>
         <CanvasNode
           id={TRIGGER_ID}
-          icon={<CalendarClockIcon />}
+          icon={triggerIcon}
           eyebrow="Trigger"
           title="Schedule"
           detail={describeSchedule(trigger.schedule)}
@@ -654,7 +654,7 @@ function TriggerNode(props: { trigger: EditorGraph["trigger"] }) {
     <CanvasItem>
       <CanvasNode
         id={TRIGGER_ID}
-        icon={<ZapIcon />}
+        icon={triggerIcon}
         eyebrow="Trigger"
         title={
           trigger.events.length > 1
@@ -847,8 +847,6 @@ function getAddStepBlocker(kind: StepKind, place: AddStepPlace) {
   return null;
 }
 
-const NON_ACTION_STEPS = ["branch", "delay", "waitForReview"] as const;
-
 /**
  * The menu rows adding a step, each disabled with the reason when it can't go
  * there. A function: menus read their rows by type.
@@ -877,9 +875,9 @@ function renderAddStepItems(
         renderItem(action.type, <action.icon />, action.label),
       )}
       <MenuSeparator />
-      {NON_ACTION_STEPS.map((kind) => {
-        const { icon: Icon, addLabel } = STEPS[kind];
-        return renderItem(kind, <Icon />, addLabel);
+      {STEP_TYPES.map((type) => {
+        const { icon: Icon, label, addLabel } = STEPS[type];
+        return renderItem(type, <Icon />, addLabel ?? label);
       })}
     </>
   );

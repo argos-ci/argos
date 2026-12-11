@@ -47,7 +47,8 @@ export const WEBHOOK_DELIVERY_LIST_COLUMNS = [
  * every event of the projects it covers, so only administrators can.
  *
  * The functions below do not check it: each API layer applies it with its
- * own policy (a 403, or a `null` field).
+ * own policy (a 403, or a `null` field). Both list a project's webhooks with
+ * the same one, in {@link listProjectWebhooksForViewer}.
  */
 export async function checkIsAccountAdmin(
   account: Account,
@@ -86,16 +87,9 @@ export async function findAccountWebhook(
   return webhook ?? null;
 }
 
-/** The webhooks covering the project, which its automation rules can call. */
-async function listProjectWebhooks(project: Project): Promise<Webhook[]> {
-  return queryProjectWebhooks(project)
-    .orderBy("webhooks.createdAt", "desc")
-    .orderBy("webhooks.id", "desc");
-}
-
 /**
- * The webhooks covering the project, or null for a viewer who doesn't
- * administer its account: a webhook receives every event of those projects.
+ * The webhooks covering the project, which its automation rules can call, or
+ * null for a viewer who doesn't administer its account.
  */
 export async function listProjectWebhooksForViewer(args: {
   project: Project;
@@ -103,8 +97,12 @@ export async function listProjectWebhooksForViewer(args: {
   auth: AuthViewer;
 }): Promise<Webhook[] | null> {
   const { project, account, auth } = args;
-  const isAdmin = await checkIsAccountAdmin(account, auth);
-  return isAdmin ? listProjectWebhooks(project) : null;
+  if (!(await checkIsAccountAdmin(account, auth))) {
+    return null;
+  }
+  return queryProjectWebhooks(project)
+    .orderBy("webhooks.createdAt", "desc")
+    .orderBy("webhooks.id", "desc");
 }
 
 /** A webhook covering the project, which an automation rule of it can call. */

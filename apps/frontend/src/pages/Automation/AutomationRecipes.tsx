@@ -1,25 +1,25 @@
 import { Fragment } from "react";
 import { clsx } from "clsx";
-import { CalendarClockIcon, ChevronRightIcon, ZapIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 
 import { HeadlessLink } from "@/ui/Link";
 
 import { getStepDefinition } from "./editor/actions";
 import { getAllSteps } from "./editor/graph";
-import {
-  AUTOMATION_RECIPES,
-  type AutomationRecipe,
-  type AutomationRecipeId,
-} from "./editor/recipes";
+import { AUTOMATION_RECIPES, type AutomationRecipeId } from "./editor/recipes";
+import { getTriggerIcon } from "./editor/steps";
 
-/** The trigger, then each step the recipe runs, as the canvas draws them. */
-function getRecipeFlow(recipe: AutomationRecipe) {
+/** Each recipe with its trigger and steps, as the canvas draws them. */
+const RECIPE_CARDS = AUTOMATION_RECIPES.map((recipe) => {
   const graph = recipe.createGraph();
-  return [
-    graph.trigger.schedule ? CalendarClockIcon : ZapIcon,
-    ...getAllSteps(graph.steps).map((step) => getStepDefinition(step).icon),
-  ];
-}
+  return {
+    recipe,
+    flow: [
+      getTriggerIcon(graph.trigger),
+      ...getAllSteps(graph.steps).map((step) => getStepDefinition(step).icon),
+    ],
+  };
+});
 
 /** Rules to start from, each a link opening the editor with it. */
 export function AutomationRecipes(props: {
@@ -39,7 +39,7 @@ export function AutomationRecipes(props: {
         className,
       )}
     >
-      {AUTOMATION_RECIPES.map((recipe) => (
+      {RECIPE_CARDS.map(({ recipe, flow }) => (
         <li key={recipe.id} className="flex">
           <HeadlessLink
             href={getHref(recipe.id)}
@@ -47,7 +47,7 @@ export function AutomationRecipes(props: {
             className="bg-app border-thin hover:border-hover aria-[current=page]:border-primary aria-[current=page]:ring-primary flex flex-1 flex-col gap-3 rounded-lg p-4 shadow-xs transition-colors aria-[current=page]:ring-1"
           >
             <div aria-hidden className="text-low flex items-center gap-1">
-              {getRecipeFlow(recipe).map((FlowIcon, index) => (
+              {flow.map((FlowIcon, index) => (
                 <Fragment key={index}>
                   {index > 0 && <ChevronRightIcon className="size-3" />}
                   <span className="bg-subtle flex size-7 items-center justify-center rounded-md border">

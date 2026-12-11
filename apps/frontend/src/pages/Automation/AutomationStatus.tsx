@@ -47,6 +47,13 @@ export function useSetAutomationActive() {
   };
 }
 
+/** What pauses a running rule, or resumes a paused one. */
+export function getActiveToggle(active: boolean) {
+  return active
+    ? { icon: PauseIcon, label: "Pause" }
+    : { icon: PlayIcon, label: "Resume" };
+}
+
 export function AutomationStatusChip(props: { active: boolean }) {
   const { active } = props;
   return (
@@ -62,12 +69,15 @@ export function AutomationStatusControl(props: {
   onChange: (active: boolean) => Promise<void>;
 }) {
   const { active, onChange } = props;
+  const toggle = getActiveToggle(active);
   return (
     <div className="flex items-center gap-3">
       <AutomationStatusChip active={active} />
       <Button variant="secondary" onAsyncAction={() => onChange(!active)}>
-        <ButtonIcon>{active ? <PauseIcon /> : <PlayIcon />}</ButtonIcon>
-        {active ? "Pause" : "Resume"}
+        <ButtonIcon>
+          <toggle.icon />
+        </ButtonIcon>
+        {toggle.label}
       </Button>
     </div>
   );

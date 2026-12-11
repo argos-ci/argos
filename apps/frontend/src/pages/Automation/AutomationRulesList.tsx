@@ -1,13 +1,7 @@
 import { useMemo, useRef } from "react";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
 import { getAutomationGraphActions } from "@argos/schemas/automation-graph";
-import {
-  MoreVerticalIcon,
-  PauseIcon,
-  PencilIcon,
-  PlayIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { MoreVerticalIcon, PencilIcon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/ui/Button";
 import { DialogTrigger } from "@/ui/Dialog";
@@ -28,7 +22,7 @@ import { AutomationRule } from ".";
 import { Popover } from "../../ui/Popover";
 import type { ProjectParams } from "../Project/ProjectParams";
 import { getAutomationURL } from "./AutomationParams";
-import { AutomationStatusChip } from "./AutomationStatus";
+import { AutomationStatusChip, getActiveToggle } from "./AutomationStatus";
 import type { DeletedAutomationRule } from "./DeleteAutomation";
 import {
   getActionDestination,
@@ -152,6 +146,7 @@ type AutomationRowProps = {
 function AutomationRow(props: AutomationRowProps) {
   const { automationRule, params, channelNames, onDelete, onSetActive } = props;
   const url = getAutomationURL({ ...params, automationId: automationRule.id });
+  const toggle = getActiveToggle(automationRule.active);
   const { triggers, destinations } = useMemo(
     () => getRuleSummary(automationRule, channelNames),
     [automationRule, channelNames],
@@ -217,12 +212,12 @@ function AutomationRow(props: AutomationRowProps) {
               Edit
             </MenuItem>
             <MenuItem
-              icon={automationRule.active ? <PauseIcon /> : <PlayIcon />}
+              icon={<toggle.icon />}
               onAction={() =>
                 onSetActive(automationRule, !automationRule.active)
               }
             >
-              {automationRule.active ? "Pause" : "Resume"}
+              {toggle.label}
             </MenuItem>
             <MenuSeparator />
             <MenuItem

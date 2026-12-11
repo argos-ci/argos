@@ -43,13 +43,14 @@ async function getHeadline(message: BuildAutomationMessage): Promise<string> {
       invariant(status, "A completed build has no status");
       return getBuildLabelParts(build.type, status).text;
     }
-    case "build.reviewed":
-      // The template escapes it.
+    case "build.reviewed": {
+      // The template escapes the name.
       const label = await getReviewLabel(
         message.payload.buildReview,
         (name) => name,
       );
       return label.text;
+    }
     case "test.regressed":
       throw new UnretryableError(
         "An email was sent on Test Regressed, which saving its rule refuses",
