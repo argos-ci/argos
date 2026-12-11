@@ -332,7 +332,7 @@ function getCancelReasonLabel(
     case AutomationRunCancelReason.Replaced:
       return "A newer build of the pull request replaced this one.";
     case AutomationRunCancelReason.RuleDeactivated:
-      return "The rule was deactivated.";
+      return "The automation was paused or deleted.";
     case AutomationRunCancelReason.StepRemoved:
       return "The rule changed and no longer has this step.";
     case AutomationRunCancelReason.SourceGone:

@@ -128,6 +128,15 @@ export function parseEditorGraph(value: unknown): EditorGraph {
   );
 }
 
+/**
+ * A rule's graph as the API returns it, or null when this page can't read
+ * it, for a list to fall back on what it can show without it.
+ */
+export function safeParseEditorGraph(value: unknown): EditorGraph | null {
+  const result = StoredGraphSchema.safeParse(value);
+  return result.success ? result.data : null;
+}
+
 function createNodeId() {
   return crypto.randomUUID();
 }
@@ -697,6 +706,11 @@ export function getListDepths(graph: EditorGraph) {
 
 function getActionSteps(steps: EditorStep[]): EditorActionStep[] {
   return getAllSteps(steps).filter((step) => step.type === "action");
+}
+
+/** The actions of every path, in the order the canvas draws them. */
+export function getGraphActions(graph: EditorGraph): EditorAction[] {
+  return getActionSteps(graph.steps).map((step) => step.action);
 }
 
 function getStepKind(step: EditorStep): StepKind {

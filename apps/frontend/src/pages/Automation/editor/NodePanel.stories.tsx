@@ -683,6 +683,29 @@ export const WaitForReviewCancelledRun: Story = {
   ),
 };
 
+/** The run shown waited at this delay when the rule was paused. */
+export const DelayCancelledByPause: Story = {
+  render: () => (
+    <Aside>
+      <WaitPanel
+        onDuplicate={noop}
+        step={delay}
+        showErrors={false}
+        onChange={noop}
+        onRemove={noop}
+        waitRun={{
+          event: "build.completed",
+          wait: {
+            stepId: "delay",
+            state: "cancelled",
+            reason: AutomationRunCancelReason.RuleDeactivated,
+          },
+        }}
+      />
+    </Aside>
+  ),
+};
+
 /** A save failed: the trigger has an event besides Build Completed. */
 export const WaitForReviewNotOnTriggerEvent: Story = {
   render: () => (

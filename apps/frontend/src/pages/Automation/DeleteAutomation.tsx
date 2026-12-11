@@ -14,9 +14,9 @@ import {
 } from "@/ui/Dialog";
 import { toast } from "@/ui/Toaster";
 
-const DeactivateAutomationRuleMutation = graphql(`
-  mutation DeleteAutomation_deactivateAutomationRule($id: String!) {
-    deactivateAutomationRule(id: $id) {
+const DeleteAutomationRuleMutation = graphql(`
+  mutation DeleteAutomation_deleteAutomationRule($id: String!) {
+    deleteAutomationRule(id: $id) {
       id
     }
   }
@@ -39,10 +39,10 @@ export function DeleteAutomationDialog(props: {
       onDeleted={onDeleted}
       onDelete={async () => {
         await client.mutate({
-          mutation: DeactivateAutomationRuleMutation,
+          mutation: DeleteAutomationRuleMutation,
           variables: { id: automationRule.id },
           update(cache, { data }) {
-            const deleted = data?.deactivateAutomationRule;
+            const deleted = data?.deleteAutomationRule;
             if (!deleted) {
               return;
             }

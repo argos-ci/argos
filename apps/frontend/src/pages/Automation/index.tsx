@@ -1,7 +1,7 @@
+import { useMemo } from "react";
 import { useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { FilterIcon, PlusCircleIcon, SendIcon, ZapIcon } from "lucide-react";
-import { useParams } from "react-router";
 
 import { AutomationsIllustration } from "@/containers/EmptyStateIllustrations";
 import { DocumentType, graphql } from "@/gql";
@@ -24,13 +24,18 @@ import {
 } from "@/ui/Layout";
 
 import { NotFound } from "../NotFound";
-import { useProjectParams, type ProjectParams } from "../Project/ProjectParams";
+import {
+  getProjectURL,
+  useProjectParams,
+  type ProjectParams,
+} from "../Project/ProjectParams";
 import { ProjectTitle } from "../Project/ProjectTitle";
 import {
   AutomationRulesList,
   DeleteAutomation,
   useDeleteAutomationState,
 } from "./AutomationRulesList";
+import { useSetAutomationActive } from "./AutomationStatus";
 
 const ProjectQuery = graphql(`
   query ProjectAutomations_project_Automations(
@@ -44,6 +49,14 @@ const ProjectQuery = graphql(`
       account {
         __typename
         id
+        msTeamsWebhooks {
+          id
+          name
+        }
+        discordWebhooks {
+          id
+          name
+        }
       }
       automationRules(first: $first, after: $after) {
         pageInfo {
@@ -52,9 +65,10 @@ const ProjectQuery = graphql(`
         }
         edges {
           id
-          createdAt
           name
+          active
           on
+          graph
           lastAutomationRun {
             id
             createdAt
@@ -81,17 +95,19 @@ type AutomationRuleConnection = NonNullable<ProjectDocument["automationRules"]>;
 
 export type AutomationRule = AutomationRuleConnection["edges"][number];
 
-function AddAutomationButton(props: Omit<LinkButtonProps, "children">) {
-  const { accountSlug, projectName } = useParams();
+function AddAutomationButton(
+  props: Omit<LinkButtonProps, "children" | "href"> & {
+    params: ProjectParams;
+    children: string;
+  },
+) {
+  const { params, children, ...rest } = props;
   return (
-    <LinkButton
-      href={`/${accountSlug}/${projectName}/automations/new`}
-      {...props}
-    >
+    <LinkButton href={`${getProjectURL(params)}/automations/new`} {...rest}>
       <ButtonIcon>
         <PlusCircleIcon />
       </ButtonIcon>
-      New automation
+      {children}
     </LinkButton>
   );
 }
@@ -111,16 +127,17 @@ function PageContent(props: { params: ProjectParams }) {
 
   const automationRuleConnection = project?.automationRules;
   const account = project?.account;
-  const isTeam = account?.__typename === "Team";
 
-  if (!project || !automationRuleConnection || !isTeam) {
+  if (!project || !automationRuleConnection || account?.__typename !== "Team") {
     return <NotFound />;
   }
 
   return (
     <PageContainer>
       <PageContentFound
+        params={params}
         projectId={project.id}
+        account={account}
         automationRules={automationRuleConnection}
       />
     </PageContainer>
@@ -128,12 +145,24 @@ function PageContent(props: { params: ProjectParams }) {
 }
 
 function PageContentFound(props: {
+  params: ProjectParams;
   projectId: string;
+  account: NonNullable<ProjectDocument["account"]>;
   automationRules: AutomationRuleConnection;
 }) {
-  const { projectId, automationRules } = props;
+  const { params, projectId, account, automationRules } = props;
 
   const deleteAutomationState = useDeleteAutomationState();
+  const setAutomationActive = useSetAutomationActive();
+  const channelNames = useMemo(
+    () =>
+      Object.fromEntries(
+        [...account.msTeamsWebhooks, ...account.discordWebhooks].map(
+          (webhook) => [webhook.id, webhook.name],
+        ),
+      ),
+    [account],
+  );
 
   return (
     <>
@@ -148,7 +177,9 @@ function PageContentFound(props: {
             reacts to it, so nobody has to notice and relay it by hand.
           </EmptyStateDescription>
           <EmptyStateActions>
-            <AddAutomationButton />
+            <AddAutomationButton params={params}>
+              New automation
+            </AddAutomationButton>
           </EmptyStateActions>
           <EmptyStateLearnMore href="https://argos-ci.com/docs/learn/review-workflow/automations" />
           <EmptyStateSteps>
@@ -184,7 +215,9 @@ function PageContentFound(props: {
               </PageHeaderHeadline>
             </PageHeaderContent>
             <PageHeaderActions>
-              <AddAutomationButton variant="secondary" />
+              <AddAutomationButton params={params} variant="secondary">
+                New automation
+              </AddAutomationButton>
             </PageHeaderActions>
           </PageHeader>
           {/* On a phone the header above takes half the screen: the table keeps
@@ -194,7 +227,12 @@ function PageContentFound(props: {
           <div className="relative flex-1 max-md:min-h-[75dvh] max-md:overflow-x-auto">
             <AutomationRulesList
               automationRules={automationRules.edges}
+              params={params}
+              channelNames={channelNames}
               onDelete={deleteAutomationState.setDeleted}
+              onSetActive={(automationRule, active) =>
+                setAutomationActive(automationRule.id, active)
+              }
             />
           </div>
         </>

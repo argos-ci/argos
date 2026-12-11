@@ -14,6 +14,7 @@ import {
   Page,
   PageContainer,
   PageHeader,
+  PageHeaderActions,
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
@@ -24,6 +25,10 @@ import { NotFound } from "../NotFound";
 import { useProjectOutletContext } from "../Project/ProjectOutletContext";
 import { usePrefetchAutomationTargets } from "./ActionFields";
 import { useAutomationParams } from "./AutomationParams";
+import {
+  AutomationStatusControl,
+  useSetAutomationActive,
+} from "./AutomationStatus";
 import { DeleteAutomationDialog } from "./DeleteAutomation";
 import { AutomationEditor } from "./editor/AutomationEditor";
 import { parseEditorGraph } from "./editor/graph";
@@ -49,6 +54,7 @@ const AutomationRuleQuery = graphql(`
     automationRule(id: $id) {
       id
       name
+      active
       graph
       runs {
         id
@@ -159,6 +165,7 @@ function AutomationPage() {
 
   const [runId, setRunId] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+  const setAutomationActive = useSetAutomationActive();
 
   usePrefetchAutomationTargets();
   const {
@@ -200,6 +207,14 @@ function AutomationPage() {
               recent runs.
             </PageHeaderHeadline>
           </PageHeaderContent>
+          <PageHeaderActions>
+            <AutomationStatusControl
+              active={automationRule.active}
+              onChange={(active) =>
+                setAutomationActive(automationRule.id, active)
+              }
+            />
+          </PageHeaderActions>
         </PageHeader>
         <div className="mb-6 flex flex-col gap-6">
           <div ref={editorRef} className="scroll-mt-4">
