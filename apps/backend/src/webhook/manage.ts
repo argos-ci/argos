@@ -95,6 +95,20 @@ export async function listProjectWebhooks(
     .orderBy("webhooks.id", "desc");
 }
 
+/**
+ * The webhooks covering the project, or null for a viewer who doesn't
+ * administer its account: a webhook receives every event of those projects.
+ */
+export async function listProjectWebhooksForViewer(args: {
+  project: Project;
+  account: Account;
+  auth: AuthViewer;
+}): Promise<Webhook[] | null> {
+  const { project, account, auth } = args;
+  const isAdmin = await checkIsAccountAdmin(account, auth);
+  return isAdmin ? listProjectWebhooks(project) : null;
+}
+
 /** A webhook covering the project, which an automation rule of it can call. */
 export async function findProjectWebhook(
   project: Project,

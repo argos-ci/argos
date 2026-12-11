@@ -14,10 +14,14 @@ import {
 } from "../util/schemas";
 import { Project } from "./Project";
 
+export const AUTOMATION_EMAIL_SUBSCRIPTION_STATUSES = [
+  "pending",
+  "confirmed",
+  "unsubscribed",
+] as const;
+
 export type AutomationEmailSubscriptionStatus =
-  | "pending"
-  | "confirmed"
-  | "unsubscribed";
+  (typeof AUTOMATION_EMAIL_SUBSCRIPTION_STATUSES)[number];
 
 /**
  * An address outside the team that a project's automations email. It gets

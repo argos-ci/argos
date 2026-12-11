@@ -1,7 +1,7 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
-import { getBuildLabel, getBuildReviewLabelParts } from "@/build/label";
+import { getBuildLabel } from "@/build/label";
 import {
   getBranchUrl,
   getCommitUrl,
@@ -11,8 +11,6 @@ import { getStatsMessage } from "@/build/stats";
 import { getBuildCommit, type BuildCommit } from "@/commit/read";
 import {
   Build,
-  type Account,
-  type BuildReview,
   type GithubPullRequest,
   type OriginPullRequest,
   type Project,
@@ -29,6 +27,7 @@ import {
 } from "@/discord/embed";
 
 import { type AutomationMessage } from "../../types/events";
+import { getReviewLabel } from "../message";
 import { getRegressionSummary } from "../regression";
 import {
   getSummaryCounts,
@@ -48,18 +47,6 @@ import {
  * limit is exceeded — a verbose PR title must not take the notification down.
  */
 const MAX_LABEL_LENGTH = 200;
-
-function buildReviewText(props: {
-  buildReview: BuildReview;
-  reviewerAccount: Account | null;
-}): string {
-  const { buildReview, reviewerAccount } = props;
-  const { emoji, text } = getBuildReviewLabelParts(
-    buildReview.state,
-    escapeDiscordText(reviewerAccount?.displayName ?? "Unknown"),
-  );
-  return `${emoji} ${text}`;
-}
 
 /**
  * Build the embed fields describing the build.
@@ -193,13 +180,11 @@ export async function buildDiscordEmbed(args: {
         return getBuildLabel(build.type, buildStatus);
       }
       case "build.reviewed": {
-        const richBuildReview = await message.payload.buildReview
-          .$clone()
-          .$fetchGraph("user.account");
-        return buildReviewText({
-          buildReview: message.payload.buildReview,
-          reviewerAccount: richBuildReview.user?.account ?? null,
-        });
+        const { emoji, text } = await getReviewLabel(
+          message.payload.buildReview,
+          escapeDiscordText,
+        );
+        return `${emoji} ${text}`;
       }
       case "test.regressed": {
         const { testName, testUrl, reason } = await getRegressionSummary(

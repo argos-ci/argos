@@ -7,15 +7,18 @@ import { TEST_SUMMARY_DAYS } from "@/automation/actions/summary";
 import { sendAutomationTest } from "@/automation/test-send";
 import {
   Account,
-  AutomationEmailSubscription,
+  AUTOMATION_EMAIL_SUBSCRIPTION_STATUSES,
   DiscordWebhook,
   MsTeamsWebhook,
   type Project,
 } from "@/database/models";
-import { resendAutomationEmailConfirmation } from "@/database/services/automation-email-subscription";
+import {
+  listProjectEmailSubscriptions,
+  resendAutomationEmailConfirmation,
+} from "@/database/services/automation-email-subscription";
 import { getProjectMemberIds } from "@/project/members";
 import { checkSlackInstallationIsUpToDate } from "@/slack/app";
-import { checkIsAccountAdmin, listProjectWebhooks } from "@/webhook/manage";
+import { listProjectWebhooksForViewer } from "@/webhook/manage";
 
 import { ADMIN_PROJECT_ACCESS, getProjectForAuth } from "../auth/project";
 import {
@@ -40,7 +43,7 @@ const MAX_TESTED_ACTIONS = 10;
 
 const EmailAddressSchema = z.object({
   email: z.email(),
-  status: z.enum(["pending", "confirmed", "unsubscribed"]).meta({
+  status: z.enum(AUTOMATION_EMAIL_SUBSCRIPTION_STATUSES).meta({
     description:
       "`pending` until the address confirms it wants the emails, through the link Argos sent it. Only a `confirmed` address gets them. A pending address can be sent the link again with `resendAutomationEmailConfirmation`.",
   }),
@@ -109,29 +112,27 @@ async function getAutomationActionTargets(
   project: Project,
   auth: AuthViewer,
 ): Promise<z.infer<typeof AutomationActionTargetsSchema>> {
-  const { account } = await project.$fetchGraph("account.slackInstallation");
   const [
+    { account },
     msTeamsWebhooks,
     discordWebhooks,
-    webhooks,
     memberIds,
     emailSubscriptions,
   ] = await Promise.all([
-    MsTeamsWebhook.query().where("accountId", account.id).orderBy("name"),
-    DiscordWebhook.query().where("accountId", account.id).orderBy("name"),
-    // A webhook receives every event of the projects it covers: like the
-    // editor, only administrators of the account see them.
-    checkIsAccountAdmin(account, auth).then((isAdmin) =>
-      isAdmin ? listProjectWebhooks(project) : null,
-    ),
+    project.$fetchGraph("account.slackInstallation", { skipFetched: true }),
+    MsTeamsWebhook.query()
+      .where("accountId", project.accountId)
+      .orderBy("name"),
+    DiscordWebhook.query()
+      .where("accountId", project.accountId)
+      .orderBy("name"),
     getProjectMemberIds(project),
-    AutomationEmailSubscription.query()
-      .where("projectId", project.id)
-      .orderBy("email"),
+    listProjectEmailSubscriptions(project),
   ]);
-  const members = await Account.query()
-    .whereIn("userId", memberIds)
-    .orderBy("slug");
+  const [webhooks, members] = await Promise.all([
+    listProjectWebhooksForViewer({ project, account, auth }),
+    Account.query().whereIn("userId", memberIds).orderBy("slug"),
+  ]);
   const { slackInstallation } = account;
   return {
     slack: slackInstallation
@@ -253,16 +254,16 @@ export const testAutomationActionsHandler: CreateAPIHandler = ({ post }) => {
     "/projects/{owner}/{project}/automation-actions/test",
     async (req, res) => {
       const [project, auth] = await Promise.all([
-        getProjectForAuth(req.ctx.auth(), req.ctx.params, ADMIN_PROJECT_ACCESS),
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, null),
         req.ctx.auth(),
       ]);
       const { event, actions } = req.ctx.body;
       // Shared with the GraphQL API: same targets, same checks, same message.
       const message = await sendAutomationTest({
         project,
+        auth,
         event,
         actions,
-        tester: auth.user,
       });
       res.send({
         event,
@@ -311,9 +312,10 @@ export const resendAutomationEmailConfirmationHandler: CreateAPIHandler = ({
     "/projects/{owner}/{project}/automation-actions/email-confirmations",
     async (req, res) => {
       const [project, auth] = await Promise.all([
-        getProjectForAuth(req.ctx.auth(), req.ctx.params, ADMIN_PROJECT_ACCESS),
+        getProjectForAuth(req.ctx.auth(), req.ctx.params, null),
         req.ctx.auth(),
       ]);
+      // Shared with the GraphQL API: the service checks the administrator.
       const subscription = await resendAutomationEmailConfirmation({
         projectId: project.id,
         email: req.ctx.body.email,

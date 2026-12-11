@@ -1,4 +1,3 @@
-import { checkIsTestableActionType } from "@argos/schemas/automation-action";
 import { invariant } from "@argos/util/invariant";
 
 import type { AutomationActionRun } from "@/database/models/AutomationActionRun";
@@ -59,11 +58,6 @@ export async function processAutomationAction<Name extends ActionName>(args: {
     payload: action.actionPayload,
     ctx,
   });
-}
-
-/** Whether an action can be sent once as a test. */
-export function checkIsTestableAction(action: AutomationActionTypeDef) {
-  return checkIsTestableActionType(action.action);
 }
 
 /**

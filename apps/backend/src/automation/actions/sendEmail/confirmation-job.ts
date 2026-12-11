@@ -13,9 +13,6 @@ import { redisLock } from "@/util/redis";
  * team did, and it waits for a resend after that day.
  */
 async function sendConfirmation(subscription: AutomationEmailSubscription) {
-  const { project } = await subscription
-    .$clone()
-    .$fetchGraph("project.account");
   // Under one lock per address: two projects adding it at once would both
   // find no confirmation sent.
   await redisLock.acquire(
@@ -24,6 +21,9 @@ async function sendConfirmation(subscription: AutomationEmailSubscription) {
       if (await checkHasRecentConfirmation(subscription.email)) {
         return;
       }
+      const { project } = await subscription
+        .$clone()
+        .$fetchGraph("project.account");
       await sendEmailTemplate({
         template: "automation_email_confirmation",
         to: [subscription.email],

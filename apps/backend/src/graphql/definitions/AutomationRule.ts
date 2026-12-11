@@ -21,10 +21,7 @@ import {
   getAutomationRuleForAdmin,
   updateAutomationRule,
 } from "@/database/services/automation-rule";
-import {
-  assertProjectAdmin,
-  loadProjectById,
-} from "@/database/services/project";
+import { loadProjectById } from "@/database/services/project";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 import { boom } from "@/util/error";
 
@@ -32,7 +29,7 @@ import {
   IResolvers,
   type IAutomationActionInput,
 } from "../__generated__/resolver-types";
-import { badUserInput, toGraphQLError, unauthenticated } from "../util";
+import { assertAuth, badUserInput, toGraphQLError } from "../util";
 
 const { gql } = gqlTag;
 
@@ -221,10 +218,7 @@ export const resolvers: IResolvers = {
   },
   Query: {
     automationRule: async (_root, args, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       try {
         // Shared with the REST API — same admin check.
         return await getAutomationRuleForAdmin({
@@ -238,10 +232,7 @@ export const resolvers: IResolvers = {
   },
   Mutation: {
     createAutomationRule: async (_root, args, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       try {
         // Shared with the REST API — same admin check, same action resolution.
         return await createAutomationRule({
@@ -254,10 +245,7 @@ export const resolvers: IResolvers = {
       }
     },
     updateAutomationRule: async (_root, args, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       try {
         return await updateAutomationRule({
           id: args.input.id,
@@ -269,10 +257,7 @@ export const resolvers: IResolvers = {
       }
     },
     deactivateAutomationRule: async (_root, { id }, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       try {
         return await deactivateAutomationRule({ id, auth });
       } catch (error) {
@@ -280,10 +265,7 @@ export const resolvers: IResolvers = {
       }
     },
     activateAutomationRule: async (_root, { id }, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       try {
         return await activateAutomationRule({ id, auth });
       } catch (error) {
@@ -291,10 +273,7 @@ export const resolvers: IResolvers = {
       }
     },
     deleteAutomationRule: async (_root, { id }, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       try {
         return await deleteAutomationRule({ id, auth });
       } catch (error) {
@@ -302,10 +281,7 @@ export const resolvers: IResolvers = {
       }
     },
     testAutomation: async (_root, args, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       const event = AutomationEventSchema.safeParse(args.input.event);
       if (!event.success) {
         throw badUserInput("Unknown event.", { field: "event" });
@@ -317,14 +293,8 @@ export const resolvers: IResolvers = {
           throw boom(404, "Project not found.");
         }
         const project = await loadProjectById(args.input.projectId);
-        await assertProjectAdmin({ project, auth });
         // Shared with the REST API: same targets, same checks, same message.
-        await sendAutomationTest({
-          project,
-          event: event.data,
-          actions,
-          tester: auth.user,
-        });
+        await sendAutomationTest({ project, auth, event: event.data, actions });
       } catch (error) {
         throw toGraphQLError(error);
       }

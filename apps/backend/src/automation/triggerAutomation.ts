@@ -99,9 +99,6 @@ function checkBuildNameCondition(
 }
 
 /**
- * Checks if the build branch matches the condition glob.
- */
-/**
  * A rule's author writes the pattern, and every event of the project tests
  * it, on the web process or a worker. Brace expansion grows exponentially
  * (`{a,b}{a,b}…`), so capping it keeps a crafted pattern from blocking the

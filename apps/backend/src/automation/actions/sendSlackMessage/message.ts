@@ -7,6 +7,7 @@ import { type SlackMessageBlock } from "@/slack/channel";
 import { escapeSlackText } from "@/slack/message";
 
 import { type AutomationMessage } from "../../types/events";
+import { getReviewLabel } from "../message";
 import { getRegressionSummary } from "../regression";
 import {
   getSummaryCounts,
@@ -17,7 +18,6 @@ import {
 } from "../summary";
 import {
   buildReviewBlock,
-  getReviewLabelParts,
   contextBlock,
   detailsBlock,
   labelBlock,
@@ -74,33 +74,33 @@ export async function buildSlackMessage(args: {
   blocks.push(contextBlock({ build, buildUrl }));
   blocks.push(projectBlock({ project: richBuild.project }));
 
-  const text = await (async () => {
-    switch (message.event) {
-      case "build.completed": {
-        invariant(buildStatus, "build status not found");
-        blocks.push(labelBlock({ build, buildStatus }));
-        return `Build #${build.number} completed`;
-      }
-      case "build.reviewed": {
-        const { buildReview } = message.payload;
-        const { user } = await buildReview.$clone().$fetchGraph("user.account");
-        const label = getReviewLabelParts({
-          buildReview,
-          reviewerAccount: user?.account ?? null,
-        });
-        blocks.push(buildReviewBlock(label));
-        return `Build #${build.number}: ${label.text}`;
-      }
-      case "test.regressed": {
-        blocks.push(
-          testRegressedBlock(await getRegressionSummary(message.payload)),
-        );
-        return `Test ${escapeSlackText(message.payload.test.name)} regressed`;
-      }
-      default:
-        assertNever(message);
+  let text: string;
+  switch (message.event) {
+    case "build.completed": {
+      invariant(buildStatus, "build status not found");
+      blocks.push(labelBlock({ build, buildStatus }));
+      text = `Build #${build.number} completed`;
+      break;
     }
-  })();
+    case "build.reviewed": {
+      const label = await getReviewLabel(
+        message.payload.buildReview,
+        escapeSlackText,
+      );
+      blocks.push(buildReviewBlock(label));
+      text = `Build #${build.number}: ${label.text}`;
+      break;
+    }
+    case "test.regressed": {
+      blocks.push(
+        testRegressedBlock(await getRegressionSummary(message.payload)),
+      );
+      text = `Test ${escapeSlackText(message.payload.test.name)} regressed`;
+      break;
+    }
+    default:
+      assertNever(message);
+  }
 
   blocks.push({ type: "divider" });
   blocks.push(

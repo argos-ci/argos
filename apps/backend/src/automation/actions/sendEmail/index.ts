@@ -1,7 +1,7 @@
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
-import { getBuildLabelParts, getBuildReviewLabelParts } from "@/build/label";
+import { getBuildLabelParts } from "@/build/label";
 import {
   getBranchUrl,
   getCommitUrl,
@@ -12,7 +12,6 @@ import { getBuildCommit } from "@/commit/read";
 import {
   Build,
   type AutomationEmailSubscription,
-  type BuildReview,
   type Project,
 } from "@/database/models";
 import {
@@ -31,17 +30,9 @@ import {
   type BuildAutomationMessage,
   type ScheduleAutomationMessage,
 } from "../../types/events";
-import { getAutomationMessage } from "../message";
+import { getAutomationMessage, getReviewLabel } from "../message";
 import { getSummaryCounts, getSummaryPeriod } from "../summary";
 import { type Payload } from "./payload";
-
-async function getReviewHeadline(buildReview: BuildReview): Promise<string> {
-  const { user } = await buildReview.$clone().$fetchGraph("user.account");
-  return getBuildReviewLabelParts(
-    buildReview.state,
-    user?.account?.displayName ?? "Unknown",
-  ).text;
-}
 
 /** What happened to the build, as the email's title says it. */
 async function getHeadline(message: BuildAutomationMessage): Promise<string> {
@@ -53,7 +44,12 @@ async function getHeadline(message: BuildAutomationMessage): Promise<string> {
       return getBuildLabelParts(build.type, status).text;
     }
     case "build.reviewed":
-      return getReviewHeadline(message.payload.buildReview);
+      // The template escapes it.
+      const label = await getReviewLabel(
+        message.payload.buildReview,
+        (name) => name,
+      );
+      return label.text;
     case "test.regressed":
       throw new UnretryableError(
         "An email was sent on Test Regressed, which saving its rule refuses",

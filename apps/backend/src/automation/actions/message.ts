@@ -2,11 +2,13 @@ import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import type { WithGraphModel } from "objection";
 
+import { getBuildReviewLabelParts } from "@/build/label";
 import {
   AuditTrail,
   type AutomationActionRun,
   type AutomationRun,
   type Build,
+  type BuildReview,
   type TestResolution,
 } from "@/database/models";
 import { UnretryableError } from "@/job-core";
@@ -125,4 +127,19 @@ export async function getAutomationRunMessage(
     default:
       assertNever(automationRun.event);
   }
+}
+
+/**
+ * "Approved by Jane", the reviewer's name escaped for the message it goes in:
+ * they choose it.
+ */
+export async function getReviewLabel(
+  buildReview: BuildReview,
+  escape: (text: string) => string,
+): Promise<{ emoji: string; text: string }> {
+  const { user } = await buildReview.$clone().$fetchGraph("user.account");
+  return getBuildReviewLabelParts(
+    buildReview.state,
+    escape(user?.account?.displayName ?? "Unknown"),
+  );
 }

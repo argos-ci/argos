@@ -1,16 +1,17 @@
 import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 
-import { AutomationEmailSubscription } from "@/database/models";
+import type { AutomationEmailSubscription } from "@/database/models";
 import {
   findAutomationEmailSubscription,
+  listProjectEmailSubscriptions,
   resendAutomationEmailConfirmation,
   setAutomationEmailSubscription,
 } from "@/database/services/automation-email-subscription";
 
 import type { IResolvers } from "../__generated__/resolver-types";
 import type { Context } from "../context";
-import { notFound, toGraphQLError, unauthenticated } from "../util";
+import { assertAuth, notFound, toGraphQLError } from "../util";
 
 const { gql } = gqlTag;
 
@@ -90,9 +91,7 @@ export const resolvers: IResolvers = {
       if (!permissions.includes("admin")) {
         return null;
       }
-      return AutomationEmailSubscription.query()
-        .where("projectId", project.id)
-        .orderBy("email");
+      return listProjectEmailSubscriptions(project);
     },
   },
   Query: {
@@ -101,10 +100,7 @@ export const resolvers: IResolvers = {
   },
   Mutation: {
     resendAutomationEmailConfirmation: async (_root, args, ctx) => {
-      const { auth } = ctx;
-      if (!auth) {
-        throw unauthenticated();
-      }
+      const auth = assertAuth(ctx.auth);
       try {
         return await resendAutomationEmailConfirmation({
           projectId: args.input.projectId,

@@ -1,6 +1,6 @@
 import type { BuildAggregatedStatus } from "@argos/schemas/build-status";
 
-import { getBuildLabel, getBuildReviewLabelParts } from "@/build/label";
+import { getBuildLabel } from "@/build/label";
 import {
   getBranchUrl,
   getCommitUrl,
@@ -10,8 +10,6 @@ import { getStatsMessage } from "@/build/stats";
 import type { BuildCommit } from "@/commit/read";
 import {
   Build,
-  type Account,
-  type BuildReview,
   type GithubPullRequest,
   type OriginPullRequest,
   type Project,
@@ -63,18 +61,6 @@ export function labelBlock(props: {
     type: "section",
     text: { type: "mrkdwn", text: buildLabel },
   };
-}
-
-/** "Approved by Jane", with the reviewer's name escaped: they choose it. */
-export function getReviewLabelParts(props: {
-  buildReview: BuildReview;
-  reviewerAccount: Account | null;
-}) {
-  const { buildReview, reviewerAccount } = props;
-  return getBuildReviewLabelParts(
-    buildReview.state,
-    escapeSlackText(reviewerAccount?.displayName ?? "Unknown"),
-  );
 }
 
 export function buildReviewBlock(props: {

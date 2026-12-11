@@ -1,21 +1,20 @@
 import {
+  checkIsTestableActionType,
   getActionEventsIssue,
   type AutomationActionInput,
 } from "@argos/schemas/automation-action";
 import type { AutomationEvent } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
 import { addDays } from "@argos/util/date";
+import { invariant } from "@argos/util/invariant";
 
-import {
-  BuildReview,
-  TestResolution,
-  type Project,
-  type User,
-} from "@/database/models";
+import type { AuthViewer } from "@/auth/payload";
+import { BuildReview, TestResolution, type Project } from "@/database/models";
 import { resolveAutomationActions } from "@/database/services/automation-rule";
+import { assertProjectAdmin } from "@/database/services/project";
 import { boom } from "@/util/error";
 
-import { checkIsTestableAction, testAutomationAction } from "./actions";
+import { testAutomationAction } from "./actions";
 import { getTestRegressedPayload } from "./actions/message";
 import { TEST_SUMMARY_DAYS } from "./actions/summary";
 import { AutomationActionFailureError } from "./automationActionError";
@@ -114,44 +113,47 @@ async function getAutomationTestMessage(
 
 /**
  * Send actions once, as a rule being edited tests them, on the project's
- * latest event of the kind. Returns the message they were sent with. The
- * caller checks that the user administers the project.
+ * latest event of the kind. Returns the message they were sent with.
  */
 export async function sendAutomationTest(args: {
   project: Project;
+  /** Who tests: an administrator of the project. A test email goes to them only. */
+  auth: AuthViewer;
   event: AutomationEvent;
   actions: AutomationActionInput[];
-  /** Who tests: a test email goes to them only. */
-  tester: User;
 }): Promise<AutomationMessage> {
-  const { project, event, tester } = args;
-  // Resolved like a rule's: the same targets, scoped to the project.
-  const resolved = await resolveAutomationActions({
-    project,
-    input: args.actions,
-  });
-  // The recipients haven't asked for a test, and an address outside the team
-  // would get one from a rule it may not have confirmed yet.
-  const testerAccount = await tester.$relatedQuery("account").throwIfNotFound();
-  const actions = resolved.map((action) =>
-    action.action === "sendEmail"
-      ? {
-          ...action,
-          actionPayload: {
-            ...action.actionPayload,
-            userIds: [testerAccount.id],
-            emails: [],
-          },
-        }
-      : action,
-  );
-  if (!actions.every(checkIsTestableAction)) {
+  const { project, auth, event } = args;
+  await assertProjectAdmin({ project, auth });
+  if (!args.actions.every((action) => checkIsTestableActionType(action.type))) {
     throw boom(
       400,
       "Only Slack, Microsoft Teams, Discord and email actions can be sent as a test.",
       { field: "actions" },
     );
   }
+  const [resolved, testerAccount] = await Promise.all([
+    // Resolved like a rule's: the same targets, scoped to the project.
+    resolveAutomationActions({ project, input: args.actions }),
+    args.actions.some((action) => action.type === "sendEmail")
+      ? auth.user.$relatedQuery("account").throwIfNotFound()
+      : null,
+  ]);
+  // The recipients haven't asked for a test, and an address outside the team
+  // would get one from a rule it may not have confirmed yet.
+  const actions = resolved.map((action) => {
+    if (action.action !== "sendEmail") {
+      return action;
+    }
+    invariant(testerAccount, "A test email was sent without a tester account");
+    return {
+      ...action,
+      actionPayload: {
+        ...action.actionPayload,
+        userIds: [testerAccount.id],
+        emails: [],
+      },
+    };
+  });
   const eventIssue = actions
     .map((action) => getActionEventsIssue(action.action, [event]))
     .find((issue) => issue !== null);

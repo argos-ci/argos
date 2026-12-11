@@ -147,6 +147,15 @@ export async function resendAutomationEmailConfirmation(args: {
   return updated;
 }
 
+/** The addresses outside the team that the project's rules name. */
+export async function listProjectEmailSubscriptions(
+  project: Project,
+): Promise<AutomationEmailSubscription[]> {
+  return AutomationEmailSubscription.query()
+    .where("projectId", project.id)
+    .orderBy("email");
+}
+
 /** The addresses that confirmed they want the project's automation emails. */
 export async function getConfirmedEmailSubscriptions(args: {
   project: Project;

@@ -594,98 +594,96 @@ export async function updateAutomationRule(args: {
   return updated;
 }
 
+type AutomationRuleStateChange = {
+  action:
+    | "automation_rule.deactivated"
+    | "automation_rule.activated"
+    | "automation_rule.deleted";
+  patch: Pick<AutomationRule, "active" | "nextScheduledAt"> &
+    Partial<Pick<AutomationRule, "deletedAt">>;
+};
+
 /**
- * Pause a rule: it stops running, and its runs waiting on a delay or a review
- * are cancelled. Resume it with {@link activateAutomationRule}.
+ * Activate a rule within the project's cap, or stop it and cancel its runs
+ * waiting on a delay or a review.
  */
-export async function deactivateAutomationRule(args: {
+async function changeAutomationRuleState(
+  automationRule: Awaited<ReturnType<typeof getAutomationRuleForAdmin>>,
+  auth: AuthViewer,
+  { action, patch }: AutomationRuleStateChange,
+): Promise<AutomationRule> {
+  const { project } = automationRule;
+  return transaction(async (trx) => {
+    if (patch.active) {
+      await assertCanActivateAutomationRule(project.id, trx);
+    }
+    const updated = await automationRule.$query(trx).patchAndFetch(patch);
+    if (!patch.active) {
+      await cancelAutomationRuleWaits({
+        automationRuleId: automationRule.id,
+        trx,
+      });
+    }
+    await recordAuditTrail({
+      trx,
+      actor: auth,
+      action,
+      accountId: project.accountId,
+      projectId: project.id,
+      data: { name: updated.name },
+    });
+    return updated;
+  });
+}
+
+type AutomationRuleTarget = {
   id: string;
   auth: AuthViewer;
   projectId?: string;
-}): Promise<AutomationRule> {
+};
+
+/** Pause a rule. Resume it with {@link activateAutomationRule}. */
+export async function deactivateAutomationRule(
+  args: AutomationRuleTarget,
+): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
   if (!automationRule.active) {
     return automationRule;
   }
-  const { project } = automationRule;
-  return transaction(async (trx) => {
-    const updated = await automationRule
-      .$query(trx)
-      .patchAndFetch({ active: false, nextScheduledAt: null });
-    await cancelAutomationRuleWaits({
-      automationRuleId: automationRule.id,
-      trx,
-    });
-    await recordAuditTrail({
-      trx,
-      actor: args.auth,
-      action: "automation_rule.deactivated",
-      accountId: project.accountId,
-      projectId: project.id,
-      data: { name: updated.name },
-    });
-    return updated;
+  return changeAutomationRuleState(automationRule, args.auth, {
+    action: "automation_rule.deactivated",
+    patch: { active: false, nextScheduledAt: null },
   });
 }
 
 /** Resume a paused rule, from the next event or scheduled time on. */
-export async function activateAutomationRule(args: {
-  id: string;
-  auth: AuthViewer;
-  projectId?: string;
-}): Promise<AutomationRule> {
+export async function activateAutomationRule(
+  args: AutomationRuleTarget,
+): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
   if (automationRule.active) {
     return automationRule;
   }
-  const { project } = automationRule;
-  return transaction(async (trx) => {
-    await assertCanActivateAutomationRule(project.id, trx);
-    const updated = await automationRule.$query(trx).patchAndFetch({
+  return changeAutomationRuleState(automationRule, args.auth, {
+    action: "automation_rule.activated",
+    patch: {
       active: true,
       nextScheduledAt: getNextScheduledAt(automationRule.graph),
-    });
-    await recordAuditTrail({
-      trx,
-      actor: args.auth,
-      action: "automation_rule.activated",
-      accountId: project.accountId,
-      projectId: project.id,
-      data: { name: updated.name },
-    });
-    return updated;
+    },
   });
 }
 
-/**
- * Delete a rule. Its runs stay for the history, and the ones waiting are
- * cancelled.
- */
-export async function deleteAutomationRule(args: {
-  id: string;
-  auth: AuthViewer;
-  projectId?: string;
-}): Promise<AutomationRule> {
+/** Delete a rule. Its runs stay for the history. */
+export async function deleteAutomationRule(
+  args: AutomationRuleTarget,
+): Promise<AutomationRule> {
   const automationRule = await getAutomationRuleForAdmin(args);
-  const { project } = automationRule;
-  return transaction(async (trx) => {
-    const updated = await automationRule.$query(trx).patchAndFetch({
+  return changeAutomationRuleState(automationRule, args.auth, {
+    action: "automation_rule.deleted",
+    patch: {
       active: false,
       nextScheduledAt: null,
       deletedAt: new Date().toISOString(),
-    });
-    await cancelAutomationRuleWaits({
-      automationRuleId: automationRule.id,
-      trx,
-    });
-    await recordAuditTrail({
-      trx,
-      actor: args.auth,
-      action: "automation_rule.deleted",
-      accountId: project.accountId,
-      projectId: project.id,
-      data: { name: updated.name },
-    });
-    return updated;
+    },
   });
 }
