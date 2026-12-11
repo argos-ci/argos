@@ -34,6 +34,7 @@ import { Link } from "@/ui/Link";
 import { Progress } from "@/ui/Progress";
 import { StripePortalLink } from "@/ui/StripeLink";
 import { Time } from "@/ui/Time";
+import { formatCurrency } from "@/util/intl";
 
 import { AccountPlanChip } from "./AccountPlanChip";
 
@@ -58,6 +59,13 @@ const _PlanCardFragment = graphql(`
       trialDaysRemaining
       endDate
       provider
+    }
+
+    unpaidInvoice {
+      id
+      total
+      currency
+      hostedUrl
     }
 
     projects(first: 100, after: 0) {
@@ -97,10 +105,43 @@ type Project = {
   currentPeriodScreenshots: ScreenshotsCount;
 };
 
+type PlanCardAccount = DocumentType<typeof _PlanCardFragment>;
+
+/**
+ * Whether an unpaid invoice is what stands between the team and a plan. While
+ * a subscription runs, its own status already says what to do about the
+ * payment.
+ */
+function checkOwesInvoice(
+  account: PlanCardAccount,
+): account is PlanCardAccount & {
+  unpaidInvoice: NonNullable<PlanCardAccount["unpaidInvoice"]>;
+} {
+  return (
+    Boolean(account.unpaidInvoice) &&
+    account.subscriptionStatus === AccountSubscriptionStatus.Canceled
+  );
+}
+
 function PlanStatus(props: {
   account: DocumentType<typeof _PlanCardFragment>;
 }) {
   const { account } = props;
+
+  if (checkOwesInvoice(account)) {
+    return (
+      <CardParagraph>
+        No active plan. Your team has an unpaid invoice of{" "}
+        <strong>
+          {formatCurrency(
+            account.unpaidInvoice.total,
+            account.unpaidInvoice.currency,
+          )}
+        </strong>
+        . Pay it to subscribe to the Pro plan again.
+      </CardParagraph>
+    );
+  }
 
   switch (account.subscriptionStatus) {
     case AccountSubscriptionStatus.TrialExpired: {
@@ -433,6 +474,14 @@ function PlanAction(props: {
         {label}
       </StripePortalLink>
     ) : null;
+
+  if (checkOwesInvoice(account) && account.unpaidInvoice.hostedUrl) {
+    return (
+      <LinkButton href={account.unpaidInvoice.hostedUrl} target="_blank">
+        Pay invoice
+      </LinkButton>
+    );
+  }
 
   switch (account.subscriptionStatus) {
     case AccountSubscriptionStatus.Canceled:
