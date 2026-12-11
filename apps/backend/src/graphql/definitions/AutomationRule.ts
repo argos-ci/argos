@@ -1,51 +1,36 @@
 import {
   AutomationActionInputSchema,
-  getActionEventsIssue,
   type AutomationActionInput,
 } from "@argos/schemas/automation-action";
 import { AutomationEventSchema } from "@argos/schemas/automation-event";
-import { assertNever } from "@argos/util/assertNever";
-import { addDays } from "@argos/util/date";
-import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 import { z } from "zod";
 
-import { checkIsTestableAction, testAutomation } from "@/automation";
-import { getTestRegressedPayload } from "@/automation/actions/message";
-import { TEST_SUMMARY_DAYS } from "@/automation/actions/summary";
 import {
-  checkIsActivitySummaryEmpty,
-  getActivitySummary,
-} from "@/automation/summary";
-import {
-  AutomationActionRun,
-  AutomationRun,
-  BuildReview,
-  Project,
-  TestResolution,
-} from "@/database/models";
+  getAutomationActionRunStatus,
+  getAutomationRunStatus,
+} from "@/automation/run-status";
+import { sendAutomationTest } from "@/automation/test-send";
+import { AutomationRun } from "@/database/models";
 import {
   createAutomationRule,
   deactivateAutomationRule,
   getAutomationGraphInput,
   getAutomationRuleForAdmin,
-  resolveAutomationActions,
   updateAutomationRule,
 } from "@/database/services/automation-rule";
+import {
+  assertProjectAdmin,
+  loadProjectById,
+} from "@/database/services/project";
+import { isValidPgBigInt } from "@/database/util/biginteger";
+import { boom } from "@/util/error";
 
 import {
-  IAutomationActionRunStatus,
-  IAutomationRunStatus,
   IResolvers,
   type IAutomationActionInput,
 } from "../__generated__/resolver-types";
-import {
-  badUserInput,
-  forbidden,
-  notFound,
-  toGraphQLError,
-  unauthenticated,
-} from "../util";
+import { badUserInput, toGraphQLError, unauthenticated } from "../util";
 
 const { gql } = gqlTag;
 
@@ -187,81 +172,13 @@ function parseAutomationActions(
   return parsed.data;
 }
 
-function getAutomationActionRunStatus(
-  actionRun: AutomationActionRun,
-): IAutomationActionRunStatus {
-  switch (actionRun.jobStatus) {
-    case "complete":
-      invariant(
-        actionRun.conclusion,
-        "A completed automation action run has no conclusion",
-      );
-      return actionRun.conclusion === "success"
-        ? IAutomationActionRunStatus.Success
-        : IAutomationActionRunStatus.Failed;
-    case "pending":
-      return IAutomationActionRunStatus.Pending;
-    case "progress":
-      return IAutomationActionRunStatus.Progress;
-    case "error":
-      return IAutomationActionRunStatus.Error;
-    case "aborted":
-      return IAutomationActionRunStatus.Aborted;
-    default:
-      assertNever(actionRun.jobStatus);
-  }
-}
-
-/**
- * A run's actions say how it went; a wait says it isn't over, or ended early,
- * and a scheduled run with no activity sent nothing. A failed action outweighs
- * them all.
- */
-function getAutomationRunStatus(
-  automationRun: AutomationRun,
-  actionRuns: AutomationActionRun[],
-): IAutomationRunStatus {
-  const statuses = actionRuns.map(getAutomationActionRunStatus);
-
-  if (
-    statuses.some(
-      (status) =>
-        status === IAutomationActionRunStatus.Pending ||
-        status === IAutomationActionRunStatus.Progress,
-    )
-  ) {
-    return IAutomationRunStatus.Running;
-  }
-
-  if (
-    !statuses.every((status) => status === IAutomationActionRunStatus.Success)
-  ) {
-    return IAutomationRunStatus.Failed;
-  }
-
-  if (automationRun.waitUntil) {
-    return IAutomationRunStatus.Waiting;
-  }
-  if (automationRun.cancelReason) {
-    return IAutomationRunStatus.Cancelled;
-  }
-  if (
-    automationRun.summary &&
-    checkIsActivitySummaryEmpty(automationRun.summary)
-  ) {
-    return IAutomationRunStatus.Skipped;
-  }
-  return IAutomationRunStatus.Success;
-}
-
 export const resolvers: IResolvers = {
   AutomationActionRun: {
     actionName: (automationActionRun) => {
       return automationActionRun.action;
     },
-    status: (automationActionRun) => {
-      return getAutomationActionRunStatus(automationActionRun);
-    },
+    status: (automationActionRun) =>
+      getAutomationActionRunStatus(automationActionRun),
   },
   AutomationRun: {
     build: async (automationRun, _args, ctx) => {
@@ -361,141 +278,24 @@ export const resolvers: IResolvers = {
       if (!auth) {
         throw unauthenticated();
       }
-
-      const { projectId } = args.input;
-
-      const project = await Project.queryNotDeleted().findById(projectId);
-
-      if (!project) {
-        throw notFound("Project not found.");
+      const event = AutomationEventSchema.safeParse(args.input.event);
+      if (!event.success) {
+        throw badUserInput("Unknown event.", { field: "event" });
       }
-
-      const permissions = await project.$getPermissions(auth);
-
-      if (!permissions.includes("admin")) {
-        throw forbidden();
-      }
-
-      const automationEvent = AutomationEventSchema.parse(args.input.event);
-      // Shared with the REST API — same target resolution and scoping.
-      const actions = await resolveAutomationActions({
-        project,
-        input: parseAutomationActions(args.input.actions),
-      });
-      if (!actions.every(checkIsTestableAction)) {
-        throw badUserInput("This action can't be sent as a test.", {
-          field: "actions",
-        });
-      }
-      const eventIssue = actions
-        .map((action) => getActionEventsIssue(action.action, [automationEvent]))
-        .find((issue) => issue !== null);
-      if (eventIssue) {
-        throw badUserInput(eventIssue, { field: "actions" });
-      }
-
-      switch (automationEvent) {
-        case "build.completed": {
-          const lastBuild = await project
-            .$relatedQuery("builds")
-            .withGraphFetched("compareScreenshotBucket")
-            .orderBy("id", "desc")
-            .first();
-
-          if (!lastBuild) {
-            throw notFound(
-              "The project must have at least one build to test this automation.",
-            );
-          }
-
-          await testAutomation({
-            actions,
-            message: {
-              event: automationEvent,
-              payload: {
-                build: lastBuild,
-                compareScreenshotBucket: lastBuild.compareScreenshotBucket,
-              },
-            },
-          });
-          return true;
+      const actions = parseAutomationActions(args.input.actions);
+      try {
+        // Not found, like a malformed rule id: `loadProjectById` says 400.
+        if (!isValidPgBigInt(args.input.projectId)) {
+          throw boom(404, "Project not found.");
         }
-        case "build.reviewed": {
-          const lastBuildReview = await BuildReview.query()
-            .joinRelated("build")
-            .withGraphFetched("build.compareScreenshotBucket")
-            .where("build.projectId", project.id)
-            // A pending review is an unsubmitted draft: the event never fires
-            // for it, and the message actions cannot render one.
-            .whereNot("build_reviews.state", "pending")
-            .orderBy("build_reviews.createdAt", "desc")
-            .first();
-
-          if (!lastBuildReview) {
-            throw notFound(
-              "The project must have at least one build review to test this automation.",
-            );
-          }
-
-          await testAutomation({
-            actions,
-            message: {
-              event: automationEvent,
-              payload: {
-                build: lastBuildReview.build,
-                compareScreenshotBucket:
-                  lastBuildReview.build.compareScreenshotBucket,
-                buildReview: lastBuildReview,
-              },
-            },
-          });
-          return true;
-        }
-        case "test.regressed": {
-          const testResolution = await TestResolution.query()
-            .withGraphFetched("[test, regressedBuild.compareScreenshotBucket]")
-            .where({ projectId: project.id, status: "regressed" })
-            .orderBy("regressedAt", "desc")
-            .first();
-          const build = testResolution?.regressedBuild;
-          if (!testResolution || !build) {
-            throw notFound(
-              "A test of the project must have regressed to test this automation.",
-            );
-          }
-
-          await testAutomation({
-            actions,
-            message: {
-              event: automationEvent,
-              payload: await getTestRegressedPayload({ build, testResolution }),
-            },
-          });
-          return true;
-        }
-        case "schedule": {
-          const to = new Date();
-          const [projectWithAccount, summary] = await Promise.all([
-            project.$fetchGraph("account"),
-            getActivitySummary({
-              project,
-              from: addDays(to, -TEST_SUMMARY_DAYS),
-              to,
-              timeZone: "UTC",
-            }),
-          ]);
-          await testAutomation({
-            actions,
-            message: {
-              event: automationEvent,
-              payload: { project: projectWithAccount, summary },
-            },
-          });
-          return true;
-        }
-        default:
-          assertNever(automationEvent, `Unknown event: ${automationEvent}`);
+        const project = await loadProjectById(args.input.projectId);
+        await assertProjectAdmin({ project, auth });
+        // Shared with the REST API: same targets, same checks, same message.
+        await sendAutomationTest({ project, event: event.data, actions });
+      } catch (error) {
+        throw toGraphQLError(error);
       }
+      return true;
     },
   },
 };

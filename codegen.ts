@@ -42,10 +42,14 @@ const config: CodegenConfig = {
           AcquisitionChannel: "../../attribution/channel.js#AcquisitionChannel",
           AuditLogAuthType: "@argos/schemas/audit-log#AuditLogAuthType",
           AuditLogSource: "../../agent/request.js#RequestSource",
+          AutomationActionRunStatus:
+            "../../automation/run-status.js#AutomationActionRunStatus",
           AutomationEmailSubscriptionStatus:
             "../../database/models/index.js#AutomationEmailSubscriptionStatus",
           AutomationRunCancelReason:
             "../../database/models/index.js#AutomationRunCancelReason",
+          AutomationRunStatus:
+            "../../automation/run-status.js#AutomationRunStatus",
           SignupSource: "../../database/models/index.js#SignupSource",
         },
         mappers: {

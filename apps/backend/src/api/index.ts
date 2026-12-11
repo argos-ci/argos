@@ -11,12 +11,17 @@ import {
 } from "./handlers/accountInvites";
 import { addCommentReaction } from "./handlers/addCommentReaction";
 import {
+  getAutomationActionTargetsHandler,
+  testAutomationActionsHandler,
+} from "./handlers/automationActions";
+import {
   createAutomationRule,
   deactivateAutomationRule,
   getAutomationRule,
   listAutomationRules,
   updateAutomationRule,
 } from "./handlers/automationRules";
+import { listAutomationRuleRuns } from "./handlers/automationRuns";
 import {
   addBuildReviewers,
   listBuildReviewers,
@@ -231,6 +236,9 @@ registerHandler(router, getAutomationRule);
 registerHandler(router, createAutomationRule);
 registerHandler(router, updateAutomationRule);
 registerHandler(router, deactivateAutomationRule);
+registerHandler(router, listAutomationRuleRuns);
+registerHandler(router, getAutomationActionTargetsHandler);
+registerHandler(router, testAutomationActionsHandler);
 registerHandler(router, listProjectDeployments);
 registerHandler(router, getProjectDomain);
 registerHandler(router, updateProjectDomain);

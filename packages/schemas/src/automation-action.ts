@@ -7,16 +7,16 @@ import {
 } from "./automation-event.js";
 
 /** As many reviewers as a person would ask on one build. */
-const MAX_AUTOMATION_REVIEWERS = 20;
+export const MAX_AUTOMATION_REVIEWERS = 20;
 
 /** A team, not a mailing list: a larger audience belongs in a channel. */
-const MAX_AUTOMATION_EMAIL_RECIPIENTS = 50;
+export const MAX_AUTOMATION_EMAIL_RECIPIENTS = 50;
 
 /**
  * Each new address gets a confirmation email, which the API also limits per
  * project and day.
  */
-const MAX_AUTOMATION_EMAIL_ADDRESSES = 10;
+export const MAX_AUTOMATION_EMAIL_ADDRESSES = 10;
 
 const MAX_AUTOMATION_EMAIL_NOTE_LENGTH = 1000;
 
@@ -30,7 +30,10 @@ export const AutomationEmailAddressSchema = z
   .pipe(z.email({ message: "Enter a valid email address" }));
 
 const projectMemberIdsDescription =
-  "The `id` of a user as `listBuildReviewers` or `getMe` returns it. Each must be a member of the project.";
+  "The `id` of a member as `getAutomationActionTargets` lists it in `members`.";
+
+const channelWebhookIdDescription = (list: string) =>
+  `The \`id\` of a channel as \`getAutomationActionTargets\` lists it in \`${list}\`.`;
 
 /**
  * An action as a client names its target, before the API resolves it: a
@@ -42,29 +45,50 @@ export const AutomationActionInputSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("sendSlackMessage"),
     payload: z.object({
-      slackId: z.string().max(256, channelNameMessage).optional().default(""),
+      slackId: z
+        .string()
+        .max(256, channelNameMessage)
+        .optional()
+        .default("")
+        .meta({
+          description:
+            "The channel's id in Slack, such as `C0123456789`. Used instead of `name` when set.",
+        }),
       name: z
         .string()
         .min(1, { message: "Enter a channel" })
-        .max(256, channelNameMessage),
+        .max(256, channelNameMessage)
+        .meta({
+          description:
+            "The channel's name, such as `builds`, with or without `#`.",
+        }),
     }),
   }),
   z.object({
     type: z.literal("sendMsTeamsMessage"),
     payload: z.object({
-      webhookId: z.string().min(1, { message: "Choose a channel" }),
+      webhookId: z
+        .string()
+        .min(1, { message: "Choose a channel" })
+        .meta({ description: channelWebhookIdDescription("msTeamsChannels") }),
     }),
   }),
   z.object({
     type: z.literal("sendDiscordMessage"),
     payload: z.object({
-      webhookId: z.string().min(1, { message: "Choose a channel" }),
+      webhookId: z
+        .string()
+        .min(1, { message: "Choose a channel" })
+        .meta({ description: channelWebhookIdDescription("discordChannels") }),
     }),
   }),
   z.object({
     type: z.literal("callWebhook"),
     payload: z.object({
-      webhookId: z.string().min(1, { message: "Choose a webhook" }),
+      webhookId: z.string().min(1, { message: "Choose a webhook" }).meta({
+        description:
+          "The `id` of a webhook as `getAutomationActionTargets` lists it in `webhooks`.",
+      }),
     }),
   }),
   z.object({
@@ -102,7 +126,7 @@ export const AutomationActionInputSchema = z.discriminatedUnion("type", [
           .default([])
           .meta({
             description:
-              "Other addresses to email, such as people outside the team. Argos emails each new address once to ask for confirmation, and emails it builds only once it confirms.",
+              "Other addresses to email, such as people outside the team. Argos emails each new address once to ask for confirmation, and emails it only once it confirms.",
           }),
         note: z
           .string()
