@@ -243,7 +243,10 @@ describe("GitHub Marketplace events on a team billed through Stripe", () => {
     const previousPlan = await factory.Plan.create({
       name: "previous",
       includedScreenshots: 35_000,
+      githubMonthlyPriceCents: 10_000,
     });
+    await githubPlan.$query().patch({ githubMonthlyPriceCents: 50_000 });
+    githubPlan.githubMonthlyPriceCents = 50_000;
     const replaced = await factory.Subscription.create({
       accountId: account.id,
       planId: previousPlan.id,
@@ -263,7 +266,9 @@ describe("GitHub Marketplace events on a team billed through Stripe", () => {
     ]);
     expect(subscriptions[0]?.endDate).not.toBeNull();
     expect(notifyDiscord).toHaveBeenCalledWith({
-      content: expect.stringContaining("Plan changed: Previous → Pro"),
+      content: expect.stringContaining(
+        "Plan changed: Previous ($100/month) → Pro ($500/month)",
+      ),
     });
   });
 

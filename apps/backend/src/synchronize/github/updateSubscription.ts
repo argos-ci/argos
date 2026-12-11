@@ -79,8 +79,8 @@ export async function updateSubscription(
     }),
     notifyGithubPlanChange({
       account,
-      previousPlanName: activePlan.displayName,
-      planName: plan.displayName,
+      previousPlan: activePlan,
+      plan,
     }),
   ]);
 }
