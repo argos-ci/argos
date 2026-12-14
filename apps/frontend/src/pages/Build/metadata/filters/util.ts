@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { invariant } from "@argos/util/invariant";
 
 import type { Diff } from "../../BuildDiffState";
+import { getLocaleLabel } from "../locale/util";
 import {
   getMetadataCategoryDefinition,
   isKnownMetadataCategory,
@@ -101,6 +102,14 @@ function getFiltersFromDiffs(diffs: Diff[]): {
         category: MetadataCategory.mediaType,
         value: metadata.mediaType,
         label: metadata.mediaType,
+      });
+    }
+
+    if (metadata.locale) {
+      addFilter({
+        category: MetadataCategory.locale,
+        value: metadata.locale,
+        label: getLocaleLabel(metadata.locale),
       });
     }
 
@@ -287,6 +296,12 @@ export function diffMatchesFilters(
 
         case MetadataCategory.mediaType:
           if (metadata.mediaType === value) {
+            matched = true;
+          }
+          break;
+
+        case MetadataCategory.locale:
+          if (metadata.locale === value) {
             matched = true;
           }
           break;

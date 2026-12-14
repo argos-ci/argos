@@ -166,6 +166,7 @@ const _DiffFragment = graphql(`
         previewUrl
         colorScheme
         mediaType
+        locale
         automationLibrary {
           name
           version
@@ -221,6 +222,7 @@ const _DiffFragment = graphql(`
         previewUrl
         colorScheme
         mediaType
+        locale
         automationLibrary {
           name
           version

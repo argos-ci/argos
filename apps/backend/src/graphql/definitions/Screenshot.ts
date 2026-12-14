@@ -89,6 +89,8 @@ export const typeDefs = gql`
     viewport: ScreenshotMetadataViewport
     colorScheme: ScreenshotMetadataColorScheme
     mediaType: ScreenshotMetadataMediaType
+    "The language of the page, as a BCP 47 language tag"
+    locale: String
     test: ScreenshotMetadataTest
     browser: ScreenshotMetadataBrowser
     automationLibrary: ScreenshotMetadataAutomationLibrary!

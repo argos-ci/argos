@@ -12,6 +12,7 @@ import { AutomationLibraryRow } from "./metadata/AutomationLibraryRow";
 import { BaselineRow } from "./metadata/BaselineRow";
 import { BrowserVersionRow } from "./metadata/BrowserVersionRow";
 import { DiffConfigRow } from "./metadata/DiffConfigRow";
+import { LocaleRow } from "./metadata/LocaleRow";
 import { RepeatRow } from "./metadata/RepeatRow";
 import { RetryRow } from "./metadata/RetryRow";
 import { SdkRow } from "./metadata/SdkRow";
@@ -85,6 +86,7 @@ export function MetadataSection(props: MetadataSectionProps) {
           <ViewportRow metadata={metadata} />
           <ColorSchemeRow metadata={metadata} />
           <MediaTypeRow metadata={metadata} />
+          <LocaleRow locale={metadata?.locale ?? null} />
           <DiffConfigRow
             diffConfig={diff.diffConfig ?? null}
             source={diff.diffConfigSource ?? null}

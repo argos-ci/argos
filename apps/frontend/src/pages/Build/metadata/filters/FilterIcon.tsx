@@ -42,6 +42,7 @@ export function FilterIcon(props: { filter: Filter; className?: string }) {
       return <Icon {...rest} />;
     }
 
+    case FilterCategory.locale:
     case FilterCategory.testTag:
     case FilterCategory.storyTag:
     case FilterCategory.snapshotTag:
