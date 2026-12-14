@@ -1,26 +1,30 @@
 import { knex } from "@/database";
 
 /**
- * `test_case_executions` is partitioned by month of `createdAt`, so retention
- * drops whole months instead of deleting rows one by one.
+ * The tables partitioned by month, so retention drops whole months instead of
+ * deleting rows one by one. A bound is written as the column's type reads it:
+ * a date as a day, a timestamp as an instant, never in the session's zone.
  */
+const PARTITIONED_TABLES = [
+  {
+    name: "test_case_executions",
+    formatBound: (date: Date) => date.toISOString(),
+  },
+  {
+    name: "test_case_daily_stats",
+    formatBound: (date: Date) => date.toISOString().slice(0, 10),
+  },
+] as const;
 
-const PARENT_TABLE = "test_case_executions";
-
-const PARTITION_NAME = /^test_case_executions_y(\d{4})m(\d{2})$/;
+type PartitionedTable = (typeof PARTITIONED_TABLES)[number];
 
 function getMonthStart(year: number, monthIndex: number): Date {
   return new Date(Date.UTC(year, monthIndex, 1));
 }
 
-function getPartition(date: Date) {
-  const year = date.getUTCFullYear();
-  const month = date.getUTCMonth();
-  return {
-    name: `${PARENT_TABLE}_y${year}m${String(month + 1).padStart(2, "0")}`,
-    from: getMonthStart(year, month),
-    to: getMonthStart(year, month + 1),
-  };
+function getPartitionName(table: string, date: Date): string {
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${table}_y${date.getUTCFullYear()}m${month}`;
 }
 
 async function checkTableExists(name: string): Promise<boolean> {
@@ -31,21 +35,26 @@ async function checkTableExists(name: string): Promise<boolean> {
   return result.rows[0]?.name != null;
 }
 
-/**
- * Create the partition holding `date`, unless it exists. The check is a
- * catalog lookup: creating takes a lock on the whole table, so it only happens
- * once a month.
- */
-export async function ensureExecutionPartition(date: Date): Promise<void> {
-  const { name, from, to } = getPartition(date);
+async function ensurePartition(
+  table: PartitionedTable,
+  date: Date,
+): Promise<void> {
+  const name = getPartitionName(table.name, date);
   if (await checkTableExists(name)) {
     return;
   }
+  const { formatBound } = table;
+  const from = formatBound(
+    getMonthStart(date.getUTCFullYear(), date.getUTCMonth()),
+  );
+  const to = formatBound(
+    getMonthStart(date.getUTCFullYear(), date.getUTCMonth() + 1),
+  );
   try {
     // Partition bounds can't be bound parameters; both are dates we built.
     await knex.raw(
-      `CREATE TABLE IF NOT EXISTS ?? PARTITION OF ?? FOR VALUES FROM ('${from.toISOString()}') TO ('${to.toISOString()}')`,
-      [name, PARENT_TABLE],
+      `CREATE TABLE IF NOT EXISTS ?? PARTITION OF ?? FOR VALUES FROM ('${from}') TO ('${to}')`,
+      [name, table.name],
     );
   } catch (error) {
     // Two jobs creating the same partition: `IF NOT EXISTS` doesn't cover the
@@ -58,11 +67,25 @@ export async function ensureExecutionPartition(date: Date): Promise<void> {
 }
 
 /**
- * Drop the partitions holding only executions created before `before`.
+ * Create the partitions holding `date`, unless they exist. The check is a
+ * catalog lookup: creating takes a lock on the whole table, so it only happens
+ * once a month.
+ */
+export async function ensurePartitions(date: Date): Promise<void> {
+  for (const table of PARTITIONED_TABLES) {
+    await ensurePartition(table, date);
+  }
+}
+
+/**
+ * Drop the partitions of `table` holding only rows from before `before`.
  * Detached concurrently first: dropping an attached partition locks the whole
  * table, and with it every ingest, until the drop gets its turn.
  */
-export async function dropExecutionPartitions(before: Date): Promise<void> {
+export async function dropPartitions(
+  table: PartitionedTable["name"],
+  before: Date,
+): Promise<void> {
   // Detached ones too: a run stopped between the detach and the drop leaves
   // the table behind, outside the partitioned one.
   const result = await knex.raw<{
@@ -75,10 +98,11 @@ export async function dropExecutionPartitions(before: Date): Promise<void> {
     FROM pg_class child
     LEFT JOIN pg_inherits inherits ON inherits.inhrelid = child.oid
     WHERE child.relkind = 'r' AND child.relname LIKE ?`,
-    [`${PARENT_TABLE}_y%`],
+    [`${table}_y%`],
   );
+  const pattern = new RegExp(`^${table}_y(\\d{4})m(\\d{2})$`);
   for (const { name, attached, detachPending } of result.rows) {
-    const match = PARTITION_NAME.exec(name);
+    const match = pattern.exec(name);
     if (!match) {
       continue;
     }
@@ -95,7 +119,7 @@ export async function dropExecutionPartitions(before: Date): Promise<void> {
         detachPending
           ? `ALTER TABLE ?? DETACH PARTITION ?? FINALIZE`
           : `ALTER TABLE ?? DETACH PARTITION ?? CONCURRENTLY`,
-        [PARENT_TABLE, name],
+        [table, name],
       );
     }
     await knex.raw(`DROP TABLE ??`, [name]);

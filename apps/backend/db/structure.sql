@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict jdUb7k02GnjjOqavvLjr5SXSdBaMUsLFrMt4skCdjV6diT2LXe5p0XspsI3HCAb
+\restrict A6QluHdeVJ94L44iHA123e6dGcfVHILzRDj0fMXYS5IPSV2FQWRXq4SmxpI0cby
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3384,7 +3384,8 @@ CREATE TABLE public.test_case_daily_stats (
     "durationSumMs" bigint NOT NULL,
     "durationCount" integer NOT NULL,
     "durationMaxMs" integer NOT NULL
-);
+)
+PARTITION BY RANGE (date);
 
 
 ALTER TABLE public.test_case_daily_stats OWNER TO postgres;
@@ -7220,13 +7221,6 @@ CREATE INDEX teams_ssogithubaccountid_index ON public.teams USING btree ("ssoGit
 
 
 --
--- Name: test_case_daily_stats_date_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX test_case_daily_stats_date_index ON public.test_case_daily_stats USING btree (date);
-
-
---
 -- Name: test_case_executions_testcaseid_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8472,11 +8466,11 @@ ALTER TABLE ONLY public.teams
 
 
 --
--- Name: test_case_daily_stats test_case_daily_stats_testcaseid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+-- Name: test_case_daily_stats test_case_daily_stats_testCaseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
-ALTER TABLE ONLY public.test_case_daily_stats
-    ADD CONSTRAINT test_case_daily_stats_testcaseid_foreign FOREIGN KEY ("testCaseId") REFERENCES public.test_cases(id) ON DELETE CASCADE;
+ALTER TABLE public.test_case_daily_stats
+    ADD CONSTRAINT "test_case_daily_stats_testCaseId_fkey" FOREIGN KEY ("testCaseId") REFERENCES public.test_cases(id) ON DELETE CASCADE;
 
 
 --
@@ -8723,7 +8717,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict jdUb7k02GnjjOqavvLjr5SXSdBaMUsLFrMt4skCdjV6diT2LXe5p0XspsI3HCAb
+\unrestrict A6QluHdeVJ94L44iHA123e6dGcfVHILzRDj0fMXYS5IPSV2FQWRXq4SmxpI0cby
 
 -- Knex migrations
 

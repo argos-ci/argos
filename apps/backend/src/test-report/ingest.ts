@@ -6,7 +6,7 @@ import type { TestRun, TestRunShard } from "@/database/models";
 import { chunk } from "@/util/chunk";
 
 import type { TestCaseExecutionInput, TestCaseOutcome } from "./normalize";
-import { ensureExecutionPartition } from "./partition";
+import { ensurePartitions } from "./partition";
 
 const BATCH_SIZE = 1000;
 
@@ -206,7 +206,7 @@ export async function ingestTestReport(input: {
   const date = createdAt.toISOString().slice(0, 10);
   const counts = countTests(executions);
 
-  await ensureExecutionPartition(createdAt);
+  await ensurePartitions(createdAt);
   const testCaseIds = await upsertTestCases({
     projectId: testRun.projectId,
     executions,

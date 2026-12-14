@@ -3,9 +3,12 @@
  * read. A run groups the reports of its shards; each report lists the tests it
  * ran, stored as one execution per test.
  *
- * `test_case_executions` grows with every test of every run, so it is
+ * `test_case_executions` grows with every test of every run, and
+ * `test_case_daily_stats` with every test of every day, so both are
  * partitioned by month: retention drops a whole partition instead of deleting
- * rows. Partitions are created as reports arrive (`src/test-report/partition.ts`).
+ * rows, and reads go through the test case, never a date index spanning every
+ * project. Partitions are created as reports arrive
+ * (`src/test-report/partition.ts`).
  *
  * @param {import('knex').Knex} knex
  */
@@ -107,33 +110,31 @@ export const up = async (knex) => {
     ON test_case_executions ("testCaseId", "createdAt")
   `);
 
-  await knex.schema.createTable("test_case_daily_stats", (table) => {
-    table.bigInteger("testCaseId").unsigned().notNullable();
-    table.foreign("testCaseId").references("test_cases.id").onDelete("cascade");
-    table.date("date").notNullable();
-    table.integer("runs").notNullable();
-    table.integer("passed").notNullable();
-    table.integer("failed").notNullable();
-    table.integer("flaky").notNullable();
-    table.integer("skipped").notNullable();
-    // Over the executions that passed on their first attempt: the time a test
-    // takes when nothing goes wrong, which is what balancing plans for.
-    table.bigInteger("durationSumMs").notNullable();
-    table.integer("durationCount").notNullable();
-    table.integer("durationMaxMs").notNullable();
-    table.primary(["testCaseId", "date"]);
-  });
-  // Retention deletes stats by age across every test case.
-  await knex.raw(
-    `CREATE INDEX test_case_daily_stats_date_index ON test_case_daily_stats (date)`,
-  );
+  // Over the executions that passed on their first attempt, the duration
+  // columns are the time a test takes when nothing goes wrong, which is what
+  // balancing plans for.
+  await knex.raw(`
+    CREATE TABLE test_case_daily_stats (
+      "testCaseId" bigint NOT NULL REFERENCES test_cases (id) ON DELETE CASCADE,
+      date date NOT NULL,
+      runs integer NOT NULL,
+      passed integer NOT NULL,
+      failed integer NOT NULL,
+      flaky integer NOT NULL,
+      skipped integer NOT NULL,
+      "durationSumMs" bigint NOT NULL,
+      "durationCount" integer NOT NULL,
+      "durationMaxMs" integer NOT NULL,
+      PRIMARY KEY ("testCaseId", date)
+    ) PARTITION BY RANGE (date)
+  `);
 };
 
 /**
  * @param {import('knex').Knex} knex
  */
 export const down = async (knex) => {
-  await knex.schema.dropTable("test_case_daily_stats");
+  await knex.raw(`DROP TABLE test_case_daily_stats`);
   await knex.raw(`DROP TABLE test_case_executions`);
   await knex.raw(`DROP TYPE test_case_outcome`);
   await knex.schema.dropTable("test_cases");
