@@ -1,6 +1,7 @@
 import {
   BookMarkedIcon,
   GlobeIcon,
+  LanguagesIcon,
   MonitorSmartphoneIcon,
   PrinterIcon,
   SunMoonIcon,
@@ -12,6 +13,7 @@ export const MetadataCategory = {
   viewport: "viewport",
   colorScheme: "colorScheme",
   mediaType: "mediaType",
+  locale: "locale",
   storyKind: "storyKind",
   storyTag: "storyTag",
   snapshotTag: "snapshotTag",
@@ -41,6 +43,11 @@ const metadataCategoryDefinitions = {
     label: "Media type",
     pluralLabel: "types",
     icon: PrinterIcon,
+  },
+  [MetadataCategory.locale]: {
+    label: "Language",
+    pluralLabel: "languages",
+    icon: LanguagesIcon,
   },
   [MetadataCategory.storyKind]: {
     label: "Story kind",

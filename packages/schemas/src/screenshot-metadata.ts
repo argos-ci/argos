@@ -168,6 +168,14 @@ export const ScreenshotMetadataSchema = z
       .enum(["screen", "print"])
       .nullish()
       .meta({ description: "The media type when the screenshot was taken" }),
+    locale: z
+      .string()
+      .nullish()
+      .meta({
+        description:
+          "The language of the page when the screenshot was taken, as a BCP 47 language tag",
+        examples: ["en", "fr-CH"],
+      }),
     test: TestSchema.nullish(),
     browser: BrowserSchema.nullish(),
     automationLibrary: AutomationLibrarySchema,

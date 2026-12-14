@@ -87,6 +87,7 @@ const ScreenshotDiffFragment = graphql(`
         description
         colorScheme
         mediaType
+        locale
         automationLibrary {
           name
           version
@@ -153,6 +154,7 @@ const ScreenshotDiffFragment = graphql(`
         description
         colorScheme
         mediaType
+        locale
         automationLibrary {
           name
           version

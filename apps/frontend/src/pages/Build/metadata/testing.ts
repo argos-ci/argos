@@ -13,6 +13,7 @@ export function metadata(props: Partial<Metadata>): Metadata {
     description: null,
     colorScheme: null,
     mediaType: null,
+    locale: null,
     automationLibrary: {
       __typename: "ScreenshotMetadataAutomationLibrary",
       name: "playwright",
