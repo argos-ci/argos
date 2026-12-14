@@ -139,6 +139,7 @@ function handleDocumentKeyDown(event: KeyboardEvent) {
 
     if (options.preventDefault) {
       event.preventDefault();
+      preventedKeyCodes.add(event.code);
     }
 
     // Make sure events are triggered asynchronously.
@@ -148,11 +149,26 @@ function handleDocumentKeyDown(event: KeyboardEvent) {
   }
 }
 
+/**
+ * The keys whose keydown a hotkey took, until they are released. A `<div>`
+ * playing a button (the rows of the snapshot list) activates on Space's keyup,
+ * which a prevented keydown does not cancel the way it does on a `<button>`:
+ * Space would toggle the fit and also click the focused row.
+ */
+const preventedKeyCodes = new Set<string>();
+
+function handleDocumentKeyUp(event: KeyboardEvent) {
+  if (preventedKeyCodes.delete(event.code)) {
+    event.preventDefault();
+  }
+}
+
 function registerHotkey(registration: HotkeyRegistration) {
   if (hotkeyRegistry.size === 0) {
     document.addEventListener("keydown", handleDocumentKeyDown, {
       capture: true,
     });
+    document.addEventListener("keyup", handleDocumentKeyUp, { capture: true });
   }
   hotkeyRegistry.add(registration);
   return () => {
@@ -162,6 +178,10 @@ function registerHotkey(registration: HotkeyRegistration) {
       document.removeEventListener("keydown", handleDocumentKeyDown, {
         capture: true,
       });
+      document.removeEventListener("keyup", handleDocumentKeyUp, {
+        capture: true,
+      });
+      preventedKeyCodes.clear();
     }
   };
 }
