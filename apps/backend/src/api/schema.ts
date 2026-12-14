@@ -154,6 +154,10 @@ import {
   listTeamDomainsOperation,
   removeTeamDomainOperation,
 } from "./handlers/teamDomains";
+import {
+  createTestReportOperation,
+  finalizeTestReportOperation,
+} from "./handlers/testReports";
 import { transferProjectOperation } from "./handlers/transferProject";
 import {
   removeAccountMemberOperation,
@@ -310,6 +314,12 @@ export const zodSchema = {
       "x-page-icon": "rocket",
     },
     {
+      name: "Test reports",
+      description:
+        "Upload the report of each test run from CI, in CTRF format: how long each test took, and whether it passed, failed or passed on a retry.",
+      "x-page-icon": "stopwatch",
+    },
+    {
       name: "Media",
       description:
         "Upload standalone images and videos, with no build or test run behind them, and get back a shareable URL plus ready-to-paste Markdown. Built for embedding a screenshot or a screen recording in the pull request an agent just opened.",
@@ -440,6 +450,12 @@ export const zodSchema = {
     },
     "/deployments/resolve/{domain}": {
       get: resolveDeploymentDomainOperation,
+    },
+    "/test-reports": {
+      post: createTestReportOperation,
+    },
+    "/test-reports/{testReportId}/finalize": {
+      post: finalizeTestReportOperation,
     },
     "/builds/finalize": {
       post: finalizeBuildsOperation,

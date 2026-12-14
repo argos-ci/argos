@@ -8,6 +8,7 @@ import { BatchWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { test as base, describe, expect, vi } from "vitest";
 
 import { ARGOS_ACTOR, recordAuditTrail } from "@/audit-log/record";
+import { knex } from "@/database";
 import {
   Account,
   AuditTrail,
@@ -25,9 +26,15 @@ import {
   ScreenshotDiffReview,
   Team,
   Test,
+  TestCase,
+  TestRun,
+  TestRunShard,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
+import { CtrfReportSchema } from "@/test-report/ctrf";
+import { ingestTestReport } from "@/test-report/ingest";
+import { normalizeTestReport } from "@/test-report/normalize";
 
 import { purgeDeletedProjects } from "./purge";
 
@@ -173,6 +180,46 @@ async function getProjectContent(projectId: string) {
   };
 }
 
+/** A test run of one shard whose report, one test, is ingested. */
+async function createIngestedTestReport(project: Project) {
+  const testRun = await TestRun.query().insertAndFetch({
+    projectId: project.id,
+    name: "vitest",
+    framework: "vitest",
+    shardTotal: 1,
+    commit: "a".repeat(40),
+    branch: "main",
+    authSource: "project-token",
+    status: "pending",
+  });
+  const shard = await TestRunShard.query().insertAndFetch({
+    testRunId: testRun.id,
+    index: 1,
+    sha256: "b".repeat(64),
+    sizeBytes: 100,
+    specVersion: "0.3.0",
+    jobStatus: "complete",
+  });
+  const report = CtrfReportSchema.parse({
+    reportFormat: "CTRF",
+    specVersion: "0.3.0",
+    results: {
+      tool: { name: "vitest" },
+      summary: { start: 0, stop: 0 },
+      tests: [
+        {
+          name: "adds",
+          filePath: "math.test.ts",
+          status: "passed",
+          duration: 1,
+        },
+      ],
+    },
+  });
+  await ingestTestReport({ shard, testRun, ...normalizeTestReport(report) });
+  return shard;
+}
+
 const emptyProject = {
   builds: 0,
   screenshots: 0,
@@ -305,6 +352,41 @@ describe("purgeDeletedProjects", () => {
     await purgeDeletedProjects(now);
 
     expect(getDeletedKeys()).toEqual(["legacy-key"]);
+  });
+
+  test("deletes the test reports, from storage too", async ({ account }) => {
+    const [deleted, live] = await Promise.all([
+      factory.Project.create({ accountId: account.id, deletedAt: twoHoursAgo }),
+      factory.Project.create({ accountId: account.id }),
+    ]);
+    const [deletedShard] = await Promise.all([
+      createIngestedTestReport(deleted),
+      createIngestedTestReport(live),
+    ]);
+    const deletedTestCaseIds: string[] = await knex("test_cases")
+      .where("projectId", deleted.id)
+      .pluck("id");
+    expect(deletedTestCaseIds).toHaveLength(2);
+
+    await purgeDeletedProjects(now);
+
+    await expect(
+      TestRun.query().where("projectId", deleted.id).resultSize(),
+    ).resolves.toBe(0);
+    await expect(
+      TestCase.query().where("projectId", deleted.id).resultSize(),
+    ).resolves.toBe(0);
+    for (const table of ["test_case_executions", "test_case_daily_stats"]) {
+      await expect(
+        knex(table).whereIn("testCaseId", deletedTestCaseIds).count(),
+      ).resolves.toEqual([{ count: "0" }]);
+    }
+    await expect(
+      TestCase.query().where("projectId", live.id).resultSize(),
+    ).resolves.toBe(2);
+    expect(getDeletedKeys()).toEqual([
+      `${deleted.id}/${deletedShard.id}.json.gz`,
+    ]);
   });
 
   test("deletes the media bytes, masks included", async ({ account }) => {

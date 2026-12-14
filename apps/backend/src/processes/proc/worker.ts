@@ -37,6 +37,8 @@ import { job as screenshotDiffJob } from "@/screenshot-diff";
 import { checkIsStripeConfigured } from "@/stripe";
 import { syncStripeInvoices } from "@/stripe/invoice-mirror";
 import { job as synchronizeJob } from "@/synchronize";
+import { testReportJob } from "@/test-report/job";
+import { purgeExpiredTestReports } from "@/test-report/retention";
 import { testRegressionJob } from "@/test-resolution/regression";
 import { scheduleCron } from "@/util/cron";
 import { webhookDeliveryJob } from "@/webhook/job";
@@ -77,6 +79,10 @@ scheduleCron("project-event-retention", "55 * * * *", (context) =>
   purgeProjectEvents(context.date),
 );
 
+scheduleCron("test-report-retention", "20 4 * * *", (context) =>
+  purgeExpiredTestReports(context.date),
+);
+
 scheduleCron("account-inactivity", "33 * * * *", (context) =>
   processInactiveAccounts(context.date),
 );
@@ -105,6 +111,7 @@ const requeuedJobs = [
   notificationWorkflowJob,
   originPullRequestJob,
   synchronizeJob,
+  testReportJob,
   webhookDeliveryJob,
 ];
 scheduleCron("stalled-job-requeue", "*/10 * * * *", async (context) => {
@@ -180,5 +187,6 @@ createJobWorker(
   monthlyReportJob,
   teamAvatarJob,
   testRegressionJob,
+  testReportJob,
   webhookDeliveryJob,
 );

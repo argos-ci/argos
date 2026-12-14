@@ -19,6 +19,10 @@ import {
   ArgosPublicFilesStackPropsSchema,
 } from "../lib/public-files-stack.ts";
 import { ArgosReplicaStack } from "../lib/replica-stack.ts";
+import {
+  ArgosTestReportsStack,
+  ArgosTestReportsStackPropsSchema,
+} from "../lib/test-reports-stack.ts";
 
 const app = new cdk.App();
 
@@ -141,6 +145,33 @@ if (publicFilesConfig) {
       // For the CloudFront certificate, like the assets stack. The app's S3
       // client for this bucket assumes it (`PUBLIC_FILES_REGION` in
       // `apps/backend/src/storage/public-files.ts`).
+      region: "us-east-1",
+    },
+  });
+}
+
+const testReportsConfig = rawProps.testReports ?? null;
+
+// The SDK uploads a test report from every CI run of every Argos reporter, so
+// production without the bucket is failed uploads, not a stack left out.
+if (props.stage === "production" && !testReportsConfig) {
+  throw new Error(
+    "Missing `testReports` in the production config: refusing to synth without the test reports stack.",
+  );
+}
+
+if (testReportsConfig) {
+  const testReportsProps = ArgosTestReportsStackPropsSchema.parse({
+    stage: props.stage,
+    ...testReportsConfig,
+  });
+
+  new ArgosTestReportsStack(app, `argos-test-reports-${props.stage}`, {
+    ...testReportsProps,
+    env: {
+      account: process.env["CDK_DEFAULT_ACCOUNT"],
+      // The app's S3 client for this bucket assumes it (`TEST_REPORTS_REGION`
+      // in `apps/backend/src/test-report/storage.ts`).
       region: "us-east-1",
     },
   });
