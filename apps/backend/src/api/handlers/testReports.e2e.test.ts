@@ -257,6 +257,9 @@ describe("finalizeTestReport", () => {
     ]);
     await expect(
       TestRun.query().findById(created.body.testReport.testRunId),
-    ).resolves.toMatchObject({ status: "complete", passedCount: 1 });
+    ).resolves.toMatchObject({ status: "complete" });
+    await expect(
+      TestRunShard.query().findById(created.body.testReport.id),
+    ).resolves.toMatchObject({ passedCount: 1 });
   });
 });

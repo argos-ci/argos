@@ -2,7 +2,6 @@ import { TestRunShard } from "@/database/models";
 import { createModelJob } from "@/job-core";
 
 import { ingestTestReport } from "./ingest";
-import { normalizeTestReport } from "./normalize";
 import { readReport } from "./storage";
 
 /**
@@ -13,16 +12,16 @@ export const testReportJob = createModelJob(
   "testReport",
   TestRunShard,
   async (shard) => {
-    const { testRun } = await shard.$fetchGraph("testRun");
+    // A retry after the ingest committed: nothing to download again.
+    if (shard.ingestedAt) {
+      return;
+    }
+    const shardWithRun = await shard.$fetchGraph("testRun");
     const report = await readReport({
-      projectId: testRun.projectId,
+      projectId: shardWithRun.testRun.projectId,
       shardId: shard.id,
     });
-    await ingestTestReport({
-      shard,
-      testRun,
-      ...normalizeTestReport(report),
-    });
+    await ingestTestReport(shardWithRun, report);
   },
   // A shard is pending from its creation, but only queued once finalized.
   { queuedAtColumn: "finalizedAt", timeout: 5 * 60 * 1000 },

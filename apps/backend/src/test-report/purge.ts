@@ -1,12 +1,25 @@
-import { knex } from "@/database";
+import { knex, transaction } from "@/database";
 import { TestCase, TestRun } from "@/database/models";
 
 import { deleteReports } from "./storage";
 
 /**
- * Delete test runs of a project with their reports. A run takes its shards and
- * their executions with it.
+ * Delete test runs with their shards and their executions, which no foreign
+ * key cascades to.
  */
+export async function deleteTestRunRows(ids: string[]): Promise<void> {
+  await transaction(async (trx) => {
+    await trx("test_case_executions")
+      .whereIn(
+        "testRunShardId",
+        trx("test_run_shards").select("id").whereIn("testRunId", ids),
+      )
+      .delete();
+    await TestRun.query(trx).whereIn("id", ids).delete();
+  });
+}
+
+/** Delete test runs of a project with their reports. */
 export async function deleteTestRuns(
   projectId: string,
   ids: string[],
@@ -15,7 +28,7 @@ export async function deleteTestRuns(
     .whereIn("testRunId", ids)
     .pluck("id");
   await deleteReports({ projectId, shardIds });
-  await TestRun.query().whereIn("id", ids).delete();
+  await deleteTestRunRows(ids);
 }
 
 /** Delete test cases, with their executions and daily stats. */

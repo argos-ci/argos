@@ -1,32 +1,30 @@
 import { invariant } from "@argos/util/invariant";
-import type { TransactionOrKnex } from "objection";
+import type { TransactionOrKnex, WithGraphModel } from "objection";
 
 import { knex, transaction } from "@/database";
-import type { TestRun, TestRunShard } from "@/database/models";
+import type { TestRunShard } from "@/database/models";
 import { chunk } from "@/util/chunk";
 
-import type { TestCaseExecutionInput, TestCaseOutcome } from "./normalize";
-import { ensurePartitions } from "./partition";
+import type { CtrfReport } from "./ctrf";
+import {
+  normalizeTestReport,
+  type TestCaseExecutionInput,
+  type TestCaseOutcome,
+} from "./normalize";
+import { ensureTestReportPartitions } from "./partition";
 
 const BATCH_SIZE = 1000;
 
-type Counts = Record<`${TestCaseOutcome}Count` | "testsCount", number>;
+const OUTCOMES: readonly TestCaseOutcome[] = [
+  "passed",
+  "failed",
+  "flaky",
+  "skipped",
+];
 
-function countTests(executions: TestCaseExecutionInput[]): Counts {
-  const counts: Counts = {
-    testsCount: 0,
-    passedCount: 0,
-    failedCount: 0,
-    flakyCount: 0,
-    skippedCount: 0,
-  };
-  for (const execution of executions) {
-    if (execution.kind === "test") {
-      counts.testsCount += 1;
-      counts[`${execution.outcome}Count`] += 1;
-    }
-  }
-  return counts;
+/** Compare bigint ids without parsing them: a longer id is a larger one. */
+function compareIds(a: string, b: string): number {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
 }
 
 /**
@@ -38,16 +36,32 @@ async function upsertTestCases(input: {
   projectId: string;
   executions: TestCaseExecutionInput[];
 }): Promise<Map<string, string>> {
-  const now = new Date().toISOString();
   const byKey = new Map(
     input.executions.map((execution) => [execution.key, execution]),
   );
+  const ids = new Map<string, string>();
+  const selectIds = async (keys: string[]) => {
+    for (const batch of chunk(keys, BATCH_SIZE)) {
+      const rows: { id: string; key: string }[] = await knex("test_cases")
+        .select("id", "key")
+        .where("projectId", input.projectId)
+        .whereIn("key", batch);
+      for (const row of rows) {
+        ids.set(row.key, row.id);
+      }
+    }
+  };
+
+  // Most tests already exist: read them rather than insert into conflicts.
+  await selectIds(Array.from(byKey.keys()));
   // In key order, so two reports inserting the same new keys take their
   // locks in the same order and can't deadlock.
-  const keys = Array.from(byKey.keys()).sort();
-  const ids = new Map<string, string>();
-  for (const batch of chunk(keys, BATCH_SIZE)) {
-    await knex("test_cases")
+  const missing = Array.from(byKey.keys())
+    .filter((key) => !ids.has(key))
+    .sort();
+  const now = new Date().toISOString();
+  for (const batch of chunk(missing, BATCH_SIZE)) {
+    const rows: { id: string; key: string }[] = await knex("test_cases")
       .insert(
         batch.map((key) => {
           const execution = byKey.get(key);
@@ -66,29 +80,29 @@ async function upsertTestCases(input: {
         }),
       )
       .onConflict(["projectId", "key"])
-      .ignore();
-    const rows: { id: string; key: string }[] = await knex("test_cases")
-      .select("id", "key")
-      .where("projectId", input.projectId)
-      .whereIn("key", batch);
+      .ignore()
+      .returning(["id", "key"]);
     for (const row of rows) {
       ids.set(row.key, row.id);
     }
   }
+  // Keys another report inserted between the read and the insert.
+  await selectIds(missing.filter((key) => !ids.has(key)));
   return ids;
 }
 
-type DailyStats = {
+type DailyStats = Record<TestCaseOutcome, number> & {
   testCaseId: string;
-  runs: number;
-  passed: number;
-  failed: number;
-  flaky: number;
-  skipped: number;
   durationSumMs: number;
   durationCount: number;
   durationMaxMs: number;
 };
+
+const SUMMED_STATS = [
+  ...OUTCOMES,
+  "durationSumMs",
+  "durationCount",
+] as const satisfies (keyof DailyStats)[];
 
 function aggregateDailyStats(
   executions: { testCaseId: string; execution: TestCaseExecutionInput }[],
@@ -99,7 +113,6 @@ function aggregateDailyStats(
     if (!stats) {
       stats = {
         testCaseId,
-        runs: 0,
         passed: 0,
         failed: 0,
         flaky: 0,
@@ -110,7 +123,6 @@ function aggregateDailyStats(
       };
       byTestCase.set(testCaseId, stats);
     }
-    stats.runs += 1;
     stats[execution.outcome] += 1;
     if (execution.outcome === "passed" && execution.attempts === 1) {
       stats.durationSumMs += execution.durationMs;
@@ -120,7 +132,7 @@ function aggregateDailyStats(
   }
   // In id order, for the same reason as the test cases.
   return Array.from(byTestCase.values()).sort((a, b) =>
-    BigInt(a.testCaseId) < BigInt(b.testCaseId) ? -1 : 1,
+    compareIds(a.testCaseId, b.testCaseId),
   );
 }
 
@@ -134,16 +146,11 @@ async function addDailyStats(
       .insert(batch.map((row) => ({ ...row, date })))
       .onConflict(["testCaseId", "date"])
       .merge({
-        runs: trx.raw(`test_case_daily_stats.runs + excluded.runs`),
-        passed: trx.raw(`test_case_daily_stats.passed + excluded.passed`),
-        failed: trx.raw(`test_case_daily_stats.failed + excluded.failed`),
-        flaky: trx.raw(`test_case_daily_stats.flaky + excluded.flaky`),
-        skipped: trx.raw(`test_case_daily_stats.skipped + excluded.skipped`),
-        durationSumMs: trx.raw(
-          `test_case_daily_stats."durationSumMs" + excluded."durationSumMs"`,
-        ),
-        durationCount: trx.raw(
-          `test_case_daily_stats."durationCount" + excluded."durationCount"`,
+        ...Object.fromEntries(
+          SUMMED_STATS.map((column) => [
+            column,
+            trx.raw(`test_case_daily_stats.?? + excluded.??`, [column, column]),
+          ]),
         ),
         durationMaxMs: trx.raw(
           `greatest(test_case_daily_stats."durationMaxMs", excluded."durationMaxMs")`,
@@ -153,14 +160,13 @@ async function addDailyStats(
 }
 
 /**
- * Add a shard's counts to its run, and complete the run when it was the last
- * shard. The row lock orders the shards of a run: the count of ingested
- * shards, a statement later, sees every shard that took the lock before.
+ * Complete the run when this was its last shard. The row lock orders the
+ * shards of a run: the count of ingested shards, a statement later, sees every
+ * shard that took the lock before.
  */
-async function addShardToRun(
+async function completeRunIfLastShard(
   trx: TransactionOrKnex,
-  testRun: TestRun,
-  counts: Counts,
+  testRun: { id: string; shardTotal: number },
 ): Promise<void> {
   await trx("test_runs").where("id", testRun.id).forUpdate().select("id");
   const ingested = await trx("test_run_shards")
@@ -169,44 +175,42 @@ async function addShardToRun(
     .count({ count: "*" })
     .first();
   invariant(ingested, "A count query returned no row");
-  const complete = Number(ingested.count) >= testRun.shardTotal;
-  await trx("test_runs")
-    .where("id", testRun.id)
-    .update({
-      updatedAt: new Date().toISOString(),
-      ...(complete ? { status: "complete" } : {}),
-      ...Object.fromEntries(
-        Object.entries(counts).map(([column, value]) => [
-          column,
-          trx.raw(`?? + ?`, [column, value]),
-        ]),
-      ),
-    });
+  if (Number(ingested.count) >= testRun.shardTotal) {
+    await trx("test_runs")
+      .where("id", testRun.id)
+      .update({ status: "complete", updatedAt: new Date().toISOString() });
+  }
 }
 
 /**
  * Store what a shard's report holds: its tests, their executions, the day's
- * stats, and the counts of the shard and its run.
+ * stats, and the counts of the shard.
  *
  * Idempotent: the transaction starts by setting `ingestedAt`, and does nothing
  * when it was set already, so a retried job never counts a report twice.
  */
-export async function ingestTestReport(input: {
-  shard: TestRunShard;
-  testRun: TestRun;
-  executions: TestCaseExecutionInput[];
-  startedAt: string | null;
-  durationMs: number | null;
-  frameworkVersion: string | null;
-}): Promise<void> {
-  const { shard, testRun, executions } = input;
+export async function ingestTestReport(
+  shard: WithGraphModel<TestRunShard, "testRun">,
+  report: CtrfReport,
+): Promise<void> {
+  const { testRun } = shard;
+  const { executions, startedAt, durationMs, frameworkVersion } =
+    normalizeTestReport(report);
   // Executions are dated by the shard, so a retry lands in the same partition
   // and the same day.
   const createdAt = new Date(shard.createdAt);
   const date = createdAt.toISOString().slice(0, 10);
-  const counts = countTests(executions);
+  const counts = Object.fromEntries(
+    OUTCOMES.map((outcome) => [
+      `${outcome}Count`,
+      executions.filter(
+        (execution) =>
+          execution.kind === "test" && execution.outcome === outcome,
+      ).length,
+    ]),
+  );
 
-  await ensurePartitions(createdAt);
+  await ensureTestReportPartitions(createdAt);
   const testCaseIds = await upsertTestCases({
     projectId: testRun.projectId,
     executions,
@@ -224,9 +228,9 @@ export async function ingestTestReport(input: {
       .update({
         ingestedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        startedAt: input.startedAt,
-        durationMs: input.durationMs,
-        frameworkVersion: input.frameworkVersion,
+        startedAt,
+        durationMs,
+        frameworkVersion,
         ...counts,
       });
     if (claimed === 0) {
@@ -248,6 +252,6 @@ export async function ingestTestReport(input: {
     }
 
     await addDailyStats(trx, date, aggregateDailyStats(rows));
-    await addShardToRun(trx, testRun, counts);
+    await completeRunIfLastShard(trx, testRun);
   });
 }

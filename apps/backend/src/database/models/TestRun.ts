@@ -59,11 +59,6 @@ export class TestRun extends Model {
           runAttempt: { type: ["integer", "null"] },
           authSource: { type: "string", enum: [...AUTH_PROJECT_SOURCES] },
           status: { type: "string", enum: [...TEST_RUN_STATUSES] },
-          testsCount: { type: "integer" },
-          passedCount: { type: "integer" },
-          failedCount: { type: "integer" },
-          flakyCount: { type: "integer" },
-          skippedCount: { type: "integer" },
         },
       },
     ],
@@ -85,11 +80,6 @@ export class TestRun extends Model {
   runAttempt!: number | null;
   authSource!: AuthProjectSource;
   status!: TestRunStatus;
-  testsCount!: number;
-  passedCount!: number;
-  failedCount!: number;
-  flakyCount!: number;
-  skippedCount!: number;
 
   static override get relationMappings(): RelationMappings {
     return {

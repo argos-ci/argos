@@ -1,68 +1,23 @@
 import { test as base, describe, expect } from "vitest";
 
 import { knex } from "@/database";
-import {
-  TestCase,
-  TestRun,
-  TestRunShard,
-  type Project,
-} from "@/database/models";
+import { TestCase, type Project, type TestRun } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
-import { CtrfReportSchema, type CtrfTest } from "./ctrf";
+import type { CtrfTest } from "./ctrf";
 import { ingestTestReport } from "./ingest";
-import { normalizeTestReport } from "./normalize";
+import { createCtrfReport, createIngestedTestRun } from "./testing";
 
-const commit = "a".repeat(40);
-
-function createReport(tests: CtrfTest[]) {
-  return CtrfReportSchema.parse({
-    reportFormat: "CTRF",
-    specVersion: "0.3.0",
-    results: {
-      tool: { name: "playwright", version: "1.66.0" },
-      summary: { start: 1_765_700_000_000, stop: 1_765_700_010_000 },
-      tests,
-    },
-  });
-}
-
-async function createTestRun(project: Project, shardTotal: number) {
-  return TestRun.query().insertAndFetch({
-    projectId: project.id,
-    name: "playwright",
-    framework: "playwright",
-    externalId: shardTotal > 1 ? "nonce" : null,
-    shardTotal,
-    commit,
-    branch: "main",
-    authSource: "project-token",
-    status: "pending",
-  });
-}
-
-async function createShard(testRun: TestRun, index: number) {
-  return TestRunShard.query().insertAndFetch({
+async function ingestShard(testRun: TestRun, index: number, tests: CtrfTest[]) {
+  const shard = await factory.TestRunShard.create({
     testRunId: testRun.id,
     index,
-    sha256: "b".repeat(64),
-    sizeBytes: 100,
-    specVersion: "0.3.0",
-    jobStatus: "progress",
-    finalizedAt: new Date().toISOString(),
   });
-}
-
-async function ingest(
-  testRun: TestRun,
-  shard: TestRunShard,
-  tests: CtrfTest[],
-) {
-  await ingestTestReport({
-    shard,
-    testRun,
-    ...normalizeTestReport(createReport(tests)),
-  });
+  await ingestTestReport(
+    await shard.$fetchGraph("testRun"),
+    createCtrfReport(tests),
+  );
+  return shard;
 }
 
 async function getDailyStats(project: Project) {
@@ -71,9 +26,7 @@ async function getDailyStats(project: Project) {
     .where("test_cases.projectId", project.id)
     .select(
       "test_cases.kind",
-      "test_cases.file",
       "test_cases.titlePath",
-      "test_case_daily_stats.runs",
       "test_case_daily_stats.passed",
       "test_case_daily_stats.failed",
       "test_case_daily_stats.flaky",
@@ -82,7 +35,7 @@ async function getDailyStats(project: Project) {
       "test_case_daily_stats.durationCount",
       "test_case_daily_stats.durationMaxMs",
     )
-    .orderBy(["test_cases.kind", "test_cases.file", "test_cases.titlePath"]);
+    .orderBy(["test_cases.kind", "test_cases.titlePath"]);
 }
 
 const loginTests: CtrfTest[] = [
@@ -123,8 +76,7 @@ const test = base.extend<{ project: Project }>({
   project: [
     async ({}, use) => {
       await setupDatabase();
-      const project = await factory.Project.create();
-      await use(project);
+      await use(await factory.Project.create());
     },
     { auto: true },
   ],
@@ -134,9 +86,10 @@ describe("ingestTestReport", () => {
   test("stores the tests, their executions and the day's stats", async ({
     project,
   }) => {
-    const testRun = await createTestRun(project, 1);
-    const shard = await createShard(testRun, 1);
-    await ingest(testRun, shard, loginTests);
+    const { testRun, shard } = await createIngestedTestRun({
+      projectId: project.id,
+      tests: loginTests,
+    });
 
     await expect(
       TestCase.query()
@@ -163,9 +116,7 @@ describe("ingestTestReport", () => {
     await expect(getDailyStats(project)).resolves.toEqual([
       {
         kind: "file",
-        file: "e2e/login.spec.ts",
         titlePath: [],
-        runs: 1,
         passed: 0,
         failed: 0,
         flaky: 1,
@@ -176,9 +127,7 @@ describe("ingestTestReport", () => {
       },
       {
         kind: "test",
-        file: "e2e/login.spec.ts",
         titlePath: ["Login", "logs in"],
-        runs: 1,
         passed: 1,
         failed: 0,
         flaky: 0,
@@ -189,9 +138,7 @@ describe("ingestTestReport", () => {
       },
       {
         kind: "test",
-        file: "e2e/login.spec.ts",
         titlePath: ["Login", "logs out"],
-        runs: 1,
         passed: 0,
         failed: 0,
         flaky: 1,
@@ -207,64 +154,56 @@ describe("ingestTestReport", () => {
       startedAt: new Date("2025-12-14T08:13:20.000Z"),
       durationMs: 10_000,
       frameworkVersion: "1.66.0",
-      testsCount: 2,
-      passedCount: 1,
-      flakyCount: 1,
-    });
-    await expect(testRun.$query()).resolves.toMatchObject({
-      status: "complete",
-      testsCount: 2,
       passedCount: 1,
       flakyCount: 1,
       failedCount: 0,
     });
+    await expect(testRun.$query()).resolves.toMatchObject({
+      status: "complete",
+    });
   });
 
   test("completes a run with its last shard", async ({ project }) => {
-    const testRun = await createTestRun(project, 2);
-    const [first, second] = await Promise.all([
-      createShard(testRun, 1),
-      createShard(testRun, 2),
-    ]);
-
-    await ingest(testRun, first, loginTests);
-    await expect(testRun.$query()).resolves.toMatchObject({
-      status: "pending",
-      testsCount: 2,
+    const testRun = await factory.TestRun.create({
+      projectId: project.id,
+      externalId: "nonce",
+      shardTotal: 2,
     });
 
-    await ingest(testRun, second, signupTests);
+    await ingestShard(testRun, 1, loginTests);
+    await expect(testRun.$query()).resolves.toMatchObject({
+      status: "pending",
+    });
+
+    await ingestShard(testRun, 2, signupTests);
     await expect(testRun.$query()).resolves.toMatchObject({
       status: "complete",
-      testsCount: 4,
-      passedCount: 1,
-      flakyCount: 1,
-      failedCount: 1,
-      skippedCount: 1,
     });
   });
 
   test("counts a report once when the job runs again", async ({ project }) => {
-    const testRun = await createTestRun(project, 1);
-    const shard = await createShard(testRun, 1);
-    await ingest(testRun, shard, loginTests);
-    await ingest(testRun, shard, loginTests);
+    const { shard } = await createIngestedTestRun({
+      projectId: project.id,
+      tests: loginTests,
+    });
+    await ingestTestReport(
+      await shard.$fetchGraph("testRun"),
+      createCtrfReport(loginTests),
+    );
 
     await expect(
       knex("test_case_executions").where("testRunShardId", shard.id).count(),
     ).resolves.toEqual([{ count: "3" }]);
     const stats = await getDailyStats(project);
-    expect(stats.map((row) => row.runs)).toEqual([1, 1, 1]);
-    await expect(testRun.$query()).resolves.toMatchObject({ testsCount: 2 });
+    expect(stats.map((row) => row.passed + row.flaky)).toEqual([1, 1, 1]);
   });
 
   test("adds the runs of a test across reports", async ({ project }) => {
     for (const status of ["passed", "failed"] as const) {
-      const testRun = await createTestRun(project, 1);
-      const shard = await createShard(testRun, 1);
-      await ingest(testRun, shard, [
-        { name: "a", filePath: "a.test.ts", status, duration: 100 },
-      ]);
+      await createIngestedTestRun({
+        projectId: project.id,
+        tests: [{ name: "a", filePath: "a.test.ts", status, duration: 100 }],
+      });
     }
 
     await expect(
@@ -272,7 +211,6 @@ describe("ingestTestReport", () => {
     ).resolves.toHaveLength(1);
     const [, testStats] = await getDailyStats(project);
     expect(testStats).toMatchObject({
-      runs: 2,
       passed: 1,
       failed: 1,
       durationSumMs: "100",

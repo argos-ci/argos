@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict A6QluHdeVJ94L44iHA123e6dGcfVHILzRDj0fMXYS5IPSV2FQWRXq4SmxpI0cby
+\restrict us2ayI2Xhc23bOGCMoAvL3KNndC5egX0frUJiXfrf6F7uDmZRiBhTf5ERUSOJ0v
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3376,7 +3376,6 @@ ALTER SEQUENCE public.teams_id_seq OWNED BY public.teams.id;
 CREATE TABLE public.test_case_daily_stats (
     "testCaseId" bigint NOT NULL,
     date date NOT NULL,
-    runs integer NOT NULL,
     passed integer NOT NULL,
     failed integer NOT NULL,
     flaky integer NOT NULL,
@@ -3524,16 +3523,12 @@ CREATE TABLE public.test_run_shards (
     "updatedAt" timestamp with time zone NOT NULL,
     "testRunId" bigint NOT NULL,
     index integer NOT NULL,
-    sha256 character varying(64) NOT NULL,
-    "sizeBytes" integer NOT NULL,
-    "specVersion" character varying(32) NOT NULL,
     "jobStatus" public.job_status NOT NULL,
     "finalizedAt" timestamp with time zone,
     "ingestedAt" timestamp with time zone,
     "startedAt" timestamp with time zone,
     "durationMs" integer,
     "frameworkVersion" character varying(255),
-    "testsCount" integer DEFAULT 0 NOT NULL,
     "passedCount" integer DEFAULT 0 NOT NULL,
     "failedCount" integer DEFAULT 0 NOT NULL,
     "flakyCount" integer DEFAULT 0 NOT NULL,
@@ -3586,11 +3581,6 @@ CREATE TABLE public.test_runs (
     "runAttempt" integer,
     "authSource" text NOT NULL,
     status text NOT NULL,
-    "testsCount" integer DEFAULT 0 NOT NULL,
-    "passedCount" integer DEFAULT 0 NOT NULL,
-    "failedCount" integer DEFAULT 0 NOT NULL,
-    "flakyCount" integer DEFAULT 0 NOT NULL,
-    "skippedCount" integer DEFAULT 0 NOT NULL,
     CONSTRAINT test_runs_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'complete'::text])))
 );
 
@@ -8482,14 +8472,6 @@ ALTER TABLE public.test_case_executions
 
 
 --
--- Name: test_case_executions test_case_executions_testRunShardId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE public.test_case_executions
-    ADD CONSTRAINT "test_case_executions_testRunShardId_fkey" FOREIGN KEY ("testRunShardId") REFERENCES public.test_run_shards(id) ON DELETE CASCADE;
-
-
---
 -- Name: test_cases test_cases_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8717,7 +8699,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict A6QluHdeVJ94L44iHA123e6dGcfVHILzRDj0fMXYS5IPSV2FQWRXq4SmxpI0cby
+\unrestrict us2ayI2Xhc23bOGCMoAvL3KNndC5egX0frUJiXfrf6F7uDmZRiBhTf5ERUSOJ0v
 
 -- Knex migrations
 

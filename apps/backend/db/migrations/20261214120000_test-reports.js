@@ -33,11 +33,6 @@ export const up = async (knex) => {
     table.integer("runAttempt");
     table.text("authSource").notNullable();
     table.enum("status", ["pending", "complete"]).notNullable();
-    table.integer("testsCount").notNullable().defaultTo(0);
-    table.integer("passedCount").notNullable().defaultTo(0);
-    table.integer("failedCount").notNullable().defaultTo(0);
-    table.integer("flakyCount").notNullable().defaultTo(0);
-    table.integer("skippedCount").notNullable().defaultTo(0);
     table.unique(["projectId", "name", "externalId"]);
   });
   // Retention deletes runs by age across every project.
@@ -52,16 +47,13 @@ export const up = async (knex) => {
     table.bigInteger("testRunId").unsigned().notNullable();
     table.foreign("testRunId").references("test_runs.id").onDelete("cascade");
     table.integer("index").notNullable();
-    table.string("sha256", 64).notNullable();
-    table.integer("sizeBytes").notNullable();
-    table.string("specVersion", 32).notNullable();
     table.specificType("jobStatus", "job_status").notNullable();
     table.dateTime("finalizedAt");
     table.dateTime("ingestedAt");
     table.dateTime("startedAt");
     table.integer("durationMs");
     table.string("frameworkVersion", 255);
-    table.integer("testsCount").notNullable().defaultTo(0);
+    // Of the shard's tests, not its files. A run's are the sum of its shards'.
     table.integer("passedCount").notNullable().defaultTo(0);
     table.integer("failedCount").notNullable().defaultTo(0);
     table.integer("flakyCount").notNullable().defaultTo(0);
@@ -92,10 +84,13 @@ export const up = async (knex) => {
     `CREATE TYPE test_case_outcome AS ENUM ('passed', 'failed', 'flaky', 'skipped')`,
   );
 
+  // No foreign key to the shard: every row of an ingest would check the one
+  // shard the ingest just claimed, a third of the insert's time. Deleting a
+  // shard deletes its executions first (`src/test-report/purge.ts`).
   await knex.raw(`
     CREATE TABLE test_case_executions (
       "createdAt" timestamp with time zone NOT NULL,
-      "testRunShardId" bigint NOT NULL REFERENCES test_run_shards (id) ON DELETE CASCADE,
+      "testRunShardId" bigint NOT NULL,
       "testCaseId" bigint NOT NULL REFERENCES test_cases (id) ON DELETE CASCADE,
       "repeatIndex" smallint NOT NULL,
       outcome test_case_outcome NOT NULL,
@@ -117,7 +112,6 @@ export const up = async (knex) => {
     CREATE TABLE test_case_daily_stats (
       "testCaseId" bigint NOT NULL REFERENCES test_cases (id) ON DELETE CASCADE,
       date date NOT NULL,
-      runs integer NOT NULL,
       passed integer NOT NULL,
       failed integer NOT NULL,
       flaky integer NOT NULL,

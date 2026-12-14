@@ -38,9 +38,11 @@ import { checkIsStripeConfigured } from "@/stripe";
 import { syncStripeInvoices } from "@/stripe/invoice-mirror";
 import { job as synchronizeJob } from "@/synchronize";
 import { testReportJob } from "@/test-report/job";
+import { ensureTestReportPartitions } from "@/test-report/partition";
 import { purgeExpiredTestReports } from "@/test-report/retention";
 import { testRegressionJob } from "@/test-resolution/regression";
 import { scheduleCron } from "@/util/cron";
+import { startOfUTCMonth } from "@/util/utc-month";
 import { webhookDeliveryJob } from "@/webhook/job";
 
 // Even though prod-ro queues are local, every job handler writes to the
@@ -77,6 +79,12 @@ scheduleCron("media-retention", "15 * * * *", (context) =>
 
 scheduleCron("project-event-retention", "55 * * * *", (context) =>
   purgeProjectEvents(context.date),
+);
+
+// Next month's partitions exist before the first report needs them, so no
+// ingest waits on the lock that creating one takes.
+scheduleCron("test-report-partitions", "10 4 * * *", (context) =>
+  ensureTestReportPartitions(startOfUTCMonth(context.date, 1)),
 );
 
 scheduleCron("test-report-retention", "20 4 * * *", (context) =>

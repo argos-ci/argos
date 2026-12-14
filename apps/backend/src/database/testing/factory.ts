@@ -221,6 +221,25 @@ export const Deployment = defineFactory(models.Deployment, () => ({
   githubPullRequestId: null,
 }));
 
+export const TestRun = defineFactory(models.TestRun, () => ({
+  projectId: Project.associate("id") as unknown as string,
+  name: "vitest",
+  framework: "vitest",
+  shardTotal: 1,
+  commit: FactoryGirl.sequence("testRun.commit", (n) =>
+    n.toString(16).padStart(40, "0"),
+  ),
+  branch: "main",
+  authSource: "project-token" as const,
+  status: "pending" as const,
+}));
+
+export const TestRunShard = defineFactory(models.TestRunShard, () => ({
+  testRunId: TestRun.associate("id") as unknown as string,
+  index: 1,
+  jobStatus: "progress" as const,
+}));
+
 export const DeploymentAlias = defineFactory(models.DeploymentAlias, () => ({
   deploymentId: Deployment.associate("id") as unknown as string,
   alias: FactoryGirl.sequence("deploymentAlias.alias", (n) => `alias-${n}`),

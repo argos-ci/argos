@@ -1,5 +1,7 @@
 import type { RelationMappings } from "objection";
 
+import { SHA256_REGEX } from "@/util/validation";
+
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
 import { Project } from "./Project";
@@ -27,7 +29,7 @@ export class TestCase extends Model {
         required: ["projectId", "key", "kind", "file", "titlePath"],
         properties: {
           projectId: { type: "string" },
-          key: { type: "string", pattern: "^[0-9a-f]{64}$" },
+          key: { type: "string", pattern: SHA256_REGEX.source },
           kind: { type: "string", enum: [...TEST_CASE_KINDS] },
           file: { type: "string", maxLength: 1024 },
           titlePath: { type: "array", items: { type: "string" } },

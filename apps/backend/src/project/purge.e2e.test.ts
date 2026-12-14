@@ -28,13 +28,10 @@ import {
   Test,
   TestCase,
   TestRun,
-  TestRunShard,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
-import { CtrfReportSchema } from "@/test-report/ctrf";
-import { ingestTestReport } from "@/test-report/ingest";
-import { normalizeTestReport } from "@/test-report/normalize";
+import { createIngestedTestRun } from "@/test-report/testing";
 
 import { purgeDeletedProjects } from "./purge";
 
@@ -180,46 +177,6 @@ async function getProjectContent(projectId: string) {
   };
 }
 
-/** A test run of one shard whose report, one test, is ingested. */
-async function createIngestedTestReport(project: Project) {
-  const testRun = await TestRun.query().insertAndFetch({
-    projectId: project.id,
-    name: "vitest",
-    framework: "vitest",
-    shardTotal: 1,
-    commit: "a".repeat(40),
-    branch: "main",
-    authSource: "project-token",
-    status: "pending",
-  });
-  const shard = await TestRunShard.query().insertAndFetch({
-    testRunId: testRun.id,
-    index: 1,
-    sha256: "b".repeat(64),
-    sizeBytes: 100,
-    specVersion: "0.3.0",
-    jobStatus: "complete",
-  });
-  const report = CtrfReportSchema.parse({
-    reportFormat: "CTRF",
-    specVersion: "0.3.0",
-    results: {
-      tool: { name: "vitest" },
-      summary: { start: 0, stop: 0 },
-      tests: [
-        {
-          name: "adds",
-          filePath: "math.test.ts",
-          status: "passed",
-          duration: 1,
-        },
-      ],
-    },
-  });
-  await ingestTestReport({ shard, testRun, ...normalizeTestReport(report) });
-  return shard;
-}
-
 const emptyProject = {
   builds: 0,
   screenshots: 0,
@@ -359,9 +316,17 @@ describe("purgeDeletedProjects", () => {
       factory.Project.create({ accountId: account.id, deletedAt: twoHoursAgo }),
       factory.Project.create({ accountId: account.id }),
     ]);
-    const [deletedShard] = await Promise.all([
-      createIngestedTestReport(deleted),
-      createIngestedTestReport(live),
+    const tests = [
+      {
+        name: "adds",
+        filePath: "math.test.ts",
+        status: "passed" as const,
+        duration: 1,
+      },
+    ];
+    const [{ shard: deletedShard }] = await Promise.all([
+      createIngestedTestRun({ projectId: deleted.id, tests }),
+      createIngestedTestRun({ projectId: live.id, tests }),
     ]);
     const deletedTestCaseIds: string[] = await knex("test_cases")
       .where("projectId", deleted.id)

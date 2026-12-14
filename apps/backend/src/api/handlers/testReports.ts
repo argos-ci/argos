@@ -4,10 +4,7 @@ import { ZodOpenApiOperationObject } from "zod-openapi";
 import config from "@/config";
 import { TestRunShard } from "@/database/models";
 import { isValidPgBigInt } from "@/database/util/biginteger";
-import {
-  assertAuthCanWriteTestRun,
-  createTestReport,
-} from "@/test-report/create";
+import { createTestRunShard, getOrCreateTestRun } from "@/test-report/create";
 import { checkIsSupportedCtrfVersion } from "@/test-report/ctrf";
 import { testReportJob } from "@/test-report/job";
 import {
@@ -23,6 +20,7 @@ import {
   findAuthProject,
   resolveAuthProject,
 } from "../auth/project";
+import { assertAuthCanWriteUpload } from "../auth/upload";
 import {
   GitBranchSchema,
   GitCommitShaSchema,
@@ -57,24 +55,31 @@ const TestReportSchema = z
     description: "The report of a test run, or of one shard of it",
   });
 
+type TestReportStatus = z.infer<typeof TestReportSchema>["status"];
+
+function getTestReportStatus(shard: TestRunShard): TestReportStatus {
+  if (!shard.finalizedAt) {
+    return "uploading";
+  }
+  switch (shard.jobStatus) {
+    case "complete":
+      return "complete";
+    case "error":
+    case "aborted":
+      return "error";
+    default:
+      return "processing";
+  }
+}
+
 function serializeTestReport(
   shard: TestRunShard,
 ): z.infer<typeof TestReportSchema> {
-  const status = (() => {
-    if (!shard.finalizedAt) {
-      return "uploading";
-    }
-    switch (shard.jobStatus) {
-      case "complete":
-        return "complete";
-      case "error":
-      case "aborted":
-        return "error";
-      default:
-        return "processing";
-    }
-  })();
-  return { id: shard.id, testRunId: shard.testRunId, status };
+  return {
+    id: shard.id,
+    testRunId: shard.testRunId,
+    status: getTestReportStatus(shard),
+  };
 }
 
 const RequestBodySchema = z.object({
@@ -223,8 +228,7 @@ export const createTestReportHandler: CreateAPIHandler = ({ post }) => {
       return;
     }
 
-    const { shard } = await createTestReport({
-      auth,
+    const testRun = await getOrCreateTestRun({
       project,
       data: {
         name: body.name ?? body.framework,
@@ -236,9 +240,18 @@ export const createTestReportHandler: CreateAPIHandler = ({ post }) => {
         ciProvider: body.ciProvider ?? null,
         runId: body.runId ?? null,
         runAttempt: body.runAttempt ?? null,
+        authSource: auth.source,
         parallel: body.parallel ?? null,
-        report: body.report,
       },
+    });
+    assertAuthCanWriteUpload(auth, {
+      commit: testRun.commit,
+      authSource: testRun.authSource,
+      noun: "test run",
+    });
+    const shard = await createTestRunShard({
+      testRun,
+      index: body.parallel?.index ?? 1,
     });
 
     const upload = await signReportUpload({
@@ -300,8 +313,11 @@ export const finalizeTestReportHandler: CreateAPIHandler = ({ post }) => {
       throw boom(404, "Test report not found");
     }
     const { testRun } = shard;
-    assertAuthAttributes(auth, { sha: testRun.commit });
-    assertAuthCanWriteTestRun(auth, testRun);
+    assertAuthCanWriteUpload(auth, {
+      commit: testRun.commit,
+      authSource: testRun.authSource,
+      noun: "test run",
+    });
 
     if (shard.finalizedAt) {
       res.status(202).send({ testReport: serializeTestReport(shard) });

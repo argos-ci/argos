@@ -19,19 +19,15 @@ export class TestRunShard extends Model {
       jobModelSchema,
       {
         type: "object" as const,
-        required: ["testRunId", "index", "sha256", "sizeBytes", "specVersion"],
+        required: ["testRunId", "index"],
         properties: {
           testRunId: { type: "string" },
           index: { type: "integer", minimum: 1 },
-          sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
-          sizeBytes: { type: "integer", minimum: 1 },
-          specVersion: { type: "string", maxLength: 32 },
           finalizedAt: { type: ["string", "null"] },
           ingestedAt: { type: ["string", "null"] },
           startedAt: { type: ["string", "null"] },
           durationMs: { type: ["integer", "null"], minimum: 0 },
           frameworkVersion: { type: ["string", "null"], maxLength: 255 },
-          testsCount: { type: "integer" },
           passedCount: { type: "integer" },
           failedCount: { type: "integer" },
           flakyCount: { type: "integer" },
@@ -44,11 +40,6 @@ export class TestRunShard extends Model {
   testRunId!: string;
   /** 1-based, as `--shard` counts. */
   index!: number;
-  /** SHA-256 of the gzipped report, which S3 checks on upload. */
-  sha256!: string;
-  sizeBytes!: number;
-  /** The CTRF version the report declared when it was created. */
-  specVersion!: string;
   jobStatus!: JobStatus;
   /** When the uploader said the file was in place, and the job was queued. */
   finalizedAt!: string | null;
@@ -57,7 +48,7 @@ export class TestRunShard extends Model {
   startedAt!: string | null;
   durationMs!: number | null;
   frameworkVersion!: string | null;
-  testsCount!: number;
+  /** Of the shard's tests, not its files. */
   passedCount!: number;
   failedCount!: number;
   flakyCount!: number;
