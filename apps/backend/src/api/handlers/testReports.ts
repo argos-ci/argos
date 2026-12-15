@@ -406,7 +406,7 @@ export const getTestDurationsOperation = {
   operationId: "getTestDurations",
   summary: "Get test durations",
   description:
-    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. Every shard reads the full days before the day the first run of the suite on this commit was created, which no longer change, so all shards get the same durations and compute the same split. So does a job run again, even with a new nonce on a later day: it gets the tests it had.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
+    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. Every shard reads the same full days, which no longer change, so all shards compute the same split. A job run again on the same commit (a new nonce, maybe on a later day) reads them too, so each shard gets the tests it ran.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
   tags: ["Test reports"],
   security: projectTokenAuth(["builds:write"]),
   requestBody: {

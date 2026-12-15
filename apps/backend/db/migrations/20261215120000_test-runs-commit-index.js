@@ -1,8 +1,7 @@
 export const config = { transaction: false };
 
 /**
- * Every shard asking for test durations looks up the first run of its suite
- * on its commit, the oldest first.
+ * Every durations request looks up the first run of its suite on its commit.
  */
 const name = "test_runs_projectid_name_commit_createdat_index";
 

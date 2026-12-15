@@ -43,8 +43,8 @@ async function readTestDurations(input: {
   return Object.fromEntries(rows.map((row) => [row.key, row.durationMs]));
 }
 
-// Every shard of a run asks at once, and the runs of a project created on the
-// same day read the same days.
+// Every shard of a run asks at once, and the runs planned from the same day
+// read the same days.
 const durationsStore = redisCache.createStore({
   fetch: async (projectId: string, day: string, kind: TestCaseKind) =>
     JSON.stringify(await readTestDurations({ projectId, day, kind })),
@@ -62,9 +62,8 @@ const durationsStore = redisCache.createStore({
 
 /**
  * The day the first run of a run's suite on its commit was created. A job run
- * again makes a run of its own when its nonce changes, as each attempt of a
- * GitHub Actions run does, maybe on a later day: it then reads the same days
- * as the first, so each shard runs again the tests it ran.
+ * again sends a new nonce, so it makes a new run, maybe on a later day: it
+ * reads the first run's days, so each shard runs the tests it ran.
  */
 async function getPlanningDay(
   testRun: Pick<TestRun, "projectId" | "name" | "commit">,
@@ -77,17 +76,17 @@ async function getPlanningDay(
       commit: testRun.commit,
     })
     .orderBy("createdAt")
+    .limit(1)
     .first();
-  invariant(first, "A test run was not found among its commit's");
+  invariant(first, "The test run is missing from the runs of its commit");
   return getStatsDay(new Date(first.createdAt));
 }
 
 /**
  * The expected duration in milliseconds of each test or file of a run's
  * project, as a JSON object keyed like test cases (`getTestCaseKey`). Read
- * from the days before the first run of its suite on its commit was created:
- * its shards ask at different times, as do the jobs run again, and those days
- * no longer change, so each one gets the same durations. Left as JSON: it
+ * from the days before {@link getPlanningDay}, which no longer change: its
+ * shards ask at different times and get the same durations. Left as JSON: it
  * holds a key per test, megabytes for a large suite, and every shard reads it.
  */
 export async function getTestRunDurationsJson(input: {
