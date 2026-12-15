@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
+\restrict u8RaRQ1CsGn5YWd8ZLfDdclAuT7AzC8aLTaDgEBQY0HGACLJm5u132SjF8v1CBQ
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -6255,20 +6255,6 @@ CREATE INDEX builds_githubpullrequestid_idx ON public.builds USING btree ("githu
 
 
 --
--- Name: builds_jobstatus_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX builds_jobstatus_index ON public.builds USING btree ("jobStatus");
-
-
---
--- Name: builds_number_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX builds_number_index ON public.builds USING btree (number);
-
-
---
 -- Name: builds_originpullrequestid_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6903,13 +6889,6 @@ CREATE INDEX screenshot_buckets_commit_index ON public.screenshot_buckets USING 
 
 
 --
--- Name: screenshot_buckets_complete_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX screenshot_buckets_complete_index ON public.screenshot_buckets USING btree (complete);
-
-
---
 -- Name: screenshot_buckets_createdat; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6994,13 +6973,6 @@ CREATE INDEX screenshot_diffs_basescreenshotid_index ON public.screenshot_diffs 
 
 
 --
--- Name: screenshot_diffs_buildid_active_idx; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX screenshot_diffs_buildid_active_idx ON public.screenshot_diffs USING btree ("buildId") INCLUDE ("testId", "compareScreenshotId") WHERE ("testId" IS NOT NULL);
-
-
---
 -- Name: screenshot_diffs_buildid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7064,13 +7036,6 @@ CREATE INDEX screenshots_buildshardid_index ON public.screenshots USING btree ("
 
 
 --
--- Name: screenshots_createdat; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX screenshots_createdat ON public.screenshots USING btree ("createdAt" DESC);
-
-
---
 -- Name: screenshots_fileid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7082,13 +7047,6 @@ CREATE INDEX screenshots_fileid_index ON public.screenshots USING btree ("fileId
 --
 
 CREATE INDEX screenshots_id_has_parent_idx ON public.screenshots USING btree (id) WHERE ("parentName" IS NOT NULL);
-
-
---
--- Name: screenshots_name_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX screenshots_name_index ON public.screenshots USING btree (name);
 
 
 --
@@ -8734,7 +8692,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
+\unrestrict u8RaRQ1CsGn5YWd8ZLfDdclAuT7AzC8aLTaDgEBQY0HGACLJm5u132SjF8v1CBQ
 
 -- Knex migrations
 
@@ -9071,3 +9029,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214120000_test-reports.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215120000_test-runs-commit-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215190000_drop-unused-indexes.js', 1, NOW());
