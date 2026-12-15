@@ -1098,7 +1098,10 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
           <div
             className={clsx(
               "no-scrollbar scroll-mask-x-from-90% flex items-center gap-2 overflow-x-auto",
-              isPhone ? "px-4 pb-3" : "px-2",
+              // `h-8` is the height of the counts: without any (a subset build
+              // that only skipped snapshots), the Overview button would leave
+              // the bar 8px shorter.
+              isPhone ? "px-4 pb-3" : "h-8 px-2",
             )}
           >
             {/* The phone's bar already has the way back to the overview. */}
