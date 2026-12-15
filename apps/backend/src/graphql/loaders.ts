@@ -2310,7 +2310,7 @@ async function loadLatestCompareScreenshots(
       from "screenshot_diffs" sd
       where sd."testId" = t."testId"
         and sd."compareScreenshotId" is not null
-      order by sd.id desc
+      order by sd."createdAt" desc
       limit 1
     ) as sd on true
     `,

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict u8RaRQ1CsGn5YWd8ZLfDdclAuT7AzC8aLTaDgEBQY0HGACLJm5u132SjF8v1CBQ
+\restrict p42aadQoidryRy1uhYZdg67eNXDHaCA74ctBBoa33pvuL6wQzYryrK0wqUoEUXP
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -6973,6 +6973,13 @@ CREATE INDEX screenshot_diffs_basescreenshotid_index ON public.screenshot_diffs 
 
 
 --
+-- Name: screenshot_diffs_buildid_active_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshot_diffs_buildid_active_idx ON public.screenshot_diffs USING btree ("buildId") INCLUDE ("testId", "compareScreenshotId") WHERE ("testId" IS NOT NULL);
+
+
+--
 -- Name: screenshot_diffs_buildid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7047,6 +7054,13 @@ CREATE INDEX screenshots_fileid_index ON public.screenshots USING btree ("fileId
 --
 
 CREATE INDEX screenshots_id_has_parent_idx ON public.screenshots USING btree (id) WHERE ("parentName" IS NOT NULL);
+
+
+--
+-- Name: screenshots_name_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX screenshots_name_index ON public.screenshots USING btree (name);
 
 
 --
@@ -8692,7 +8706,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict u8RaRQ1CsGn5YWd8ZLfDdclAuT7AzC8aLTaDgEBQY0HGACLJm5u132SjF8v1CBQ
+\unrestrict p42aadQoidryRy1uhYZdg67eNXDHaCA74ctBBoa33pvuL6wQzYryrK0wqUoEUXP
 
 -- Knex migrations
 
