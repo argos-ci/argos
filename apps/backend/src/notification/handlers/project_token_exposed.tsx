@@ -1,8 +1,7 @@
 import { formatDate } from "@argos/util/date-format";
 import { z } from "zod";
 
-import config from "@/config";
-
+import { getApiKeySettingsUrl, LinkedProjects } from "../../email/api-key";
 import {
   EmailLayout,
   H1,
@@ -32,11 +31,6 @@ export const handler = defineNotificationHandler({
   },
   email: (props) => {
     const { accountSlug, tokenName, projectNames, url, revokeAt, ctx } = props;
-    const settingsUrl = new URL(
-      `/${accountSlug}/settings/api-keys`,
-      config.get("server.url"),
-    ).href;
-    const projects = projectNames.map((name) => `${accountSlug}/${name}`);
     const date = new Date(revokeAt);
     const subjectDate = formatDate(date, "longDate", { timeZone: "UTC" });
     return {
@@ -58,24 +52,17 @@ export const handler = defineNotificationHandler({
             </strong>
             . From then on, Argos rejects the builds CI sends with it.
           </Paragraph>
-          {projects.length > 0 ? (
-            <Paragraph>
-              It is linked to{" "}
-              {projects.length === 1 ? "the project " : "the projects "}
-              {projects.map((project, index) => (
-                <span key={project}>
-                  {index > 0 ? ", " : null}
-                  <strong>{project}</strong>
-                </span>
-              ))}
-              .
-            </Paragraph>
-          ) : null}
+          <LinkedProjects
+            accountSlug={accountSlug}
+            projectNames={projectNames}
+          />
           <Paragraph>
             Create a new API key in your{" "}
-            <Link href={settingsUrl}>API key settings</Link>, replace{" "}
-            <strong>ARGOS_TOKEN</strong> in your CI with it, then revoke this
-            one.
+            <Link href={getApiKeySettingsUrl(accountSlug)}>
+              API key settings
+            </Link>
+            , replace <strong>ARGOS_TOKEN</strong> in your CI with it, then
+            revoke this one.
           </Paragraph>
           <Signature />
         </EmailLayout>

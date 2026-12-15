@@ -46,6 +46,7 @@ import {
   deploymentStatusDescriptors,
 } from "@/util/deployment";
 import { checkAreDefaultValues } from "@/util/search-params";
+import { stripUrlScheme } from "@/util/url";
 
 import { getBuildURL } from "../Build/BuildParams";
 import { NotFound } from "../NotFound";
@@ -176,7 +177,7 @@ function DeploymentUrlList(props: { deployment: Deployment }) {
             href={target.url}
           >
             <span className="truncate">
-              {target.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+              {stripUrlScheme(target.url).replace(/\/$/, "")}
             </span>
           </Link>
         </div>

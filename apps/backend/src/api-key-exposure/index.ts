@@ -1,29 +1,23 @@
+import { addDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
+import type { TransactionOrKnex } from "objection";
 
-import { ARGOS_ACTOR, recordAuditTrails } from "@/audit-log/record";
+import { ARGOS_ACTOR } from "@/audit-log/record";
 import { transaction } from "@/database";
 import { ProjectToken, UserAccessToken } from "@/database/models";
 import { hashToken } from "@/database/services/crypto";
-import { getProjectTokenProjects } from "@/database/services/project-token";
+import {
+  getProjectTokenProjects,
+  revokeProjectTokens,
+} from "@/database/services/project-token";
 import logger from "@/logger";
-import { createNotificationWorkflow } from "@/notification";
+import {
+  createNotificationWorkflow,
+  type NotificationInput,
+} from "@/notification";
 import { notificationWorkflowJob } from "@/notification/workflow-job";
 
-/**
- * How long the owners of an exposed API key have to replace it before Argos
- * revokes it.
- */
-const REVOKE_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
-
-type ApiKeyExposure = {
-  url: string;
-  exposedAt: Date;
-  revokeAt: Date;
-};
-
-function getRevokeAt(exposedAt: Date): Date {
-  return new Date(exposedAt.getTime() + REVOKE_DELAY_MS);
-}
+const REVOKE_DELAY_DAYS = 7;
 
 /**
  * Where an API key was found in public and when Argos revokes it, or null for
@@ -31,24 +25,45 @@ function getRevokeAt(exposedAt: Date): Date {
  */
 export function getApiKeyExposure(
   token: Pick<ProjectToken | UserAccessToken, "exposedAt" | "exposureUrl">,
-): ApiKeyExposure | null {
+): { url: string; revokeAt: Date } | null {
   if (!token.exposedAt) {
     return null;
   }
   invariant(token.exposureUrl, "An exposed API key has no exposure URL");
-  const exposedAt = new Date(token.exposedAt);
   return {
     url: token.exposureUrl,
-    exposedAt,
-    revokeAt: getRevokeAt(exposedAt),
+    revokeAt: addDays(new Date(token.exposedAt), REVOKE_DELAY_DAYS),
   };
+}
+
+/**
+ * Mark a key exposed and write its notification in one transaction: only the
+ * delivery whose `markExposed` updates the row notifies, so a retried or
+ * concurrent one sends nothing.
+ */
+async function markExposedAndNotify(args: {
+  markExposed: (trx: TransactionOrKnex) => Promise<unknown[]>;
+  notification: NotificationInput<
+    "project_token_exposed" | "user_access_token_exposed"
+  >;
+}): Promise<void> {
+  const { markExposed, notification } = args;
+  const workflow = await transaction(async (trx) => {
+    const exposed = await markExposed(trx);
+    if (exposed.length === 0 || notification.recipients.length === 0) {
+      return null;
+    }
+    return createNotificationWorkflow(notification, trx);
+  });
+  if (workflow) {
+    await notificationWorkflowJob.push(workflow.id);
+  }
 }
 
 /**
  * Record that an API key was found at `url`, where anyone can read it, and
  * email its owners that Argos revokes it in a week. A key reported before,
- * expired, revoked or not issued by Argos is left alone, so a report delivered
- * twice notifies once.
+ * expired, revoked or not issued by Argos is left alone.
  */
 export async function reportExposedApiKey(input: {
   token: string;
@@ -58,7 +73,7 @@ export async function reportExposedApiKey(input: {
   const tokenHash = hashToken(input.token);
   const now = input.now.toISOString();
   const exposure = { exposedAt: now, exposureUrl: input.url };
-  const revokeAt = getRevokeAt(input.now).toISOString();
+  const revokeAt = addDays(input.now, REVOKE_DELAY_DAYS).toISOString();
 
   if (UserAccessToken.isValidUserAccessToken(input.token)) {
     const token = await UserAccessToken.query()
@@ -71,32 +86,24 @@ export async function reportExposedApiKey(input: {
     if (!token) {
       return;
     }
-    const workflow = await transaction(async (trx) => {
-      const [exposed] = await UserAccessToken.query(trx)
-        .patch(exposure)
-        .where("id", token.id)
-        .whereNull("exposedAt")
-        .returning("id");
-      if (!exposed) {
-        return null;
-      }
-      return createNotificationWorkflow(
-        {
-          type: "user_access_token_exposed",
-          data: {
-            accountSlug: token.user.account.slug,
-            tokenName: token.name,
-            url: input.url,
-            revokeAt,
-          },
-          recipients: [token.userId],
+    await markExposedAndNotify({
+      markExposed: async (trx) =>
+        UserAccessToken.query(trx)
+          .patch(exposure)
+          .where("id", token.id)
+          .whereNull("exposedAt")
+          .returning("id"),
+      notification: {
+        type: "user_access_token_exposed",
+        data: {
+          accountSlug: token.user.account.slug,
+          tokenName: token.name,
+          url: input.url,
+          revokeAt,
         },
-        trx,
-      );
+        recipients: [token.userId],
+      },
     });
-    if (workflow) {
-      await notificationWorkflowJob.push(workflow.id);
-    }
     return;
   }
 
@@ -113,33 +120,25 @@ export async function reportExposedApiKey(input: {
     account.$getOwnerIds(),
     getProjectTokenProjects(projectToken),
   ]);
-  const workflow = await transaction(async (trx) => {
-    const [exposed] = await ProjectToken.query(trx)
-      .patch(exposure)
-      .where("id", projectToken.id)
-      .whereNull("exposedAt")
-      .returning("id");
-    if (!exposed || recipients.length === 0) {
-      return null;
-    }
-    return createNotificationWorkflow(
-      {
-        type: "project_token_exposed",
-        data: {
-          accountSlug: account.slug,
-          tokenName: projectToken.name,
-          projectNames: projects.map((project) => project.name),
-          url: input.url,
-          revokeAt,
-        },
-        recipients,
+  await markExposedAndNotify({
+    markExposed: async (trx) =>
+      ProjectToken.query(trx)
+        .patch(exposure)
+        .where("id", projectToken.id)
+        .whereNull("exposedAt")
+        .returning("id"),
+    notification: {
+      type: "project_token_exposed",
+      data: {
+        accountSlug: account.slug,
+        tokenName: projectToken.name,
+        projectNames: projects.map((project) => project.name),
+        url: input.url,
+        revokeAt,
       },
-      trx,
-    );
+      recipients,
+    },
   });
-  if (workflow) {
-    await notificationWorkflowJob.push(workflow.id);
-  }
 }
 
 /**
@@ -147,26 +146,21 @@ export async function reportExposedApiKey(input: {
  * have not revoked themselves.
  */
 export async function revokeExposedApiKeys(now: Date): Promise<void> {
-  const exposedBefore = new Date(now.getTime() - REVOKE_DELAY_MS).toISOString();
+  const exposedBefore = addDays(now, -REVOKE_DELAY_DAYS).toISOString();
   const revoked = await transaction(async (trx) => {
     const projectTokens = await ProjectToken.query(trx)
-      .delete()
-      .where("exposedAt", "<=", exposedBefore)
-      .returning(["id", "name", "accountId"]);
+      .select("id")
+      .where("exposedAt", "<=", exposedBefore);
+    const projectTokenCount = await revokeProjectTokens({
+      ids: projectTokens.map((projectToken) => projectToken.id),
+      actor: ARGOS_ACTOR,
+      trx,
+    });
     const userAccessTokens = await UserAccessToken.query(trx)
       .delete()
       .where("exposedAt", "<=", exposedBefore)
       .returning("id");
-    await recordAuditTrails({
-      trx,
-      actor: ARGOS_ACTOR,
-      entries: projectTokens.map((projectToken) => ({
-        action: "project_token.revoked",
-        accountId: projectToken.accountId,
-        data: { name: projectToken.name },
-      })),
-    });
-    return projectTokens.length + userAccessTokens.length;
+    return projectTokenCount + userAccessTokens.length;
   });
   if (revoked > 0) {
     logger.info({ revoked }, "Revoked exposed API keys");

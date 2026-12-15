@@ -1,8 +1,7 @@
 import { formatDate } from "@argos/util/date-format";
 import { z } from "zod";
 
-import config from "@/config";
-
+import { getApiKeySettingsUrl } from "../../email/api-key";
 import {
   EmailLayout,
   H1,
@@ -30,10 +29,6 @@ export const handler = defineNotificationHandler({
   },
   email: (props) => {
     const { accountSlug, tokenName, url, revokeAt, ctx } = props;
-    const settingsUrl = new URL(
-      `/${accountSlug}/settings/api-keys`,
-      config.get("server.url"),
-    ).href;
     const date = new Date(revokeAt);
     const subjectDate = formatDate(date, "longDate", { timeZone: "UTC" });
     return {
@@ -58,8 +53,10 @@ export const handler = defineNotificationHandler({
           </Paragraph>
           <Paragraph>
             Create a new API key in your{" "}
-            <Link href={settingsUrl}>API key settings</Link>, use it wherever
-            you used this one, then delete this one.
+            <Link href={getApiKeySettingsUrl(accountSlug)}>
+              API key settings
+            </Link>
+            , use it wherever you used this one, then delete this one.
           </Paragraph>
           <Signature />
         </EmailLayout>

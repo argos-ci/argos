@@ -1,13 +1,10 @@
+import { addDays } from "@argos/util/date";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { ApiKeyExposedChip, ApiKeyExposureDetail } from "./ApiKeyExposure";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 function ExposedKey(props: { url: string; revokeInDays: number }) {
-  const revokeAt = new Date(
-    Date.now() + props.revokeInDays * DAY_MS,
-  ).toISOString();
+  const revokeAt = addDays(new Date(), props.revokeInDays).toISOString();
   return (
     <div className="w-120 text-sm">
       <div className="flex min-w-0 items-center gap-2">
@@ -15,7 +12,9 @@ function ExposedKey(props: { url: string; revokeInDays: number }) {
         <ApiKeyExposedChip />
       </div>
       <div className="mt-0.5 flex flex-col gap-0.5 text-xs">
-        <ApiKeyExposureDetail exposure={{ url: props.url, revokeAt }} />
+        <ApiKeyExposureDetail
+          exposure={{ __typename: "ApiKeyExposure", url: props.url, revokeAt }}
+        />
       </div>
     </div>
   );

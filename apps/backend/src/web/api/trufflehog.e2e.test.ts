@@ -1,4 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { addDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { afterAll, beforeAll, test as base, describe, expect } from "vitest";
@@ -19,7 +20,6 @@ import { factory, setupDatabase } from "@/database/testing";
 import { createTestApp } from "../test-util";
 import trufflehog from "./trufflehog";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const URL_FOUND_AT = "https://github.com/acme/web/blob/0c1f2e3/.env";
 
 const app = createTestApp(trufflehog);
@@ -139,6 +139,7 @@ describe("POST /trufflehog/event-handler", () => {
     const exposed = await ProjectToken.query().findById(projectToken.id);
     invariant(exposed?.exposedAt, "The project API key was not exposed");
     expect(exposed.exposureUrl).toBe(URL_FOUND_AT);
+    const exposedAt = new Date(exposed.exposedAt);
 
     const notifications = await getNotifications("project_token_exposed");
     expect(notifications).toHaveLength(1);
@@ -149,19 +150,16 @@ describe("POST /trufflehog/event-handler", () => {
       tokenName: projectToken.name,
       projectNames: ["web"],
       url: URL_FOUND_AT,
-      revokeAt: new Date(
-        new Date(exposed.exposedAt).getTime() + 7 * DAY_MS,
-      ).toISOString(),
+      revokeAt: addDays(exposedAt, 7).toISOString(),
     });
     expect(notification.recipients.map((r) => r.userId)).toEqual([
       team.ownerId,
     ]);
 
-    const exposedAt = new Date(exposed.exposedAt).getTime();
-    await revokeExposedApiKeys(new Date(exposedAt + 6 * DAY_MS));
+    await revokeExposedApiKeys(addDays(exposedAt, 6));
     expect(await ProjectToken.query().findById(projectToken.id)).toBeDefined();
 
-    await revokeExposedApiKeys(new Date(exposedAt + 7 * DAY_MS));
+    await revokeExposedApiKeys(addDays(exposedAt, 7));
     expect(
       await ProjectToken.query().findById(projectToken.id),
     ).toBeUndefined();
@@ -199,9 +197,7 @@ describe("POST /trufflehog/event-handler", () => {
     });
     expect(notification.recipients.map((r) => r.userId)).toEqual([user.userId]);
 
-    await revokeExposedApiKeys(
-      new Date(new Date(exposed.exposedAt).getTime() + 7 * DAY_MS),
-    );
+    await revokeExposedApiKeys(addDays(new Date(exposed.exposedAt), 7));
     expect(
       await UserAccessToken.query().findById(userAccessToken.id),
     ).toBeUndefined();
@@ -213,7 +209,7 @@ describe("POST /trufflehog/event-handler", () => {
     const { projectToken: expired, token: expiredToken } =
       await factory.createProjectToken({
         projects: [team.project],
-        expireAt: new Date(Date.now() - DAY_MS).toISOString(),
+        expireAt: addDays(new Date(), -1).toISOString(),
       });
 
     await deliver([ProjectToken.generateToken(), expiredToken]).expect(200);

@@ -1,3 +1,8 @@
+/** A URL as people read it, without its `http://` or `https://`. */
+export function stripUrlScheme(url: string) {
+  return url.replace(/^https?:\/\//, "");
+}
+
 /**
  * Check if a URL can be parsed.
  */

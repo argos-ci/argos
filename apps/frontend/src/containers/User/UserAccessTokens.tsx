@@ -50,8 +50,7 @@ const _AccountFragment = graphql(`
         slug
       }
       exposure {
-        url
-        revokeAt
+        ...ApiKeyExposureDetail_ApiKeyExposure
       }
     }
   }
@@ -135,14 +134,14 @@ const UserAccessTokenList = ({
                 <span className="truncate font-medium">{token.name}</span>
                 {token.exposure && <ApiKeyExposedChip />}
               </div>
-              <div className="text-low mt-0.5 overflow-auto text-xs">
-                <span className="font-medium">Scope:</span> {scopeLabel}
-              </div>
-              {token.exposure && (
-                <div className="mt-0.5 flex flex-col text-xs">
+              <div className="text-low mt-0.5 flex flex-col gap-0.5 text-xs">
+                <span className="overflow-auto">
+                  <span className="font-medium">Scope:</span> {scopeLabel}
+                </span>
+                {token.exposure && (
                   <ApiKeyExposureDetail exposure={token.exposure} />
-                </div>
-              )}
+                )}
+              </div>
             </div>
             <div
               className="text-low min-w-0 truncate py-2 text-xs whitespace-nowrap"

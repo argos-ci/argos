@@ -36,8 +36,7 @@ const _ProjectTokenFragment = graphql(`
       name
     }
     exposure {
-      url
-      revokeAt
+      ...ApiKeyExposureDetail_ApiKeyExposure
     }
   }
 `);

@@ -1,13 +1,16 @@
+import { DocumentType, graphql } from "@/gql";
 import { Chip } from "@/ui/Chip";
 import { Link } from "@/ui/Link";
 import { Time } from "@/ui/Time";
+import { stripUrlScheme } from "@/util/url";
 
-type Exposure = {
-  url: string;
-  revokeAt: string;
-};
+const _ApiKeyExposureFragment = graphql(`
+  fragment ApiKeyExposureDetail_ApiKeyExposure on ApiKeyExposure {
+    url
+    revokeAt
+  }
+`);
 
-/** The state of an API key found in public, shown by its name. */
 export function ApiKeyExposedChip() {
   return (
     <Chip scale="xs" color="danger" className="shrink-0">
@@ -20,7 +23,9 @@ export function ApiKeyExposedChip() {
  * When Argos revokes an API key found in public, and where it was found. The
  * date comes first: a long URL is truncated, the date must stay visible.
  */
-export function ApiKeyExposureDetail(props: { exposure: Exposure }) {
+export function ApiKeyExposureDetail(props: {
+  exposure: DocumentType<typeof _ApiKeyExposureFragment>;
+}) {
   const { exposure } = props;
   return (
     <span className="text-danger-low truncate">
@@ -31,7 +36,7 @@ export function ApiKeyExposureDetail(props: { exposure: Exposure }) {
         rel="noopener noreferrer"
         title={exposure.url}
       >
-        {exposure.url.replace(/^https?:\/\//, "")}
+        {stripUrlScheme(exposure.url)}
       </Link>
     </span>
   );

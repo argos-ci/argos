@@ -56,11 +56,11 @@ import {
 import { TextInput } from "@/ui/TextInput";
 import { toast } from "@/ui/Toaster";
 import { useFormFieldState } from "@/ui/useFormFieldState";
+import { stripUrlScheme } from "@/util/url";
 
 import { useProjectParams } from "../Project/ProjectParams";
 import {
   formatChannelName,
-  formatWebhookUrl,
   getActionDefinition,
   getChannelNames,
 } from "./editor/actions";
@@ -184,7 +184,7 @@ export function getTargetNames(targets: AutomationTargets): TargetNames {
     webhooks:
       webhooks &&
       Object.fromEntries(
-        webhooks.map((webhook) => [webhook.id, formatWebhookUrl(webhook.url)]),
+        webhooks.map((webhook) => [webhook.id, stripUrlScheme(webhook.url)]),
       ),
   };
 }
@@ -574,7 +574,7 @@ function CallWebhookAction(props: { form: ActionForm }) {
       noun="webhook"
       options={webhooks.map((webhook) => ({
         id: webhook.id,
-        label: formatWebhookUrl(webhook.url),
+        label: stripUrlScheme(webhook.url),
         description: formatWebhookEvents(webhook.events),
       }))}
       icon={<Icon />}

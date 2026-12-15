@@ -213,6 +213,7 @@ describe("project tokens", () => {
 
     const ambiguous = await request(app).get("/project").set(bearer(token));
     expect(ambiguous.status).toBe(400);
+    // TruffleHog's Argos detector reads this word as the sign of a live key.
     expect(ambiguous.body.error).toMatch(/ARGOS_PROJECT/);
 
     const named = await request(app)

@@ -84,8 +84,9 @@ function parseFindings(body: Buffer) {
 }
 
 /**
- * Secrets TruffleHog found in public and verified as live, one per delivery.
- * Any 2xx acknowledges it; TruffleHog retries the rest with the same `id`.
+ * Secrets TruffleHog found in public and verified as live. Any 2xx
+ * acknowledges a delivery; TruffleHog retries any other with the same finding
+ * ids.
  */
 router.post(
   "/trufflehog/event-handler",
