@@ -31,7 +31,7 @@ interface BuildDiffDetailToolbarProps {
   children?: React.ReactNode;
 }
 
-/** Whether the diff has a mask, and so overlay controls to go with it. */
+/** Whether the diff has a mask. */
 export function checkDiffHasChangesOverlay(
   diff: BuildDiffDetailDocument,
 ): boolean {

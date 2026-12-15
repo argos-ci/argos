@@ -13,22 +13,26 @@ import { useCommentTool } from "../CommentTool";
  * Switches between the Hand tool (pan/zoom) and the Comment tool (click or drag
  * on the changes image to leave a comment). Mirrors `ViewToggle`'s button group.
  */
-export const CommentToolToggle = memo(() => {
+export const CommentToolToggle = memo((props: { disabled?: boolean }) => {
+  const { disabled } = props;
   const { mode, activateHand, activateComment } = useCommentTool();
   const hotkey = useBuildHotkey(
     "toggleCommentTool",
     () => (mode === "comment" ? activateHand() : activateComment()),
-    { preventDefault: true },
+    { preventDefault: true, enabled: !disabled },
   );
   return (
     <ButtonGroup>
-      <Tooltip content="Move tool: drag to pan, scroll to zoom">
+      <Tooltip
+        content={disabled ? null : "Move tool: drag to pan, scroll to zoom"}
+      >
         <Button
           variant="secondary"
           iconOnly
-          aria-pressed={mode === "hand"}
+          aria-pressed={mode === "hand" && !disabled}
           aria-label="Move tool"
           onClick={activateHand}
+          disabled={disabled}
         >
           <HandIcon />
         </Button>
@@ -37,13 +41,15 @@ export const CommentToolToggle = memo(() => {
         description="Comment tool: click or drag on the image to comment"
         keys={hotkey.displayKeys}
         keysEnabled={mode !== "comment"}
+        disabled={disabled}
       >
         <Button
           variant="secondary"
           iconOnly
-          aria-pressed={mode === "comment"}
+          aria-pressed={mode === "comment" && !disabled}
           aria-label="Comment tool"
           onClick={activateComment}
+          disabled={disabled}
         >
           <MessageSquarePlusIcon />
         </Button>

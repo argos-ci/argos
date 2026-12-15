@@ -49,7 +49,7 @@ export type LayoutShiftAlignment = DocumentType<
   typeof _LayoutShiftAlignmentFragment
 >;
 
-/** Whether a diff has moved blocks to draw, and so a toggle to show them. */
+/** Whether a diff has moved blocks to draw. */
 export function checkDiffHasLayoutShift(diff: {
   layoutShift?: LayoutShift | null;
 }): boolean {
@@ -105,7 +105,8 @@ export function useLayoutShiftClipUrl(diff: {
 /**
  * How to lay out a diff's two screenshots for moved content to sit side by
  * side, or null when no cut lines them up. Null too without a move to draw:
- * the toolbar then has no layout shift toggle to turn the view off.
+ * the layout shift toggle is then missing or disabled, and could not turn the
+ * view off.
  */
 export function getLayoutShiftAlignment(diff: {
   layoutShift?:
