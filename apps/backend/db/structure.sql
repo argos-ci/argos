@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
+\restrict p42aadQoidryRy1uhYZdg67eNXDHaCA74ctBBoa33pvuL6wQzYryrK0wqUoEUXP
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -6255,20 +6255,6 @@ CREATE INDEX builds_githubpullrequestid_idx ON public.builds USING btree ("githu
 
 
 --
--- Name: builds_jobstatus_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX builds_jobstatus_index ON public.builds USING btree ("jobStatus");
-
-
---
--- Name: builds_number_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX builds_number_index ON public.builds USING btree (number);
-
-
---
 -- Name: builds_originpullrequestid_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6903,13 +6889,6 @@ CREATE INDEX screenshot_buckets_commit_index ON public.screenshot_buckets USING 
 
 
 --
--- Name: screenshot_buckets_complete_index; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX screenshot_buckets_complete_index ON public.screenshot_buckets USING btree (complete);
-
-
---
 -- Name: screenshot_buckets_createdat; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7061,13 +7040,6 @@ CREATE INDEX screenshot_diffs_testid_id_with_file_idx ON public.screenshot_diffs
 --
 
 CREATE INDEX screenshots_buildshardid_index ON public.screenshots USING btree ("buildShardId");
-
-
---
--- Name: screenshots_createdat; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX screenshots_createdat ON public.screenshots USING btree ("createdAt" DESC);
 
 
 --
@@ -8734,7 +8706,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
+\unrestrict p42aadQoidryRy1uhYZdg67eNXDHaCA74ctBBoa33pvuL6wQzYryrK0wqUoEUXP
 
 -- Knex migrations
 
@@ -9071,3 +9043,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214120000_test-reports.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215120000_test-runs-commit-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215190000_drop-unused-indexes.js', 1, NOW());
