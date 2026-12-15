@@ -157,6 +157,7 @@ import {
 import {
   createTestReportOperation,
   finalizeTestReportOperation,
+  getTestDurationsOperation,
 } from "./handlers/testReports";
 import { transferProjectOperation } from "./handlers/transferProject";
 import {
@@ -316,7 +317,7 @@ export const zodSchema = {
     {
       name: "Test reports",
       description:
-        "Upload the report of each test run from CI, in CTRF format: how long each test took, and whether it passed, failed or passed on a retry.",
+        "Upload the report of each test run from CI, in CTRF format: how long each test took, and whether it passed, failed or passed on a retry. Argos then gives back how long each test takes, to split shards by duration.",
       "x-page-icon": "stopwatch",
     },
     {
@@ -456,6 +457,9 @@ export const zodSchema = {
     },
     "/test-reports/{testReportId}/finalize": {
       post: finalizeTestReportOperation,
+    },
+    "/test-runs/durations": {
+      post: getTestDurationsOperation,
     },
     "/builds/finalize": {
       post: finalizeBuildsOperation,

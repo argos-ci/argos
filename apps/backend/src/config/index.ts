@@ -311,6 +311,12 @@ export function createConfig() {
         default: true,
         env: "TEST_REPORTS_ENABLED",
       },
+      durationsEnabled: {
+        doc: "Serve test durations to balance shards. Off, the API answers without durations and CI keeps the runner's own sharding, so the reads can be stopped without an SDK release.",
+        format: Boolean,
+        default: true,
+        env: "TEST_DURATIONS_ENABLED",
+      },
       bucketName: {
         doc: "S3 bucket for test reports, created by the infra test reports stack",
         format: String,

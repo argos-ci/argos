@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
+import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { afterEach, test as base, beforeAll, describe, expect } from "vitest";
 import z from "zod";
@@ -11,17 +12,24 @@ import { factory, setupDatabase } from "@/database/testing";
 import logger from "@/logger";
 import { uploadFileWithPostUrl } from "@/storage/testing";
 import { testReportJob } from "@/test-report/job";
+import { getTestCaseKey } from "@/test-report/normalize";
+import { createIngestedTestRun } from "@/test-report/testing";
+import { setupRedis } from "@/util/redis/testing";
 
 import { createTestHandlerApp } from "../test-util";
 import {
   createTestReportHandler,
   finalizeTestReportHandler,
+  getTestDurationsHandler,
 } from "./testReports";
 
 const app = createTestHandlerApp(
   createTestReportHandler,
   finalizeTestReportHandler,
+  getTestDurationsHandler,
 );
+
+setupRedis();
 
 const commit = "a".repeat(40);
 
@@ -268,5 +276,136 @@ describe("finalizeTestReport", () => {
     await expect(
       TestRunShard.query().findById(created.body.testReport.id),
     ).resolves.toMatchObject({ passedCount: 1 });
+  });
+});
+
+describe("getTestDurations", () => {
+  beforeAll(() => {
+    z.globalRegistry.clear();
+  });
+
+  afterEach(() => {
+    config.set("testReports.durationsEnabled", true);
+  });
+
+  const file = "src/math.test.ts";
+  const fileKey = getTestCaseKey({ variant: null, file, titlePath: [] });
+  const testKey = getTestCaseKey({
+    variant: null,
+    file,
+    titlePath: ["math", "adds"],
+  });
+
+  function getDurations(body: Record<string, unknown>) {
+    return request(app)
+      .post("/test-runs/durations")
+      .set("Authorization", "Bearer the-token")
+      .send({
+        framework: "vitest",
+        commit,
+        branch: "main",
+        parallel: { nonce: "run-1", total: 2 },
+        ...body,
+      });
+  }
+
+  /** A run of the test, `daysAgo` days before now. */
+  function ingestRun(
+    project: Project,
+    input: { daysAgo: number; duration: number; flaky?: boolean },
+  ) {
+    return createIngestedTestRun({
+      projectId: project.id,
+      createdAt: new Date(
+        Date.now() - input.daysAgo * 86_400_000,
+      ).toISOString(),
+      tests: [
+        {
+          name: "adds",
+          suite: ["math"],
+          filePath: file,
+          status: "passed",
+          duration: input.duration,
+          ...(input.flaky ? { flaky: true } : {}),
+        },
+      ],
+    });
+  }
+
+  test("serves the mean of the 14 full days before the run", async ({
+    project,
+  }) => {
+    for (const run of [
+      { daysAgo: 1, duration: 100 },
+      { daysAgo: 14, duration: 300 },
+      // A retry's time says nothing about the next run.
+      { daysAgo: 2, duration: 5_000, flaky: true },
+      // Today can still change, and 15 days ago is out.
+      { daysAgo: 0, duration: 5_000 },
+      { daysAgo: 15, duration: 5_000 },
+    ]) {
+      await ingestRun(project, run);
+    }
+
+    const files = await getDurations({}).expect(200);
+    expect(files.headers["content-encoding"]).toBe("gzip");
+    expect(files.body).toEqual({ durations: { [fileKey]: 200 } });
+
+    const tests = await getDurations({ kind: "test" }).expect(200);
+    expect(tests.body).toEqual({ durations: { [testKey]: 200 } });
+  });
+
+  test("reads the days before the first shard planned the run", async ({
+    project,
+  }) => {
+    await factory.TestRun.create({
+      projectId: project.id,
+      externalId: "run-1",
+      shardTotal: 2,
+      commit,
+      plannedAt: new Date(Date.now() - 10 * 86_400_000).toISOString(),
+    });
+    await ingestRun(project, { daysAgo: 12, duration: 100 });
+    // Landed after the run was planned.
+    await ingestRun(project, { daysAgo: 5, duration: 5_000 });
+
+    const res = await getDurations({}).expect(200);
+    expect(res.body).toEqual({ durations: { [fileKey]: 100 } });
+    await expect(
+      TestRun.query().where("projectId", project.id).resultSize(),
+    ).resolves.toBe(3);
+  });
+
+  test("plans the run its shards report to", async ({ project }) => {
+    await getDurations({}).expect(200);
+    const [testRun] = await TestRun.query().where("projectId", project.id);
+    invariant(testRun, "Asking for durations created no run");
+    expect(testRun.plannedAt).toEqual(expect.any(Date));
+
+    const report = await createReport(
+      createBody({ parallel: { nonce: "run-1", index: 1, total: 2 } }),
+    ).expect(201);
+    expect(report.body.testReport.testRunId).toBe(testRun.id);
+  });
+
+  test("plans a run a shard reported to first", async ({ project }) => {
+    const report = await createReport(
+      createBody({ parallel: { nonce: "run-1", index: 1, total: 2 } }),
+    ).expect(201);
+    await getDurations({}).expect(200, { durations: {} });
+
+    const testRuns = await TestRun.query().where("projectId", project.id);
+    expect(testRuns).toEqual([
+      expect.objectContaining({
+        id: report.body.testReport.testRunId,
+        plannedAt: expect.any(Date),
+      }),
+    ]);
+  });
+
+  test("serves no durations when they are off", async () => {
+    config.set("testReports.durationsEnabled", false);
+    await getDurations({}).expect(200, { durations: null });
+    await expect(TestRun.query().resultSize()).resolves.toBe(0);
   });
 });
