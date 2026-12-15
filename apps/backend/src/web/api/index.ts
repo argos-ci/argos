@@ -14,6 +14,7 @@ import auth from "./auth";
 import builds from "./builds";
 import status from "./status";
 import stripe from "./stripe";
+import trufflehog from "./trufflehog";
 import v2 from "./v2";
 
 export const installApiRouter = (app: Application) => {
@@ -39,6 +40,7 @@ export const installApiRouter = (app: Application) => {
   router.use(builds);
   router.use(auth);
   router.use(stripe);
+  router.use(trufflehog);
 
   app.use(subdomain(router, "api"));
 };

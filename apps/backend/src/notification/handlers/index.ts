@@ -16,6 +16,7 @@ import * as overage_alert from "./overage_alert";
 import * as plan_limit from "./plan_limit";
 import * as project_deleted from "./project_deleted";
 import * as project_token_expiration from "./project_token_expiration";
+import * as project_token_exposed from "./project_token_exposed";
 import * as review_dismissed from "./review_dismissed";
 import * as review_requested from "./review_requested";
 import * as review_submitted from "./review_submitted";
@@ -24,6 +25,7 @@ import * as slack_automation_action_unavailable from "./slack_automation_action_
 import * as spend_limit from "./spend_limit";
 import * as test_regressed from "./test_regressed";
 import * as trial_ended from "./trial_ended";
+import * as user_access_token_exposed from "./user_access_token_exposed";
 import * as welcome from "./welcome";
 
 export const notificationHandlers = [
@@ -44,6 +46,7 @@ export const notificationHandlers = [
   plan_limit.handler,
   project_deleted.handler,
   project_token_expiration.handler,
+  project_token_exposed.handler,
   review_dismissed.handler,
   review_requested.handler,
   review_submitted.handler,
@@ -51,6 +54,7 @@ export const notificationHandlers = [
   spend_limit.handler,
   test_regressed.handler,
   trial_ended.handler,
+  user_access_token_exposed.handler,
   welcome.handler,
   slack_automation_action_unavailable.handler,
 ] satisfies NotificationHandler[];

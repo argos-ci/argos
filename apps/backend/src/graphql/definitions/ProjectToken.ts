@@ -3,6 +3,7 @@ import { addDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import gqlTag from "graphql-tag";
 
+import { getApiKeyExposure } from "@/api-key-exposure";
 import type { AuthViewer } from "@/auth/payload";
 import { Project, type Account } from "@/database/models";
 import {
@@ -48,6 +49,8 @@ export const typeDefs = gql`
     createdBy: User
     "Whether the viewer can rename and revoke the API key"
     viewerCanManage: Boolean!
+    "Where the API key was found in public, null when it was not"
+    exposure: ApiKeyExposure
   }
 
   type CreateProjectTokenPayload {
@@ -141,6 +144,7 @@ async function resolveAccountProjectTokens(
 
 export const resolvers: IResolvers = {
   ProjectToken: {
+    exposure: (projectToken) => getApiKeyExposure(projectToken),
     permissions: (projectToken) =>
       projectToken.permissions.map(
         (permission) => PERMISSION_TO_GRAPHQL[permission],

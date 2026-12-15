@@ -1,6 +1,7 @@
 import "../setup";
 import { teamAvatarJob } from "@/account/domain-avatar";
 import { processInactiveAccounts } from "@/account/inactivity";
+import { revokeExposedApiKeys } from "@/api-key-exposure";
 import { checkExpiringSamlCertificates } from "@/auth/saml-certificate-expiration";
 import { automationEmailConfirmationJob } from "@/automation/actions/sendEmail/confirmation-job";
 import { job as automationActionRunJob } from "@/automation/job";
@@ -68,6 +69,10 @@ scheduleCron("saml-certificate-expiration", "0 * * * *", (context) =>
 
 scheduleCron("project-token-expiration", "40 * * * *", (context) =>
   warnExpiringProjectTokens(context.date),
+);
+
+scheduleCron("exposed-api-key-revocation", "5 * * * *", (context) =>
+  revokeExposedApiKeys(context.date),
 );
 
 // Media retention. Hourly rather than daily: a 30-day promise measured in hours
