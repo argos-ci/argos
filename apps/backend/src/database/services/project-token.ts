@@ -5,7 +5,11 @@ import {
 import { invariant } from "@argos/util/invariant";
 import type { TransactionOrKnex } from "objection";
 
-import { recordAuditTrail } from "@/audit-log/record";
+import {
+  recordAuditTrail,
+  recordAuditTrails,
+  type AuditActor,
+} from "@/audit-log/record";
 import type { AuthViewer } from "@/auth/payload";
 import { boom } from "@/util/error";
 
@@ -372,18 +376,38 @@ export async function deleteProjectToken(args: {
 }): Promise<void> {
   const { projectToken, auth } = args;
   await assertCanManageToken(args);
-  await transaction(async (trx) => {
-    const deleted = await ProjectToken.query(trx).deleteById(projectToken.id);
-    if (deleted > 0) {
-      await recordAuditTrail({
-        trx,
-        actor: auth,
-        action: "project_token.revoked",
-        accountId: projectToken.accountId,
-        data: { name: projectToken.name },
-      });
-    }
+  await transaction((trx) =>
+    revokeProjectTokens({ ids: [projectToken.id], actor: auth, trx }),
+  );
+}
+
+/**
+ * Delete tokens and record each revocation in its account's audit log. Returns
+ * how many were revoked: a token already gone is skipped.
+ */
+export async function revokeProjectTokens(args: {
+  ids: string[];
+  actor: AuditActor;
+  trx: TransactionOrKnex;
+}): Promise<number> {
+  const { ids, actor, trx } = args;
+  if (ids.length === 0) {
+    return 0;
+  }
+  const revoked = await ProjectToken.query(trx)
+    .delete()
+    .whereIn("id", ids)
+    .returning(["name", "accountId"]);
+  await recordAuditTrails({
+    trx,
+    actor,
+    entries: revoked.map((projectToken) => ({
+      action: "project_token.revoked",
+      accountId: projectToken.accountId,
+      data: { name: projectToken.name },
+    })),
   });
+  return revoked.length;
 }
 
 /**

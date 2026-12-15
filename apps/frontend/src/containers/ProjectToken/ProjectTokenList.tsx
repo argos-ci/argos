@@ -2,6 +2,10 @@ import { PROJECT_TOKEN_EXPIRY_WARNING_MS } from "@argos/schemas/project-token";
 import clsx from "clsx";
 import { PencilIcon, Trash2Icon } from "lucide-react";
 
+import {
+  ApiKeyExposedChip,
+  ApiKeyExposureDetail,
+} from "@/containers/ApiKeyExposure";
 import { ProviderMenuButton } from "@/containers/User/ui";
 import { DocumentType, graphql } from "@/gql";
 import { Chip } from "@/ui/Chip";
@@ -30,6 +34,9 @@ const _ProjectTokenFragment = graphql(`
     projects {
       id
       name
+    }
+    exposure {
+      ...ApiKeyExposureDetail_ApiKeyExposure
     }
   }
 `);
@@ -78,6 +85,7 @@ function TokenScope(props: { token: ProjectToken; projectId?: string }) {
       <span className="truncate">
         {formatProjectTokenPermissions(token.permissions)}
       </span>
+      {token.exposure && <ApiKeyExposureDetail exposure={token.exposure} />}
     </div>
   );
 }
@@ -136,6 +144,7 @@ export function ProjectTokenList(props: {
               <div className="min-w-0 py-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate font-medium">{token.name}</span>
+                  {token.exposure && <ApiKeyExposedChip />}
                   {expiresSoon && (
                     <Chip scale="xs" color="warning" className="shrink-0">
                       Expires soon

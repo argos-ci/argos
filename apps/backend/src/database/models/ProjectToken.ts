@@ -37,6 +37,8 @@ export class ProjectToken extends Model {
           lastUsedAt: { type: ["string", "null"] },
           createdById: { type: ["string", "null"] },
           expiryWarnedAt: { type: ["string", "null"] },
+          exposedAt: { type: ["string", "null"] },
+          exposureUrl: { type: ["string", "null"] },
         },
       },
     ],
@@ -50,6 +52,8 @@ export class ProjectToken extends Model {
   lastUsedAt!: string | null;
   createdById!: string | null;
   expiryWarnedAt!: string | null;
+  exposedAt!: string | null;
+  exposureUrl!: string | null;
 
   static override get jsonAttributes() {
     return ["permissions"];

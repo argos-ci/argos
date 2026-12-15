@@ -2,6 +2,10 @@ import { invariant } from "@argos/util/invariant";
 import clsx from "clsx";
 import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
+import {
+  ApiKeyExposedChip,
+  ApiKeyExposureDetail,
+} from "@/containers/ApiKeyExposure";
 import { ProviderMenuButton } from "@/containers/User/ui";
 import { DocumentType, graphql } from "@/gql";
 import { Button, ButtonIcon } from "@/ui/Button";
@@ -44,6 +48,9 @@ const _AccountFragment = graphql(`
         id
         name
         slug
+      }
+      exposure {
+        ...ApiKeyExposureDetail_ApiKeyExposure
       }
     }
   }
@@ -123,9 +130,17 @@ const UserAccessTokenList = ({
             )}
           >
             <div className="min-w-0 truncate py-2">
-              <div className="truncate font-medium">{token.name}</div>
-              <div className="text-low mt-0.5 overflow-auto text-xs">
-                <span className="font-medium">Scope:</span> {scopeLabel}
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-medium">{token.name}</span>
+                {token.exposure && <ApiKeyExposedChip />}
+              </div>
+              <div className="text-low mt-0.5 flex flex-col gap-0.5 text-xs">
+                <span className="overflow-auto">
+                  <span className="font-medium">Scope:</span> {scopeLabel}
+                </span>
+                {token.exposure && (
+                  <ApiKeyExposureDetail exposure={token.exposure} />
+                )}
               </div>
             </div>
             <div

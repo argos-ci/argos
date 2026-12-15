@@ -257,6 +257,19 @@ export function createConfig() {
         env: "RESEND_WEBHOOK_SECRET",
       },
     },
+    trufflehog: {
+      publicKeys: {
+        doc: "PEM public keys TruffleHog signs Secrets Revocation Program deliveries with, one or more concatenated. Published at https://labs.trufflehog.com/partner-revocation/public_key",
+        format: String,
+        default: [
+          "-----BEGIN PUBLIC KEY-----",
+          "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhsTGPMKvLlzNL5mK1G63KabIWkV3",
+          "zNtcMdQZNbrgv/9Tl1A5ZSfoD3pyEEUpK6EnDj5xbmrZC7Hju+fKcte/0g==",
+          "-----END PUBLIC KEY-----",
+        ].join("\n"),
+        env: "TRUFFLEHOG_PUBLIC_KEYS",
+      },
+    },
     s3: {
       screenshotsBucket: {
         doc: "Bucket containing screenshots",

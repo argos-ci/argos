@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict r3m0lUYBuo5Ey6SONbyghqY11nQrEiUJXfunWDawxWFf1JsPcz7ntDhnH3mDrQY
+\restrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -2477,7 +2477,10 @@ CREATE TABLE public.project_tokens (
     "expireAt" timestamp with time zone,
     "lastUsedAt" timestamp with time zone,
     "createdById" bigint,
-    "expiryWarnedAt" timestamp with time zone
+    "expiryWarnedAt" timestamp with time zone,
+    "exposedAt" timestamp with time zone,
+    "exposureUrl" text,
+    CONSTRAINT project_tokens_exposure_check CHECK ((("exposedAt" IS NULL) = ("exposureUrl" IS NULL)))
 );
 
 
@@ -3725,6 +3728,9 @@ CREATE TABLE public.user_access_tokens (
     "expireAt" timestamp with time zone,
     "lastUsedAt" timestamp with time zone,
     source text NOT NULL,
+    "exposedAt" timestamp with time zone,
+    "exposureUrl" text,
+    CONSTRAINT user_access_tokens_exposure_check CHECK ((("exposedAt" IS NULL) = ("exposureUrl" IS NULL))),
     CONSTRAINT user_access_tokens_source_check CHECK ((source = ANY (ARRAY['user'::text, 'cli'::text])))
 );
 
@@ -6827,6 +6833,13 @@ CREATE INDEX project_tokens_accountid_index ON public.project_tokens USING btree
 
 
 --
+-- Name: project_tokens_exposed_at_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX project_tokens_exposed_at_index ON public.project_tokens USING btree ("exposedAt") WHERE ("exposedAt" IS NOT NULL);
+
+
+--
 -- Name: project_users_projectid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7279,6 +7292,13 @@ CREATE INDEX tests_projectid_buildname_createdat_id_idx ON public.tests USING bt
 --
 
 CREATE INDEX tests_projectid_index ON public.tests USING btree ("projectId");
+
+
+--
+-- Name: user_access_tokens_exposed_at_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX user_access_tokens_exposed_at_index ON public.user_access_tokens USING btree ("exposedAt") WHERE ("exposedAt" IS NOT NULL);
 
 
 --
@@ -8707,7 +8727,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict r3m0lUYBuo5Ey6SONbyghqY11nQrEiUJXfunWDawxWFf1JsPcz7ntDhnH3mDrQY
+\unrestrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
 
 -- Knex migrations
 
@@ -9042,3 +9062,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261213100000_automation-rules-project-id-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214100000_automation-rule-delete-and-confirmation-sent.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214120000_test-reports.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());

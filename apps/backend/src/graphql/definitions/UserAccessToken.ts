@@ -1,5 +1,6 @@
 import gqlTag from "graphql-tag";
 
+import { getApiKeyExposure } from "@/api-key-exposure";
 import { getAuthMethodForTeam } from "@/auth/payload";
 import { UserAccessToken, UserAccessTokenScope } from "@/database/models";
 import { hashToken } from "@/database/services/crypto";
@@ -26,6 +27,8 @@ export const typeDefs = gql`
     lastUsedAt: DateTime
     source: UserAccessTokenSource!
     scope: [Account!]!
+    "Where the API key was found in public, null when it was not"
+    exposure: ApiKeyExposure
   }
 
   type CreateUserAccessTokenPayload {
@@ -63,6 +66,7 @@ export const typeDefs = gql`
 
 export const resolvers: IResolvers = {
   UserAccessToken: {
+    exposure: (userAccessToken) => getApiKeyExposure(userAccessToken),
     scope: async (userAccessToken) => {
       const scopes = await UserAccessTokenScope.query()
         .where("userAccessTokenId", userAccessToken.id)

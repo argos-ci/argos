@@ -27,6 +27,8 @@ export class UserAccessToken extends Model {
           expireAt: { type: ["string", "null"] },
           lastUsedAt: { type: ["string", "null"] },
           source: SourceSchema.toJSONSchema() as JSONSchema,
+          exposedAt: { type: ["string", "null"] },
+          exposureUrl: { type: ["string", "null"] },
         },
       },
     ],
@@ -38,6 +40,8 @@ export class UserAccessToken extends Model {
   expireAt!: string | null;
   lastUsedAt!: string | null;
   source!: z.infer<typeof SourceSchema>;
+  exposedAt!: string | null;
+  exposureUrl!: string | null;
 
   static override get relationMappings(): RelationMappings {
     return {

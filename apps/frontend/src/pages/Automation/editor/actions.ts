@@ -57,11 +57,6 @@ export function getActionLabel(actionName: string) {
   );
 }
 
-/** A webhook's endpoint without its scheme. */
-export function formatWebhookUrl(url: string) {
-  return url.replace(/^https?:\/\//, "");
-}
-
 /**
  * A channel as chat apps write it: "#releases". Slack names are typed by
  * hand, with or without their "#".
