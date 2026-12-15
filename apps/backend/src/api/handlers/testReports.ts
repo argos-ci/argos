@@ -1,14 +1,17 @@
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
+import type { AuthProjectPayload } from "@/auth/payload";
 import config from "@/config";
 import { TestRunShard } from "@/database/models";
 import { isValidPgBigInt, PG_INTEGER_MAX } from "@/database/util/biginteger";
 import {
   getOrCreateTestRun,
   getOrCreateTestRunShard,
+  type TestRunInput,
 } from "@/test-report/create";
 import { checkIsSupportedCtrfVersion } from "@/test-report/ctrf";
+import { getTestRunDurationsJson } from "@/test-report/durations";
 import { testReportJob } from "@/test-report/job";
 import {
   checkReportUploaded,
@@ -85,7 +88,8 @@ function serializeTestReport(
   };
 }
 
-const RequestBodySchema = z.object({
+/** What identifies a run and where it ran, sent by every shard. */
+const TestRunBodySchema = z.object({
   project: TokenProjectPath,
   name: z.string().min(1).max(255).nullish().meta({
     description:
@@ -115,18 +119,45 @@ const RequestBodySchema = z.object({
   runAttempt: z.number().int().min(1).max(PG_INTEGER_MAX).nullish().meta({
     description: "The attempt number of the CI run",
   }),
+});
+
+const ParallelNonceSchema = z.string().min(1).max(255);
+const ParallelTotalSchema = z.number().int().min(1).max(1000).meta({
+  description: "How many shards the run has",
+});
+
+function getTestRunInput(
+  body: z.infer<typeof TestRunBodySchema> & {
+    parallel?: TestRunInput["parallel"] | undefined;
+  },
+  auth: AuthProjectPayload,
+): TestRunInput {
+  return {
+    name: body.name ?? body.framework,
+    framework: body.framework,
+    commit: body.commit,
+    branch: body.branch,
+    prNumber: body.prNumber ?? null,
+    prHeadCommit: body.prHeadCommit ?? null,
+    ciProvider: body.ciProvider ?? null,
+    runId: body.runId ?? null,
+    runAttempt: body.runAttempt ?? null,
+    authSource: auth.source,
+    parallel: body.parallel ?? null,
+  };
+}
+
+const RequestBodySchema = TestRunBodySchema.extend({
   parallel: z
     .object({
-      nonce: z.string().min(1).max(255).meta({
+      nonce: ParallelNonceSchema.meta({
         description:
           "Shared by every shard of the run, and unique to it: include the CI run attempt. Creating a shard again with the same nonce returns it until it is finalized, so a request can be retried.",
       }),
       index: z.number().int().min(1).meta({
         description: "The shard this report comes from, starting at 1",
       }),
-      total: z.number().int().min(1).max(1000).meta({
-        description: "How many shards the run has",
-      }),
+      total: ParallelTotalSchema,
     })
     .refine((parallel) => parallel.index <= parallel.total, {
       message: "`index` can't be greater than `total`",
@@ -236,19 +267,7 @@ export const createTestReportHandler: CreateAPIHandler = ({ post }) => {
 
     const testRun = await getOrCreateTestRun({
       project,
-      data: {
-        name: body.name ?? body.framework,
-        framework: body.framework,
-        commit: body.commit,
-        branch: body.branch,
-        prNumber: body.prNumber ?? null,
-        prHeadCommit: body.prHeadCommit ?? null,
-        ciProvider: body.ciProvider ?? null,
-        runId: body.runId ?? null,
-        runAttempt: body.runAttempt ?? null,
-        authSource: auth.source,
-        parallel: body.parallel ?? null,
-      },
+      data: getTestRunInput(body, auth),
     });
     assertAuthCanWriteUpload(auth, {
       commit: testRun.commit,
@@ -359,5 +378,89 @@ export const finalizeTestReportHandler: CreateAPIHandler = ({ post }) => {
         finalized ?? (await shard.$query().throwIfNotFound()),
       ),
     });
+  });
+};
+
+const DurationsRequestBodySchema = TestRunBodySchema.extend({
+  parallel: z.object({
+    nonce: ParallelNonceSchema.meta({
+      description:
+        "The `parallel.nonce` the shards send with their test reports: shared by every shard of the run, and unique to it.",
+    }),
+    total: ParallelTotalSchema,
+  }),
+  kind: z.enum(["file", "test"]).default("file").meta({
+    description:
+      "`file` for the duration of each file, `test` for each test, as Playwright's `fullyParallel` needs. Defaults to `file`.",
+  }),
+});
+
+const DurationsResponseSchema = z.object({
+  durations: z.record(z.string(), z.number().int()).nullable().meta({
+    description:
+      "The expected duration of each file or test in milliseconds, keyed by the hex SHA-256 of `JSON.stringify([variant, file, titlePath])`, as test reports name them (`variant` is null without one, a file's `titlePath` is empty). It is the mean of the runs that passed on their first attempt over the 14 full days before the day the run was created. A test missing from it has no such run: count it as the median. `null` when Argos doesn't serve durations: keep the runner's own sharding.",
+  }),
+});
+
+export const getTestDurationsOperation = {
+  operationId: "getTestDurations",
+  summary: "Get test durations",
+  description:
+    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. Every shard reads the full days before the day it was created, which no longer change, so all shards get the same durations and compute the same split.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
+  tags: ["Test reports"],
+  security: projectTokenAuth(["builds:write"]),
+  requestBody: {
+    content: {
+      "application/json": {
+        schema: DurationsRequestBodySchema,
+      },
+    },
+  },
+  responses: {
+    "200": {
+      description: "Test durations",
+      content: {
+        "application/json": {
+          schema: DurationsResponseSchema,
+        },
+      },
+    },
+    "400": invalidParameters,
+    "401": unauthorized,
+    "403": forbidden,
+    "409": conflict,
+    "500": serverError,
+  },
+} satisfies ZodOpenApiOperationObject;
+
+export const getTestDurationsHandler: CreateAPIHandler = ({ post }) => {
+  return post("/test-runs/durations", async (req, res) => {
+    const { body } = req.ctx;
+    const auth = await req.ctx.auth();
+    assertAuthAttributes(auth, { sha: body.commit });
+    const project = await resolveAuthProject(auth, body.project);
+    await assertAuthPrHeadCommit(auth, {
+      project,
+      prHeadCommit: body.prHeadCommit,
+    });
+
+    if (
+      !config.get("testReports.durationsEnabled") ||
+      auth.source === "github-actions-tokenless"
+    ) {
+      res.status(200).send({ durations: null });
+      return;
+    }
+
+    const testRun = await getOrCreateTestRun({
+      project,
+      data: getTestRunInput(body, auth),
+    });
+    const durations = await getTestRunDurationsJson({
+      testRun,
+      kind: body.kind,
+    });
+    // Cloudflare compresses the response for the client.
+    res.status(200).type("json").end(`{"durations":${durations}}`);
   });
 };

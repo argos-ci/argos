@@ -2,7 +2,7 @@ import type { AuthProjectSource } from "@/auth/payload";
 import { TestRun, TestRunShard, type Project } from "@/database/models";
 import { boom } from "@/util/error";
 
-type TestRunInput = {
+export type TestRunInput = {
   name: string;
   framework: string;
   commit: string;

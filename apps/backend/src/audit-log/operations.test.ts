@@ -203,6 +203,7 @@ const NOT_AUDITED: Record<string, string> = {
   "api:finalizeMedia": "upload",
   "api:finalizeTestReport": "CI upload",
   "api:findBaseline": "reads a baseline",
+  "api:getTestDurations": "CI upload",
   "api:removeBuildCommentReaction": "comment",
   "api:removeBuildReviewers": "review request",
   "api:removeMediaCommentReaction": "comment",

@@ -11,7 +11,7 @@ import {
   type TestCaseExecutionInput,
   type TestCaseOutcome,
 } from "./normalize";
-import { ensureTestReportPartitions } from "./partition";
+import { ensureTestReportPartitions, getStatsDay } from "./partition";
 
 const BATCH_SIZE = 1000;
 
@@ -199,7 +199,7 @@ export async function ingestTestReport(
   // Executions are dated by the shard, so a retry lands in the same partition
   // and the same day.
   const createdAt = new Date(shard.createdAt);
-  const date = createdAt.toISOString().slice(0, 10);
+  const date = getStatsDay(createdAt);
   const counts = Object.fromEntries(
     OUTCOMES.map((outcome) => [
       `${outcome}Count`,

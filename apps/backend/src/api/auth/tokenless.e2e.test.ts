@@ -27,7 +27,10 @@ import {
   listMediaHandler,
   updateMediaHandler,
 } from "../handlers/media";
-import { createTestReportHandler } from "../handlers/testReports";
+import {
+  createTestReportHandler,
+  getTestDurationsHandler,
+} from "../handlers/testReports";
 import { updateBuild } from "../handlers/updateBuild";
 import { createTestHandlerApp } from "../test-util";
 
@@ -43,6 +46,7 @@ const app = createTestHandlerApp(
   updateMediaHandler,
   deleteMediaHandler,
   createTestReportHandler,
+  getTestDurationsHandler,
 );
 
 const test = base.extend<{
@@ -135,6 +139,20 @@ describe("tokenless bearers", () => {
         },
       })
       .expect(200, { accepted: false });
+    await expect(TestRun.query().resultSize()).resolves.toBe(0);
+  });
+
+  test("get no test durations", async ({ linkedProject }) => {
+    await request(app)
+      .post("/test-runs/durations")
+      .set("Authorization", `Bearer ${linkedProject.bearer}`)
+      .send({
+        framework: "vitest",
+        commit: commitSha,
+        branch,
+        parallel: { nonce: "run-1", total: 2 },
+      })
+      .expect(200, { durations: null });
     await expect(TestRun.query().resultSize()).resolves.toBe(0);
   });
 

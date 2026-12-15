@@ -115,6 +115,7 @@ import {
 import {
   createTestReportHandler,
   finalizeTestReportHandler,
+  getTestDurationsHandler,
 } from "./handlers/testReports";
 import { transferProject } from "./handlers/transferProject";
 import {
@@ -264,6 +265,7 @@ registerHandler(router, listMediaHandler);
 registerHandler(router, listMediaVersionsHandler);
 registerHandler(router, createTestReportHandler);
 registerHandler(router, finalizeTestReportHandler);
+registerHandler(router, getTestDurationsHandler);
 
 // Error handlers
 router.use(errorHandler);
