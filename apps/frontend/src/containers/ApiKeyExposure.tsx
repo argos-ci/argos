@@ -16,12 +16,15 @@ export function ApiKeyExposedChip() {
   );
 }
 
-/** Where an API key was found in public, and when Argos revokes it. */
+/**
+ * When Argos revokes an API key found in public, and where it was found. The
+ * date comes first: a long URL is truncated, the date must stay visible.
+ */
 export function ApiKeyExposureDetail(props: { exposure: Exposure }) {
   const { exposure } = props;
   return (
     <span className="text-danger-low truncate">
-      Found at{" "}
+      Revoked <Time date={exposure.revokeAt} />, found at{" "}
       <Link
         href={exposure.url}
         target="_blank"
@@ -30,7 +33,6 @@ export function ApiKeyExposureDetail(props: { exposure: Exposure }) {
       >
         {exposure.url.replace(/^https?:\/\//, "")}
       </Link>
-      , revoked <Time date={exposure.revokeAt} />
     </span>
   );
 }
