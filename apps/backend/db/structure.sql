@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict us2ayI2Xhc23bOGCMoAvL3KNndC5egX0frUJiXfrf6F7uDmZRiBhTf5ERUSOJ0v
+\restrict r3m0lUYBuo5Ey6SONbyghqY11nQrEiUJXfunWDawxWFf1JsPcz7ntDhnH3mDrQY
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3523,6 +3523,7 @@ CREATE TABLE public.test_run_shards (
     "updatedAt" timestamp with time zone NOT NULL,
     "testRunId" bigint NOT NULL,
     index integer NOT NULL,
+    sha256 character varying(64) NOT NULL,
     "jobStatus" public.job_status NOT NULL,
     "finalizedAt" timestamp with time zone,
     "ingestedAt" timestamp with time zone,
@@ -3573,7 +3574,7 @@ CREATE TABLE public.test_runs (
     "externalId" character varying(255),
     "shardTotal" integer NOT NULL,
     commit character varying(64) NOT NULL,
-    branch character varying(255) NOT NULL,
+    branch text NOT NULL,
     "prNumber" integer,
     "prHeadCommit" character varying(64),
     "ciProvider" character varying(255),
@@ -7246,6 +7247,13 @@ CREATE INDEX test_resolutions_regressedbuildid_index ON public.test_resolutions 
 
 
 --
+-- Name: test_run_shards_pending_finalizedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_run_shards_pending_finalizedat_index ON public.test_run_shards USING btree ("finalizedAt") WHERE ("jobStatus" = 'pending'::public.job_status);
+
+
+--
 -- Name: test_runs_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8699,7 +8707,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict us2ayI2Xhc23bOGCMoAvL3KNndC5egX0frUJiXfrf6F7uDmZRiBhTf5ERUSOJ0v
+\unrestrict r3m0lUYBuo5Ey6SONbyghqY11nQrEiUJXfunWDawxWFf1JsPcz7ntDhnH3mDrQY
 
 -- Knex migrations
 

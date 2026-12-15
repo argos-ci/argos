@@ -3,8 +3,11 @@ import { ZodOpenApiOperationObject } from "zod-openapi";
 
 import config from "@/config";
 import { TestRunShard } from "@/database/models";
-import { isValidPgBigInt } from "@/database/util/biginteger";
-import { createTestRunShard, getOrCreateTestRun } from "@/test-report/create";
+import { isValidPgBigInt, PG_INTEGER_MAX } from "@/database/util/biginteger";
+import {
+  getOrCreateTestRun,
+  getOrCreateTestRunShard,
+} from "@/test-report/create";
 import { checkIsSupportedCtrfVersion } from "@/test-report/ctrf";
 import { testReportJob } from "@/test-report/job";
 import {
@@ -109,14 +112,14 @@ const RequestBodySchema = z.object({
   runId: z.string().max(255).nullish().meta({
     description: "The ID of the CI run",
   }),
-  runAttempt: z.number().int().min(1).nullish().meta({
+  runAttempt: z.number().int().min(1).max(PG_INTEGER_MAX).nullish().meta({
     description: "The attempt number of the CI run",
   }),
   parallel: z
     .object({
       nonce: z.string().min(1).max(255).meta({
         description:
-          "Shared by every shard of the run, and unique to it: include the CI run attempt.",
+          "Shared by every shard of the run, and unique to it: include the CI run attempt. Creating a shard again with the same nonce returns it until it is finalized, so a request can be retried.",
       }),
       index: z.number().int().min(1).meta({
         description: "The shard this report comes from, starting at 1",
@@ -131,7 +134,7 @@ const RequestBodySchema = z.object({
     .nullish()
     .meta({
       description:
-        "Set when the run is split into shards, each uploading its own report",
+        "Set when the run is split into shards, each uploading its own report. Send it with a `total` of 1 and a nonce of the run's own to make a run of one shard safe to retry.",
     }),
   report: z.object({
     format: z.literal("ctrf").meta({
@@ -177,7 +180,7 @@ export const createTestReportOperation = {
   operationId: "createTestReport",
   summary: "Create a test report",
   description:
-    "Register the report of a test run, or of one of its shards, and get a signed upload for the file: a gzipped CTRF report. Finalize the report once uploaded.\n\nShards sending the same `parallel.nonce` report to one run.\n\nWhen Argos doesn't accept test reports, it answers `accepted: false` and creates nothing: skip the upload.",
+    "Register the report of a test run, or of one of its shards, and get a signed upload for the file: a gzipped CTRF report. Finalize the report once uploaded.\n\nShards sending the same `parallel.nonce` report to one run.\n\nWhen Argos doesn't accept test reports, it answers `accepted: false` and creates nothing: skip the upload. Argos doesn't accept them from tokenless authentication: anyone can use it while a public repository's workflow runs, and reports feed the project's test statistics.",
   tags: ["Test reports"],
   security: projectTokenAuth(["builds:write"]),
   requestBody: {
@@ -223,7 +226,10 @@ export const createTestReportHandler: CreateAPIHandler = ({ post }) => {
       prHeadCommit: body.prHeadCommit,
     });
 
-    if (!config.get("testReports.enabled")) {
+    if (
+      !config.get("testReports.enabled") ||
+      auth.source === "github-actions-tokenless"
+    ) {
       res.status(200).send({ accepted: false });
       return;
     }
@@ -249,15 +255,16 @@ export const createTestReportHandler: CreateAPIHandler = ({ post }) => {
       authSource: testRun.authSource,
       noun: "test run",
     });
-    const shard = await createTestRunShard({
+    const shard = await getOrCreateTestRunShard({
       testRun,
       index: body.parallel?.index ?? 1,
+      sha256: body.report.sha256,
     });
 
     const upload = await signReportUpload({
       projectId: project.id,
       shardId: shard.id,
-      sha256: body.report.sha256,
+      sha256: shard.sha256,
       size: body.report.size,
     });
 
@@ -327,6 +334,7 @@ export const finalizeTestReportHandler: CreateAPIHandler = ({ post }) => {
     const uploaded = await checkReportUploaded({
       projectId: testRun.projectId,
       shardId: shard.id,
+      sha256: shard.sha256,
     });
     if (!uploaded) {
       throw boom(

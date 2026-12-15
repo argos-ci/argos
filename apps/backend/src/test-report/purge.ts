@@ -24,10 +24,10 @@ export async function deleteTestRuns(
   projectId: string,
   ids: string[],
 ): Promise<void> {
-  const shardIds: string[] = await knex("test_run_shards")
+  const shards: { id: string; sha256: string }[] = await knex("test_run_shards")
     .whereIn("testRunId", ids)
-    .pluck("id");
-  await deleteReports({ projectId, shardIds });
+    .select("id", "sha256");
+  await deleteReports({ projectId, shards });
   await deleteTestRunRows(ids);
 }
 

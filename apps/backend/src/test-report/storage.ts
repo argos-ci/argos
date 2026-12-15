@@ -13,8 +13,11 @@ import { CtrfReportSchema, type CtrfReport } from "./ctrf";
 
 const gunzipAsync = promisify(gunzip);
 
-/** Largest gzipped report S3 accepts, through the upload policy. */
-export const MAX_REPORT_BYTES = 50 * 1024 * 1024;
+/**
+ * Largest gzipped report S3 accepts, through the upload policy. A report
+ * gzips about tenfold, so this one gunzips to about the largest Argos reads.
+ */
+export const MAX_REPORT_BYTES = 20 * 1024 * 1024;
 
 /**
  * Largest report once gunzipped. Parsing holds it in memory several times
@@ -35,21 +38,25 @@ function getBucket() {
   return config.get("testReports.bucketName");
 }
 
-/** One object per shard, under its project, so a project's go together. */
-function getReportKey(input: { projectId: string; shardId: string }): string {
-  return `${input.projectId}/${input.shardId}.json.gz`;
+/** Where a shard's report is: its project, the shard, and the file's hash. */
+type ReportLocation = { projectId: string; shardId: string; sha256: string };
+
+/**
+ * One object per shard, under its project, so a project's go together. Ids
+ * restart with each database (CI, `db:reset`) while the development bucket
+ * keeps every file: the hash keeps a shard from finding another one's file.
+ */
+function getReportKey(input: ReportLocation): string {
+  return `${input.projectId}/${input.shardId}/${input.sha256}.json.gz`;
 }
 
 /**
  * Where the uploader sends a report: S3 refuses any other bytes than the ones
  * `sha256` and `size` describe.
  */
-export async function signReportUpload(input: {
-  projectId: string;
-  shardId: string;
-  sha256: string;
-  size: number;
-}) {
+export async function signReportUpload(
+  input: ReportLocation & { size: number },
+) {
   const { s3, Bucket } = getTestReportsS3();
   const { url, fields } = await signChecksumPost({
     s3,
@@ -63,10 +70,7 @@ export async function signReportUpload(input: {
   return { postUrl: url, fields };
 }
 
-export function checkReportUploaded(input: {
-  projectId: string;
-  shardId: string;
-}): Promise<boolean> {
+export function checkReportUploaded(input: ReportLocation): Promise<boolean> {
   return checkIfExists({ ...getTestReportsS3(), Key: getReportKey(input) });
 }
 
@@ -74,10 +78,7 @@ export function checkReportUploaded(input: {
  * Read and check a report. One that can't be read never will be, so it fails
  * without a retry.
  */
-export async function readReport(input: {
-  projectId: string;
-  shardId: string;
-}): Promise<CtrfReport> {
+export async function readReport(input: ReportLocation): Promise<CtrfReport> {
   const { s3, Bucket } = getTestReportsS3();
   const object = await s3.send(
     new GetObjectCommand({ Bucket, Key: getReportKey(input) }),
@@ -93,11 +94,22 @@ export async function readReport(input: {
     });
     json = buffer.toString("utf8");
   } catch (error) {
-    throw new UnretryableError("The test report is not a readable gzip file", {
-      cause: error,
-    });
+    throw new UnretryableError(
+      checkIsBufferTooLarge(error)
+        ? `The test report is over ${MAX_REPORT_UNCOMPRESSED_BYTES / 1024 / 1024} MB once gunzipped`
+        : "The test report is not a readable gzip file",
+      { cause: error },
+    );
   }
   return parseReport(json);
+}
+
+function checkIsBufferTooLarge(error: unknown): boolean {
+  return (
+    error instanceof RangeError &&
+    "code" in error &&
+    error.code === "ERR_BUFFER_TOO_LARGE"
+  );
 }
 
 function parseReport(json: string): CtrfReport {
@@ -121,12 +133,16 @@ function parseReport(json: string): CtrfReport {
 /** Delete the reports of a project's shards. */
 export async function deleteReports(input: {
   projectId: string;
-  shardIds: string[];
+  shards: { id: string; sha256: string }[];
 }): Promise<void> {
   const errors = await deleteObjects({
     ...getTestReportsS3(),
-    keys: input.shardIds.map((shardId) =>
-      getReportKey({ projectId: input.projectId, shardId }),
+    keys: input.shards.map((shard) =>
+      getReportKey({
+        projectId: input.projectId,
+        shardId: shard.id,
+        sha256: shard.sha256,
+      }),
     ),
   });
   if (errors.length > 0) {

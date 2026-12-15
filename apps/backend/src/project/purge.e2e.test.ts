@@ -350,7 +350,7 @@ describe("purgeDeletedProjects", () => {
       TestCase.query().where("projectId", live.id).resultSize(),
     ).resolves.toBe(2);
     expect(getDeletedKeys()).toEqual([
-      `${deleted.id}/${deletedShard.id}.json.gz`,
+      `${deleted.id}/${deletedShard.id}/${deletedShard.sha256}.json.gz`,
     ]);
   });
 

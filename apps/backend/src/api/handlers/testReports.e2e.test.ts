@@ -134,9 +134,16 @@ describe("createTestReport", () => {
       first.body.testReport.testRunId,
     );
 
+    // A retry whose first response was lost: the shard is still waiting.
+    const retried = await createReport(shard(2)).expect(201);
+    expect(retried.body.testReport.id).toBe(second.body.testReport.id);
+
+    await TestRunShard.query()
+      .findById(second.body.testReport.id)
+      .patch({ finalizedAt: new Date().toISOString() });
     const again = await createReport(shard(2)).expect(409);
     expect(again.body.error).toBe(
-      'Shard 2 of the test run "vitest" already has a report.',
+      'Shard 2 of the test run "vitest" already has a report. Send a parallel nonce unique to each CI run attempt.',
     );
     await expect(TestRunShard.query().resultSize()).resolves.toBe(2);
   });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { TestCaseKind } from "@/database/models";
+import { PG_INTEGER_MAX } from "@/database/util/biginteger";
 
 import type { ArgosFile, CtrfReport, CtrfTest } from "./ctrf";
 
@@ -21,9 +22,6 @@ export type TestCaseExecutionInput = {
   attempts: number;
   durationMs: number;
 };
-
-/** The largest value an `integer` column holds. */
-const MAX_INT = 2_147_483_647;
 
 /** The largest value a `smallint` column holds. */
 const MAX_SMALLINT = 32_767;
@@ -102,7 +100,7 @@ function getTestExecution(test: CtrfTest): TestCaseExecutionInput {
       Math.max(earlierAttempts.length, test.retries ?? 0) + 1,
       MAX_SMALLINT,
     ),
-    durationMs: clampInt(durationMs, MAX_INT),
+    durationMs: clampInt(durationMs, PG_INTEGER_MAX),
   };
 }
 
@@ -191,15 +189,48 @@ function getFileExecutions(
     attempts: 1,
     durationMs: clampInt(
       entry.measuredDurationMs ?? entry.testsDurationMs,
-      MAX_INT,
+      PG_INTEGER_MAX,
     ),
   }));
 }
 
 /**
+ * A start past year 9999 is in another unit, from a reporter writing
+ * microseconds: no timestamp column takes it.
+ */
+const MAX_START_MS = Date.UTC(10_000, 0, 1);
+
+/**
+ * The tests of a report, each listing a run of its own. A test listed again
+ * with the same name and repeat gets the next repeat: Vitest allows two tests
+ * of one name, and a reporter that doesn't name the variant lists a test once
+ * per Playwright project.
+ */
+function getTestExecutions(tests: CtrfTest[]): TestCaseExecutionInput[] {
+  const repeats = new Map<string, { used: Set<number>; last: number }>();
+  const executions: TestCaseExecutionInput[] = [];
+  for (const test of tests) {
+    const execution = getTestExecution(test);
+    let entry = repeats.get(execution.key);
+    if (!entry) {
+      entry = { used: new Set(), last: -1 };
+      repeats.set(execution.key, entry);
+    }
+    const repeatIndex = entry.used.has(execution.repeatIndex)
+      ? entry.last + 1
+      : execution.repeatIndex;
+    if (repeatIndex > MAX_SMALLINT) {
+      continue;
+    }
+    entry.used.add(repeatIndex);
+    entry.last = Math.max(entry.last, repeatIndex);
+    executions.push({ ...execution, repeatIndex });
+  }
+  return executions;
+}
+
+/**
  * The executions a report holds, tests then files, and the timing of the run.
- * A test listed twice under the same name (Vitest allows it) is one test:
- * the first listing counts.
  */
 export function normalizeTestReport(report: CtrfReport): {
   executions: TestCaseExecutionInput[];
@@ -207,27 +238,18 @@ export function normalizeTestReport(report: CtrfReport): {
   durationMs: number | null;
   frameworkVersion: string | null;
 } {
-  const seen = new Set<string>();
-  const tests: TestCaseExecutionInput[] = [];
-  for (const test of report.results.tests) {
-    const execution = getTestExecution(test);
-    const id = `${execution.key}:${execution.repeatIndex}`;
-    if (seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    tests.push(execution);
-  }
+  const tests = getTestExecutions(report.results.tests);
   const files = getFileExecutions(
     tests,
     report.results.extra?.argos?.files ?? [],
   );
   const { start, stop } = report.results.summary;
+  const hasStart = start > 0 && start < MAX_START_MS;
   return {
     executions: [...tests, ...files],
-    startedAt: start > 0 ? new Date(start).toISOString() : null,
+    startedAt: hasStart ? new Date(start).toISOString() : null,
     durationMs:
-      start > 0 && stop >= start ? clampInt(stop - start, MAX_INT) : null,
+      hasStart && stop >= start ? clampInt(stop - start, PG_INTEGER_MAX) : null,
     frameworkVersion: report.results.tool.version ?? null,
   };
 }

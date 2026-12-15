@@ -11,13 +11,17 @@ import {
 function createReport(input: {
   tests: CtrfTest[];
   files?: { filePath: string; variant?: string; duration: number }[];
+  summary?: { start: number; stop: number };
 }) {
   return CtrfReportSchema.parse({
     reportFormat: "CTRF",
     specVersion: "0.3.0",
     results: {
       tool: { name: "playwright", version: "1.66.0" },
-      summary: { start: 1_765_700_000_000, stop: 1_765_700_060_000 },
+      summary: input.summary ?? {
+        start: 1_765_700_000_000,
+        stop: 1_765_700_060_000,
+      },
       tests: input.tests,
       ...(input.files ? { extra: { argos: { files: input.files } } } : {}),
     },
@@ -206,18 +210,29 @@ describe("normalizeTestReport", () => {
     ]);
   });
 
-  it("keeps the first of two tests with the same name", () => {
+  it("keeps two tests with the same name as two repeats", () => {
     const { executions } = normalizeTestReport(
       createReport({
         tests: [
           { name: "a", filePath: "a.test.ts", status: "passed", duration: 1 },
           { name: "a", filePath: "a.test.ts", status: "failed", duration: 2 },
+          {
+            name: "a",
+            filePath: "a.test.ts",
+            status: "passed",
+            duration: 3,
+            extra: { argos: { repeatIndex: 1 } },
+          },
         ],
       }),
     );
     expect(
       executions.filter((execution) => execution.kind === "test"),
-    ).toMatchObject([{ outcome: "passed", durationMs: 1 }]);
+    ).toMatchObject([
+      { outcome: "passed", durationMs: 1, repeatIndex: 0 },
+      { outcome: "failed", durationMs: 2, repeatIndex: 1 },
+      { outcome: "passed", durationMs: 3, repeatIndex: 2 },
+    ]);
   });
 
   it("keeps each repeat of a test", () => {
@@ -246,6 +261,16 @@ describe("normalizeTestReport", () => {
       durationMs: 60_000,
       frameworkVersion: "1.66.0",
     });
+  });
+
+  it("leaves out a start in microseconds", () => {
+    const summary = {
+      start: 1_765_700_000_000_000,
+      stop: 1_765_700_060_000_000,
+    };
+    expect(normalizeTestReport(createReport({ tests: [], summary }))).toEqual(
+      expect.objectContaining({ startedAt: null, durationMs: null }),
+    );
   });
 });
 

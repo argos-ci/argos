@@ -1,5 +1,7 @@
 import type { RelationMappings } from "objection";
 
+import { SHA256_REGEX } from "@/util/validation";
+
 import { Model } from "../util/model";
 import type { JobStatus } from "../util/schemas";
 import { jobModelSchema, timestampsSchema } from "../util/schemas";
@@ -19,10 +21,11 @@ export class TestRunShard extends Model {
       jobModelSchema,
       {
         type: "object" as const,
-        required: ["testRunId", "index"],
+        required: ["testRunId", "index", "sha256"],
         properties: {
           testRunId: { type: "string" },
           index: { type: "integer", minimum: 1 },
+          sha256: { type: "string", pattern: SHA256_REGEX.source },
           finalizedAt: { type: ["string", "null"] },
           ingestedAt: { type: ["string", "null"] },
           startedAt: { type: ["string", "null"] },
@@ -40,6 +43,8 @@ export class TestRunShard extends Model {
   testRunId!: string;
   /** 1-based, as `--shard` counts. */
   index!: number;
+  /** Of the gzipped report: see `getReportKey`. */
+  sha256!: string;
   jobStatus!: JobStatus;
   /** When the uploader said the file was in place, and the job was queued. */
   finalizedAt!: string | null;

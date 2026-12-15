@@ -25,7 +25,7 @@ export const up = async (knex) => {
     table.string("externalId", 255);
     table.integer("shardTotal").notNullable();
     table.string("commit", 64).notNullable();
-    table.string("branch", 255).notNullable();
+    table.text("branch").notNullable();
     table.integer("prNumber");
     table.string("prHeadCommit", 64);
     table.string("ciProvider", 255);
@@ -47,6 +47,9 @@ export const up = async (knex) => {
     table.bigInteger("testRunId").unsigned().notNullable();
     table.foreign("testRunId").references("test_runs.id").onDelete("cascade");
     table.integer("index").notNullable();
+    // Of the gzipped report, part of its key in the bucket, so a shard never
+    // reads a file another database's shard of the same id uploaded.
+    table.string("sha256", 64).notNullable();
     table.specificType("jobStatus", "job_status").notNullable();
     table.dateTime("finalizedAt");
     table.dateTime("ingestedAt");
@@ -60,6 +63,10 @@ export const up = async (knex) => {
     table.integer("skippedCount").notNullable().defaultTo(0);
     table.unique(["testRunId", "index"]);
   });
+  // What `requeueStalled` scans every ten minutes, among shards kept for months.
+  await knex.raw(
+    `CREATE INDEX test_run_shards_pending_finalizedat_index ON test_run_shards ("finalizedAt") WHERE "jobStatus" = 'pending'`,
+  );
 
   await knex.schema.createTable("test_cases", (table) => {
     table.bigIncrements("id").primary();

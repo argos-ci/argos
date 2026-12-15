@@ -20,9 +20,15 @@ export const testReportJob = createModelJob(
     const report = await readReport({
       projectId: shardWithRun.testRun.projectId,
       shardId: shard.id,
+      sha256: shard.sha256,
     });
     await ingestTestReport(shardWithRun, report);
   },
-  // A shard is pending from its creation, but only queued once finalized.
-  { queuedAtColumn: "finalizedAt", timeout: 5 * 60 * 1000 },
+  {
+    // A shard is pending from its creation, but only queued once finalized.
+    queuedAtColumn: "finalizedAt",
+    // Shards go with their run: retention, project deletion.
+    ignoreMissing: true,
+    timeout: 5 * 60 * 1000,
+  },
 );

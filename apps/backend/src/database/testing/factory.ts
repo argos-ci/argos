@@ -237,6 +237,7 @@ export const TestRun = defineFactory(models.TestRun, () => ({
 export const TestRunShard = defineFactory(models.TestRunShard, () => ({
   testRunId: TestRun.associate("id") as unknown as string,
   index: 1,
+  sha256: "e".repeat(64),
   jobStatus: "progress" as const,
 }));
 

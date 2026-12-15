@@ -70,16 +70,19 @@ export async function ensureMonthlyPartition(
 }
 
 /**
- * Drop the partitions of `table` holding only rows from before `before`.
- * Detached concurrently first: dropping an attached partition locks the whole
- * table, and with it every write, until the drop gets its turn.
+ * Drop the partitions of `table` holding only rows from before `before`, and
+ * return how many. Detached concurrently first: dropping an attached partition
+ * locks the whole table, and with it every write, until the drop gets its
+ * turn.
  */
 export async function dropMonthlyPartitions(
   table: string,
   before: Date,
-): Promise<void> {
+): Promise<number> {
   // Detached ones too: a run stopped between the detach and the drop leaves
-  // the table behind, outside the partitioned one.
+  // the table behind, outside the partitioned one. A table allows one pending
+  // detach, so one left by a stopped run is finalized before any other
+  // starts.
   const result = await knex.raw<{
     rows: { name: string; attached: boolean; detachPending: boolean }[];
   }>(
@@ -89,10 +92,12 @@ export async function dropMonthlyPartitions(
       coalesce(inherits.inhdetachpending, false) AS "detachPending"
     FROM pg_class child
     LEFT JOIN pg_inherits inherits ON inherits.inhrelid = child.oid
-    WHERE child.relkind = 'r' AND child.relname LIKE ?`,
+    WHERE child.relkind = 'r' AND child.relname LIKE ?
+    ORDER BY "detachPending" DESC, name`,
     [`${table}_y%`],
   );
   const pattern = new RegExp(`^${table}_y(\\d{4})m(\\d{2})$`);
+  let dropped = 0;
   for (const { name, attached, detachPending } of result.rows) {
     const match = pattern.exec(name);
     if (!match) {
@@ -115,5 +120,7 @@ export async function dropMonthlyPartitions(
       );
     }
     await knex.raw(`DROP TABLE ??`, [name]);
+    dropped++;
   }
+  return dropped;
 }

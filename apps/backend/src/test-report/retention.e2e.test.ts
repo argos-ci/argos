@@ -35,23 +35,23 @@ describe("purgeExpiredTestReports", () => {
     project,
   }) => {
     const now = new Date("2026-12-14T12:00:00.000Z");
-    const tests = [
-      {
-        name: "a",
-        filePath: "a.test.ts",
-        status: "passed" as const,
-        duration: 1,
-      },
-    ];
+    const test = (name: string) => ({
+      name,
+      filePath: `${name}.test.ts`,
+      status: "passed" as const,
+      duration: 1,
+    });
     // Runs are kept from September 1st on, daily stats from November 2025 on.
+    // A test that last ran before goes with them.
     const [, , kept] = await Promise.all(
       [
-        "2025-10-20T00:00:00.000Z",
-        "2026-08-31T23:00:00.000Z",
-        "2026-09-01T00:00:00.000Z",
-      ].map((createdAt) =>
-        createIngestedTestRun({ projectId: project.id, tests, createdAt }),
-      ),
+        {
+          createdAt: "2025-10-20T00:00:00.000Z",
+          tests: [test("a"), test("b")],
+        },
+        { createdAt: "2026-08-31T23:00:00.000Z", tests: [test("a")] },
+        { createdAt: "2026-09-01T00:00:00.000Z", tests: [test("a")] },
+      ].map((run) => createIngestedTestRun({ projectId: project.id, ...run })),
     );
     invariant(kept, "The third run was not created");
 
@@ -81,5 +81,9 @@ describe("purgeExpiredTestReports", () => {
     const statsPartitions = await getPartitions("test_case_daily_stats");
     expect(statsPartitions).toContain("test_case_daily_stats_y2026m08");
     expect(statsPartitions).not.toContain("test_case_daily_stats_y2025m10");
+
+    await expect(
+      knex("test_cases").orderBy(["kind", "file"]).pluck("file"),
+    ).resolves.toEqual(["a.test.ts", "a.test.ts"]);
   });
 });

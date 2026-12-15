@@ -35,6 +35,7 @@ export async function getOrCreateTestRun(input: {
     status: "pending" as const,
   };
 
+  // Without a nonce, a retried request makes a run of its own.
   if (!parallel) {
     return TestRun.query().insertAndFetch(values);
   }
@@ -67,23 +68,34 @@ export async function getOrCreateTestRun(input: {
 }
 
 /**
- * Add a shard to a run, waiting for its report.
+ * The shard of a run waiting for this report. A shard not finalized yet is
+ * handed back, so a client retrying a create whose response it lost can still
+ * upload: otherwise the run would wait for that shard forever.
  */
-export async function createTestRunShard(input: {
+export async function getOrCreateTestRunShard(input: {
   testRun: TestRun;
   index: number;
+  sha256: string;
 }): Promise<TestRunShard> {
-  const { testRun, index } = input;
-  const [shard] = await TestRunShard.query()
-    .insert([{ testRunId: testRun.id, index, jobStatus: "pending" }])
+  const { testRun, index, sha256 } = input;
+  const [inserted] = await TestRunShard.query()
+    .insert([{ testRunId: testRun.id, index, sha256, jobStatus: "pending" }])
     .onConflict(["testRunId", "index"])
     .ignore()
     .returning("*");
-  if (!shard?.id) {
+  if (inserted?.id) {
+    return inserted;
+  }
+  const [waiting] = await TestRunShard.query()
+    .patch({ sha256 })
+    .where({ testRunId: testRun.id, index })
+    .whereNull("finalizedAt")
+    .returning("*");
+  if (!waiting) {
     throw boom(
       409,
-      `Shard ${index} of the test run "${testRun.name}" already has a report.`,
+      `Shard ${index} of the test run "${testRun.name}" already has a report. Send a parallel nonce unique to each CI run attempt.`,
     );
   }
-  return shard;
+  return waiting;
 }
