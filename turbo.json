@@ -54,6 +54,7 @@
         "APP_DATABASE_URL",
         "S3_PUBLIC_IMAGE_BASE_URL",
         "AWS_SCREENSHOTS_BUCKET",
+        "S3_REGION",
         "SQIDS_ALPHABET",
         "LOG_LEVEL",
         "ARGOS_TARGET",
