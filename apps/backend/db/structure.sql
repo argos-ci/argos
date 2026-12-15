@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict u8RaRQ1CsGn5YWd8ZLfDdclAuT7AzC8aLTaDgEBQY0HGACLJm5u132SjF8v1CBQ
+\restrict hHfftU16FOXQv8YBLRJeqtE1y03ywHcHAjGvtpSH3BM2QhOes1OXjrPQqmZ9E6o
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -7008,13 +7008,6 @@ CREATE INDEX screenshot_diffs_test_id_id_desc_idx ON public.screenshot_diffs USI
 
 
 --
--- Name: screenshot_diffs_testid_createdat_desc_cmp_notnull_idx; Type: INDEX; Schema: public; Owner: postgres
---
-
-CREATE INDEX screenshot_diffs_testid_createdat_desc_cmp_notnull_idx ON public.screenshot_diffs USING btree ("testId", "createdAt" DESC) INCLUDE ("compareScreenshotId") WHERE ("compareScreenshotId" IS NOT NULL);
-
-
---
 -- Name: screenshot_diffs_testid_fingerprint_id_desc_notnull_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8692,7 +8685,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict u8RaRQ1CsGn5YWd8ZLfDdclAuT7AzC8aLTaDgEBQY0HGACLJm5u132SjF8v1CBQ
+\unrestrict hHfftU16FOXQv8YBLRJeqtE1y03ywHcHAjGvtpSH3BM2QhOes1OXjrPQqmZ9E6o
 
 -- Knex migrations
 
@@ -9030,3 +9023,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215120000_test-runs-commit-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215190000_drop-unused-indexes.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215190100_drop-latest-screenshot-index.js', 1, NOW());
