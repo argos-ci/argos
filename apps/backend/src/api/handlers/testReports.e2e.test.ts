@@ -372,6 +372,26 @@ describe("getTestDurations", () => {
     ).resolves.toBe(3);
   });
 
+  test("reads the days before the first run of the commit, as a job run again does", async ({
+    project,
+  }) => {
+    // The first attempt, as GitHub Actions numbers its nonce.
+    await factory.TestRun.create({
+      projectId: project.id,
+      externalId: "run-1-1",
+      shardTotal: 2,
+      commit,
+      createdAt: daysAgo(10),
+    });
+    await ingestRun(project, { daysAgo: 12, duration: 100 });
+    await ingestRun(project, { daysAgo: 5, duration: 5_000 });
+
+    const res = await getDurations({
+      parallel: { nonce: "run-1-2", total: 2 },
+    }).expect(200);
+    expect(res.body).toEqual({ durations: { [fileKey]: 100 } });
+  });
+
   test("creates the run its shards report to", async ({ project }) => {
     await getDurations({}).expect(200, { durations: {} });
     const testRun = await TestRun.query()

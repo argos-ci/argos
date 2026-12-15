@@ -1,5 +1,7 @@
+import { invariant } from "@argos/util/invariant";
+
 import { knex } from "@/database";
-import type { TestCaseKind, TestRun } from "@/database/models";
+import { TestRun, type TestCaseKind } from "@/database/models";
 import { redisCache } from "@/util/redis";
 
 import { getStatsDay } from "./partition";
@@ -59,21 +61,43 @@ const durationsStore = redisCache.createStore({
 });
 
 /**
+ * The day the first run of a run's suite on its commit was created. A job run
+ * again makes a run of its own when its nonce changes, as each attempt of a
+ * GitHub Actions run does, maybe on a later day: it then reads the same days
+ * as the first, so each shard runs again the tests it ran.
+ */
+async function getPlanningDay(
+  testRun: Pick<TestRun, "projectId" | "name" | "commit">,
+): Promise<string> {
+  const first = await TestRun.query()
+    .select("createdAt")
+    .where({
+      projectId: testRun.projectId,
+      name: testRun.name,
+      commit: testRun.commit,
+    })
+    .orderBy("createdAt")
+    .first();
+  invariant(first, "A test run was not found among its commit's");
+  return getStatsDay(new Date(first.createdAt));
+}
+
+/**
  * The expected duration in milliseconds of each test or file of a run's
  * project, as a JSON object keyed like test cases (`getTestCaseKey`). Read
- * from the days before the run was created: its shards create it together and
- * ask at different times, and those days no longer change, so each one gets
- * the same durations. Left as JSON: it holds a key per test, megabytes for a
- * large suite, and every shard reads it.
+ * from the days before the first run of its suite on its commit was created:
+ * its shards ask at different times, as do the jobs run again, and those days
+ * no longer change, so each one gets the same durations. Left as JSON: it
+ * holds a key per test, megabytes for a large suite, and every shard reads it.
  */
-export function getTestRunDurationsJson(input: {
-  testRun: Pick<TestRun, "projectId" | "createdAt">;
+export async function getTestRunDurationsJson(input: {
+  testRun: Pick<TestRun, "projectId" | "name" | "commit">;
   kind: TestCaseKind;
 }): Promise<string> {
   const { testRun, kind } = input;
   return durationsStore.get(
     testRun.projectId,
-    getStatsDay(new Date(testRun.createdAt)),
+    await getPlanningDay(testRun),
     kind,
   );
 }

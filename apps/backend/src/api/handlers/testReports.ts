@@ -398,7 +398,7 @@ const DurationsRequestBodySchema = TestRunBodySchema.extend({
 const DurationsResponseSchema = z.object({
   durations: z.record(z.string(), z.number().int()).nullable().meta({
     description:
-      "The expected duration of each file or test in milliseconds, keyed by the hex SHA-256 of `JSON.stringify([variant, file, titlePath])`, as test reports name them (`variant` is null without one, a file's `titlePath` is empty). It is the mean of the runs that passed on their first attempt over the 14 full days before the day the run was created. A test missing from it has no such run: count it as the median. `null` when Argos doesn't serve durations: keep the runner's own sharding.",
+      "The expected duration of each file or test in milliseconds, keyed by the hex SHA-256 of `JSON.stringify([variant, file, titlePath])`, as test reports name them (`variant` is null without one, a file's `titlePath` is empty). It is the mean of the runs that passed on their first attempt over the 14 full days before the day the first run of the suite on this commit was created. A test missing from it has no such run: count it as the median. `null` when Argos doesn't serve durations: keep the runner's own sharding.",
   }),
 });
 
@@ -406,7 +406,7 @@ export const getTestDurationsOperation = {
   operationId: "getTestDurations",
   summary: "Get test durations",
   description:
-    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. Every shard reads the full days before the day it was created, which no longer change, so all shards get the same durations and compute the same split.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
+    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. Every shard reads the full days before the day the first run of the suite on this commit was created, which no longer change, so all shards get the same durations and compute the same split. So does a job run again, even with a new nonce on a later day: it gets the tests it had.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
   tags: ["Test reports"],
   security: projectTokenAuth(["builds:write"]),
   requestBody: {

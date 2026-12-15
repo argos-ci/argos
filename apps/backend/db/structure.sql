@@ -7274,6 +7274,13 @@ CREATE INDEX test_runs_createdat_index ON public.test_runs USING btree ("created
 
 
 --
+-- Name: test_runs_projectid_name_commit_createdat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_runs_projectid_name_commit_createdat_index ON public.test_runs USING btree ("projectId", name, commit, "createdAt");
+
+
+--
 -- Name: test_stats_fingerprints_testid_date_idx; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -9063,3 +9070,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214100000_automation-rule-delete-and-confirmation-sent.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214120000_test-reports.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215120000_test-runs-commit-index.js', 1, NOW());
