@@ -176,6 +176,8 @@ export async function resolveAuthProject(
   }
 
   if (!projectPath) {
+    // TruffleHog's Argos detector reads `ARGOS_PROJECT` in this message as
+    // the sign of a live key: keep it in the copy.
     throw boom(
       400,
       "This project API key is linked to several projects. Pass `project` as `owner/project` (`ARGOS_PROJECT` in the SDK) to choose one.",
