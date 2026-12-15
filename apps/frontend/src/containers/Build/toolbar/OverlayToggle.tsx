@@ -47,7 +47,8 @@ function OverlayPartToggle(props: {
         aria-pressed={visible && !disabled}
         onClick={toggle}
         disabled={disabled}
-        onPointerEnter={onReach}
+        // Pointer events still reach a disabled button.
+        onPointerEnter={disabled ? undefined : onReach}
         onFocus={onReach}
       >
         {icon}
@@ -75,7 +76,7 @@ export const LayoutShiftToggle = memo((props: { disabled?: boolean }) => {
       name="layout shift"
       icon={<MoveVerticalIcon />}
       disabled={props.disabled}
-      onReach={props.disabled ? undefined : () => setReached(true)}
+      onReach={() => setReached(true)}
     />
   );
 });

@@ -31,7 +31,7 @@ interface BuildDiffDetailToolbarProps {
   children?: React.ReactNode;
 }
 
-/** Whether the diff has a mask, and so overlay controls to go with it. */
+/** Whether the diff has a mask. */
 export function checkDiffHasChangesOverlay(
   diff: BuildDiffDetailDocument,
 ): boolean {
@@ -103,9 +103,7 @@ export function BuildDiffDetailToolbar(props: BuildDiffDetailToolbarProps) {
               is a preference, and preferences live up here. */}
           {snapshotControls ? (
             <ChangesOverlayControls
-              layoutShift={
-                checkDiffHasLayoutShift(diff) ? "enabled" : undefined
-              }
+              layoutShift={checkDiffHasLayoutShift(diff)}
             />
           ) : (
             <SettingsButton />

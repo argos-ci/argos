@@ -4,11 +4,15 @@ import {
   checkCanCommentOnDiff,
   checkDiffHasChangesOverlay,
 } from "@/containers/Build/BuildDiffDetailToolbar";
-import { ChangesOverlayControls } from "@/containers/Build/ChangesOverlay";
+import { ChangesNavigation } from "@/containers/Build/ChangesOverlay";
 import { CommentsEnabledContext } from "@/containers/Build/CommentsContext";
 import { checkDiffHasLayoutShift } from "@/containers/Build/layoutShift";
 import { CommentToolToggle } from "@/containers/Build/toolbar/CommentToolToggle";
 import { IgnoreButton } from "@/containers/Build/toolbar/IgnoreButton";
+import {
+  LayoutShiftToggle,
+  OverlayToggle,
+} from "@/containers/Build/toolbar/OverlayToggle";
 import { useProjectIgnoreEnabled } from "@/containers/Project/IgnoreContext";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { BuildType, ProjectPermission } from "@/gql/graphql";
@@ -67,11 +71,9 @@ export const ScreenshotActionsToolbar = memo(
             walk through it, annotate it, then rule on it. The verdict is last,
             at the end the eye arrives at and under "Submit review". */}
         <div className="bg-app border-thin pointer-events-auto flex items-center gap-1.5 rounded-full px-2 py-1.5 shadow-xs">
-          <ChangesOverlayControls
-            settings={false}
-            disabled={!checkDiffHasChangesOverlay(diff)}
-            layoutShift={checkDiffHasLayoutShift(diff) ? "enabled" : "disabled"}
-          />
+          <OverlayToggle disabled={!checkDiffHasChangesOverlay(diff)} />
+          <LayoutShiftToggle disabled={!checkDiffHasLayoutShift(diff)} />
+          <ChangesNavigation />
           {showCommentTool && (
             <>
               <Separator
