@@ -1,5 +1,7 @@
+import { invariant } from "@argos/util/invariant";
+
 import { knex } from "@/database";
-import type { TestCaseKind, TestRun } from "@/database/models";
+import { TestRun, type TestCaseKind } from "@/database/models";
 import { redisCache } from "@/util/redis";
 
 import { getStatsDay } from "./partition";
@@ -41,8 +43,8 @@ async function readTestDurations(input: {
   return Object.fromEntries(rows.map((row) => [row.key, row.durationMs]));
 }
 
-// Every shard of a run asks at once, and the runs of a project created on the
-// same day read the same days.
+// Every shard of a run asks at once, and the runs planned from the same day
+// read the same days.
 const durationsStore = redisCache.createStore({
   fetch: async (projectId: string, day: string, kind: TestCaseKind) =>
     JSON.stringify(await readTestDurations({ projectId, day, kind })),
@@ -59,21 +61,42 @@ const durationsStore = redisCache.createStore({
 });
 
 /**
+ * The day the first run of a run's suite on its commit was created. A job run
+ * again sends a new nonce, so it makes a new run, maybe on a later day: it
+ * reads the first run's days, so each shard runs the tests it ran.
+ */
+async function getPlanningDay(
+  testRun: Pick<TestRun, "projectId" | "name" | "commit">,
+): Promise<string> {
+  const first = await TestRun.query()
+    .select("createdAt")
+    .where({
+      projectId: testRun.projectId,
+      name: testRun.name,
+      commit: testRun.commit,
+    })
+    .orderBy("createdAt")
+    .limit(1)
+    .first();
+  invariant(first, "The test run is missing from the runs of its commit");
+  return getStatsDay(new Date(first.createdAt));
+}
+
+/**
  * The expected duration in milliseconds of each test or file of a run's
  * project, as a JSON object keyed like test cases (`getTestCaseKey`). Read
- * from the days before the run was created: its shards create it together and
- * ask at different times, and those days no longer change, so each one gets
- * the same durations. Left as JSON: it holds a key per test, megabytes for a
- * large suite, and every shard reads it.
+ * from the days before {@link getPlanningDay}, which no longer change: its
+ * shards ask at different times and get the same durations. Left as JSON: it
+ * holds a key per test, megabytes for a large suite, and every shard reads it.
  */
-export function getTestRunDurationsJson(input: {
-  testRun: Pick<TestRun, "projectId" | "createdAt">;
+export async function getTestRunDurationsJson(input: {
+  testRun: Pick<TestRun, "projectId" | "name" | "commit">;
   kind: TestCaseKind;
 }): Promise<string> {
   const { testRun, kind } = input;
   return durationsStore.get(
     testRun.projectId,
-    getStatsDay(new Date(testRun.createdAt)),
+    await getPlanningDay(testRun),
     kind,
   );
 }
