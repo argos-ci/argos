@@ -9,6 +9,9 @@
     "bucketName": "argos-deployments-production",
     "baseDomain": "argos-ci.live"
   },
+  "testReports": {
+    "bucketName": "argos-test-reports-production"
+  },
   "dynamodb": {
     "stage": "production"
   },

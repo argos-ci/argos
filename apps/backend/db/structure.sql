@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict c6DhAncLt3go8ZVlNOxDl8ldWtfuMQeFdJvzy4RJh6kNb2X5fdIqqmsxiPRq6EL
+\restrict r3m0lUYBuo5Ey6SONbyghqY11nQrEiUJXfunWDawxWFf1JsPcz7ntDhnH3mDrQY
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.6 (Homebrew)
+-- Dumped by pg_dump version 18.4 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -101,6 +101,20 @@ CREATE TYPE public.synchronization_type AS ENUM (
 
 
 ALTER TYPE public.synchronization_type OWNER TO postgres;
+
+--
+-- Name: test_case_outcome; Type: TYPE; Schema: public; Owner: postgres
+--
+
+CREATE TYPE public.test_case_outcome AS ENUM (
+    'passed',
+    'failed',
+    'flaky',
+    'skipped'
+);
+
+
+ALTER TYPE public.test_case_outcome OWNER TO postgres;
 
 SET default_tablespace = '';
 
@@ -3356,6 +3370,85 @@ ALTER SEQUENCE public.teams_id_seq OWNED BY public.teams.id;
 
 
 --
+-- Name: test_case_daily_stats; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_case_daily_stats (
+    "testCaseId" bigint NOT NULL,
+    date date NOT NULL,
+    passed integer NOT NULL,
+    failed integer NOT NULL,
+    flaky integer NOT NULL,
+    skipped integer NOT NULL,
+    "durationSumMs" bigint NOT NULL,
+    "durationCount" integer NOT NULL,
+    "durationMaxMs" integer NOT NULL
+)
+PARTITION BY RANGE (date);
+
+
+ALTER TABLE public.test_case_daily_stats OWNER TO postgres;
+
+--
+-- Name: test_case_executions; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_case_executions (
+    "createdAt" timestamp with time zone NOT NULL,
+    "testRunShardId" bigint NOT NULL,
+    "testCaseId" bigint NOT NULL,
+    "repeatIndex" smallint NOT NULL,
+    outcome public.test_case_outcome NOT NULL,
+    attempts smallint NOT NULL,
+    "durationMs" integer NOT NULL
+)
+PARTITION BY RANGE ("createdAt");
+
+
+ALTER TABLE public.test_case_executions OWNER TO postgres;
+
+--
+-- Name: test_cases; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_cases (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "projectId" bigint NOT NULL,
+    key character varying(64) NOT NULL,
+    kind text NOT NULL,
+    file character varying(1024) NOT NULL,
+    "titlePath" jsonb NOT NULL,
+    variant character varying(255),
+    CONSTRAINT test_cases_kind_check CHECK ((kind = ANY (ARRAY['test'::text, 'file'::text])))
+);
+
+
+ALTER TABLE public.test_cases OWNER TO postgres;
+
+--
+-- Name: test_cases_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.test_cases_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.test_cases_id_seq OWNER TO postgres;
+
+--
+-- Name: test_cases_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.test_cases_id_seq OWNED BY public.test_cases.id;
+
+
+--
 -- Name: test_notification_subscriptions; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -3418,6 +3511,102 @@ ALTER SEQUENCE public.test_resolutions_id_seq OWNER TO postgres;
 --
 
 ALTER SEQUENCE public.test_resolutions_id_seq OWNED BY public.test_resolutions.id;
+
+
+--
+-- Name: test_run_shards; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_run_shards (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "testRunId" bigint NOT NULL,
+    index integer NOT NULL,
+    sha256 character varying(64) NOT NULL,
+    "jobStatus" public.job_status NOT NULL,
+    "finalizedAt" timestamp with time zone,
+    "ingestedAt" timestamp with time zone,
+    "startedAt" timestamp with time zone,
+    "durationMs" integer,
+    "frameworkVersion" character varying(255),
+    "passedCount" integer DEFAULT 0 NOT NULL,
+    "failedCount" integer DEFAULT 0 NOT NULL,
+    "flakyCount" integer DEFAULT 0 NOT NULL,
+    "skippedCount" integer DEFAULT 0 NOT NULL
+);
+
+
+ALTER TABLE public.test_run_shards OWNER TO postgres;
+
+--
+-- Name: test_run_shards_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.test_run_shards_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.test_run_shards_id_seq OWNER TO postgres;
+
+--
+-- Name: test_run_shards_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.test_run_shards_id_seq OWNED BY public.test_run_shards.id;
+
+
+--
+-- Name: test_runs; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_runs (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "projectId" bigint NOT NULL,
+    name character varying(255) NOT NULL,
+    framework character varying(255) NOT NULL,
+    "externalId" character varying(255),
+    "shardTotal" integer NOT NULL,
+    commit character varying(64) NOT NULL,
+    branch text NOT NULL,
+    "prNumber" integer,
+    "prHeadCommit" character varying(64),
+    "ciProvider" character varying(255),
+    "runId" character varying(255),
+    "runAttempt" integer,
+    "authSource" text NOT NULL,
+    status text NOT NULL,
+    CONSTRAINT test_runs_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'complete'::text])))
+);
+
+
+ALTER TABLE public.test_runs OWNER TO postgres;
+
+--
+-- Name: test_runs_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.test_runs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.test_runs_id_seq OWNER TO postgres;
+
+--
+-- Name: test_runs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.test_runs_id_seq OWNED BY public.test_runs.id;
 
 
 --
@@ -4399,10 +4588,31 @@ ALTER TABLE ONLY public.teams ALTER COLUMN id SET DEFAULT nextval('public.teams_
 
 
 --
+-- Name: test_cases id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_cases ALTER COLUMN id SET DEFAULT nextval('public.test_cases_id_seq'::regclass);
+
+
+--
 -- Name: test_resolutions id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
 ALTER TABLE ONLY public.test_resolutions ALTER COLUMN id SET DEFAULT nextval('public.test_resolutions_id_seq'::regclass);
+
+
+--
+-- Name: test_run_shards id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_run_shards ALTER COLUMN id SET DEFAULT nextval('public.test_run_shards_id_seq'::regclass);
+
+
+--
+-- Name: test_runs id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_runs ALTER COLUMN id SET DEFAULT nextval('public.test_runs_id_seq'::regclass);
 
 
 --
@@ -5531,6 +5741,38 @@ ALTER TABLE ONLY public.teams
 
 
 --
+-- Name: test_case_daily_stats test_case_daily_stats_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_case_daily_stats
+    ADD CONSTRAINT test_case_daily_stats_pkey PRIMARY KEY ("testCaseId", date);
+
+
+--
+-- Name: test_case_executions test_case_executions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_case_executions
+    ADD CONSTRAINT test_case_executions_pkey PRIMARY KEY ("testRunShardId", "testCaseId", "repeatIndex", "createdAt");
+
+
+--
+-- Name: test_cases test_cases_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_cases
+    ADD CONSTRAINT test_cases_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: test_cases test_cases_projectid_key_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_cases
+    ADD CONSTRAINT test_cases_projectid_key_unique UNIQUE ("projectId", key);
+
+
+--
 -- Name: test_notification_subscriptions test_notification_subscriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -5552,6 +5794,38 @@ ALTER TABLE ONLY public.test_resolutions
 
 ALTER TABLE ONLY public.test_resolutions
     ADD CONSTRAINT test_resolutions_testid_unique UNIQUE ("testId");
+
+
+--
+-- Name: test_run_shards test_run_shards_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_run_shards
+    ADD CONSTRAINT test_run_shards_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: test_run_shards test_run_shards_testrunid_index_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_run_shards
+    ADD CONSTRAINT test_run_shards_testrunid_index_unique UNIQUE ("testRunId", index);
+
+
+--
+-- Name: test_runs test_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_runs
+    ADD CONSTRAINT test_runs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: test_runs test_runs_projectid_name_externalid_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_runs
+    ADD CONSTRAINT test_runs_projectid_name_externalid_unique UNIQUE ("projectId", name, "externalId");
 
 
 --
@@ -6938,6 +7212,20 @@ CREATE INDEX teams_ssogithubaccountid_index ON public.teams USING btree ("ssoGit
 
 
 --
+-- Name: test_case_executions_testcaseid_createdat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_case_executions_testcaseid_createdat_index ON ONLY public.test_case_executions USING btree ("testCaseId", "createdAt");
+
+
+--
+-- Name: test_cases_projectid_file_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_cases_projectid_file_index ON public.test_cases USING btree ("projectId", file);
+
+
+--
 -- Name: test_notification_subscriptions_userid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -6956,6 +7244,20 @@ CREATE INDEX test_resolutions_projectid_status_idx ON public.test_resolutions US
 --
 
 CREATE INDEX test_resolutions_regressedbuildid_index ON public.test_resolutions USING btree ("regressedBuildId") WHERE ("regressedBuildId" IS NOT NULL);
+
+
+--
+-- Name: test_run_shards_pending_finalizedat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_run_shards_pending_finalizedat_index ON public.test_run_shards USING btree ("finalizedAt") WHERE ("jobStatus" = 'pending'::public.job_status);
+
+
+--
+-- Name: test_runs_createdat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_runs_createdat_index ON public.test_runs USING btree ("createdAt");
 
 
 --
@@ -8162,6 +8464,30 @@ ALTER TABLE ONLY public.teams
 
 
 --
+-- Name: test_case_daily_stats test_case_daily_stats_testCaseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.test_case_daily_stats
+    ADD CONSTRAINT "test_case_daily_stats_testCaseId_fkey" FOREIGN KEY ("testCaseId") REFERENCES public.test_cases(id) ON DELETE CASCADE;
+
+
+--
+-- Name: test_case_executions test_case_executions_testCaseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.test_case_executions
+    ADD CONSTRAINT "test_case_executions_testCaseId_fkey" FOREIGN KEY ("testCaseId") REFERENCES public.test_cases(id) ON DELETE CASCADE;
+
+
+--
+-- Name: test_cases test_cases_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_cases
+    ADD CONSTRAINT test_cases_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: test_notification_subscriptions test_notification_subscriptions_testid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8207,6 +8533,22 @@ ALTER TABLE ONLY public.test_resolutions
 
 ALTER TABLE ONLY public.test_resolutions
     ADD CONSTRAINT test_resolutions_testid_foreign FOREIGN KEY ("testId") REFERENCES public.tests(id) ON DELETE CASCADE;
+
+
+--
+-- Name: test_run_shards test_run_shards_testrunid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_run_shards
+    ADD CONSTRAINT test_run_shards_testrunid_foreign FOREIGN KEY ("testRunId") REFERENCES public.test_runs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: test_runs test_runs_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_runs
+    ADD CONSTRAINT test_runs_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8365,7 +8707,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict c6DhAncLt3go8ZVlNOxDl8ldWtfuMQeFdJvzy4RJh6kNb2X5fdIqqmsxiPRq6EL
+\unrestrict r3m0lUYBuo5Ey6SONbyghqY11nQrEiUJXfunWDawxWFf1JsPcz7ntDhnH3mDrQY
 
 -- Knex migrations
 
@@ -8699,3 +9041,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261212120000_github-replaced-subscriptions-status.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261213100000_automation-rules-project-id-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214100000_automation-rule-delete-and-confirmation-sent.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214120000_test-reports.js', 1, NOW());

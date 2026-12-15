@@ -9,7 +9,8 @@
 export const PROJECT_TOKEN_PERMISSIONS = {
   "builds:write": {
     title: "Upload builds",
-    description: "Create, update and finalize builds and their screenshots.",
+    description:
+      "Create, update and finalize builds and their screenshots, and upload test reports.",
   },
   "deployments:write": {
     title: "Upload deployments",

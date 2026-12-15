@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { PG_INTEGER_MAX } from "@/database/util/biginteger";
 import { GIT_COMMIT_SHA_REGEX } from "@/util/validation";
 
 export const GitBranchSchema = z.string().min(1).meta({ id: "GitBranch" });
@@ -10,4 +11,4 @@ export const GitCommitShaSchema = z.string().regex(GIT_COMMIT_SHA_REGEX).meta({
   id: "GitCommitSha",
 });
 
-export const GitPRNumberSchema = z.number().int().min(1);
+export const GitPRNumberSchema = z.number().int().min(1).max(PG_INTEGER_MAX);

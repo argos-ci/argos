@@ -1,3 +1,6 @@
+/** The largest value an `integer` column holds. */
+export const PG_INTEGER_MAX = 2_147_483_647;
+
 const PG_BIGINT_MIN = BigInt("-9223372036854775808");
 const PG_BIGINT_MAX = BigInt("9223372036854775807");
 

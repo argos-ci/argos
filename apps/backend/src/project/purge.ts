@@ -26,6 +26,7 @@ import { deleteDeployments } from "@/deployment/purge";
 import parentLogger from "@/logger";
 import { deleteDeletedMediaObjects, deleteMediaRows } from "@/media/object";
 import { deletePublicFile } from "@/storage/public-files";
+import { deleteTestCases, deleteTestRuns } from "@/test-report/purge";
 import { forEachChunk } from "@/util/batch";
 
 const logger = parentLogger.child({ module: "project/purge" });
@@ -46,12 +47,15 @@ const BATCH_SIZE = 1000;
 /** Tests carry a row of stats per day, so fewer go at once. */
 const TEST_BATCH_SIZE = 100;
 
+/** A test run takes an execution per test of each shard with it. */
+const TEST_RUN_BATCH_SIZE = 10;
+
 /**
  * Purge deleted projects, then delete the accounts left without any.
  *
  * A deleted project loses its builds, screenshots, diffs, tests, comments,
- * media and deployments, with the files nothing else references, in storage
- * too. While its account lives, the project row stays with its screenshot
+ * media, deployments and test reports, with the files nothing else
+ * references, in storage too. While its account lives, the project row stays with its screenshot
  * buckets, emptied of branches and commits, and its audit trail: they hold the
  * usage the account was billed for. A deleted account loses those too.
  *
@@ -161,6 +165,20 @@ async function purgeProject(
         deleteDeployments(
           await projectRows("deployments").pluck("id"),
           deadline,
+        ),
+      async () =>
+        forEachChunk(
+          deadline,
+          await projectRows("test_runs").pluck("id"),
+          TEST_RUN_BATCH_SIZE,
+          (ids) => deleteTestRuns(projectId, ids),
+        ),
+      async () =>
+        forEachChunk(
+          deadline,
+          await projectRows("test_cases").pluck("id"),
+          TEST_BATCH_SIZE,
+          deleteTestCases,
         ),
     ];
     for (const step of steps) {

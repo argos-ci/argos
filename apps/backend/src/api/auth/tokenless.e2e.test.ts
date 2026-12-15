@@ -12,7 +12,7 @@ import {
   stubWorkflowRuns,
   type LinkedProject,
 } from "@/auth/tokenless/github-actions.test-util";
-import { Media, type Build } from "@/database/models";
+import { Media, TestRun, type Build } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { setupRedis } from "@/util/redis/testing";
 
@@ -27,6 +27,7 @@ import {
   listMediaHandler,
   updateMediaHandler,
 } from "../handlers/media";
+import { createTestReportHandler } from "../handlers/testReports";
 import { updateBuild } from "../handlers/updateBuild";
 import { createTestHandlerApp } from "../test-util";
 
@@ -41,6 +42,7 @@ const app = createTestHandlerApp(
   getMediaHandler,
   updateMediaHandler,
   deleteMediaHandler,
+  createTestReportHandler,
 );
 
 const test = base.extend<{
@@ -115,6 +117,25 @@ describe("tokenless bearers", () => {
         .set("Authorization", `Bearer ${linkedProject.bearer}`)
         .expect(403);
     }
+  });
+
+  test("upload no test report", async ({ linkedProject }) => {
+    await request(app)
+      .post("/test-reports")
+      .set("Authorization", `Bearer ${linkedProject.bearer}`)
+      .send({
+        framework: "vitest",
+        commit: commitSha,
+        branch,
+        report: {
+          format: "ctrf",
+          specVersion: "0.3.0",
+          sha256: "b".repeat(64),
+          size: 100,
+        },
+      })
+      .expect(200, { accepted: false });
+    await expect(TestRun.query().resultSize()).resolves.toBe(0);
   });
 
   test("cannot edit a media", async ({ linkedProject, media }) => {

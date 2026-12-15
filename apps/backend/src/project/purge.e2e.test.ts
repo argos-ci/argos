@@ -8,6 +8,7 @@ import { BatchWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { test as base, describe, expect, vi } from "vitest";
 
 import { ARGOS_ACTOR, recordAuditTrail } from "@/audit-log/record";
+import { knex } from "@/database";
 import {
   Account,
   AuditTrail,
@@ -25,9 +26,12 @@ import {
   ScreenshotDiffReview,
   Team,
   Test,
+  TestCase,
+  TestRun,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
+import { createIngestedTestRun } from "@/test-report/testing";
 
 import { purgeDeletedProjects } from "./purge";
 
@@ -305,6 +309,49 @@ describe("purgeDeletedProjects", () => {
     await purgeDeletedProjects(now);
 
     expect(getDeletedKeys()).toEqual(["legacy-key"]);
+  });
+
+  test("deletes the test reports, from storage too", async ({ account }) => {
+    const [deleted, live] = await Promise.all([
+      factory.Project.create({ accountId: account.id, deletedAt: twoHoursAgo }),
+      factory.Project.create({ accountId: account.id }),
+    ]);
+    const tests = [
+      {
+        name: "adds",
+        filePath: "math.test.ts",
+        status: "passed" as const,
+        duration: 1,
+      },
+    ];
+    const [{ shard: deletedShard }] = await Promise.all([
+      createIngestedTestRun({ projectId: deleted.id, tests }),
+      createIngestedTestRun({ projectId: live.id, tests }),
+    ]);
+    const deletedTestCaseIds: string[] = await knex("test_cases")
+      .where("projectId", deleted.id)
+      .pluck("id");
+    expect(deletedTestCaseIds).toHaveLength(2);
+
+    await purgeDeletedProjects(now);
+
+    await expect(
+      TestRun.query().where("projectId", deleted.id).resultSize(),
+    ).resolves.toBe(0);
+    await expect(
+      TestCase.query().where("projectId", deleted.id).resultSize(),
+    ).resolves.toBe(0);
+    for (const table of ["test_case_executions", "test_case_daily_stats"]) {
+      await expect(
+        knex(table).whereIn("testCaseId", deletedTestCaseIds).count(),
+      ).resolves.toEqual([{ count: "0" }]);
+    }
+    await expect(
+      TestCase.query().where("projectId", live.id).resultSize(),
+    ).resolves.toBe(2);
+    expect(getDeletedKeys()).toEqual([
+      `${deleted.id}/${deletedShard.id}/${deletedShard.sha256}.json.gz`,
+    ]);
   });
 
   test("deletes the media bytes, masks included", async ({ account }) => {

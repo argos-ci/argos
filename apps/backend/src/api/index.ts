@@ -112,6 +112,10 @@ import {
   listTeamDomainsHandler,
   removeTeamDomainHandler,
 } from "./handlers/teamDomains";
+import {
+  createTestReportHandler,
+  finalizeTestReportHandler,
+} from "./handlers/testReports";
 import { transferProject } from "./handlers/transferProject";
 import {
   removeAccountMember,
@@ -258,6 +262,8 @@ registerHandler(router, deleteMediaHandler);
 registerHandler(router, updateMediaHandler);
 registerHandler(router, listMediaHandler);
 registerHandler(router, listMediaVersionsHandler);
+registerHandler(router, createTestReportHandler);
+registerHandler(router, finalizeTestReportHandler);
 
 // Error handlers
 router.use(errorHandler);

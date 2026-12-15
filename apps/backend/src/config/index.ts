@@ -291,6 +291,20 @@ export function createConfig() {
         env: "PUBLIC_FILES_BASE_URL",
       },
     },
+    testReports: {
+      enabled: {
+        doc: "Accept test reports. Off, the API answers that it does not accept them and the SDK skips the upload, so their volume can be stopped without an SDK release.",
+        format: Boolean,
+        default: true,
+        env: "TEST_REPORTS_ENABLED",
+      },
+      bucketName: {
+        doc: "S3 bucket for test reports, created by the infra test reports stack",
+        format: String,
+        default: "argos-test-reports-development",
+        env: "TEST_REPORTS_BUCKET_NAME",
+      },
+    },
     github: {
       appId: {
         doc: "App ID",
