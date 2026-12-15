@@ -20,10 +20,11 @@ function OverlayPartToggle(props: {
   /** What the overlay part is called, as in "Show <name>". */
   name: string;
   icon: ReactNode;
+  disabled?: boolean;
   /** Called when the reviewer points at, focuses or uses the toggle. */
   onReach?: () => void;
 }) {
-  const { atom, hotkey: hotkeyName, name, icon, onReach } = props;
+  const { atom, hotkey: hotkeyName, name, icon, disabled, onReach } = props;
   const [visible, setVisible] = useAtom(atom);
   const toggle = () => {
     onReach?.();
@@ -31,18 +32,21 @@ function OverlayPartToggle(props: {
   };
   const hotkey = useBuildHotkey(hotkeyName, toggle, {
     preventDefault: true,
+    enabled: !disabled,
   });
   return (
     <HotkeyTooltip
       description={visible ? `Hide ${name}` : `Show ${name}`}
       keys={hotkey.displayKeys}
+      disabled={disabled}
     >
       <Button
         variant="danger"
         iconOnly
         aria-label={name.charAt(0).toUpperCase() + name.slice(1)}
-        aria-pressed={visible}
+        aria-pressed={visible && !disabled}
         onClick={toggle}
+        disabled={disabled}
         onPointerEnter={onReach}
         onFocus={onReach}
       >
@@ -52,16 +56,17 @@ function OverlayPartToggle(props: {
   );
 }
 
-export const OverlayToggle = memo(() => (
+export const OverlayToggle = memo((props: { disabled?: boolean }) => (
   <OverlayPartToggle
     atom={overlayVisibleAtom}
     hotkey="toggleChangesOverlay"
     name="changes overlay"
     icon={<EyeIcon />}
+    disabled={props.disabled}
   />
 ));
 
-export const LayoutShiftToggle = memo(() => {
+export const LayoutShiftToggle = memo((props: { disabled?: boolean }) => {
   const setReached = useSetAtom(layoutShiftToggleReachedAtom);
   return (
     <OverlayPartToggle
@@ -69,7 +74,8 @@ export const LayoutShiftToggle = memo(() => {
       hotkey="toggleLayoutShift"
       name="layout shift"
       icon={<MoveVerticalIcon />}
-      onReach={() => setReached(true)}
+      disabled={props.disabled}
+      onReach={props.disabled ? undefined : () => setReached(true)}
     />
   );
 });

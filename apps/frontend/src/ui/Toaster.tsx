@@ -1,5 +1,3 @@
-import { useEffect } from "react";
-import { atom, useAtomValue, useSetAtom } from "jotai";
 import {
   CircleCheckIcon,
   CircleXIcon,
@@ -16,26 +14,9 @@ import {
 
 import { Loader } from "@/ui/Loader";
 
-const bottomOffsetAtom = atom<number | null>(null);
-
-/**
- * Holds toasts `offset` pixels above the bottom of the viewport while the
- * caller is mounted: they stack in the bottom-right corner, over whatever
- * floats there.
- */
-export function useToasterBottomOffset(offset: number) {
-  const setBottomOffset = useSetAtom(bottomOffsetAtom);
-  useEffect(() => {
-    setBottomOffset(offset);
-    return () => setBottomOffset(null);
-  }, [offset, setBottomOffset]);
-}
-
 export function Toaster(props: ToasterProps) {
-  const bottomOffset = useAtomValue(bottomOffsetAtom);
   return (
     <Sonner
-      offset={bottomOffset === null ? undefined : { bottom: bottomOffset }}
       // Sonner's injected stylesheet still colors the close button and the
       // description of unstyled toasts under its dark theme. The classNames
       // below follow the app's color mode, so keep sonner on light.

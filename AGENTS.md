@@ -246,11 +246,10 @@ Code when the snapshot changes. If they agree:
 - A menu row that does nothing when pressed (the branch a stack ends at, a
   pull request with no build to open) is a `static` `MenuItem`: no highlight,
   and the menu stays open.
-- A control pressed on snapshot after snapshot (ignore, reject, approve) keeps
-  its spot when the snapshot changes: reviewers click it again without moving
-  the pointer. Anchor it, and let the controls that come and go with the
-  snapshot be the ones that move; a centered bar of varying content slides
-  everything in it.
+- The bar under a snapshot keeps every control on every snapshot, disabled
+  where it does not apply, never removed: reviewers click approve again on the
+  next snapshot without moving the pointer, and in a centered bar one button
+  less slides all the others.
 - Look in `@/ui` before styling by hand (`Callout` for a warning in a form).
   Render `BrandShield` or `BrandLogo` for the Argos mark, never a copy of their
   paths. Markup about to be copied moves to `@/ui` with a `*.stories.tsx`.

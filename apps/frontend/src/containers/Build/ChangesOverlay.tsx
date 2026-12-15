@@ -49,15 +49,22 @@ export const ChangesOverlayControls = memo(
      * preference about the pane, not something done to the snapshot.
      */
     settings?: boolean;
-    /** Whether the snapshot has moved content to show or hide. */
-    layoutShift?: boolean;
+    /** Whether the snapshot has no mask for these controls to act on. */
+    disabled?: boolean;
+    /**
+     * The toggle for moved content. Left out, there is none; disabled, it keeps
+     * its place on a snapshot where nothing moved.
+     */
+    layoutShift?: "enabled" | "disabled" | undefined;
   }) {
-    const { settings = true, layoutShift } = props;
+    const { settings = true, disabled, layoutShift } = props;
     const { loading } = useBuildDiffHighlighterContext();
     return (
       <>
-        <OverlayToggle />
-        {layoutShift && <LayoutShiftToggle />}
+        <OverlayToggle disabled={disabled} />
+        {layoutShift && (
+          <LayoutShiftToggle disabled={layoutShift === "disabled"} />
+        )}
         {/*
          * All three enable together, once the changed areas have been detected —
          * so the group is what is busy until then, not any one button. It also has

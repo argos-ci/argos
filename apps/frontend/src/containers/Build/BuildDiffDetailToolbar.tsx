@@ -103,7 +103,9 @@ export function BuildDiffDetailToolbar(props: BuildDiffDetailToolbarProps) {
               is a preference, and preferences live up here. */}
           {snapshotControls ? (
             <ChangesOverlayControls
-              layoutShift={checkDiffHasLayoutShift(diff)}
+              layoutShift={
+                checkDiffHasLayoutShift(diff) ? "enabled" : undefined
+              }
             />
           ) : (
             <SettingsButton />
