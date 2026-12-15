@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict pL2Qmnaku7KTCeS6q0HT3q7cDF9jyau5aDSZvtqAbBUiSqAPAdhsZbTrG1AeE8M
+\restrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3585,7 +3585,6 @@ CREATE TABLE public.test_runs (
     "runAttempt" integer,
     "authSource" text NOT NULL,
     status text NOT NULL,
-    "plannedAt" timestamp with time zone,
     CONSTRAINT test_runs_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'complete'::text])))
 );
 
@@ -8728,7 +8727,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict pL2Qmnaku7KTCeS6q0HT3q7cDF9jyau5aDSZvtqAbBUiSqAPAdhsZbTrG1AeE8M
+\unrestrict LS8yHdPpUJqGJpO56i8DwQ0eNbwl6WZTbxIn6ZPckQgomhoJxa3BEg2lreZix8k
 
 -- Knex migrations
 
@@ -9064,4 +9063,3 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214100000_automation-rule-delete-and-confirmation-sent.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261214120000_test-reports.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());
-INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215120000_test-run-planned-at.js', 1, NOW());

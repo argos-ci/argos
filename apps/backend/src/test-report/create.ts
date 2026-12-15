@@ -24,13 +24,8 @@ export type TestRunInput = {
 export async function getOrCreateTestRun(input: {
   project: Project;
   data: TestRunInput;
-  /**
-   * Set when the run is planned with durations. The insert pins it, so every
-   * shard gets the first one's.
-   */
-  plannedAt?: string;
 }): Promise<TestRun> {
-  const { project, data, plannedAt } = input;
+  const { project, data } = input;
   const { parallel, ...fields } = data;
   const values = {
     ...fields,
@@ -38,7 +33,6 @@ export async function getOrCreateTestRun(input: {
     externalId: parallel?.nonce ?? null,
     shardTotal: parallel?.total ?? 1,
     status: "pending" as const,
-    plannedAt: plannedAt ?? null,
   };
 
   // Without a nonce, a retried request makes a run of its own.
@@ -69,15 +63,6 @@ export async function getOrCreateTestRun(input: {
       409,
       `The test run "${data.name}" has ${testRun.shardTotal} shards, not ${parallel.total}. Send the same total from every shard.`,
     );
-  }
-  if (plannedAt && !testRun.plannedAt) {
-    // A shard that didn't ask for durations reported first.
-    const [pinned] = await TestRun.query()
-      .patch({ plannedAt })
-      .where("id", testRun.id)
-      .whereNull("plannedAt")
-      .returning("*");
-    return pinned ?? (await testRun.$query().throwIfNotFound());
   }
   return testRun;
 }

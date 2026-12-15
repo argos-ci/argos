@@ -1,14 +1,11 @@
 import { knex } from "@/database";
-import type { TestCaseKind } from "@/database/models";
+import type { TestCaseKind, TestRun } from "@/database/models";
 import { redisCache } from "@/util/redis";
+
+import { getStatsDay } from "./partition";
 
 /** The days of history a plan reads, the last one the day before it. */
 const PLANNING_DAYS = 14;
-
-/** The UTC day of a date, as `YYYY-MM-DD`, how daily stats are dated. */
-function getDay(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
 
 /**
  * The mean duration of the executions that passed on their first attempt, by
@@ -20,7 +17,7 @@ async function readTestDurations(input: {
   day: string;
   kind: TestCaseKind;
 }): Promise<Record<string, number>> {
-  const from = getDay(
+  const from = getStatsDay(
     new Date(Date.parse(input.day) - PLANNING_DAYS * 86_400_000),
   );
   const rows = await knex("test_cases")
@@ -44,7 +41,7 @@ async function readTestDurations(input: {
   return Object.fromEntries(rows.map((row) => [row.key, row.durationMs]));
 }
 
-// Every shard of a run asks at once, and the runs of a project planned on the
+// Every shard of a run asks at once, and the runs of a project created on the
 // same day read the same days.
 const durationsStore = redisCache.createStore({
   fetch: async (projectId: string, day: string, kind: TestCaseKind) =>
@@ -62,19 +59,21 @@ const durationsStore = redisCache.createStore({
 });
 
 /**
- * The expected duration in milliseconds of each test or file of a project,
- * for a run planned at `plannedAt`, as a JSON object keyed like test cases
- * (`getTestCaseKey`). Left as JSON: it holds a key per test, megabytes for a
- * large suite, and every shard of a run reads it.
+ * The expected duration in milliseconds of each test or file of a run's
+ * project, as a JSON object keyed like test cases (`getTestCaseKey`). Read
+ * from the days before the run was created: its shards create it together and
+ * ask at different times, and those days no longer change, so each one gets
+ * the same durations. Left as JSON: it holds a key per test, megabytes for a
+ * large suite, and every shard reads it.
  */
-export function getTestDurationsJson(input: {
-  projectId: string;
-  plannedAt: Date;
+export function getTestRunDurationsJson(input: {
+  testRun: Pick<TestRun, "projectId" | "createdAt">;
   kind: TestCaseKind;
 }): Promise<string> {
+  const { testRun, kind } = input;
   return durationsStore.get(
-    input.projectId,
-    getDay(input.plannedAt),
-    input.kind,
+    testRun.projectId,
+    getStatsDay(new Date(testRun.createdAt)),
+    kind,
   );
 }

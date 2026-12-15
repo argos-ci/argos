@@ -8,9 +8,14 @@ export const EXECUTIONS_TABLE = {
   formatBound: (date) => date.toISOString(),
 } satisfies MonthlyPartitionedTable;
 
+/** The day stats of `date` count towards: its UTC day, as `YYYY-MM-DD`. */
+export function getStatsDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
 export const DAILY_STATS_TABLE = {
   name: "test_case_daily_stats",
-  formatBound: (date) => date.toISOString().slice(0, 10),
+  formatBound: getStatsDay,
   // Every run of the day updates the day's row of each of its tests.
   fillfactor: 70,
 } satisfies MonthlyPartitionedTable;

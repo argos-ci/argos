@@ -1,7 +1,3 @@
-import { promisify } from "node:util";
-import { gzip } from "node:zlib";
-import { invariant } from "@argos/util/invariant";
-import type { Request, Response } from "express";
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
@@ -15,7 +11,7 @@ import {
   type TestRunInput,
 } from "@/test-report/create";
 import { checkIsSupportedCtrfVersion } from "@/test-report/ctrf";
-import { getTestDurationsJson } from "@/test-report/durations";
+import { getTestRunDurationsJson } from "@/test-report/durations";
 import { testReportJob } from "@/test-report/job";
 import {
   checkReportUploaded,
@@ -131,9 +127,10 @@ const ParallelTotalSchema = z.number().int().min(1).max(1000).meta({
 });
 
 function getTestRunInput(
-  body: z.infer<typeof TestRunBodySchema>,
+  body: z.infer<typeof TestRunBodySchema> & {
+    parallel?: TestRunInput["parallel"] | undefined;
+  },
   auth: AuthProjectPayload,
-  parallel: TestRunInput["parallel"],
 ): TestRunInput {
   return {
     name: body.name ?? body.framework,
@@ -146,7 +143,7 @@ function getTestRunInput(
     runId: body.runId ?? null,
     runAttempt: body.runAttempt ?? null,
     authSource: auth.source,
-    parallel,
+    parallel: body.parallel ?? null,
   };
 }
 
@@ -270,7 +267,7 @@ export const createTestReportHandler: CreateAPIHandler = ({ post }) => {
 
     const testRun = await getOrCreateTestRun({
       project,
-      data: getTestRunInput(body, auth, body.parallel ?? null),
+      data: getTestRunInput(body, auth),
     });
     assertAuthCanWriteUpload(auth, {
       commit: testRun.commit,
@@ -401,7 +398,7 @@ const DurationsRequestBodySchema = TestRunBodySchema.extend({
 const DurationsResponseSchema = z.object({
   durations: z.record(z.string(), z.number().int()).nullable().meta({
     description:
-      "The expected duration of each file or test in milliseconds, keyed by the hex SHA-256 of `JSON.stringify([variant, file, titlePath])`, as test reports name them (`variant` is null without one, a file's `titlePath` is empty). It is the mean of the runs that passed on their first attempt over the 14 days before the run's first shard asked. A test missing from it has no such run: count it as the median. `null` when Argos doesn't serve durations: keep the runner's own sharding.",
+      "The expected duration of each file or test in milliseconds, keyed by the hex SHA-256 of `JSON.stringify([variant, file, titlePath])`, as test reports name them (`variant` is null without one, a file's `titlePath` is empty). It is the mean of the runs that passed on their first attempt over the 14 full days before the day the run was created. A test missing from it has no such run: count it as the median. `null` when Argos doesn't serve durations: keep the runner's own sharding.",
   }),
 });
 
@@ -409,7 +406,7 @@ export const getTestDurationsOperation = {
   operationId: "getTestDurations",
   summary: "Get test durations",
   description:
-    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nThe first shard's request creates the run its test reports join (same `name` and `parallel.nonce`) and pins the day it was planned. Every shard reads the full days before that day, which no longer change, so all shards get the same durations and compute the same split.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
+    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. Every shard reads the full days before the day it was created, which no longer change, so all shards get the same durations and compute the same split.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
   tags: ["Test reports"],
   security: projectTokenAuth(["builds:write"]),
   requestBody: {
@@ -436,18 +433,6 @@ export const getTestDurationsOperation = {
   },
 } satisfies ZodOpenApiOperationObject;
 
-const gzipAsync = promisify(gzip);
-
-/** Send JSON as it is, gzipped when the client takes it. */
-async function sendJson(req: Request, res: Response, json: string) {
-  res.status(200).type("json").vary("Accept-Encoding");
-  if (req.acceptsEncodings("gzip")) {
-    res.set("Content-Encoding", "gzip").end(await gzipAsync(json));
-    return;
-  }
-  res.end(json);
-}
-
 export const getTestDurationsHandler: CreateAPIHandler = ({ post }) => {
   return post("/test-runs/durations", async (req, res) => {
     const { body } = req.ctx;
@@ -469,18 +454,13 @@ export const getTestDurationsHandler: CreateAPIHandler = ({ post }) => {
 
     const testRun = await getOrCreateTestRun({
       project,
-      data: getTestRunInput(body, auth, body.parallel),
-      plannedAt: new Date().toISOString(),
+      data: getTestRunInput(body, auth),
     });
-    invariant(
-      testRun.plannedAt,
-      "A test run planned with durations has no `plannedAt`",
-    );
-    const durations = await getTestDurationsJson({
-      projectId: project.id,
-      plannedAt: new Date(testRun.plannedAt),
+    const durations = await getTestRunDurationsJson({
+      testRun,
       kind: body.kind,
     });
-    await sendJson(req, res, `{"durations":${durations}}`);
+    // Cloudflare compresses the response for the client.
+    res.status(200).type("json").end(`{"durations":${durations}}`);
   });
 };

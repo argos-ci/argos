@@ -59,7 +59,6 @@ export class TestRun extends Model {
           runAttempt: { type: ["integer", "null"] },
           authSource: { type: "string", enum: [...AUTH_PROJECT_SOURCES] },
           status: { type: "string", enum: [...TEST_RUN_STATUSES] },
-          plannedAt: { type: ["string", "null"] },
         },
       },
     ],
@@ -81,11 +80,6 @@ export class TestRun extends Model {
   runAttempt!: number | null;
   authSource!: AuthProjectSource;
   status!: TestRunStatus;
-  /**
-   * When the first shard asked for durations to plan the run. Every shard
-   * reads the full days before that day. Null for a run planned without them.
-   */
-  plannedAt!: string | null;
 
   static override get relationMappings(): RelationMappings {
     return {
