@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { SearchIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/ui/Button";
@@ -211,7 +211,9 @@ export function useBuildHotkey(
     callback,
     options: { preventDefault, enabled, allowInInput, ignoreInteractiveTarget },
   });
-  useEffect(() => {
+  // In the commit that shows the control: an effect runs after the paint, and a
+  // key pressed in between is lost.
+  useLayoutEffect(() => {
     return registerHotkey({ hotkey, ref, timeout: 0 });
   }, [hotkey, ref]);
   return hotkey;
