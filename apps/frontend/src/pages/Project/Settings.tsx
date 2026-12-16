@@ -111,7 +111,9 @@ export function Component() {
             </SettingsPage>
           }
         >
-          <PageContent />
+          {/* A transfer opens the project in another account. Without a new page,
+              the closing dialog comes back on top of it once it has loaded. */}
+          <PageContent key={params.accountSlug} />
         </Suspense>
       </PageContainer>
     </Page>
