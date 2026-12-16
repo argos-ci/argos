@@ -254,7 +254,7 @@ function MediaListItem(props: {
           wide, short upload — a header strip, a toolbar — fits the sidebar's
           width at a handful of pixels tall, and a card that height is a pill
           with a file name in it, indistinguishable from a button. */}
-      <DiffCard isActive={isActive} variant="primary" className="min-h-25 p-2">
+      <DiffCard isActive={isActive} variant="neutral" className="min-h-25 p-2">
         <MediaThumbnail version={latestVersion} dimensions={dimensions} />
         <DiffCardFooter alwaysVisible>
           {latestVersion.isVideo ? (

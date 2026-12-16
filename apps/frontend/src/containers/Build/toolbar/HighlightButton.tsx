@@ -1,12 +1,12 @@
 import { memo } from "react";
 import { LocateFixedIcon } from "lucide-react";
 
-import { Button } from "@/ui/Button";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
 import { useEventCallback } from "@/ui/useEventCallback";
 
 import { useBuildDiffHighlighterContext } from "../BuildDiffHighlighterContext";
 import { useBuildHotkey } from "../BuildHotkeys";
+import { ToolbarButton } from "./ToolbarButton";
 
 export const HighlightButton = memo(() => {
   const { highlighter } = useBuildDiffHighlighterContext();
@@ -18,14 +18,9 @@ export const HighlightButton = memo(() => {
   });
   return (
     <HotkeyTooltip description={hotkey.description} keys={hotkey.displayKeys}>
-      <Button
-        variant="secondary"
-        iconOnly
-        onClick={highlight}
-        disabled={!enabled}
-      >
+      <ToolbarButton iconOnly onClick={highlight} disabled={!enabled}>
         <LocateFixedIcon />
-      </Button>
+      </ToolbarButton>
     </HotkeyTooltip>
   );
 });

@@ -727,7 +727,7 @@ export const LinkRowsAreAnchors: Story = {
 };
 
 /**
- * A split button, the shape the review prompt uses: an action beside a menu
+ * A split button, the shape the flaky snapshot prompt uses: an action beside a menu
  * trigger, sharing one pill.
  *
  * Worth its own story because the trigger's popover renders focus guards next

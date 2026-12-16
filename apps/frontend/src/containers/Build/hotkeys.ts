@@ -191,7 +191,7 @@ const hotkeyGroups = [
   {
     name: "Comparison",
     hotkeys: {
-      // In the order `ViewToggle` puts them in.
+      // In the order the toolbar lists them.
       //
       // A media pair is compared with the same controls as a build's snapshot,
       // so it answers to the same keys. The wording is the build's because the

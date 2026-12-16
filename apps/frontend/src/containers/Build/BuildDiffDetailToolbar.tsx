@@ -4,7 +4,6 @@ import { invariant } from "@argos/util/invariant";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { ProjectPermission, ScreenshotDiffStatus } from "@/gql/graphql";
 import { useProjectParams } from "@/pages/Project/ProjectParams";
-import { Separator } from "@/ui/Separator";
 import { checkIsImageContentType } from "@/util/content-type";
 
 import type { BuildDiffDetailDocument } from "./BuildDiffDetail";
@@ -12,15 +11,14 @@ import { checkDiffCanBeBlended, getDiffSoleSide } from "./BuildViewMode";
 import { ChangesOverlayControls } from "./ChangesOverlay";
 import { CommentsEnabledContext } from "./CommentsContext";
 import { checkDiffHasLayoutShift } from "./layoutShift";
-import { CommentsVisibilityToggle } from "./toolbar/CommentsVisibilityToggle";
 import { CommentToolToggle } from "./toolbar/CommentToolToggle";
-import { FitToggle } from "./toolbar/FitToggle";
-import { SettingsButton } from "./toolbar/SettingsButton";
-import { ViewToggle } from "./toolbar/ViewToggle";
+import { DisplayButton } from "./toolbar/DisplayButton";
+import { ViewMenu } from "./toolbar/ViewMenu";
 
 interface BuildDiffDetailToolbarProps {
   diff: BuildDiffDetailDocument;
-  fitControls?: React.ReactNode;
+  /** Whether the diff can be read as its ARIA snapshot. */
+  aria?: boolean;
   /**
    * Whether the controls that act on the snapshot itself belong in this bar —
    * reading its mask, walking its changes, commenting on it. The build page
@@ -71,7 +69,7 @@ function checkCanCommentOnTextDiff(diff: BuildDiffDetailDocument): boolean {
 }
 
 export function BuildDiffDetailToolbar(props: BuildDiffDetailToolbarProps) {
-  const { diff, children, fitControls, snapshotControls = true } = props;
+  const { diff, children, aria, snapshotControls = true } = props;
   const showOverlayControls = checkDiffHasChangesOverlay(diff);
 
   const params = useProjectParams();
@@ -83,47 +81,31 @@ export function BuildDiffDetailToolbar(props: BuildDiffDetailToolbarProps) {
   // The hand/comment tool switch only makes sense on image diffs (point
   // comments). Text diffs use the gutter "+" instead.
   const showCommentTool = canComment && checkCanCommentOnDiff(diff);
-  // The show/hide toggle applies whenever comments can exist on the diff,
+  // The show/hide setting applies whenever comments can exist on the diff,
   // whether image (point) or text (line) comments.
   const showComments =
     showCommentTool || (canComment && checkCanCommentOnTextDiff(diff));
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
-      <ViewToggle
-        blendEnabled={checkDiffCanBeBlended(diff)}
-        soleSide={getDiffSoleSide(diff.status)}
-      />
-      <FitToggle />
-      {fitControls}
-      {showOverlayControls && (
-        <>
-          <Separator orientation="vertical" className="w-thin mx-0.5 h-8" />
-          {/* Reading the mask happens next to the snapshot; how it is painted
-              is a preference, and preferences live up here. */}
-          {snapshotControls ? (
-            <ChangesOverlayControls
-              layoutShift={checkDiffHasLayoutShift(diff)}
-            />
-          ) : (
-            <SettingsButton />
-          )}
-        </>
-      )}
-      {showComments && (
-        <>
-          <Separator orientation="vertical" className="w-thin mx-0.5 h-8" />
-          {showCommentTool && snapshotControls && <CommentToolToggle />}
-          <CommentsVisibilityToggle />
-        </>
-      )}
-      <div className="group contents">
-        <Separator
-          orientation="vertical"
-          className="w-thin mx-0.5 h-8 group-empty:hidden"
+    <div className="flex shrink-0 items-center gap-3">
+      <div className="flex items-center gap-1.5">
+        <ViewMenu
+          blendEnabled={checkDiffCanBeBlended(diff)}
+          soleSide={getDiffSoleSide(diff.status)}
         />
-        {children}
+        <DisplayButton
+          aria={aria}
+          comments={showComments}
+          overlay={showOverlayControls}
+        />
       </div>
+      {snapshotControls && showOverlayControls ? (
+        <div className="flex items-center gap-1.5">
+          <ChangesOverlayControls layoutShift={checkDiffHasLayoutShift(diff)} />
+        </div>
+      ) : null}
+      {snapshotControls && showCommentTool ? <CommentToolToggle /> : null}
+      <div className="flex items-center gap-1.5 empty:hidden">{children}</div>
     </div>
   );
 }

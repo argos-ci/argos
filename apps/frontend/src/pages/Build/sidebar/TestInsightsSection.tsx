@@ -175,13 +175,11 @@ function FixFlakinessAction(props: { diff: Diff }) {
     <div className="mt-4 flex px-4">
       <AiPromptButton
         size="small"
-        prompts={[
-          {
-            label: "Fix this flaky snapshot",
-            name: "flaky snapshot prompt",
-            prompt,
-          },
-        ]}
+        prompt={{
+          label: "Fix this flaky snapshot",
+          name: "flaky snapshot prompt",
+          prompt,
+        }}
       />
     </div>
   );

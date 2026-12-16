@@ -180,7 +180,7 @@ function DiffPicture(props: CdnPictureProps & { clipUrl: string | undefined }) {
 
 export interface DiffCardProps {
   isActive: boolean;
-  variant: "success" | "danger" | "primary" | "neutral";
+  variant: "success" | "danger" | "neutral";
   className?: string;
   children: React.ReactNode;
 }
@@ -201,15 +201,9 @@ export function DiffCard(props: DiffCardProps) {
           : children
             ? "ring-1 ring-inset ring-danger group-hover/item:ring-danger-hover"
             : "";
-      case "primary":
-        return isActive
-          ? "ring-3 ring-inset ring-primary-active"
-          : children
-            ? "ring-1 ring-inset ring-primary group-hover/item:ring-primary-hover"
-            : "";
       case "neutral":
         return isActive
-          ? "ring-3 ring-inset ring-neutral-active"
+          ? "ring-3 ring-inset ring-primary-active"
           : children
             ? "ring-1 ring-inset ring-neutral group-hover/item:ring-neutral-hover"
             : "";

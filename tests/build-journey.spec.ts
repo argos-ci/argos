@@ -121,19 +121,15 @@ loggedTest(
     await waitForDiffListToSettle(page);
     // Read once the list has settled, long after the build hotkeys would have
     // run had the ← reached them: they would have shown the baseline.
-    const baseline = page.getByRole("button", {
-      name: "Baseline",
-      exact: true,
-    });
-    await expect(baseline).toHaveAttribute("aria-pressed", "false");
+    const viewMode = page.getByRole("button", { name: /^View mode:/ });
+    await expect(viewMode).toHaveAccessibleName("View mode: Side by side");
 
     // Out of the strip, ← / → switch the view mode again and the step stays.
     await payment.blur();
-    const changes = page.getByRole("button", { name: "Changes", exact: true });
     await page.keyboard.press("ArrowLeft");
-    await expect(baseline).toHaveAttribute("aria-pressed", "true");
+    await expect(viewMode).toHaveAccessibleName("View mode: Baseline");
     await page.keyboard.press("ArrowRight");
-    await expect(changes).toHaveAttribute("aria-pressed", "true");
+    await expect(viewMode).toHaveAccessibleName("View mode: Changes");
     await expect(
       page.getByRole("heading", { name: "checkout/payment.png" }),
     ).toBeVisible();

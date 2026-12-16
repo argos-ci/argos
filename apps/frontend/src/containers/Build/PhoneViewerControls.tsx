@@ -31,6 +31,7 @@ import {
   buildViewModeAtom,
   type SideLabels,
   type ViewMode,
+  getViewModeLabel,
 } from "./BuildViewMode";
 import { useCommentTool } from "./CommentTool";
 import { overlayVisibleAtom } from "./OverlayStyle";
@@ -93,21 +94,6 @@ function useSelectViewMode() {
   return (next: ViewMode) => {
     startTransition(() => setViewMode(next));
   };
-}
-
-function getViewModeLabel(viewMode: ViewMode, labels: SideLabels): string {
-  switch (viewMode) {
-    case "baseline":
-      return labels.baseline;
-    // A phone has one pane: side by side is read as the changes.
-    case "split":
-    case "changes":
-      return labels.changes;
-    case "swipe":
-      return "Swipe";
-    case "onion":
-      return "Onion skin";
-  }
 }
 
 /**

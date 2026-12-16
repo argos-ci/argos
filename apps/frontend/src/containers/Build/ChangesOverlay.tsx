@@ -2,7 +2,6 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { invariant } from "@argos/util/invariant";
 import { useAtomValue } from "jotai/react";
 
-import { ButtonGroup } from "@/ui/ButtonGroup";
 import { withCdnTransformations } from "@/ui/CdnPicture";
 import { useEventCallback } from "@/ui/useEventCallback";
 import { useColoredRects } from "@/util/color-detection/hook";
@@ -20,7 +19,7 @@ import {
   GoToPreviousChangesButton,
 } from "./toolbar/NavChangesButton";
 import { LayoutShiftToggle, OverlayToggle } from "./toolbar/OverlayToggle";
-import { SettingsButton } from "./toolbar/SettingsButton";
+import { ToolbarButtonGroup } from "./toolbar/ToolbarButton";
 import {
   useZoomerSyncContext,
   useZoomTransform,
@@ -35,24 +34,22 @@ type Dimensions = { width: number; height: number };
 export const ChangesNavigation = memo(function ChangesNavigation() {
   const { loading } = useBuildDiffHighlighterContext();
   // All three enable together, once the changed areas have been detected — so
-  // the group is what is busy until then, not any one button. It also has to be
-  // the group because React Aria drops unknown ARIA props off the DOM node,
-  // `aria-busy` among them, and `ButtonGroup` is a plain div.
+  // the group is what is busy until then, not any one button.
   //
   // Beyond announcing the wait, this is what makes Argos hold the screenshot
   // until the answer is in, instead of catching the buttons disabled.
   return (
-    <ButtonGroup aria-busy={loading}>
+    <ToolbarButtonGroup aria-busy={loading}>
       <GoToPreviousChangesButton />
       <HighlightButton />
       <GoToNextChangesButton />
-    </ButtonGroup>
+    </ToolbarButtonGroup>
   );
 });
 
 /**
  * Everything a reviewer does with a diff mask, in one cluster: show or hide it,
- * step through the areas it marks, and restyle it.
+ * and step through the areas it marks.
  *
  * Shared by the test page's toolbar and the media share page's compare toolbar.
  * The build's snapshot actions bar lays out the same controls itself, so a
@@ -72,7 +69,6 @@ export const ChangesOverlayControls = memo(
         <OverlayToggle />
         {props.layoutShift && <LayoutShiftToggle />}
         <ChangesNavigation />
-        <SettingsButton />
       </>
     );
   },

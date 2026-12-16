@@ -92,7 +92,7 @@ export function FixFlakinessSection(props: {
             API, then fixes what makes the screenshot unstable.
           </p>
           <AiPromptButton
-            prompts={[{ label: "Fix flakiness", name: "prompt", prompt }]}
+            prompt={{ label: "Fix flakiness", name: "prompt", prompt }}
           />
         </div>
       </Details>

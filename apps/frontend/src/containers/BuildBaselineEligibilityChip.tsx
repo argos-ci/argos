@@ -48,6 +48,28 @@ export function BuildBaselineEligibilityChip(props: {
   );
 }
 
+/**
+ * What the chip says, for a place that says it without the chip. Nothing until
+ * the build is complete, like the chip.
+ */
+export function BuildBaselineEligibilityNote(props: {
+  build: DocumentType<typeof _BuildFragment>;
+}) {
+  const { eligible, reasons } = props.build.baselineEligibility;
+  if (reasons.includes(BuildBaselineIneligibilityReason.BuildIncomplete)) {
+    return null;
+  }
+  const { icon: Icon } = getBaselineEligibilityDescriptor(eligible);
+  return (
+    <div className="border-t-thin mt-2 flex gap-2 pt-2">
+      <span className="flex h-lh shrink-0 items-center">
+        <Icon className="text-low size-[1em]" />
+      </span>
+      <BaselineEligibilityDescription eligible={eligible} reasons={reasons} />
+    </div>
+  );
+}
+
 function BaselineEligibilityDescription(props: {
   eligible: boolean;
   reasons: BuildBaselineIneligibilityReason[];

@@ -557,7 +557,7 @@ function ChangesList(props: {
         const isActive = activeChange?.id === change.id;
         return (
           <ListItemButton key={change.id} onClick={() => onSelect(change.id)}>
-            <DiffCard isActive={isActive} variant="primary">
+            <DiffCard isActive={isActive} variant="neutral">
               <DiffImage
                 diff={change.stats.lastSeenDiff}
                 config={DIFF_IMAGE_CONFIG}

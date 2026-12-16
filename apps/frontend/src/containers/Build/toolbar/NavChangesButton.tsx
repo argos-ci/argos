@@ -1,12 +1,12 @@
 import { memo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-import { Button } from "@/ui/Button";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
 import { useEventCallback } from "@/ui/useEventCallback";
 
 import { useBuildDiffHighlighterContext } from "../BuildDiffHighlighterContext";
 import { useBuildHotkey } from "../BuildHotkeys";
+import { ToolbarButton } from "./ToolbarButton";
 
 function GoToChangesButton(props: { direction: -1 | 1 }) {
   const { direction } = props;
@@ -24,9 +24,9 @@ function GoToChangesButton(props: { direction: -1 | 1 }) {
   const Icon = direction === -1 ? ChevronLeft : ChevronRight;
   return (
     <HotkeyTooltip description={hotkey.description} keys={hotkey.displayKeys}>
-      <Button variant="secondary" iconOnly onClick={go} disabled={!enabled}>
+      <ToolbarButton iconOnly onClick={go} disabled={!enabled}>
         <Icon />
-      </Button>
+      </ToolbarButton>
     </HotkeyTooltip>
   );
 }

@@ -10,6 +10,10 @@ import { Tooltip } from "@/ui/Tooltip";
 
 import { BuildReviewForm } from "./BuildReviewForm";
 import { checkBuildStatusCanBeReviewed } from "./ReviewCommentSubmitButton";
+import {
+  getProgressionSummary,
+  type BuildReviewProgression,
+} from "./ReviewProgressBadge";
 
 const _ProjectFragment = graphql(`
   fragment BuildReviewButton_Project on Project {
@@ -30,34 +34,42 @@ const _ProjectFragment = graphql(`
 
 function BaseReviewButton(props: {
   build: NonNullable<DocumentType<typeof _ProjectFragment>["build"]>;
-  disabled?: boolean;
-  autoFocus?: boolean;
-  onCompleted?: () => void;
-  children?: React.ReactNode;
+  progression: BuildReviewProgression;
 }) {
+  const { build, progression } = props;
   const [isOpen, setIsOpen] = useState(false);
 
   return (
     <DialogTrigger open={isOpen} onOpenChange={setIsOpen}>
-      <Button
-        className="shrink-0"
-        disabled={props.disabled}
-        autoFocus={props.autoFocus}
-      >
-        {props.children ?? "Submit review"}
-      </Button>
+      <Tooltip content={getProgressionSummary(progression)}>
+        <Button className="shrink-0">
+          <ReviewButtonLabel
+            reviewed={progression.reviewed.length}
+            toReview={progression.toReview.length}
+          />
+        </Button>
+      </Tooltip>
       <Popover side="bottom" align="end" className="overflow-hidden">
         <Dialog aria-label="Submit review">
-          <BuildReviewForm
-            build={props.build}
-            onSubmitted={() => {
-              setIsOpen(false);
-              props.onCompleted?.();
-            }}
-          />
+          <BuildReviewForm build={build} onSubmitted={() => setIsOpen(false)} />
         </Dialog>
       </Popover>
     </DialogTrigger>
+  );
+}
+
+/** The action, then how far along the viewer is: "Submit review 3/16". */
+export function ReviewButtonLabel(props: {
+  reviewed: number;
+  toReview: number;
+}) {
+  return (
+    <>
+      Submit review{" "}
+      <span className="ml-2 font-normal tabular-nums opacity-80">
+        {props.reviewed}/{props.toReview}
+      </span>
+    </>
   );
 }
 
@@ -73,11 +85,9 @@ export function DisabledBuildReviewButton(props: { tooltip: React.ReactNode }) {
 
 export function BuildReviewButton(props: {
   project: DocumentType<typeof _ProjectFragment>;
-  autoFocus?: boolean;
-  onCompleted?: () => void;
-  children?: React.ReactNode;
+  progression: BuildReviewProgression;
 }) {
-  const { project } = props;
+  const { project, progression } = props;
   if (
     !project.build ||
     !project.account ||
@@ -92,13 +102,5 @@ export function BuildReviewButton(props: {
     );
   }
 
-  return (
-    <BaseReviewButton
-      build={project.build}
-      autoFocus={props.autoFocus}
-      onCompleted={props.onCompleted}
-    >
-      {props.children}
-    </BaseReviewButton>
-  );
+  return <BaseReviewButton build={project.build} progression={progression} />;
 }

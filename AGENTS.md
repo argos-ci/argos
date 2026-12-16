@@ -256,6 +256,10 @@ Code when the snapshot changes. If they agree:
   where it does not apply, never removed: reviewers click approve again on the
   next snapshot without moving the pointer, and in a centered bar one button
   less slides all the others.
+- A button in a top bar (the header, a snapshot's toolbar) keeps its border
+  (`secondary`): without one it reads as an icon, not as something to press.
+  Only a bar that draws its own frame, like the one under a snapshot, goes
+  borderless (`FramedToolbar`).
 - Look in `@/ui` before styling by hand (`Callout` for a warning in a form).
   Render `BrandShield` or `BrandLogo` for the Argos mark, never a copy of their
   paths. Markup about to be copied moves to `@/ui` with a `*.stories.tsx`.
