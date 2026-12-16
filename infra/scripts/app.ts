@@ -6,6 +6,10 @@ import {
   ArgosAssetsStackPropsSchema,
 } from "../lib/assets-stack.ts";
 import {
+  ArgosDatabaseTunnelStack,
+  ArgosDatabaseTunnelStackPropsSchema,
+} from "../lib/database-tunnel-stack.ts";
+import {
   ArgosDeploymentStack,
   ArgosDeploymentStackPropsSchema,
 } from "../lib/deployment-stack.ts";
@@ -192,6 +196,25 @@ if (filesConfig) {
     env: {
       account: process.env["CDK_DEFAULT_ACCOUNT"],
       // For the CloudFront certificate, and next to the root bucket.
+      region: "us-east-1",
+    },
+  });
+}
+
+// Only where the config describes one: development has no database in AWS.
+const databaseTunnelConfig = rawProps.databaseTunnel ?? null;
+
+if (databaseTunnelConfig) {
+  const databaseTunnelProps = ArgosDatabaseTunnelStackPropsSchema.parse({
+    stage: props.stage,
+    ...databaseTunnelConfig,
+  });
+
+  new ArgosDatabaseTunnelStack(app, `argos-database-tunnel-${props.stage}`, {
+    ...databaseTunnelProps,
+    env: {
+      account: process.env["CDK_DEFAULT_ACCOUNT"],
+      // Where the database is.
       region: "us-east-1",
     },
   });

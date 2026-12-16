@@ -7,13 +7,16 @@
 # leak. A token stands in for the password and is valid for 15 minutes.
 #
 #   scripts/rds-token.sh              # read-only role, token to the clipboard
-#   scripts/rds-token.sh --psql       # open psql directly
+#   scripts/rds-token.sh --psql       # open psql, through scripts/db-tunnel.sh
 #   scripts/rds-token.sh --user argos # another role (needs its own IAM policy)
 #   scripts/rds-token.sh --raw        # just the token, for another program
 #
 # With --psql, anything this script does not recognise is handed to psql, so
 #   scripts/rds-token.sh --psql -c 'select 1'
 # works. Use -- to force what follows to psql (`-- --help`).
+#
+# A token names the RDS instance, never the local end of the tunnel, whichever
+# way the connection goes.
 #
 # TablePlus: set the password field's dropdown to "Command Line" and give it
 # this script with the role you want, e.g.
@@ -40,9 +43,11 @@ set -euo pipefail
 # shell's PATH - Homebrew included, so `aws` would simply not be found.
 PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
 
-HOST="${RDS_HOST:-argos-postgres.c1o45zoep0du.us-east-1.rds.amazonaws.com}"
-PORT="${RDS_PORT:-5432}"
-REGION="${RDS_REGION:-us-east-1}"
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=scripts/db-env.sh
+source "${SCRIPTS}/db-env.sh"
+
+HOST="${RDS_HOST}"
 DATABASE="${RDS_DATABASE:-argos}"
 # Not USER: that is the shell's own variable, and clobbering it makes for
 # confusing failures in anything this script goes on to exec.
@@ -77,18 +82,23 @@ fi
 # Fail here with a clear message rather than minting a token signed by nothing
 # and letting Postgres report it as a password failure. The check prints only to
 # stderr, so it never lands in the token TablePlus reads from stdout.
-"$(dirname "$0")/require-aws-session.sh"
+"${SCRIPTS}/require-aws-session.sh"
+if [ "${RUN_PSQL}" = true ]; then
+  "${SCRIPTS}/db-tunnel.sh" --check
+fi
 
 TOKEN=$(aws rds generate-db-auth-token \
   --hostname "${HOST}" \
-  --port "${PORT}" \
-  --region "${REGION}" \
+  --port "${RDS_PORT}" \
+  --region "${RDS_REGION}" \
   --username "${DB_USER}")
 
 if [ "${RUN_PSQL}" = true ]; then
   echo "Connecting to ${DATABASE} as ${DB_USER}..." >&2
-  PGPASSWORD="${TOKEN}" PGSSLMODE="${SSLMODE}" exec psql \
-    --host "${HOST}" --port "${PORT}" \
+  # PGHOSTADDR is where psql connects, --host what it checks a certificate
+  # against when PGSSLMODE asks for it.
+  PGPASSWORD="${TOKEN}" PGSSLMODE="${SSLMODE}" PGHOSTADDR=127.0.0.1 exec psql \
+    --host "${HOST}" --port "${TUNNEL_PORT}" \
     --username "${DB_USER}" --dbname "${DATABASE}" \
     ${PSQL_ARGS[@]+"${PSQL_ARGS[@]}"}
 fi
@@ -105,9 +115,9 @@ fi
 if command -v pbcopy >/dev/null 2>&1; then
   printf '%s' "${TOKEN}" | pbcopy
   echo "Token for \"${DB_USER}\" copied to the clipboard - valid 15 minutes."
-  echo "Paste it as the password in TablePlus (host ${HOST}, SSL mode: require),"
+  echo "Paste it as the password in TablePlus (host 127.0.0.1, port ${TUNNEL_PORT}, SSL mode: require),"
   echo "or set the password field to \"Command Line\" and never paste again:"
-  echo "  $(cd "$(dirname "$0")" && pwd)/$(basename "$0") --user ${DB_USER}"
+  echo "  ${SCRIPTS}/$(basename "$0") --user ${DB_USER}"
 else
   printf '%s\n' "${TOKEN}"
 fi

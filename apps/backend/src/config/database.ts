@@ -22,7 +22,26 @@ function getRdsSslOptions(hostname: string) {
       "utf8",
     ),
     rejectUnauthorized: true,
+    servername: hostname,
   };
+}
+
+/**
+ * Where to open the connection. `scripts/db-tunnel.sh` forwards a local port to
+ * the RDS instance, while the IAM token and the certificate keep naming the
+ * instance itself.
+ */
+function getAddress(config: Config): { host: string; port: number } {
+  const tunnelPort = config.get("pg.connection.tunnelPort");
+  if (tunnelPort === 0) {
+    return {
+      host: config.get("pg.connection.host"),
+      port: config.get("pg.connection.port"),
+    };
+  }
+  // Not "localhost": `pg` replaces `ssl.servername` with any host that is not
+  // an IP address, and the certificate check fails.
+  return { host: "127.0.0.1", port: tunnelPort };
 }
 
 /**
@@ -77,10 +96,9 @@ export function getKnexConfig(config: Config): Knex.Config {
       max: config.get("pg.pool.max"),
     },
     connection: {
+      ...getAddress(config),
       database: config.get("pg.connection.database"),
-      host: config.get("pg.connection.host"),
       user: config.get("pg.connection.user"),
-      port: config.get("pg.connection.port"),
       password: getPassword(config),
       timezone: "utc",
       // RDS rejects IAM tokens over plaintext connections.

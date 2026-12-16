@@ -29,6 +29,19 @@ describe("getKnexConfig", () => {
     ).toThrow(/only covers us-east-1/);
   });
 
+  it("checks the certificate of the RDS instance behind a tunnel", () => {
+    const config = createConfig();
+    const host = "argos.abc123.us-east-1.rds.amazonaws.com";
+    config.set("pg.connection.host", host);
+    config.set("pg.connection.ssl", true);
+    config.set("pg.connection.tunnelPort", 5433);
+    expect(getKnexConfig(config).connection).toMatchObject({
+      host: "127.0.0.1",
+      port: 5433,
+      ssl: { rejectUnauthorized: true, servername: host },
+    });
+  });
+
   it("connects to a local database without TLS", () => {
     expect(knexConfigFor("127.0.0.1", false).connection).toMatchObject({
       ssl: false,

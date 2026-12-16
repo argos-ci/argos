@@ -59,6 +59,7 @@
         "LOG_LEVEL",
         "ARGOS_TARGET",
         "PG_IAM_AUTH",
+        "PG_TUNNEL_PORT",
         "REDIS_URL",
         "AMQP_URL",
         "SERVER_URL",
