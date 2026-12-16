@@ -398,10 +398,6 @@ Specs in `tests/*.spec.ts` run against the built app.
   from source, so seed changes need no rebuild.
 - The `setup` project truncates the database. Each test seeds its own isolated
   data through the `loggedTest` fixtures (a real session cookie).
-- CI balances shards by duration (`tests/shard-balancer.ts` reads
-  `tests/durations.json`, where a missing test counts as the median). After
-  adding or reworking slow specs, refresh it with
-  `UPDATE_E2E_DURATIONS=1 NODE_ENV=test pnpm test:e2e`.
 - Screenshot with `screenshot()` from `tests/util.ts`. It neutralizes
   `data-visual-test="transparent"` content (`<Time>`); pass `replacements` for
   other unstable text.

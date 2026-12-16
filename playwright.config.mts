@@ -52,11 +52,11 @@ const config = defineConfig({
   reporter: [
     ["list"],
     ["html"],
-    ["./tests/shard-balancer.ts"],
     [
       "@argos-ci/playwright/reporter",
       createArgosReporterOptions({
         uploadToArgos: !!process.env.CI,
+        balancing: true,
       }),
     ],
   ],
