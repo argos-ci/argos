@@ -898,3 +898,96 @@ export function IgnoredChangesIllustration(props: IllustrationProps) {
     </Frame>
   );
 }
+
+/**
+ * A suite split between shards: tests of every length, each lane filled so that
+ * all of them reach the finish line together.
+ */
+export function TestInsightsIllustration(props: IllustrationProps) {
+  const lanes = [
+    [64, 30, 48, 42],
+    [38, 84, 66],
+    [92, 40, 26, 24],
+    [50, 56, 82],
+  ];
+  const start = 64;
+  const gap = 4;
+  const finish = 264;
+
+  return (
+    <Frame className={props.className}>
+      <rect
+        x={14}
+        y={14}
+        width={292}
+        height={180}
+        rx={11}
+        fill={SURFACE}
+        stroke={LINE}
+      />
+      <TitleBar x={14} y={14} width={292} radius={11} />
+
+      {lanes.map((widths, laneIndex) => {
+        const y = 48 + laneIndex * 35;
+        return (
+          <g key={laneIndex}>
+            {/* The shard's number, then the track its tests run on. */}
+            <rect
+              x={28}
+              y={y + 7}
+              width={22}
+              height={6}
+              rx={3}
+              fill={CONTENT_STRONG}
+            />
+            <rect
+              x={start}
+              y={y}
+              width={228}
+              height={20}
+              rx={6}
+              fill={SURFACE_SUNKEN}
+            />
+            {widths.map((width, index) => {
+              const offset = widths
+                .slice(0, index)
+                .reduce((sum, previous) => sum + previous + gap, 0);
+              const isLong = width > 60;
+              return (
+                <rect
+                  key={index}
+                  x={start + offset}
+                  y={y}
+                  width={width}
+                  height={20}
+                  rx={6}
+                  fill={isLong ? ACCENT : ACCENT_MID}
+                  stroke={isLong ? ACCENT_DEEP : ACCENT_LINE}
+                />
+              );
+            })}
+          </g>
+        );
+      })}
+
+      <line
+        x1={finish}
+        y1={38}
+        x2={finish}
+        y2={184}
+        stroke={SUCCESS}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeDasharray="4 5"
+      />
+      <circle cx={finish} cy={38} r={9} fill={SUCCESS} />
+      <path
+        d="m259.8 38 2.9 3 5.6-5.8"
+        stroke="var(--grass-1)"
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Frame>
+  );
+}

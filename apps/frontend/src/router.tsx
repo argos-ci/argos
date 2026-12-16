@@ -346,6 +346,11 @@ export const router: ReturnType<typeof createBrowserRouter> =
                   lazy: () => import("./pages/Project/IgnoredChanges"),
                 },
                 {
+                  path: "test-insights",
+                  HydrateFallback,
+                  lazy: () => import("./pages/Project/TestInsights"),
+                },
+                {
                   path: "deployments",
                   HydrateFallback,
                   lazy: () => import("./pages/Project/Deployments"),
