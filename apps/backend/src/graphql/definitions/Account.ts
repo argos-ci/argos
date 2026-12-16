@@ -35,10 +35,7 @@ import { queryActiveTests } from "@/database/services/test";
 import { transaction } from "@/database/transaction";
 import { isValidPgBigInt } from "@/database/util/biginteger";
 import { getGitlabClient, getGitlabClientFromAccount } from "@/gitlab";
-import {
-  getAccountMetrics,
-  InvalidAccountMetricsInputError,
-} from "@/metrics/account";
+import { getAccountMetrics } from "@/metrics/account";
 import {
   checkOriginEnabled,
   getOriginInstallUrl,
@@ -690,12 +687,7 @@ export const commonAccountResolvers: IResolvers["Team"] = {
         timeZone: args.input.timeZone,
       });
     } catch (error) {
-      if (error instanceof InvalidAccountMetricsInputError) {
-        throw badUserInput(error.message, {
-          field: ["from", "to"],
-        });
-      }
-      throw error;
+      throw toGraphQLError(error);
     }
   },
   canExtendTrial: async (account) => {
