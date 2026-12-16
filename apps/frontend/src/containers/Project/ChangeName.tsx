@@ -39,8 +39,7 @@ export const ProjectChangeName = (props: {
   const { project } = props;
   const client = useApolloClient();
   const form = useForm<Inputs>({
-    // The form stays mounted when a transfer renames the project, and follows it.
-    values: {
+    defaultValues: {
       name: project.name,
     },
   });

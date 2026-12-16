@@ -222,7 +222,7 @@ loggedTest(
     await expect(page.getByText(/^Project transferred to/)).toBeVisible();
     await expect(dialog).toBeHidden();
     await expect(
-      page.getByRole("textbox", { name: "Project name" }),
+      page.getByRole("textbox", { name: "Project name", exact: true }),
     ).toHaveValue(name);
   },
 );
