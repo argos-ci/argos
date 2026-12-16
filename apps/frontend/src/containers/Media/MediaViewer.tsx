@@ -55,6 +55,7 @@ import {
   NextButton,
   PreviousButton,
 } from "@/containers/Build/toolbar/NavButtons";
+import { SettingsButton } from "@/containers/Build/toolbar/SettingsButton";
 import { ViewToggle } from "@/containers/Build/toolbar/ViewToggle";
 import { ZoomerSyncProvider, ZoomPane } from "@/containers/Build/Zoomer";
 import { MediaVideo, MediaWell } from "@/ui/MediaFrame";
@@ -452,8 +453,8 @@ function DisarmCommentTool(props: { enabled: boolean }) {
 }
 
 /**
- * The bar over the media, in the build's own layout and built from the build's
- * own components: where to go next on the left, what is on screen in the middle,
+ * The bar over the media, in the build's own layout and on the build's own
+ * state: where to go next on the left, what is on screen in the middle,
  * what can be done to it on the right.
  *
  * Three of the slots are conditional, each on what it would act on: the compare
@@ -508,8 +509,8 @@ export function MediaViewToolbar(props: {
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {compare ? (
             <div className="flex shrink-0 items-center gap-1.5">
-              {/* The build's own controls, on the build's own state: which half
-                  to look at, or both at once, with the same shortcuts. Only the
+              {/* The build's view modes, laid out in a row: which half to look
+                  at, or both at once, with the same shortcuts. Only the
                   two names change, because here the baseline is the "before"
                   and the changes are the "after". */}
               <ViewToggle
@@ -522,6 +523,7 @@ export function MediaViewToolbar(props: {
                   {/* Same again: the same buttons, the same tooltips, the same
                       D / H / J / K shortcuts. */}
                   <ChangesOverlayControls />
+                  <SettingsButton />
                 </>
               ) : null}
             </div>

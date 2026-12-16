@@ -764,7 +764,7 @@ function StatusDiffCard(
         return "danger" as const;
       case EvaluationStatus.Pending:
       case null:
-        return "primary" as const;
+        return "neutral" as const;
       default:
         assertNever(props.status);
     }

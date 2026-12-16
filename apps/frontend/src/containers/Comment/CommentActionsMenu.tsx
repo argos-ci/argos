@@ -102,8 +102,8 @@ export function CommentActionsMenu(props: {
                     prompt: threadPrompt,
                   },
                   onPick: setTarget,
-                  onCopy: (entry: { prompt: string }) => {
-                    clipboard.copy(entry.prompt);
+                  onCopy: () => {
+                    clipboard.copy(threadPrompt);
                     // The menu closes on the click, so the toast is the
                     // only place left to confirm the copy.
                     toast.success("Prompt copied", {

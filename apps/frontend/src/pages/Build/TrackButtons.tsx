@@ -2,9 +2,9 @@ import { memo } from "react";
 import { ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 
 import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
+import { ToolbarButton } from "@/containers/Build/toolbar/ToolbarButton";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { ProjectPermission } from "@/gql/graphql";
-import { Button } from "@/ui/Button";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
 import { useEventCallback } from "@/ui/useEventCallback";
 
@@ -86,15 +86,15 @@ function AcceptButton(props: {
       keys={hotkey.displayKeys}
       disabled={props.disabled}
     >
-      <Button
-        variant={isActive ? "success" : "secondary"}
+      <ToolbarButton
+        variant={isActive ? "success" : undefined}
         iconOnly
         aria-pressed={isActive}
         onClick={toggle}
         disabled={props.disabled}
       >
         <ThumbsUpIcon />
-      </Button>
+      </ToolbarButton>
     </HotkeyTooltip>
   );
 }
@@ -119,15 +119,15 @@ function RejectButton(props: {
       keys={hotkey.displayKeys}
       disabled={props.disabled}
     >
-      <Button
-        variant={isActive ? "danger" : "secondary"}
+      <ToolbarButton
+        variant={isActive ? "danger" : undefined}
         iconOnly
         aria-pressed={isActive}
         onClick={toggle}
         disabled={props.disabled}
       >
         <ThumbsDownIcon />
-      </Button>
+      </ToolbarButton>
     </HotkeyTooltip>
   );
 }
@@ -141,7 +141,7 @@ export const TrackButtons = memo(function TrackButtons(props: {
     return null;
   }
   return (
-    <div className="flex gap-1.5">
+    <>
       <RejectButton
         screenshotDiffId={props.diff.id}
         diffGroup={props.diff.group ?? null}
@@ -152,6 +152,6 @@ export const TrackButtons = memo(function TrackButtons(props: {
         diffGroup={props.diff.group ?? null}
         disabled={props.disabled}
       />
-    </div>
+    </>
   );
 });

@@ -8,7 +8,7 @@ import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
 import { useProjectIgnoreEnabled } from "@/containers/Project/IgnoreContext";
 import { graphql } from "@/gql";
 import { useProjectParams } from "@/pages/Project/ProjectParams";
-import { Button, type ButtonProps } from "@/ui/Button";
+import type { ButtonProps } from "@/ui/Button";
 import { Checkbox } from "@/ui/Checkbox";
 import {
   Dialog,
@@ -27,6 +27,7 @@ import * as sessionStorage from "@/util/session-storage";
 
 import type { BuildDiffDetailDocument } from "../BuildDiffDetail";
 import { addAuditTrailEntry } from "../TestTrail";
+import { ToolbarButton } from "./ToolbarButton";
 
 const IgnoreChangeMutation = graphql(`
   mutation IgnoreButton_ignoreChange($accountSlug: String!, $changeId: ID!) {
@@ -61,9 +62,9 @@ const UnignoreChangeMutation = graphql(`
 
 function BaseIgnoreButton(props: Omit<ButtonProps, "children">) {
   return (
-    <Button variant="secondary" iconOnly {...props}>
+    <ToolbarButton iconOnly {...props}>
       <FlagOffIcon />
-    </Button>
+    </ToolbarButton>
   );
 }
 
@@ -188,7 +189,7 @@ function EnabledIgnoreButton(props: {
             aria-label={hotkey.description}
             aria-pressed={isIgnored}
             onClick={toggle}
-            variant={isIgnored ? "danger" : "secondary"}
+            variant={isIgnored ? "danger" : undefined}
           />
         </HotkeyTooltip>
       )}

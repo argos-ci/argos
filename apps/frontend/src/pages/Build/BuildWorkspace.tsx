@@ -255,13 +255,13 @@ function BuildDetailProviders(props: { children: React.ReactNode }) {
 }
 
 function Toolbar() {
-  const { activeDiff } = useBuildDiffState();
+  const { activeDiff, ariaDiff } = useBuildDiffState();
   if (!activeDiff) {
     return null;
   }
   return (
     <div className="border-b-thin sticky top-0 z-20 shrink-0 p-2">
-      <BuildDetailHeader diff={activeDiff} />
+      <BuildDetailHeader diff={activeDiff} aria={Boolean(ariaDiff)} />
     </div>
   );
 }

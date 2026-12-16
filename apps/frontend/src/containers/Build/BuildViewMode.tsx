@@ -19,6 +19,24 @@ export const BUILD_SIDE_LABELS: SideLabels = {
   changes: "Changes",
 };
 
+export function getViewModeLabel(
+  viewMode: ViewMode,
+  labels: SideLabels,
+): string {
+  switch (viewMode) {
+    case "baseline":
+      return labels.baseline;
+    case "changes":
+      return labels.changes;
+    case "split":
+      return "Side by side";
+    case "onion":
+      return "Onion skin";
+    case "swipe":
+      return "Swipe";
+  }
+}
+
 /** View modes blending baseline and changes into a single pane. */
 export type BlendViewMode = Extract<ViewMode, "onion" | "swipe">;
 

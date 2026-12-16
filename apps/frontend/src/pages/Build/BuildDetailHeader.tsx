@@ -3,7 +3,6 @@ import { invariant } from "@argos/util/invariant";
 import { Link } from "react-router";
 
 import { BuildDiffDetailToolbar } from "@/containers/Build/BuildDiffDetailToolbar";
-import { AriaSnapshotToggle } from "@/containers/Build/toolbar/AriaSnapshotToggle";
 import {
   DetailToolbar,
   DetailToolbarNav,
@@ -31,8 +30,10 @@ import { RightSidebarToggle } from "./RightSidebar";
 
 export const BuildDetailHeader = memo(function BuildDetailHeader(props: {
   diff: Diff;
+  /** Whether the snapshot can be read as its ARIA snapshot. */
+  aria: boolean;
 }) {
-  const { diff } = props;
+  const { diff, aria } = props;
   const params = useProjectParams();
   invariant(params, "can't be used outside of a project route");
 
@@ -93,7 +94,7 @@ export const BuildDetailHeader = memo(function BuildDetailHeader(props: {
         <BuildDiffDetailToolbar
           diff={diff}
           snapshotControls={false}
-          fitControls={<AriaSnapshotToggle />}
+          aria={aria}
         >
           <JourneyDrawerToggle />
           <RightSidebarToggle />

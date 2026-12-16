@@ -1,17 +1,16 @@
 import { memo } from "react";
 import { HandIcon, MessageSquarePlusIcon } from "lucide-react";
 
-import { Button } from "@/ui/Button";
-import { ButtonGroup } from "@/ui/ButtonGroup";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
 import { Tooltip } from "@/ui/Tooltip";
 
 import { useBuildHotkey } from "../BuildHotkeys";
 import { useCommentTool } from "../CommentTool";
+import { ToolbarButton, ToolbarButtonGroup } from "./ToolbarButton";
 
 /**
  * Switches between the Hand tool (pan/zoom) and the Comment tool (click or drag
- * on the changes image to leave a comment). Mirrors `ViewToggle`'s button group.
+ * on the changes image to leave a comment).
  */
 export const CommentToolToggle = memo((props: { disabled?: boolean }) => {
   const { disabled } = props;
@@ -22,12 +21,11 @@ export const CommentToolToggle = memo((props: { disabled?: boolean }) => {
     { preventDefault: true, enabled: !disabled },
   );
   return (
-    <ButtonGroup>
+    <ToolbarButtonGroup>
       <Tooltip
         content={disabled ? null : "Move tool: drag to pan, scroll to zoom"}
       >
-        <Button
-          variant="secondary"
+        <ToolbarButton
           iconOnly
           aria-pressed={mode === "hand" && !disabled}
           aria-label="Move tool"
@@ -35,7 +33,7 @@ export const CommentToolToggle = memo((props: { disabled?: boolean }) => {
           disabled={disabled}
         >
           <HandIcon />
-        </Button>
+        </ToolbarButton>
       </Tooltip>
       <HotkeyTooltip
         description="Comment tool: click or drag on the image to comment"
@@ -43,8 +41,7 @@ export const CommentToolToggle = memo((props: { disabled?: boolean }) => {
         keysEnabled={mode !== "comment"}
         disabled={disabled}
       >
-        <Button
-          variant="secondary"
+        <ToolbarButton
           iconOnly
           aria-pressed={mode === "comment" && !disabled}
           aria-label="Comment tool"
@@ -52,8 +49,8 @@ export const CommentToolToggle = memo((props: { disabled?: boolean }) => {
           disabled={disabled}
         >
           <MessageSquarePlusIcon />
-        </Button>
+        </ToolbarButton>
       </HotkeyTooltip>
-    </ButtonGroup>
+    </ToolbarButtonGroup>
   );
 });

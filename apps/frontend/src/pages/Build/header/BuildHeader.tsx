@@ -2,9 +2,9 @@ import { ComponentProps, memo } from "react";
 import clsx from "clsx";
 import { RefreshCcwIcon } from "lucide-react";
 
-import { AiPromptButton } from "@/containers/AiPromptButton";
+import { AiPromptMenu } from "@/containers/AiPromptMenu";
 import { useAuth } from "@/containers/Auth";
-import { BuildBaselineEligibilityChip } from "@/containers/BuildBaselineEligibilityChip";
+import { BuildBaselineEligibilityNote } from "@/containers/BuildBaselineEligibilityChip";
 import { BuildMergeQueueIndicator } from "@/containers/BuildMergeQueueIndicator";
 import { BuildModeIndicator } from "@/containers/BuildModeIndicator";
 import { BuildStatusChip } from "@/containers/BuildStatusChip";
@@ -19,7 +19,6 @@ import { BuildMode } from "@/gql/graphql";
 import { getProjectURL } from "@/pages/Project/ProjectParams";
 import { BrandShield } from "@/ui/BrandShield";
 import { HeadlessLink } from "@/ui/Link";
-import { Progress } from "@/ui/Progress";
 import { Tooltip } from "@/ui/Tooltip";
 
 import { createHandleCommentsPrompt } from "../BuildCommentsPrompt";
@@ -30,7 +29,6 @@ import {
   BuildReviewButton,
   DisabledBuildReviewButton,
 } from "../BuildReviewButton";
-import { ReviewProgressBadge } from "../ReviewProgressBadge";
 import { createBuildReviewPrompt } from "./BuildReviewPrompt";
 import { BuildSwitcher } from "./BuildSwitcher";
 import { PullRequestStack } from "./PullRequestStack";
@@ -116,28 +114,18 @@ function LoggedReviewButton(props: {
         return <DisabledBuildReviewButton tooltip="No changes to review" />;
     }
   }
-  const { progression } = reviewability;
   return (
-    <div className="flex items-center gap-4">
-      <div className="flex flex-col gap-1.5">
-        <ReviewProgressBadge scale="xs" progression={progression} />
-        <Progress
-          scale="sm"
-          value={progression.reviewed.length}
-          min={0}
-          max={progression.toReview.length}
-          className="w-full"
-        />
-      </div>
-      <div className="flex items-center gap-2">
-        <BuildReviewButton project={props.project} />
-        <BuildPromptButton
-          build={props.build}
-          buildNumber={props.build.number}
-          accountSlug={props.project.account.slug}
-          projectName={props.project.name}
-        />
-      </div>
+    <div className="flex items-center gap-2">
+      <BuildPromptMenu
+        build={props.build}
+        buildNumber={props.build.number}
+        accountSlug={props.project.account.slug}
+        projectName={props.project.name}
+      />
+      <BuildReviewButton
+        project={props.project}
+        progression={reviewability.progression}
+      />
     </div>
   );
 }
@@ -165,11 +153,11 @@ const _ProjectFragment = graphql(`
  * clipboard, for the agents Argos cannot open.
  *
  * Two things can be asked of an agent about a build: to review it, and to carry
- * out what its reviewers already wrote. Reviewing is the one the button itself
- * performs — it applies to every build, where comments to handle are something
- * a build only sometimes has.
+ * out what its reviewers already wrote. Reviewing comes first: it applies to
+ * every build, where comments to handle are something a build only sometimes
+ * has.
  */
-function BuildPromptButton(props: {
+function BuildPromptMenu(props: {
   buildNumber: number;
   accountSlug: string;
   projectName: string;
@@ -199,7 +187,7 @@ function BuildPromptButton(props: {
     }),
   };
 
-  return <AiPromptButton prompts={[reviewPrompt, commentsPrompt]} iconOnly />;
+  return <AiPromptMenu prompts={[reviewPrompt, commentsPrompt]} />;
 }
 
 export const BuildHeader = memo(
@@ -255,9 +243,13 @@ export const BuildHeader = memo(
               />
             </div>
           </div>
-          {build ? <BuildStatusChip build={build} /> : null}
+          {build ? (
+            <BuildStatusChip
+              build={build}
+              note={<BuildBaselineEligibilityNote build={build} />}
+            />
+          ) : null}
           {build ? <BuildTestStatusChip build={build} /> : null}
-          {build ? <BuildBaselineEligibilityChip build={build} /> : null}
         </div>
         {/*
          * The pull request takes whatever width the rest leaves — `flex-1` on a

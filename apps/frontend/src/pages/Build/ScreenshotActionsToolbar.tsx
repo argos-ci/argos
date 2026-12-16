@@ -13,6 +13,10 @@ import {
   LayoutShiftToggle,
   OverlayToggle,
 } from "@/containers/Build/toolbar/OverlayToggle";
+import {
+  FramedToolbar,
+  ToolbarButtonGroup,
+} from "@/containers/Build/toolbar/ToolbarButton";
 import { useProjectIgnoreEnabled } from "@/containers/Project/IgnoreContext";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { BuildType, ProjectPermission } from "@/gql/graphql";
@@ -70,32 +74,29 @@ export const ScreenshotActionsToolbar = memo(
         {/* Left to right, the order a snapshot is dealt with: see the change,
             walk through it, annotate it, then rule on it. The verdict is last,
             at the end the eye arrives at and under "Submit review". */}
-        <div className="bg-app border-thin pointer-events-auto flex items-center gap-1.5 rounded-full px-2 py-1.5 shadow-xs">
-          <OverlayToggle disabled={!checkDiffHasChangesOverlay(diff)} />
-          <LayoutShiftToggle disabled={!checkDiffHasLayoutShift(diff)} />
-          <ChangesNavigation />
+        <FramedToolbar className="pointer-events-auto">
+          <ToolbarButtonGroup>
+            <OverlayToggle disabled={!checkDiffHasChangesOverlay(diff)} />
+            <LayoutShiftToggle disabled={!checkDiffHasLayoutShift(diff)} />
+            <ChangesNavigation />
+          </ToolbarButtonGroup>
           {showCommentTool && (
-            <>
-              <Separator
-                orientation="vertical"
-                className="w-thin mx-0.5 -my-1.5 h-11"
-              />
-              {/* Point comments are placed on the changes image, so the tool
-                  needs one to click. */}
-              <CommentToolToggle disabled={!checkCanCommentOnDiff(diff)} />
-            </>
+            // Point comments are placed on the changes image, so the tool needs
+            // one to click.
+            <CommentToolToggle disabled={!checkCanCommentOnDiff(diff)} />
           )}
           {showVerdict && (
             <>
-              <Separator
-                orientation="vertical"
-                className="w-thin mx-0.5 -my-1.5 h-11"
-              />
-              <ScreenshotIgnoreButton diff={diff} />
-              <TrackButtons diff={diff} disabled={!canBeReviewed} />
+              {/* The one line in the bar: before it, the snapshot is read and
+                  annotated, after it, it is ruled on. */}
+              <Separator orientation="vertical" className="w-thin h-5" />
+              <ToolbarButtonGroup>
+                <ScreenshotIgnoreButton diff={diff} />
+                <TrackButtons diff={diff} disabled={!canBeReviewed} />
+              </ToolbarButtonGroup>
             </>
           )}
-        </div>
+        </FramedToolbar>
       </div>
     );
   },

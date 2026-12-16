@@ -34,12 +34,22 @@ const _BuildFragment = graphql(`
 export function BuildStatusChip(props: {
   build: DocumentType<typeof _BuildFragment>;
   scale?: ChipProps["scale"];
+  /** More to know about the build, under its status in the tooltip. */
+  note?: React.ReactNode;
 }) {
-  const { build } = props;
+  const { build, note } = props;
   const descriptor = getBuildDescriptor(build.type, build.status);
   const reviewWithUsers = getLatestActiveReviewByUser(build.reviews);
   return (
-    <Tooltip variant="info" content={<BuildStatusDescription build={build} />}>
+    <Tooltip
+      variant="info"
+      content={
+        <>
+          <BuildStatusDescription build={build} />
+          {note}
+        </>
+      }
+    >
       <Chip icon={descriptor.icon} color={descriptor.color} scale={props.scale}>
         <span
           aria-label={getChipLabel(build) ?? undefined}

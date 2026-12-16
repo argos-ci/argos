@@ -132,7 +132,7 @@ const DiffGroupDefinitions: Record<DiffGroupName, DiffGroupDefinition> = {
     icon: FlagOffIcon,
   },
   [ScreenshotDiffStatus.Unchanged]: {
-    color: "success",
+    color: "neutral",
     label: "Unchanged",
     icon: CheckCircle2Icon,
   },
