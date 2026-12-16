@@ -277,7 +277,8 @@ Code when the snapshot changes. If they agree:
   lives, with one story per state (open and closed, empty, long text, each
   status): Argos screenshots stories, while e2e reaches only a few states. Keep
   data fetching out of what the stories render, since Storybook has no Apollo
-  provider.
+  provider. Story tests run at the fixed date of
+  `apps/frontend/.storybook/vitest.setup.ts`: date fixtures before it.
 - Show a UI change on its pull request with the `/argos-upload` skill
   (`--pr <number>`, or `--branch` before the pull request exists). Argos posts
   and maintains its own comment, so keep the Markdown out of the body.
