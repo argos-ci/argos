@@ -2,7 +2,12 @@
 ARG TURBO_TEAM
 ARG ASSETS_BASE_URL
 
-FROM node:26-bookworm-slim AS base
+# Every stage but `runtime` runs on the builder's own architecture, whichever
+# the image is for: they produce JavaScript, and `prod-deps` asks pnpm for the
+# native packages of the target. Nothing has to be emulated, and images for
+# several architectures share one frontend build, so they serve the same hashed
+# assets.
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN npm install -g corepack@latest --force && corepack enable
@@ -18,10 +23,16 @@ RUN pnpm fetch
 # is rebuilt only when they change. `infra` is left out: it depends on
 # aws-cdk-lib (150 MB), which nothing in the image runs. `pnpm fetch` fills
 # node_modules with every package in the lockfile, which an install keeps.
+#
+# `--prefer-offline`, not `--offline`: `pnpm fetch` skips the native packages of
+# other architectures. `--ignore-scripts`: esbuild's postinstall would install
+# the builder's binary, and no production dependency needs its script.
 FROM fetch AS prod-deps
+ARG TARGETARCH
 COPY --parents apps/*/package.json packages/*/package.json infra/package.json /app/
 RUN rm -rf node_modules && \
-  pnpm install --offline --frozen-lockfile --prod --filter "@argos/backend..."
+  pnpm install --prefer-offline --frozen-lockfile --prod --ignore-scripts \
+    --cpu "$(echo "$TARGETARCH" | sed s/amd64/x64/)" --filter "@argos/backend..."
 
 FROM fetch AS build
 ARG TURBO_TEAM
@@ -63,8 +74,9 @@ COPY --from=build /app/apps/frontend/dist /
 # and worker processes (apps/backend/bin/start.sh) and the migration task
 # (scripts/release.sh) read: the dependencies from `prod-deps`, the rest from
 # `build`. `build` cannot be shipped itself: its pnpm store and full install
-# stay in its lower layers.
-FROM base AS runtime
+# stay in its lower layers. It only copies: a `RUN` here would need emulation to
+# build the image for another architecture.
+FROM node:26-bookworm-slim AS runtime
 ARG ASSETS_BASE_URL
 ENV ASSETS_BASE_URL=$ASSETS_BASE_URL
 WORKDIR /app
