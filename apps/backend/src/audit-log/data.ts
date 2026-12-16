@@ -80,24 +80,25 @@ export const TestChangeRateSchema = z
   .object({
     changes: z.int().min(0).meta({
       description:
-        "Reference builds that captured a change on the test since its fix.",
+        "Reference builds that captured a change on the snapshot test since its fix.",
     }),
     builds: z.int().min(0).meta({
-      description: "Reference builds that captured the test since its fix.",
+      description:
+        "Reference builds that captured the snapshot test since its fix.",
     }),
     previousChanges: z.int().min(0).meta({
       description:
-        "Reference builds that captured a change on the test in the 30 days before it was resolved.",
+        "Reference builds that captured a change on the snapshot test in the 30 days before it was resolved.",
     }),
     previousBuilds: z.int().min(0).meta({
       description:
-        "Reference builds that captured the test in the 30 days before it was resolved.",
+        "Reference builds that captured the snapshot test in the 30 days before it was resolved.",
     }),
   })
   .meta({
     id: "TestChangeRate",
     description:
-      "How often a test changed since its fix, and in the 30 days before it was resolved.",
+      "How often a snapshot test changed since its fix, and in the 30 days before it was resolved.",
   });
 
 export type TestChangeRate = z.infer<typeof TestChangeRateSchema>;

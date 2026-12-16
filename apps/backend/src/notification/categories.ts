@@ -42,8 +42,8 @@ export const notificationCategoryMetadata: Record<
     configurable: true,
   },
   test: {
-    label: "Tests",
-    description: "When a test you follow regresses after it was resolved.",
+    label: "Snapshots",
+    description: "When a snapshot you follow regresses after it was resolved.",
     configurable: true,
   },
   automation: {

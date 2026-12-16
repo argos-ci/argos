@@ -480,7 +480,9 @@ describe("GraphQL addTestComment mutation", () => {
       });
 
     expect(res.status).toBe(200);
-    expect(res.body.errors[0].message).toBe("You cannot comment on this test");
+    expect(res.body.errors[0].message).toBe(
+      "You cannot comment on this snapshot",
+    );
     const comments = await Comment.query().where({ testId: fixture.test.id });
     expect(comments).toHaveLength(0);
   });
@@ -516,7 +518,7 @@ describe("GraphQL addTestComment mutation", () => {
       });
 
     expect(res.body.errors).toBeDefined();
-    expect(res.body.errors[0].message).toBe("Test not found");
+    expect(res.body.errors[0].message).toBe("Snapshot not found");
     const comments = await Comment.query().where({ testId: fixture.test.id });
     expect(comments).toHaveLength(0);
   });

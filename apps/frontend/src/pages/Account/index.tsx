@@ -79,7 +79,7 @@ function AccountTabs({ account }: { account: Account }) {
       >
         <TabLink href="">Projects</TabLink>
         <TabLink href="~/analytics">Analytics</TabLink>
-        <TabLink href="~/tests">Tests</TabLink>
+        <TabLink href="~/tests">Snapshots</TabLink>
         <TabLink href="settings">Settings</TabLink>
       </TabLinkList>
       <hr className="border-t" />

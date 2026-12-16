@@ -99,7 +99,7 @@ export type TestAllMetrics = TestMetricsCounts & {
 };
 
 /**
- * Derive the rates displayed on the Tests pages from the raw counts.
+ * Derive the rates displayed on the Snapshots pages from the raw counts.
  *
  * This is the single definition of the formula: every flakiness a client sees
  * comes from here, and `queryActiveTests` mirrors it in SQL to sort by flakiness

@@ -16,6 +16,7 @@ import { boom } from "@/util/error";
 
 import {
   assertCommentTargetPermission,
+  COMMENT_TARGET_NOUNS,
   getTargetCommentThread,
   loadCommentTargetForUserAuth,
   type CommentAuth,
@@ -105,9 +106,9 @@ export const createBuildCommentOperation = {
 
 export const createTestCommentOperation = {
   operationId: "createTestComment",
-  summary: "Post a comment (or reply) on a test",
+  summary: "Post a comment (or reply) on a snapshot test",
   description:
-    "Post a comment on a test. Start a new thread, or reply to an existing one with `threadId`.",
+    "Post a comment on a snapshot test. Start a new thread, or reply to an existing one with `threadId`.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {
@@ -279,7 +280,7 @@ async function createTargetComment(input: {
     target,
     auth,
     permission: "review",
-    message: `You do not have permission to comment on this ${target.type}`,
+    message: `You do not have permission to comment on this ${COMMENT_TARGET_NOUNS[target.type]}`,
   });
 
   const thread = requestBody.threadId

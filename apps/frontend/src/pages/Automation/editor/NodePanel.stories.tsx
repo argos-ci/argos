@@ -327,7 +327,7 @@ export const ActionNotOnTriggerEvent: Story = {
         payload: { userIds: ["ada"], emails: [], note: "" },
       }}
       event="test.regressed"
-      problems={["This action doesn't run on Test Regressed"]}
+      problems={["This action doesn't run on Snapshot Regressed"]}
     />
   ),
 };
@@ -407,7 +407,7 @@ export const ScheduleTriggerWithMisfitSteps: Story = {
   ),
 };
 
-/** Test Regressed added: an email and a wait for review no longer run. */
+/** Snapshot Regressed added: an email and a wait for review no longer run. */
 export const TriggerWithMisfitSteps: Story = {
   render: () => (
     <Aside>

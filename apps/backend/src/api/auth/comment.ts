@@ -24,6 +24,13 @@ export type CommentRouteParams =
   | TestRouteParams
   | MediaRouteParams;
 
+/** What an error calls each kind of comment target. */
+export const COMMENT_TARGET_NOUNS: Record<CommentTarget["type"], string> = {
+  build: "build",
+  test: "snapshot test",
+  media: "media",
+};
+
 /** The auth accepted by every comment endpoint. */
 export type CommentAuth = AuthPATPayload | AuthOAuthPayload;
 

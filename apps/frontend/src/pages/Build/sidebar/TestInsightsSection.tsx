@@ -55,7 +55,7 @@ export function TestInsightsSection(props: {
     <Panel>
       <PanelHeader>
         <PanelTitle>
-          Test Insights
+          Snapshot insights
           <Tooltip content="Over the last 7 days">
             <TooltipIndicator />
           </Tooltip>

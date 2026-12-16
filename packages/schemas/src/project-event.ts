@@ -25,5 +25,5 @@ export const PROJECT_EVENT_DESCRIPTIONS: Record<ProjectEventName, string> = {
   "deployment.created": "A deployment starts uploading its files.",
   "deployment.ready": "A deployment is ready to be served.",
   "test.regressed":
-    "A resolved test flakes again in a reference build containing its fix.",
+    "A resolved snapshot flakes again in a reference build containing its fix.",
 };

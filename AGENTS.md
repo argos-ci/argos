@@ -65,10 +65,16 @@ confident.
   expired. Create a new one."
 - Toasts are a noun and a past participle, no period: "API key renamed".
 - One name per concept, the one the product and docs use: project API key,
-  personal API key, build, screenshot, team. The secrets people create in
-  settings are API keys, never tokens; "token" is for OAuth, GitHub Actions
-  OIDC, SCIM and other services' tokens. Identifiers keep their names
+  personal API key, build, screenshot, snapshot, team. The secrets people
+  create in settings are API keys, never tokens; "token" is for OAuth, GitHub
+  Actions OIDC, SCIM and other services' tokens. Identifiers keep their names
   (`ARGOS_TOKEN`, REST paths, MCP tool names, GraphQL types).
+- A snapshot is a screenshot or a text file (JSON, Markdown, an ARIA snapshot),
+  in one build or followed across builds by its name (GraphQL `Test`). Not a
+  "test" or a "visual test": "test" is a test people write and run in their
+  framework, or a trial send ("Send test email"). REST, MCP and CLI copy says
+  "snapshot test" for the `test` object: there, a snapshot is one captured file
+  with an id of its own.
 - A billed amount that includes tax says how much: "incl. €41.50 tax", so it
   matches the document the customer's accounting files.
 
@@ -240,9 +246,9 @@ Code when the snapshot changes. If they agree:
   - Action dialog (confirm, delete, revoke): `DialogActionButton` with
     `onAsyncAction`, `role="alertdialog"`, `variant="destructive"` when
     destructive, and `toast.success(...)` on completion.
-- What happens to a test or a build over time (resolved, regressed, ignored)
-  is a row in its activity feed, and its current state a badge by the title.
-  It gets no panel of its own: the feed is where its history reads.
+- What happens to a snapshot or a build over time (resolved, regressed,
+  ignored) is a row in its activity feed, and its current state a badge by the
+  title. It gets no panel of its own: the feed is where its history reads.
 - A menu row that does nothing when pressed (the branch a stack ends at, a
   pull request with no build to open) is a `static` `MenuItem`: no highlight,
   and the menu stays open.

@@ -126,10 +126,10 @@ export const unsubscribeBuild: CreateAPIHandler = ({ delete: del }) => {
 
 export const subscribeTestOperation = {
   operationId: "subscribeTest",
-  summary: "Subscribe to a test",
+  summary: "Subscribe to a snapshot test",
   description:
-    "Start receiving notifications about a test: new comments, and a regression once it is resolved. Clears a previous explicit unsubscription.",
-  tags: ["Tests"],
+    "Start receiving notifications about a snapshot test: new comments, and a regression once it is resolved. Clears a previous explicit unsubscription.",
+  tags: ["Snapshot tests"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: { path: TestPathSchema },
   responses: {
@@ -158,10 +158,10 @@ export const subscribeTest: CreateAPIHandler = ({ post }) => {
 
 export const unsubscribeTestOperation = {
   operationId: "unsubscribeTest",
-  summary: "Unsubscribe from a test",
+  summary: "Unsubscribe from a snapshot test",
   description:
-    "Stop receiving notifications about a test. Recorded as an intentional unsubscription, so Argos will not auto-subscribe you to it again.",
-  tags: ["Tests"],
+    "Stop receiving notifications about a snapshot test. Recorded as an intentional unsubscription, so Argos will not auto-subscribe you to it again.",
+  tags: ["Snapshot tests"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: { path: TestPathSchema },
   responses: {

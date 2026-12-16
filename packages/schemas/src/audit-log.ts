@@ -271,8 +271,8 @@ export const AUDIT_LOG_ACTIONS = {
   "media.deleted": { category: "projects", label: "Media deleted" },
   "files.ignored": { category: "tests", label: "Change ignored" },
   "files.unignored": { category: "tests", label: "Change unignored" },
-  "test.resolved": { category: "tests", label: "Test resolved" },
-  "test.unresolved": { category: "tests", label: "Test unresolved" },
+  "test.resolved": { category: "tests", label: "Snapshot resolved" },
+  "test.unresolved": { category: "tests", label: "Snapshot unresolved" },
 } satisfies Record<
   AuditLogAction,
   { category: AuditLogCategory; label: string }

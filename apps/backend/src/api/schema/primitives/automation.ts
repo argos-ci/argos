@@ -19,7 +19,7 @@ export const AutomationEvent = AutomationEventSchema.meta({
     "What runs a rule.",
     "`build.completed`: a build finished comparing its screenshots.",
     "`build.reviewed`: someone submitted a review of a build.",
-    "`test.regressed`: a test marked as fixed changed again.",
+    "`test.regressed`: a snapshot test marked as fixed changed again.",
     "`schedule`: a time `trigger.schedule` sets, to send a summary of the project's activity.",
   ].join(" "),
   id: "AutomationEvent",
@@ -27,7 +27,7 @@ export const AutomationEvent = AutomationEventSchema.meta({
 
 export const AutomationCondition = AutomationConditionSchema.meta({
   description: [
-    "A condition on the build, its review, or the test that regressed.",
+    "A condition on the build, its review, or the snapshot test that regressed.",
     "`review-state` and `review-by` need `build.reviewed` as the trigger's only event, and `test-name` needs `test.regressed` as its only event. A `schedule` trigger has no build and takes no condition.",
     "Wrap a condition comparing one value in `{ not: … }` to negate it, or a `build-branch` in `{ glob: … }` to match the branch by pattern.",
   ].join(" "),

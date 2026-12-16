@@ -12,7 +12,7 @@ import {
 export function FlakinessTooltip() {
   return (
     <>
-      Indicates how flaky this test is by analyzing its stability and its
+      Indicates how flaky this snapshot is by analyzing its stability and its
       consistency.
     </>
   );
@@ -32,8 +32,8 @@ export function FlakinessGauge(props: { value: number }) {
 export function BuildsTooltip(props: { periodLabel: string }) {
   return (
     <>
-      The total number of <strong>auto-approved builds</strong> this test has
-      been part of over the <strong>{props.periodLabel}</strong>.
+      The total number of <strong>auto-approved builds</strong> this snapshot
+      has been part of over the <strong>{props.periodLabel}</strong>.
     </>
   );
 }
@@ -52,7 +52,7 @@ export function BuildsCounter(props: { value: number; periodLabel: string }) {
 export function ChangesTooltip(props: { periodLabel: string }) {
   return (
     <>
-      The number of changes detected in this test over the{" "}
+      The number of changes detected in this snapshot over the{" "}
       <strong>{props.periodLabel}</strong>.
     </>
   );
@@ -72,8 +72,8 @@ export function ChangesCounter(props: { value: number; periodLabel: string }) {
 export function StabilityTooltip() {
   return (
     <>
-      The share of <strong>auto-approved builds</strong> in which this test did
-      not change. A <strong>lower stability rate</strong> means the test is more
+      The share of <strong>auto-approved builds</strong> in which this snapshot
+      did not change. A <strong>lower stability rate</strong> means it is more
       likely to be <strong>flaky</strong>.
     </>
   );
@@ -96,9 +96,9 @@ export function StabilityCounter(props: { value: number }) {
 export function ConsistencyTooltip() {
   return (
     <>
-      The share of this test&apos;s changes that were one-offs. A{" "}
+      The share of this snapshot&apos;s changes that were one-offs. A{" "}
       <strong>lower consistency rate</strong> means the same change keeps coming
-      back, so the test is more likely to be <strong>flaky</strong>.
+      back, a sign of <strong>flakiness</strong>.
     </>
   );
 }

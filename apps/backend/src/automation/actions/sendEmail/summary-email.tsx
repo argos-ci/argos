@@ -10,7 +10,12 @@ import {
   Paragraph,
 } from "@/email/components";
 
-import { TEST_SUMMARY_DAYS } from "../summary";
+import type { ActivitySummary } from "../../types/summary";
+import {
+  getSummaryCounts,
+  getSummaryPeriod,
+  TEST_SUMMARY_DAYS,
+} from "../summary";
 import { Detail, Note, type AutomationEmailRecipient } from "./email";
 
 /** The activity summary a Schedule rule emails, to members and other addresses. */
@@ -30,18 +35,23 @@ export const automationSummaryEmailSchema = z.object({
 
 type AutomationSummaryEmailData = z.infer<typeof automationSummaryEmailSchema>;
 
+const previewSummary: ActivitySummary = {
+  from: "2026-12-07T08:00:00.000Z",
+  to: "2026-12-14T08:00:00.000Z",
+  timeZone: "Europe/Paris",
+  builds: 42,
+  approvedBuilds: 12,
+  rejectedBuilds: 2,
+  regressedTests: 1,
+};
+
 export const automationSummaryEmailPreviewData: AutomationSummaryEmailData = {
   accountSlug: "argos",
   projectName: "my-project",
   projectUrl: "https://app.argos-ci.com/argos/my-project",
   automationRuleName: "Weekly summary",
-  period: "Since Mon, Dec 7, 9:00 AM GMT+1",
-  counts: [
-    { label: "Builds", value: 42 },
-    { label: "Approved", value: 12 },
-    { label: "Rejected", value: 2 },
-    { label: "Tests regressed", value: 1 },
-  ],
+  period: getSummaryPeriod(previewSummary),
+  counts: getSummaryCounts(previewSummary),
   note: "",
 };
 

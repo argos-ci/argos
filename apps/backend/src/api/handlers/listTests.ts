@@ -29,26 +29,25 @@ import { CreateAPIHandler } from "../util";
 
 const ListTestsParams = PageParamsSchema.extend({
   metricsPeriod: MetricsPeriodSchema,
-  buildName: z
-    .string()
-    .optional()
-    .meta({ description: "Restrict to the tests of a single build name." }),
+  buildName: z.string().optional().meta({
+    description: "Restrict to a single build name.",
+  }),
   search: z
     .string()
     .optional()
-    .meta({ description: "Match tests on their name." }),
+    .meta({ description: "Match snapshot tests on their name." }),
   resolution: TestResolutionStatusSchema.optional().meta({
     description:
-      "Restrict to the tests with this resolution status, `regressed` to find the fixes that did not hold.",
+      "Restrict to the snapshot tests with this resolution status, `regressed` to find the fixes that did not hold.",
   }),
 });
 
 export const listTestsOperation = {
   operationId: "listTests",
-  summary: "List a project's tests",
+  summary: "List a project's snapshot tests",
   description:
-    "List the tests currently running in a project, flakiest first. A test is listed when it appeared in the latest auto-approved build of its build name. Tests that were deleted, renamed or skipped drop out. Use it to find what to stabilise: the first page is the project's flakiness backlog.",
-  tags: ["Tests"],
+    "List the snapshot tests currently running in a project, flakiest first: those in the latest auto-approved build of their build name. Deleted, renamed or skipped ones drop out. Use it to find what to stabilise: the first page is the project's flakiness backlog.",
+  tags: ["Snapshot tests"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
     path: z.object({
@@ -59,7 +58,7 @@ export const listTestsOperation = {
   },
   responses: {
     "200": {
-      description: "List of the project's tests, flakiest first",
+      description: "List of the project's snapshot tests, flakiest first",
       content: {
         "application/json": {
           schema: paginated(TestSummarySchema),

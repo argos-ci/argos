@@ -10,7 +10,7 @@ import { useSuspenseQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import clsx from "clsx";
-import { FileImageIcon, SearchIcon } from "lucide-react";
+import { FileImageIcon } from "lucide-react";
 import { parseAsString, useQueryStates } from "nuqs";
 import { Helmet } from "react-helmet";
 
@@ -41,7 +41,7 @@ import {
 import { HeadlessLink } from "@/ui/Link";
 import { List, ListHeaderRow, ListRowLink, ListRowLoader } from "@/ui/List";
 import { PageLoader } from "@/ui/PageLoader";
-import { TextInput, TextInputGroup, TextInputIcon } from "@/ui/TextInput";
+import { SearchInput } from "@/ui/SearchInput";
 import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
 import { useEventCallback } from "@/ui/useEventCallback";
@@ -174,9 +174,9 @@ function PageContent(props: { accountSlug: string }) {
         <EmptyStateIcon>
           <FileImageIcon strokeWidth={1} />
         </EmptyStateIcon>
-        <Heading>No tests</Heading>
+        <Heading>No snapshots</Heading>
         <EmptyStateDescription>
-          There are no tests yet across this account's projects.
+          There are no snapshots yet across this account's projects.
         </EmptyStateDescription>
       </EmptyState>
     );
@@ -188,9 +188,9 @@ function PageContent(props: { accountSlug: string }) {
         <EmptyStateIcon>
           <FileImageIcon strokeWidth={1} />
         </EmptyStateIcon>
-        <Heading>No tests</Heading>
+        <Heading>No snapshots</Heading>
         <EmptyStateDescription>
-          There is no tests matching the filters.
+          No snapshot matches the filters.
         </EmptyStateDescription>
         <EmptyStateActions>
           <Button onClick={() => setFilters(null)}>Reset filters</Button>
@@ -251,7 +251,7 @@ function TestsList(props: {
       )}
     >
       <ListHeaderRow>
-        <div className="flex-1 truncate">Test</div>
+        <div className="flex-1 truncate">Snapshot</div>
         <div className="w-40 truncate">Project</div>
         <div className="w-30 text-right">Last change</div>
         <div className="w-20 text-center">
@@ -293,7 +293,7 @@ function TestsList(props: {
             if (!test) {
               return (
                 <ListRowLoader key={virtualRow.key} style={style}>
-                  Fetching tests...
+                  Fetching snapshots…
                 </ListRowLoader>
               );
             }
@@ -416,32 +416,24 @@ export function Component() {
   return (
     <Page>
       <Helmet>
-        <title>Tests • {params.accountSlug}</title>
+        <title>Snapshots • {params.accountSlug}</title>
       </Helmet>
       <PageContainer>
         <PageHeader>
           <PageHeaderContent>
-            <Heading>Tests</Heading>
+            <Heading>Snapshots</Heading>
             <PageHeaderHeadline>
-              View all the tests across your projects sorted by flakiness score.
+              View all the snapshots across your projects, sorted by flakiness
+              score.
             </PageHeaderHeadline>
           </PageHeaderContent>
           <PageHeaderActions>
             <PeriodSelect state={periodState} />
-            <TextInputGroup className="w-64 max-md:w-full">
-              <TextInputIcon>
-                <SearchIcon />
-              </TextInputIcon>
-              <TextInput
-                type="search"
-                placeholder="Search tests…"
-                scale="sm"
-                value={filters.search ?? ""}
-                onChange={(event) =>
-                  setFilters({ search: event.target.value || null })
-                }
-              />
-            </TextInputGroup>
+            <SearchInput
+              placeholder="Search snapshots…"
+              value={filters.search}
+              onChange={(search) => setFilters({ search })}
+            />
           </PageHeaderActions>
         </PageHeader>
         {/* On a phone the table keeps a minimum size. Its width: it scrolls

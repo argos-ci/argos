@@ -252,7 +252,9 @@ describe("testAutomationActions", () => {
       actions: [{ type: "sendEmail", payload: { userIds: [userAccount.id] } }],
     }).expect(400);
 
-    expect(res.body.error).toBe("This action doesn't run on Test Regressed");
+    expect(res.body.error).toBe(
+      "This action doesn't run on Snapshot Regressed",
+    );
   });
 });
 

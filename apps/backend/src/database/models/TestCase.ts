@@ -12,7 +12,7 @@ export type TestCaseKind = (typeof TEST_CASE_KINDS)[number];
 
 /**
  * A test or a test file, as test reports name it. Unrelated to {@link Test},
- * which is a visual test: one per screenshot name.
+ * which is a snapshot followed across builds: one per snapshot name.
  *
  * A file is a row of its own, with an empty title path, holding the time the
  * file takes outside its tests (setup, imports, `beforeAll`): runners shard

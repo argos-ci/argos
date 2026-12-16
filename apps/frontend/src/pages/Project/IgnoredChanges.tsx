@@ -544,7 +544,7 @@ function NothingIgnoredEmptyState(props: { params: ProjectParams }) {
           title="Argos matches it exactly"
         >
           Only diffs whose fingerprint is identical are skipped. A real change
-          to the same test still shows up.
+          to the same snapshot still shows up.
         </EmptyStateStep>
         <EmptyStateStep
           icon={<BookOpenIcon />}

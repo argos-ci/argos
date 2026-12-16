@@ -33,11 +33,11 @@ const TestMetricsSchema = z
   .object({
     total: z.number().meta({
       description:
-        "Number of auto-approved builds that compared this test over the metrics period. Pull request builds don't count.",
+        "Number of auto-approved builds that compared this snapshot test over the metrics period. Pull request builds don't count.",
     }),
     changes: z.number().meta({
       description:
-        "Number of those builds in which the test changed (produced a diff), ignored changes included. `changes / total` is the test's change rate.",
+        "Number of those builds in which the snapshot test changed (produced a diff), ignored changes included. `changes / total` is its change rate.",
     }),
     uniqueChanges: z.number().meta({
       description:
@@ -45,38 +45,39 @@ const TestMetricsSchema = z
     }),
     stability: z.number().meta({
       description:
-        "Share of builds in which the test did not change (`1 - changes / total`), between 0 and 1. `1` means the test never changed.",
+        "Share of builds in which the snapshot test did not change (`1 - changes / total`), between 0 and 1. `1` means it never changed.",
     }),
     consistency: z.number().meta({
       description:
-        "Share of changes that were one-offs (`uniqueChanges / changes`), between 0 and 1. `1` when every change was seen once or the test never changed. A low value means the same change keeps coming back, a strong flakiness signal.",
+        "Share of changes that were one-offs (`uniqueChanges / changes`), between 0 and 1. `1` when every change was seen once or the snapshot test never changed. A low value means the same change keeps coming back, a strong flakiness signal.",
     }),
     flakiness: z.number().meta({
       description:
-        "Flakiness score between 0 and 1: `1 - (stability + consistency) / 2`. `0` means stable, and Argos flags a test as flaky from `0.35`. A score, not a rate: for the share of builds in which the test changed, use `changes / total`.",
+        "Flakiness score between 0 and 1: `1 - (stability + consistency) / 2`. `0` means stable, and Argos flags a snapshot test as flaky from `0.35`. A score, not a rate: for the share of builds in which it changed, use `changes / total`.",
     }),
   })
   .meta({
-    description: "Flakiness metrics of a test over the requested period.",
+    description:
+      "Flakiness metrics of a snapshot test over the requested period.",
     id: "TestMetrics",
   });
 
 export const TestSchema = z
   .object({
     id: z.string().meta({
-      description: "Unique identifier of the test",
+      description: "Unique identifier of the snapshot test",
     }),
     name: z.string().meta({
-      description: "Name of the test",
+      description: "Name of the snapshot test",
     }),
     buildName: z.string().meta({
-      description: "Name of the build the test belongs to",
+      description: "Name of the build the snapshot test belongs to",
     }),
     metrics: TestMetricsSchema,
   })
   .meta({
     description:
-      "Test associated to a diff, with flakiness metrics to help decide whether a change is worth reviewing.",
+      "Snapshot test associated to a diff, with flakiness metrics to help decide whether a change is worth reviewing.",
     id: "Test",
   });
 

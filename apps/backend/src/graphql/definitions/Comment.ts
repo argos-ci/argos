@@ -683,7 +683,7 @@ export const resolvers: IResolvers = {
         id: input.testId,
         auth,
         permission: "review",
-        message: "You cannot comment on this test",
+        message: "You cannot comment on this snapshot",
       });
 
       const target: CommentTarget = { type: "test", test };
@@ -904,7 +904,7 @@ export const resolvers: IResolvers = {
           id: args.testId,
           auth: ctx.auth,
           permission: "view",
-          message: "You cannot view this test",
+          message: "You cannot view this snapshot",
         });
         return subscribeToTestCommentChanges(test.id);
       },

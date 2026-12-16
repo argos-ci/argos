@@ -8,6 +8,7 @@ import { formatTestChangeId, formatTestId } from "@/util/test-id";
 import { getProjectForAuth, VIEW_PROJECT_ACCESS } from "../auth/project";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
+import { TestSchema } from "../schema/primitives/snapshot-diff";
 import {
   forbidden,
   invalidParameters,
@@ -24,13 +25,9 @@ const IgnoredChangeSchema = z
       description:
         "Identifier of the ignored change, accepted by the unignore endpoint.",
     }),
-    test: z
-      .object({
-        id: z.string(),
-        name: z.string(),
-        buildName: z.string(),
-      })
-      .meta({ description: "The test the ignored change belongs to." }),
+    test: TestSchema.pick({ id: true, name: true, buildName: true }).meta({
+      description: "The snapshot test the ignored change belongs to.",
+    }),
   })
   .meta({
     description:
@@ -43,7 +40,7 @@ export const listIgnoredChangesOperation = {
   summary: "List a project's ignored changes",
   description:
     "List the changes currently ignored in a project, most recently ignored first. Use it to audit what has been silenced and to unignore anything that should be reviewed again.",
-  tags: ["Tests"],
+  tags: ["Snapshot tests"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
     path: z.object({

@@ -6,6 +6,7 @@ import { boom } from "@/util/error";
 
 import {
   assertCommentTargetPermission,
+  COMMENT_TARGET_NOUNS,
   getTargetComment,
   loadCommentTargetForUserAuth,
   type CommentAuth,
@@ -43,8 +44,8 @@ export const getBuildCommentOperation = {
 
 export const getTestCommentOperation = {
   operationId: "getTestComment",
-  summary: "Get a single comment on a test",
-  description: "Retrieve a single comment on a test by its ID.",
+  summary: "Get a single comment on a snapshot test",
+  description: "Retrieve a single comment on a snapshot test by its ID.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:read"]),
   requestParams: {
@@ -87,7 +88,7 @@ async function getTargetCommentPayload(input: {
     target,
     auth,
     permission: "view",
-    message: `You do not have permission to view this ${target.type}`,
+    message: `You do not have permission to view this ${COMMENT_TARGET_NOUNS[target.type]}`,
   });
 
   const comment = await getTargetComment({
