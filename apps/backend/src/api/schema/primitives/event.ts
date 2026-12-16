@@ -64,7 +64,10 @@ const EventTestSchema = TestDetailsSchema.pick({
   name: true,
   buildName: true,
   url: true,
-}).meta({ id: "EventTest", description: "The test the event is about." });
+}).meta({
+  id: "EventTest",
+  description: "The visual test the event is about.",
+});
 
 const TestRegressedEventDataSchema = z.object({
   project: EventProjectSchema,
@@ -73,7 +76,7 @@ const TestRegressedEventDataSchema = z.object({
   build: BuildSchema,
   changeRate: TestChangeRateSchema.nullable().meta({
     description:
-      "Set when the test kept changing as often as before its fix. Null when the build captured one of its recurring changes.",
+      "Set when the visual test kept changing as often as before its fix. Null when the build captured one of its recurring changes.",
   }),
 });
 
@@ -100,7 +103,7 @@ const ActivitySummarizedEventDataSchema = z.object({
       description: "Builds rejected in the period.",
     }),
     regressedTests: z.number().int().meta({
-      description: "Tests that regressed in the period.",
+      description: "Visual tests that regressed in the period.",
     }),
   }),
 });

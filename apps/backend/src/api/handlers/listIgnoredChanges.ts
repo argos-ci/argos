@@ -30,7 +30,7 @@ const IgnoredChangeSchema = z
         name: z.string(),
         buildName: z.string(),
       })
-      .meta({ description: "The test the ignored change belongs to." }),
+      .meta({ description: "The visual test the ignored change belongs to." }),
   })
   .meta({
     description:
@@ -43,7 +43,7 @@ export const listIgnoredChangesOperation = {
   summary: "List a project's ignored changes",
   description:
     "List the changes currently ignored in a project, most recently ignored first. Use it to audit what has been silenced and to unignore anything that should be reviewed again.",
-  tags: ["Tests"],
+  tags: ["Visual tests"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
     path: z.object({

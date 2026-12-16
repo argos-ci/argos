@@ -65,7 +65,7 @@ const AutomationRunSchema = z
     }),
     buildNumber: z.int().nullable().meta({
       description:
-        "The build the run is about: the build that completed or was reviewed, or the reference build that caught the test regressing. Null on a schedule, or once the build is deleted.",
+        "The build the run is about: the build that completed or was reviewed, or the reference build that caught the visual test regressing. Null on a schedule, or once the build is deleted.",
     }),
     visitedNodeIds: z.array(z.string()).nullable().meta({
       description:
@@ -80,7 +80,7 @@ const AutomationRunSchema = z
     }),
     cancelReason: z.enum(AUTOMATION_RUN_CANCEL_REASONS).nullable().meta({
       description:
-        "Why its wait stopped. `replaced`: a newer build of the pull request replaced its build. `ruleDeactivated`: the rule was deactivated. `stepRemoved`: the rule was edited and no longer has the step it waited at. `sourceGone`: its build or review was deleted, or its test is no longer regressed.",
+        "Why its wait stopped. `replaced`: a newer build of the pull request replaced its build. `ruleDeactivated`: the rule was deactivated. `stepRemoved`: the rule was edited and no longer has the step it waited at. `sourceGone`: its build or review was deleted, or its visual test is no longer regressed.",
     }),
     actionRuns: z.array(AutomationActionRunSchema).meta({
       description: "The actions it ran, in order.",

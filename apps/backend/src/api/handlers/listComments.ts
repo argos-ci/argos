@@ -53,8 +53,8 @@ export const listBuildCommentsOperation = {
 
 export const listTestCommentsOperation = {
   operationId: "listTestComments",
-  summary: "List the comments on a test",
-  description: "List the comments on a test.",
+  summary: "List the comments on a visual test",
+  description: "List the comments on a visual test.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:read"]),
   requestParams: {

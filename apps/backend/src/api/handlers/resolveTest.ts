@@ -33,7 +33,7 @@ const TestPathSchema = z.object({
 
 const RESOLVE_TEST_ACCESS: ProjectAccess = {
   permission: "review",
-  message: "You do not have permission to resolve this test",
+  message: "You do not have permission to resolve this visual test",
 };
 
 const commonResponses = {
@@ -46,10 +46,10 @@ const commonResponses = {
 
 export const resolveTestOperation = {
   operationId: "resolveTest",
-  summary: "Resolve a test",
+  summary: "Resolve a visual test",
   description:
-    "Mark a flaky test as fixed. When a later reference build containing the fix captures one of its recurring changes again, or the test keeps changing as often as before the fix, Argos marks the test as regressed and notifies the users following it. You start following it. Pass the commit carrying the fix so builds that don't contain it yet can't regress the test; without one, any reference build from now on can. Resolving again replaces the previous resolution. A merged pull request whose description says `Fixes <test id>` resolves the test in its merge commit.",
-  tags: ["Tests"],
+    "Mark a flaky visual test as fixed. When a later reference build containing the fix captures one of its recurring changes again, or it keeps changing as often as before the fix, Argos marks it as regressed and notifies the users following it. You start following it. Pass the commit carrying the fix so builds that don't contain it yet can't regress the visual test; without one, any reference build from now on can. Resolving again replaces the previous resolution. A merged pull request whose description says `Fixes <test id>` resolves the visual test in its merge commit.",
+  tags: ["Visual tests"],
   security: patOrOAuthAuth(["reviews:write"]),
   requestParams: { path: TestPathSchema },
   requestBody: {
@@ -59,7 +59,7 @@ export const resolveTestOperation = {
         schema: z.object({
           commit: GitCommitShaSchema.nullish().meta({
             description:
-              "The commit carrying the fix, usually the merge commit of the pull request that fixed it. Omit it to resolve the test from now on.",
+              "The commit carrying the fix, usually the merge commit of the pull request that fixed it. Omit it to resolve the visual test from now on.",
           }),
         }),
       },
@@ -67,7 +67,7 @@ export const resolveTestOperation = {
   },
   responses: {
     "200": {
-      description: "The test's resolution",
+      description: "The visual test's resolution",
       content: { "application/json": { schema: TestResolutionSchema } },
     },
     ...commonResponses,
@@ -97,15 +97,15 @@ export const resolveTest: CreateAPIHandler = ({ post }) => {
 
 export const unresolveTestOperation = {
   operationId: "unresolveTest",
-  summary: "Unresolve a test",
+  summary: "Unresolve a visual test",
   description:
-    "Mark a test as not fixed: Argos stops watching it for regressions. Does nothing when the test is not resolved.",
-  tags: ["Tests"],
+    "Mark a visual test as not fixed: Argos stops watching it for regressions. Does nothing when it is not resolved.",
+  tags: ["Visual tests"],
   security: patOrOAuthAuth(["reviews:write"]),
   requestParams: { path: TestPathSchema },
   responses: {
     "200": {
-      description: "The test's resolution, now unresolved",
+      description: "The visual test's resolution, now unresolved",
       content: { "application/json": { schema: TestResolutionSchema } },
     },
     ...commonResponses,

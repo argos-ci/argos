@@ -43,8 +43,8 @@ export const getBuildCommentOperation = {
 
 export const getTestCommentOperation = {
   operationId: "getTestComment",
-  summary: "Get a single comment on a test",
-  description: "Retrieve a single comment on a test by its ID.",
+  summary: "Get a single comment on a visual test",
+  description: "Retrieve a single comment on a visual test by its ID.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:read"]),
   requestParams: {

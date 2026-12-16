@@ -48,9 +48,9 @@ export const removeBuildCommentReactionOperation = {
 
 export const removeTestCommentReactionOperation = {
   operationId: "removeTestCommentReaction",
-  summary: "Remove an emoji reaction from a comment on a test",
+  summary: "Remove an emoji reaction from a comment on a visual test",
   description:
-    "Remove an emoji reaction previously added by the authenticated user from a comment on a test.",
+    "Remove an emoji reaction previously added by the authenticated user from a comment on a visual test.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {

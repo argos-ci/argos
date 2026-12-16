@@ -13,7 +13,7 @@ export const TestResolutionStatusSchema = z
   .enum(["unresolved", "resolved", "regressed"])
   .meta({
     description:
-      "`unresolved` when nobody marked the test as fixed. `resolved` when someone did and it has not flaked since. `regressed` when a reference build containing the fix captured one of its recurring changes again, or the test kept changing as often as before the fix.",
+      "`unresolved` when nobody marked the visual test as fixed. `resolved` when someone did and it has not flaked since. `regressed` when a reference build containing the fix captured one of its recurring changes again, or it kept changing as often as before the fix.",
     id: "TestResolutionStatus",
   });
 
@@ -21,7 +21,7 @@ export const TestResolutionSchema = z
   .object({
     status: TestResolutionStatusSchema,
     resolvedAt: z.iso.datetime().nullable().meta({
-      description: "When the test was last resolved.",
+      description: "When the visual test was last resolved.",
     }),
     resolvedBy: UserSchema.nullable().meta({
       description:
@@ -29,7 +29,7 @@ export const TestResolutionSchema = z
     }),
     commit: z.string().nullable().meta({
       description:
-        "The commit carrying the fix: only reference builds containing it can regress the test. Null when it was resolved from `resolvedAt` on.",
+        "The commit carrying the fix: only reference builds containing it can regress the visual test. Null when it was resolved from `resolvedAt` on.",
     }),
     pullRequest: z
       .object({
@@ -39,10 +39,10 @@ export const TestResolutionSchema = z
       .nullable()
       .meta({
         description:
-          "The pull request whose description resolved the test, with a keyword such as `Fixes WEB-XF23D`.",
+          "The pull request whose description resolved the visual test, with a keyword such as `Fixes WEB-XF23D`.",
       }),
     regressedAt: z.iso.datetime().nullable().meta({
-      description: "When a build saw the test flake again.",
+      description: "When a build saw the visual test flake again.",
     }),
     regressedBuild: z
       .object({
@@ -51,12 +51,12 @@ export const TestResolutionSchema = z
       })
       .nullable()
       .meta({
-        description: "The build that saw the test flake again.",
+        description: "The build that saw the visual test flake again.",
       }),
   })
   .meta({
     description:
-      "Whether a test was marked as fixed, and whether it flaked again since. Argos tells the users following the test when it regresses.",
+      "Whether a visual test was marked as fixed, and whether it flaked again since. Argos tells the users following it when it regresses.",
     id: "TestResolution",
   });
 

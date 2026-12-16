@@ -100,15 +100,15 @@ export const CommentSchema = z
     }),
     buildId: z.string().nullable().meta({
       description:
-        "Build this comment is posted on, null when it is posted on a test.",
+        "Build this comment is posted on, null when it is posted on a visual test.",
     }),
     testId: z.string().nullable().meta({
       description:
-        "Test this comment is posted on, null when it is posted on a build.",
+        "Visual test this comment is posted on, null when it is posted on a build.",
     }),
     mediaId: z.string().nullable().meta({
       description:
-        "Media this comment is posted on, null when it is posted on a build or a test.",
+        "Media this comment is posted on, null when it is posted on a build or a visual test.",
     }),
     mediaVersionId: z.string().nullable().meta({
       description:
@@ -151,7 +151,7 @@ export const CommentSchema = z
     reactions: z.array(CommentReactionGroupSchema),
   })
   .meta({
-    description: "A comment posted on a build or on a test.",
+    description: "A comment posted on a build or on a visual test.",
     id: "Comment",
   });
 

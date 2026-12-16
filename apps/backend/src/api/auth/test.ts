@@ -15,7 +15,7 @@ import {
 
 export const VIEW_TEST_ACCESS: ProjectAccess = {
   permission: "view",
-  message: "You do not have permission to view this test",
+  message: "You do not have permission to view this visual test",
 };
 
 /** The route params addressing a test. */

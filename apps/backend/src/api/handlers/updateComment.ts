@@ -60,9 +60,9 @@ export const updateBuildCommentOperation = {
 
 export const updateTestCommentOperation = {
   operationId: "updateTestComment",
-  summary: "Update a comment on a test",
+  summary: "Update a comment on a visual test",
   description:
-    "Update the body of a comment on a test. Only the comment's author can edit it.",
+    "Update the body of a comment on a visual test. Only the comment's author can edit it.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {

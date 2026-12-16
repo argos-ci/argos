@@ -105,9 +105,9 @@ export const createBuildCommentOperation = {
 
 export const createTestCommentOperation = {
   operationId: "createTestComment",
-  summary: "Post a comment (or reply) on a test",
+  summary: "Post a comment (or reply) on a visual test",
   description:
-    "Post a comment on a test. Start a new thread, or reply to an existing one with `threadId`.",
+    "Post a comment on a visual test. Start a new thread, or reply to an existing one with `threadId`.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {

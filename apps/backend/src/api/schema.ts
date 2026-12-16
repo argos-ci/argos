@@ -230,17 +230,17 @@ export const zodSchema = {
       "x-page-icon": "clipboard-check",
     },
     {
-      name: "Tests",
+      name: "Visual tests",
       parent: "Visual testing",
       description:
-        "Inspect a test's flakiness (how often it changed and whether the same change keeps coming back), list the changes that keep coming back, and ignore the ones that are only noise.",
+        "A visual test is one screenshot name, followed across builds. Inspect its flakiness (how often it changed and whether the same change keeps coming back), list the changes that keep coming back, and ignore the ones that are only noise.",
       "x-page-icon": "flask",
     },
     {
       name: "Comments",
       parent: "Visual testing",
       description:
-        "Discuss builds, tests and media in threaded comments: post and edit comments, react with emojis, resolve threads, and manage notification subscriptions.",
+        "Discuss builds, visual tests and media in threaded comments: post and edit comments, react with emojis, resolve threads, and manage notification subscriptions.",
       "x-page-icon": "comments",
     },
     { name: "Projects & teams", "x-page-icon": "building" },
@@ -305,7 +305,7 @@ export const zodSchema = {
       name: "Automations",
       parent: "Integrations",
       description:
-        "Build workflows that run when a build completes or is reviewed, a test regresses, or on a schedule. They branch on conditions, wait for a delay or a review, post to Slack, Microsoft Teams or Discord, email people, call a webhook or request a review. Test actions before saving, and follow each run's path and results.",
+        "Build workflows that run when a build completes or is reviewed, a visual test regresses, or on a schedule. They branch on conditions, wait for a delay or a review, post to Slack, Microsoft Teams or Discord, email people, call a webhook or request a review. Test actions before saving, and follow each run's path and results.",
       "x-page-icon": "diagram-project",
     },
     {
