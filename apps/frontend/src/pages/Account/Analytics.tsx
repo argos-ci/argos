@@ -1115,6 +1115,7 @@ function EvolutionChart(props: {
           isAnimationActive={false}
           content={
             <ChartTooltipContent
+              showTotal
               labelFormatter={(_value, payload) => {
                 const firstItem = payload[0];
                 invariant(firstItem, "payload[0] is undefined");

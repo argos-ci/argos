@@ -121,6 +121,7 @@ export function ChartTooltipContent({
   indicator = "dot",
   hideLabel = false,
   hideIndicator = false,
+  showTotal = false,
   label,
   labelFormatter,
   labelClassName,
@@ -133,6 +134,8 @@ export function ChartTooltipContent({
   React.ComponentPropsWithRef<"div"> & {
     hideLabel?: boolean;
     hideIndicator?: boolean;
+    /** For series that add up, such as stacked ones. */
+    showTotal?: boolean;
     indicator?: "line" | "dot" | "dashed";
     label?: React.ReactNode;
     payload?: any[] | undefined;
@@ -271,7 +274,7 @@ export function ChartTooltipContent({
             </div>
           );
         })}
-        {payload.length > 1 && (
+        {payload.length > 1 && showTotal && (
           <div className="mt-1 flex w-full justify-between border-t pt-1 font-bold">
             <span>Total</span>
             <span>

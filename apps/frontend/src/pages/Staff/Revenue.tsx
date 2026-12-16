@@ -718,6 +718,7 @@ function RevenueChart(props: { months: readonly RevenueMonth[] }) {
           isAnimationActive={false}
           content={
             <ChartTooltipContent
+              showTotal
               // The month is read off the datum rather than off the label:
               // Recharts hands the label over as a node, not as the value.
               labelFormatter={(_label, payload) => {
