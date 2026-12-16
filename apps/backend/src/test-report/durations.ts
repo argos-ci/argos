@@ -1,102 +1,112 @@
-import { invariant } from "@argos/util/invariant";
+import { addDays } from "@argos/util/date";
 
 import { knex } from "@/database";
-import { TestRun, type TestCaseKind } from "@/database/models";
+import type { TestCaseKind, TestRun } from "@/database/models";
 import { redisCache } from "@/util/redis";
 
 import { getStatsDay } from "./partition";
 
-/** The days of history a plan reads, the last one the day before it. */
+/** The days of history a plan reads, on top of the current one. */
 const PLANNING_DAYS = 14;
 
+type PinnedTestRun = Pick<TestRun, "id" | "projectId" | "name" | "commit">;
+
 /**
- * The mean duration of the executions that passed on their first attempt, by
- * test case key, over the full days before `day`. Test cases belong to the
- * project, not to a suite: a suite gets the others' too, and looks up its own.
+ * The durations a suite plans from on a commit, saved by the first request for
+ * them: the mean of the executions that passed on their first attempt, up to
+ * the last report ingested. Test cases belong to the project, not to a suite: a
+ * suite gets the others' too, and looks up its own.
  */
-async function readTestDurations(input: {
-  projectId: string;
-  day: string;
-  kind: TestCaseKind;
-}): Promise<Record<string, number>> {
-  const from = getStatsDay(
-    new Date(Date.parse(input.day) - PLANNING_DAYS * 86_400_000),
+async function pinTestDurations(
+  testRun: PinnedTestRun,
+  kind: TestCaseKind,
+): Promise<Record<string, number>> {
+  const pin = {
+    projectId: testRun.projectId,
+    name: testRun.name,
+    commit: testRun.commit,
+    kind,
+  };
+  // Lateral, to read the stats of this project only: joined, Postgres scans
+  // those of every project from about 1,000 tests.
+  await knex.raw(
+    `
+    INSERT INTO test_duration_pins
+      ("projectId", name, commit, kind, "testRunId", "testCaseIds", "durationsMs")
+    SELECT
+      :projectId,
+      :name,
+      :commit,
+      :kind,
+      :testRunId,
+      coalesce(array_agg(test_cases.id ORDER BY test_cases.id), '{}'),
+      coalesce(array_agg(means."durationMs" ORDER BY test_cases.id), '{}')
+    FROM test_cases
+    CROSS JOIN LATERAL (
+      SELECT round(sum("durationSumMs") / sum("durationCount"))::integer AS "durationMs"
+      FROM test_case_daily_stats
+      WHERE "testCaseId" = test_cases.id AND date >= :from
+      HAVING sum("durationCount") > 0
+    ) means
+    WHERE test_cases."projectId" = :projectId AND test_cases.kind = :kind
+    ON CONFLICT ("projectId", name, commit, kind) DO NOTHING
+    `,
+    {
+      ...pin,
+      testRunId: testRun.id,
+      from: getStatsDay(addDays(new Date(), -PLANNING_DAYS)),
+    },
   );
-  const rows = await knex("test_cases")
-    .join(
-      "test_case_daily_stats",
-      "test_case_daily_stats.testCaseId",
-      "test_cases.id",
-    )
-    .where("test_cases.projectId", input.projectId)
-    .where("test_cases.kind", input.kind)
-    .where("test_case_daily_stats.date", ">=", from)
-    .where("test_case_daily_stats.date", "<", input.day)
-    .groupBy("test_cases.id")
-    .havingRaw(`sum("durationCount") > 0`)
-    .select<{ key: string; durationMs: number }[]>(
-      "test_cases.key",
-      knex.raw(
-        `round(sum("durationSumMs") / sum("durationCount"))::integer AS "durationMs"`,
-      ),
-    );
+  // Read back, since an earlier request may have saved others.
+  const { rows } = await knex.raw<{
+    rows: { key: string; durationMs: number }[];
+  }>(
+    `
+    SELECT test_cases.key, pinned."durationMs"
+    FROM test_duration_pins pins
+    CROSS JOIN LATERAL unnest(pins."testCaseIds", pins."durationsMs")
+      AS pinned ("testCaseId", "durationMs")
+    JOIN test_cases ON test_cases.id = pinned."testCaseId"
+    WHERE pins."projectId" = :projectId
+      AND pins.name = :name
+      AND pins.commit = :commit
+      AND pins.kind = :kind
+    `,
+    pin,
+  );
   return Object.fromEntries(rows.map((row) => [row.key, row.durationMs]));
 }
 
-// Every shard of a run asks at once, and the runs planned from the same day
-// read the same days.
+// The shards of a run ask at once: one of them pins, the others wait for it.
 const durationsStore = redisCache.createStore({
-  fetch: async (projectId: string, day: string, kind: TestCaseKind) =>
-    JSON.stringify(await readTestDurations({ projectId, day, kind })),
-  getCacheKey: (projectId, day, kind) => [
+  fetch: async (testRun: PinnedTestRun, kind: TestCaseKind) =>
+    JSON.stringify(await pinTestDurations(testRun, kind)),
+  getCacheKey: (testRun, kind) => [
     "test-durations",
-    projectId,
-    day,
+    testRun.projectId,
+    testRun.name,
+    testRun.commit,
     kind,
   ],
-  maxAge: 3_600_000,
+  maxAge: 600_000,
   timeout: 20_000,
   serialize: (json) => json,
   deserialize: (json) => json,
 });
 
 /**
- * The day the first run of a run's suite on its commit was created. A job run
- * again sends a new nonce, so it makes a new run, maybe on a later day: it
- * reads the first run's days, so each shard runs the tests it ran.
- */
-async function getPlanningDay(
-  testRun: Pick<TestRun, "projectId" | "name" | "commit">,
-): Promise<string> {
-  const first = await TestRun.query()
-    .select("createdAt")
-    .where({
-      projectId: testRun.projectId,
-      name: testRun.name,
-      commit: testRun.commit,
-    })
-    .orderBy("createdAt")
-    .limit(1)
-    .first();
-  invariant(first, "The test run is missing from the runs of its commit");
-  return getStatsDay(new Date(first.createdAt));
-}
-
-/**
  * The expected duration in milliseconds of each test or file of a run's
- * project, as a JSON object keyed like test cases (`getTestCaseKey`). Read
- * from the days before {@link getPlanningDay}, which no longer change: its
- * shards ask at different times and get the same durations. Left as JSON: it
- * holds a key per test, megabytes for a large suite, and every shard reads it.
+ * project, as a JSON object keyed like test cases (`getTestCaseKey`).
+ *
+ * The same for every run of the suite on the commit: each shard plans alone, so
+ * two reading different durations would skip tests. A job run again sends a new
+ * nonce, so it makes a new run, and has to get the tests it ran. Left as JSON:
+ * it holds a key per test, megabytes for a large suite, and every shard reads
+ * it.
  */
-export async function getTestRunDurationsJson(input: {
-  testRun: Pick<TestRun, "projectId" | "name" | "commit">;
+export function getTestRunDurationsJson(input: {
+  testRun: PinnedTestRun;
   kind: TestCaseKind;
 }): Promise<string> {
-  const { testRun, kind } = input;
-  return durationsStore.get(
-    testRun.projectId,
-    await getPlanningDay(testRun),
-    kind,
-  );
+  return durationsStore.get(input.testRun, input.kind);
 }

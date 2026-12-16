@@ -13,6 +13,7 @@ import { uploadFileWithPostUrl } from "@/storage/testing";
 import { testReportJob } from "@/test-report/job";
 import { getTestCaseKey } from "@/test-report/normalize";
 import { createIngestedTestRun } from "@/test-report/testing";
+import { getRedisClient } from "@/util/redis/client";
 import { setupRedis } from "@/util/redis/testing";
 
 import { createTestHandlerApp } from "../test-util";
@@ -331,16 +332,14 @@ describe("getTestDurations", () => {
     });
   }
 
-  test("serves the mean of the 14 full days before the run", async ({
+  test("serves the mean of the last 14 days, today included", async ({
     project,
   }) => {
     for (const run of [
-      { daysAgo: 1, duration: 100 },
+      { daysAgo: 0, duration: 100 },
       { daysAgo: 14, duration: 300 },
       // A retry's time says nothing about the next run.
       { daysAgo: 2, duration: 5_000, flaky: true },
-      // Today can still change, and 15 days ago is out.
-      { daysAgo: 0, duration: 5_000 },
       { daysAgo: 15, duration: 5_000 },
     ]) {
       await ingestRun(project, run);
@@ -353,30 +352,27 @@ describe("getTestDurations", () => {
     expect(tests.body).toEqual({ durations: { [testKey]: 200 } });
   });
 
-  test("reads the days before the first run of the suite on the commit", async ({
+  test("keeps the durations of a commit when a report lands", async ({
     project,
   }) => {
-    await factory.TestRun.create({
-      projectId: project.id,
-      externalId: "run-1",
-      shardTotal: 2,
-      commit,
-      createdAt: daysAgo(10),
-    });
-    await ingestRun(project, { daysAgo: 12, duration: 100 });
-    // Landed after the run was created.
-    await ingestRun(project, { daysAgo: 5, duration: 5_000 });
+    const redis = await getRedisClient();
+    const expectDurations = async (
+      body: Record<string, unknown>,
+      durations: Record<string, number>,
+    ) => {
+      // The cache expires between the shards of a long run.
+      await redis.flushDb();
+      await getDurations(body).expect(200, { durations });
+    };
 
-    const res = await getDurations({}).expect(200);
-    expect(res.body).toEqual({ durations: { [fileKey]: 100 } });
-    await expect(
-      TestRun.query().where("projectId", project.id).resultSize(),
-    ).resolves.toBe(3);
-
-    // A job run again sends a new nonce: its run is created today.
-    await getDurations({ parallel: { nonce: "run-2", total: 2 } }).expect(
-      200,
-      res.body,
+    await expectDurations({}, {});
+    await ingestRun(project, { daysAgo: 0, duration: 100 });
+    // Another shard, then a job run again, which sends a new nonce.
+    await expectDurations({}, {});
+    await expectDurations({ parallel: { nonce: "run-2", total: 2 } }, {});
+    await expectDurations(
+      { commit: "b".repeat(40), parallel: { nonce: "run-3", total: 2 } },
+      { [fileKey]: 100 },
     );
   });
 

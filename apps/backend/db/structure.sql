@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict p42aadQoidryRy1uhYZdg67eNXDHaCA74ctBBoa33pvuL6wQzYryrK0wqUoEUXP
+\restrict nDPAzvxDRzwiAqMYqnL57w0Cu6FJ6Y7UXm55Pble4mS9xaJqjRb2CcX7Dhudbj2
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3452,6 +3452,24 @@ ALTER SEQUENCE public.test_cases_id_seq OWNED BY public.test_cases.id;
 
 
 --
+-- Name: test_duration_pins; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_duration_pins (
+    "projectId" bigint NOT NULL,
+    name character varying(255) NOT NULL,
+    commit character varying(64) NOT NULL,
+    kind text NOT NULL,
+    "testRunId" bigint NOT NULL,
+    "testCaseIds" bigint[] NOT NULL,
+    "durationsMs" integer[] NOT NULL,
+    CONSTRAINT test_duration_pins_kind_check CHECK ((kind = ANY (ARRAY['test'::text, 'file'::text])))
+);
+
+
+ALTER TABLE public.test_duration_pins OWNER TO postgres;
+
+--
 -- Name: test_notification_subscriptions; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -5779,6 +5797,14 @@ ALTER TABLE ONLY public.test_cases
 
 
 --
+-- Name: test_duration_pins test_duration_pins_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_duration_pins
+    ADD CONSTRAINT test_duration_pins_pkey PRIMARY KEY ("projectId", name, commit, kind);
+
+
+--
 -- Name: test_notification_subscriptions test_notification_subscriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7211,6 +7237,13 @@ CREATE INDEX test_cases_projectid_file_index ON public.test_cases USING btree ("
 
 
 --
+-- Name: test_duration_pins_testrunid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_duration_pins_testrunid_index ON public.test_duration_pins USING btree ("testRunId");
+
+
+--
 -- Name: test_notification_subscriptions_userid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8487,6 +8520,14 @@ ALTER TABLE ONLY public.test_cases
 
 
 --
+-- Name: test_duration_pins test_duration_pins_testrunid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_duration_pins
+    ADD CONSTRAINT test_duration_pins_testrunid_foreign FOREIGN KEY ("testRunId") REFERENCES public.test_runs(id) ON DELETE CASCADE;
+
+
+--
 -- Name: test_notification_subscriptions test_notification_subscriptions_testid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8706,7 +8747,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict p42aadQoidryRy1uhYZdg67eNXDHaCA74ctBBoa33pvuL6wQzYryrK0wqUoEUXP
+\unrestrict nDPAzvxDRzwiAqMYqnL57w0Cu6FJ6Y7UXm55Pble4mS9xaJqjRb2CcX7Dhudbj2
 
 -- Knex migrations
 
@@ -9044,3 +9085,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215120000_test-runs-commit-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215190000_drop-unused-indexes.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180000_test-duration-pins.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180001_test-duration-pins-backfill.js', 1, NOW());
