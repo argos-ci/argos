@@ -9,7 +9,7 @@ import { PhoneButton } from "@/ui/PhoneUI";
 import { Progress } from "@/ui/Progress";
 import { ShortcutHint } from "@/ui/ShortcutHint";
 
-import { useBuildDiffState, useGoToNextDiff } from "../BuildDiffState";
+import { useBuildDiffState, useGoToFirstDiff } from "../BuildDiffState";
 import { useCanReviewBuild } from "../BuildReviewability";
 import { useReviewDialog } from "../BuildReviewDialog";
 import { getBrowserVersionChanges } from "../metadata/browser/browserVersionChange";
@@ -47,8 +47,7 @@ function useBrowseAction(build: Build) {
   // browse them rather than push a review CTA).
   const canStartReview =
     canReview && !build.viewerHasSubmittedReview && !hasFailures;
-  const goToFirstDiff = useGoToNextDiff();
-  const browse = () => goToFirstDiff();
+  const browse = useGoToFirstDiff();
   const label = (() => {
     if (canStartReview) {
       return "Review changes";
