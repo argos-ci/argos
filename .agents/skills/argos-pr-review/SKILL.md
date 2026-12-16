@@ -49,7 +49,7 @@ and evidence instead of posting — the CLI can't submit the review.
      missing content, or a removed snapshot with no matching test removal.
    - **Flaky** — weigh two independent signals; when they agree, call it flaky
      with confidence:
-     - _Test history_ — `test.metrics.flakiness` (0 stable → 1 flaky) and
+     - _Snapshot history_ — `test.metrics.flakiness` (0 stable → 1 flaky) and
        `change.occurrences` (how many times this **exact** diff has recurred over
        the metrics period). A high flakiness score or a recurring change is strong
        evidence the diff is environmental noise, not this PR's work; `stability`
@@ -61,7 +61,7 @@ and evidence instead of posting — the CLI can't submit the review.
        identical `score`/`head.url` across browsers (both captured the same
        transient state). `retries` (the configured budget) is not itself a signal.
 
-     Conversely, a **stable** test (`flakiness`→0, high `stability`, a first-time
+     Conversely, a **stable** snapshot (`flakiness`→0, high `stability`, a first-time
      change) that changed is more likely intentional or a real regression — don't
      dismiss it as flaky on the visuals alone. Tune the window with
      `build snapshots --metrics-period <24h|3d|7d|30d|90d>` (default `7d`).
@@ -77,8 +77,11 @@ and evidence instead of posting — the CLI can't submit the review.
    ```
 
    - `<screenshotDiffId>` is the diff `id` from `build snapshots --json`.
-   - Pin to a region with `--anchor-lines <from,to>` or `--anchor-point <x,y>`
-     (normalized 0–1); reply in a thread with `--reply-to <commentId>`.
+   - Pin the comment with `--anchor-area <x,y,width,height>` (`x,y` is the
+     top-left corner) when the problem is a whole component or region, or with
+     `--anchor-point <x,y>` when it is one spot. Both take normalized 0-1
+     coordinates. On a text snapshot, use `--anchor-lines <from,to>`.
+   - Reply in a thread with `--reply-to <commentId>`.
    - Use `--draft` to bundle comments into your pending review, then submit them
      together in the next step.
 

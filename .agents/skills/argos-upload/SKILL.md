@@ -16,7 +16,7 @@ metadata:
   author: argos-ci
   homepage: https://argos-ci.com
   source: https://github.com/argos-ci/argos-javascript
-argument-hint: Needs a token (ARGOS_TOKEN, --token, or `argos login`); add `--project <owner/project>` when using a personal access token.
+argument-hint: Needs a token (ARGOS_TOKEN, --token, or `argos login`); add `--project <owner/project>` when using a personal access token or a project token linked to several projects.
 ---
 
 # Argos media upload
@@ -147,9 +147,9 @@ argos media update 4821 --no-branch          # detach: nothing will publish it
 
 ## Reading the feedback you were given
 
-A human can comment on an uploaded screenshot and pin a comment to a **spot** on
-it. That is how you get told "this button is misaligned" about a pixel you cannot
-look at. Find the media, then read its threads:
+A human can comment on an uploaded screenshot and pin a comment to a **spot** or
+an **area** of it. That is how you get told "this button is misaligned" about
+pixels you cannot look at. Find the media, then read its threads:
 
 ```bash
 argos media list --branch feat/checkout --json      # or --pr 1234
@@ -159,9 +159,11 @@ argos media comment list 4821 --json                # open threads; --all for se
 `media comment list` shows **open threads only**, so what comes back is what is
 left to do. Add `--all` to see the ones already dealt with.
 
-Each comment carries the pin as `Pinned: point x,y` in normalized 0–1 coordinates
-of the image (`0.62,0.34` is 62% across, 34% down), and the media's `File:` URL is
-what you fetch to go and look. A comment also carries the **media version** it was
+Each comment carries the pin in normalized 0-1 coordinates of the image (its
+`anchor` field with `--json`). `Pinned: point 0.62,0.34` is a spot 62% across
+and 34% down. `Pinned: area 0.1,0.2 0.3x0.25` is a region with its top-left
+corner at `0.1,0.2`, 30% wide and 25% tall. The media's `File:` URL is what you
+fetch to go and look. A comment also carries the **media version** it was
 written against: if `versionCount` is above 1, the pin describes the bytes of
 _that_ upload, so resolve it before trusting the coordinates.
 
@@ -198,8 +200,14 @@ EXIF — including GPS, if the camera recorded it — does not reach Argos. With
 ## Visibility, and what it does not cover
 
 `--visibility` controls the **share page** — `team` requires an Argos session,
-`public` does not. It defaults to the most private option the plan allows: `team`
-on Pro, and `public` on the free plan, which cannot do `team` at all.
+`public` does not. It defaults to the **project's** visibility in Argos: `public`
+for a public project, `team` for a private one. So the usual upload needs no flag
+at all. `team` is Pro-only; on the free plan every share page is public, and asking
+for `team` is rejected rather than silently downgraded.
+
+Re-uploading does not revisit this. A media keeps the visibility it was created
+with unless a later upload passes `--visibility` explicitly, so a screenshot
+deliberately kept team-only stays that way.
 
 It does **not** protect the file: media files are always reachable at an
 unguessable CDN URL, because GitHub fetches embedded images server-side with no
@@ -213,8 +221,8 @@ uploading it anyway.
 
 Media belongs to a **project**, so it inherits that project's access — including
 transferring with it. With a personal access token, pass `--project
-<owner/project>` (or set `ARGOS_PROJECT`); a project token already identifies its
-own project.
+<owner/project>` (or set `ARGOS_PROJECT`); a project token linked to a single
+project already identifies it, one linked to several needs `--project` too.
 
 | Command                         | Token                                                                    |
 | ------------------------------- | ------------------------------------------------------------------------ |
@@ -243,6 +251,9 @@ broken image.
   else is refused before the upload starts.
 - **Size** — 50 MB on the free plan, 500 MB on Pro. A long screen recording is
   the usual thing that trips this; trim it before uploading.
+- **Image dimensions** — up to 100 million pixels, about 1440 by 69000. A full
+  page capture of a very long page trips this: capture the part that matters, or
+  resize it.
 - **Video codecs** — Argos does not transcode. Most MP4/WebM plays fine, as does
   the H.264 that screen recorders produce; ProRes and some HEVC exports won't play
   inline and the viewer gets a download. Export to H.264 if you need playback.
