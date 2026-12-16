@@ -486,15 +486,14 @@ export function ConnectRepository(props: ConnectRepositoryProps) {
             className="text-center text-lg"
             style={{ textWrap: "balance" } as React.CSSProperties}
           >
-            To import a project from GitLab, you need to setup a GitLab access
-            token first.
+            To import a project from GitLab, set up a GitLab access token first.
           </div>
           <div className="flex items-center justify-center gap-4">
             <LinkButton
               href="https://argos-ci.com/docs/learn/integrations/gitlab-integration"
               target="_blank"
             >
-              Setup GitLab Access token
+              Set up GitLab access token
             </LinkButton>
             <Button
               variant="secondary"

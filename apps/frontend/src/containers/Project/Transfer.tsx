@@ -83,20 +83,19 @@ const SelectAccountStep = (props: SelectAccountStepProps) => {
       <DialogBody>
         <DialogTitle>Transfer Project</DialogTitle>
         <DialogText>
-          Select a Argos Account to transfer your Project to.
+          Select the Argos account to transfer your project to.
         </DialogText>
 
         <DialogText>
           <strong>
-            Your Project and all of its dependencies (such as builds and
-            screenshots) will be transferred.
+            Your project and everything in it, builds and screenshots included,
+            moves to that account.
           </strong>
         </DialogText>
 
         <DialogText>
-          Prior to the transfer, you will be presented with the included
-          dependencies, and how potential conflicts or plan changes will be
-          resolved.
+          Before the transfer, Argos shows what is included and how it resolves
+          conflicts and plan changes.
         </DialogText>
 
         <AccountSelector
@@ -297,16 +296,14 @@ const ReviewStep = (props: ReviewStepProps) => {
               data.actualAccount.plan?.id === data.targetAccount.plan?.id;
             return (
               <>
-                <DialogText>
-                  The following elements will be transfered:
-                </DialogText>
+                <DialogText>The transfer includes:</DialogText>
                 <ul className="list-disc pl-4">
                   {buildCount > 0 ? (
                     <li>
                       {buildCount} build{buildCount > 1 && "s"}
                     </li>
                   ) : (
-                    <li>No build</li>
+                    <li>No builds</li>
                   )}
                   {screenshotCount > 0 ? (
                     <li>
@@ -325,16 +322,19 @@ const ReviewStep = (props: ReviewStepProps) => {
                         : ""}
                       .
                     </strong>{" "}
-                    The project will be transfered without any change to the
-                    plan.
+                    The project's plan does not change.
                   </DialogText>
                 ) : (
                   <DialogText>
-                    The project is actually on the plan{" "}
-                    {data.actualAccount.plan?.displayName ?? `"no plan"`}. The
-                    project will be transfered to the target account and the
-                    plan will be changed to{" "}
-                    {data.targetAccount.plan?.displayName ?? `"no plan"`}.
+                    The project's plan changes from{" "}
+                    <strong>
+                      {data.actualAccount.plan?.displayName ?? "no plan"}
+                    </strong>{" "}
+                    to{" "}
+                    <strong>
+                      {data.targetAccount.plan?.displayName ?? "no plan"}
+                    </strong>
+                    .
                   </DialogText>
                 )}
               </>
@@ -369,10 +369,7 @@ const SuccessStep = (props: SuccessStepProps) => {
           />
         </div>
         <DialogText className="text-center text-lg">
-          Project transfered successfully.
-          <br />
-          You can now access the project from{" "}
-          <strong>{props.accountName}</strong>.
+          Project transferred to <strong>{props.accountName}</strong>.
         </DialogText>
       </DialogBody>
       <DialogFooter>

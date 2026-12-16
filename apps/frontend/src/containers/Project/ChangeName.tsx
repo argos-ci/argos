@@ -65,8 +65,8 @@ export const ProjectChangeName = (props: {
         <CardBody>
           <CardTitle>Project Name</CardTitle>
           <CardParagraph>
-            Used to identify your Project on the Dashboard, in the URL and in
-            your Builds.
+            Used to identify your project on the dashboard, in the URL and in
+            your builds.
           </CardParagraph>
           <FormTextInput
             control={form.control}

@@ -62,7 +62,7 @@ export const AccountGitLab = (props: {
         <CardBody>
           <CardTitle id="gitlab">GitLab</CardTitle>
           <CardParagraph>
-            Setup GitLab to get Argos updates in your merge requests.
+            Set up GitLab to get Argos updates in your merge requests.
           </CardParagraph>
           <FormTextInput
             control={form.control}
@@ -107,8 +107,7 @@ export const AccountGitLab = (props: {
           )}
           {!userIsAdmin && (
             <div className="mt-4">
-              If you want to setup GitLab integration, please ask your team
-              owner to setup it.
+              To set up the GitLab integration, ask a team owner.
             </div>
           )}
         </CardBody>
