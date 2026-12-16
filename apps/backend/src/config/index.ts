@@ -635,6 +635,12 @@ export function createConfig() {
           format: Number,
           default: 5432,
         },
+        tunnelPort: {
+          doc: "Local port of the Session Manager tunnel to the RDS instance (`scripts/db-tunnel.sh`), 0 to connect to it directly.",
+          format: "port",
+          default: 0,
+          env: "PG_TUNNEL_PORT",
+        },
         iamAuth: {
           doc: "Authenticate with short-lived RDS IAM tokens instead of a password. The Postgres role must have `rds_iam` granted, and the process needs AWS credentials (e.g. `aws login`).",
           format: Boolean,

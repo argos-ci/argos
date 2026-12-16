@@ -10,6 +10,7 @@
 | `argos-public-files-<stage>`          | `us-east-1` | Uploads and public files — `public.argos-ci.com`. S3 + CloudFront.          |
 | `argos-files-<stage>`                 | `us-east-1` | Screenshots, diffs and media — `files.argos-ci.com`. CloudFront + Lambda.   |
 | `argos-test-reports-<stage>`          | `us-east-1` | Test reports uploaded from CI. S3 only, served to nobody.                   |
+| `argos-database-tunnel-production`    | `us-east-1` | Engineers' way to the production database. One EC2 instance.                |
 
 The two domains are unrelated and easy to confuse. `argos-ci.live` is a Route 53
 zone in this account, so the deployment stack creates its own certificate and
@@ -93,10 +94,21 @@ The document:
     // backend tests with: they upload to the development bucket.
     "appPrincipalArns": ["arn:aws:iam::<ACCOUNT_ID>:user/<APP_USER>"],
   },
+
+  // Production only
+  "databaseTunnel": {
+    "vpcId": "vpc-…",
+    // A public subnet in the database's own availability zone
+    "subnetId": "subnet-…",
+    "availabilityZone": "us-east-1d",
+    // The security group of the RDS instance
+    "databaseSecurityGroupId": "sg-…",
+  },
 }
 ```
 
-> `testReports` is required in production, like `publicFiles`.
+> `testReports` and `databaseTunnel` are required in production, like
+> `publicFiles`.
 
 > `publicFiles` is required in production, for the same reason as `assets`,
 > and optional elsewhere. A development stack needs `allowedOrigins` listing
@@ -372,6 +384,23 @@ POST the app signs, and the ingest job reads them back. Objects expire after
 
 3. Only then ship the app. Production reads `argos-test-reports-production`
    from `apps/backend/config/environments/production.json`.
+
+## Database tunnel stack
+
+The instance `scripts/db-tunnel.sh` goes through, described in
+[docs/database-access.md](../docs/database-access.md). The stack also lets it in
+through the database's security group, which is otherwise managed by hand.
+
+To set it up, add the `databaseTunnel` block to `/production/cdk/config.json`
+(step 4 above), then merge or deploy the stack on its own:
+
+```sh
+pnpm --filter @argos/infra exec cdk deploy argos-database-tunnel-production -c stage=production
+```
+
+Every deploy looks up the latest Amazon Linux image and replaces the instance
+when there is a newer one. Open tunnels drop, and the script reads the new
+instance from the stack's `InstanceId` output.
 
 ## Files CDN stack
 
