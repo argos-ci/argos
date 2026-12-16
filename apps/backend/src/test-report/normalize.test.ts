@@ -260,6 +260,9 @@ describe("normalizeTestReport", () => {
       startedAt: "2025-12-14T08:13:20.000Z",
       durationMs: 60_000,
       frameworkVersion: "1.66.0",
+      // Not in the report: it is from a reporter older than balancing.
+      balanced: false,
+      plannedTestCount: null,
     });
   });
 

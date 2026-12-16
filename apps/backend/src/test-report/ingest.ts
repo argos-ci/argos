@@ -160,29 +160,6 @@ async function addDailyStats(
 }
 
 /**
- * Complete the run when this was its last shard. The row lock orders the
- * shards of a run: the count of ingested shards, a statement later, sees every
- * shard that took the lock before.
- */
-async function completeRunIfLastShard(
-  trx: TransactionOrKnex,
-  testRun: { id: string; shardTotal: number },
-): Promise<void> {
-  await trx("test_runs").where("id", testRun.id).forUpdate().select("id");
-  const ingested = await trx("test_run_shards")
-    .where("testRunId", testRun.id)
-    .whereNotNull("ingestedAt")
-    .count({ count: "*" })
-    .first();
-  invariant(ingested, "A count query returned no row");
-  if (Number(ingested.count) >= testRun.shardTotal) {
-    await trx("test_runs")
-      .where("id", testRun.id)
-      .update({ status: "complete", updatedAt: new Date().toISOString() });
-  }
-}
-
-/**
  * Store what a shard's report holds: its tests, their executions, the day's
  * stats, and the counts of the shard.
  *
@@ -194,8 +171,7 @@ export async function ingestTestReport(
   report: CtrfReport,
 ): Promise<void> {
   const { testRun } = shard;
-  const { executions, startedAt, durationMs, frameworkVersion } =
-    normalizeTestReport(report);
+  const { executions, ...shardValues } = normalizeTestReport(report);
   // Executions are dated by the shard, so a retry lands in the same partition
   // and the same day.
   const createdAt = new Date(shard.createdAt);
@@ -228,9 +204,7 @@ export async function ingestTestReport(
       .update({
         ingestedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        startedAt,
-        durationMs,
-        frameworkVersion,
+        ...shardValues,
         ...counts,
       });
     if (claimed === 0) {
@@ -252,6 +226,5 @@ export async function ingestTestReport(
     }
 
     await addDailyStats(trx, date, aggregateDailyStats(rows));
-    await completeRunIfLastShard(trx, testRun);
   });
 }

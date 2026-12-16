@@ -4,20 +4,23 @@ import { knex } from "@/database";
 import { TestCase, type Project, type TestRun } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
-import type { CtrfTest } from "./ctrf";
-import { ingestTestReport } from "./ingest";
-import { createCtrfReport, createIngestedTestRun } from "./testing";
+import type { CtrfReport, CtrfTest } from "./ctrf";
+import {
+  createCtrfReport,
+  createIngestedTestRun,
+  ingestShardReport,
+} from "./testing";
 
-async function ingestShard(testRun: TestRun, index: number, tests: CtrfTest[]) {
+async function ingestShard(
+  testRun: TestRun,
+  index: number,
+  report: CtrfReport,
+) {
   const shard = await factory.TestRunShard.create({
     testRunId: testRun.id,
     index,
   });
-  await ingestTestReport(
-    await shard.$fetchGraph("testRun"),
-    createCtrfReport(tests),
-  );
-  return shard;
+  await ingestShardReport(shard, report);
 }
 
 async function getDailyStats(project: Project) {
@@ -170,14 +173,60 @@ describe("ingestTestReport", () => {
       shardTotal: 2,
     });
 
-    await ingestShard(testRun, 1, loginTests);
+    await ingestShard(testRun, 1, createCtrfReport(loginTests));
     await expect(testRun.$query()).resolves.toMatchObject({
       status: "pending",
+      balancing: null,
+      durationMs: null,
     });
 
-    await ingestShard(testRun, 2, signupTests);
+    await ingestShard(testRun, 2, createCtrfReport(signupTests));
     await expect(testRun.$query()).resolves.toMatchObject({
       status: "complete",
+      balancing: "off",
+      durationMs: 10_000,
+      duplicateTestCount: 0,
+      unrunTestCount: null,
+    });
+  });
+
+  test("estimates the time balancing saved a run", async ({ project }) => {
+    const testRun = await factory.TestRun.create({
+      projectId: project.id,
+      framework: "playwright",
+      externalId: "nonce",
+      shardTotal: 2,
+    });
+    const createBalancedReport = (files: Record<string, number>) =>
+      createCtrfReport(
+        Object.entries(files).map(([filePath, duration]) => ({
+          name: "works",
+          filePath,
+          status: "passed",
+          duration,
+        })),
+        { balanced: true, plannedTests: Object.keys(files).length },
+      );
+
+    await ingestShard(
+      testRun,
+      1,
+      createBalancedReport({ "e2e/a.spec.ts": 7000, "e2e/d.spec.ts": 1000 }),
+    );
+    await ingestShard(
+      testRun,
+      2,
+      createBalancedReport({ "e2e/b.spec.ts": 5000, "e2e/c.spec.ts": 2000 }),
+    );
+
+    // Playwright gives a and b to the first shard: 4 seconds more of tests.
+    await expect(testRun.$query()).resolves.toMatchObject({
+      balancing: "on",
+      durationMs: 10_000,
+      unbalancedEstimateMs: 14_000,
+      balancedEstimateMs: null,
+      duplicateTestCount: 0,
+      unrunTestCount: 0,
     });
   });
 
@@ -186,10 +235,7 @@ describe("ingestTestReport", () => {
       projectId: project.id,
       tests: loginTests,
     });
-    await ingestTestReport(
-      await shard.$fetchGraph("testRun"),
-      createCtrfReport(loginTests),
-    );
+    await ingestShardReport(shard, createCtrfReport(loginTests));
 
     await expect(
       knex("test_case_executions").where("testRunShardId", shard.id).count(),

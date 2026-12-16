@@ -17,6 +17,20 @@ const TEST_RUN_STATUSES = [
 
 type TestRunStatus = (typeof TEST_RUN_STATUSES)[number];
 
+const TEST_RUN_BALANCINGS = [
+  /** Every shard ran the tests Argos durations gave it. */
+  "on",
+  /** The runner sharded the tests itself. */
+  "off",
+  /**
+   * Some of each: the shards split the tests two ways, so some tests may have
+   * run twice and others not at all.
+   */
+  "mixed",
+] as const;
+
+export type TestRunBalancing = (typeof TEST_RUN_BALANCINGS)[number];
+
 /**
  * A CI run of a test suite: the reports its shards uploaded, like a build
  * groups the screenshots of its shards.
@@ -59,6 +73,17 @@ export class TestRun extends Model {
           runAttempt: { type: ["integer", "null"] },
           authSource: { type: "string", enum: [...AUTH_PROJECT_SOURCES] },
           status: { type: "string", enum: [...TEST_RUN_STATUSES] },
+          balancing: {
+            anyOf: [
+              { type: "null" },
+              { type: "string", enum: [...TEST_RUN_BALANCINGS] },
+            ],
+          },
+          durationMs: { type: ["integer", "null"] },
+          unbalancedEstimateMs: { type: ["integer", "null"] },
+          balancedEstimateMs: { type: ["integer", "null"] },
+          duplicateTestCount: { type: ["integer", "null"] },
+          unrunTestCount: { type: ["integer", "null"] },
         },
       },
     ],
@@ -80,6 +105,27 @@ export class TestRun extends Model {
   runAttempt!: number | null;
   authSource!: AuthProjectSource;
   status!: TestRunStatus;
+  /** Null until the run is complete, as is everything below. */
+  balancing!: TestRunBalancing | null;
+  /** Its slowest shard's. Null when a shard's report doesn't give its own. */
+  durationMs!: number | null;
+  /**
+   * About how long a balanced run would have taken without balancing: less
+   * `durationMs`, the time balancing saved. Negative when it cost time.
+   */
+  unbalancedEstimateMs!: number | null;
+  /**
+   * About how long a run without balancing would have taken with it:
+   * `durationMs` less this is the time it would save.
+   */
+  balancedEstimateMs!: number | null;
+  /** Tests several shards ran, leaving out setup projects, which all do. */
+  duplicateTestCount!: number | null;
+  /**
+   * Tests a shard planned and didn't run, as when the run was stopped. Null
+   * when the reports don't say what they planned.
+   */
+  unrunTestCount!: number | null;
 
   static override get relationMappings(): RelationMappings {
     return {
