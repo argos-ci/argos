@@ -64,7 +64,7 @@ export class Plan extends Model {
   static override virtualAttributes = ["displayName"];
 
   get displayName() {
-    return firstUpper(this.name);
+    return Plan.checkIsFreePlan(this) ? "Hobby" : firstUpper(this.name);
   }
 
   static async getFreePlan(): Promise<Plan | null> {
