@@ -135,8 +135,7 @@ export async function claimPlanLimitAlert(
     alert: {
       level,
       planKind,
-      // Personal accounts run on the free plan, which the app calls Hobby.
-      planName: planKind === "hobby" ? "Hobby" : plan.displayName,
+      planName: plan.displayName,
       includedScreenshots,
       periodEndDate: periodEnd.toISOString(),
     },
