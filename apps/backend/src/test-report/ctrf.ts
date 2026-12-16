@@ -101,7 +101,13 @@ export const CtrfReportSchema = z
         extra: z
           .object({
             argos: z
-              .object({ files: z.array(ArgosFileSchema).optional() })
+              .object({
+                files: z.array(ArgosFileSchema).optional(),
+                /** Whether the shard ran the tests Argos durations gave it. */
+                balanced: z.boolean().optional(),
+                /** The tests the shard set out to run. */
+                plannedTests: z.number().int().min(0).optional(),
+              })
               .loose()
               .optional(),
           })

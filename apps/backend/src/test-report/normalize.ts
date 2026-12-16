@@ -230,19 +230,20 @@ function getTestExecutions(tests: CtrfTest[]): TestCaseExecutionInput[] {
 }
 
 /**
- * The executions a report holds, tests then files, and the timing of the run.
+ * The executions a report holds, tests then files, the timing of the run and
+ * how the shard was planned.
  */
 export function normalizeTestReport(report: CtrfReport): {
   executions: TestCaseExecutionInput[];
   startedAt: string | null;
   durationMs: number | null;
   frameworkVersion: string | null;
+  balanced: boolean;
+  plannedTestCount: number | null;
 } {
+  const argos = report.results.extra?.argos;
   const tests = getTestExecutions(report.results.tests);
-  const files = getFileExecutions(
-    tests,
-    report.results.extra?.argos?.files ?? [],
-  );
+  const files = getFileExecutions(tests, argos?.files ?? []);
   const { start, stop } = report.results.summary;
   const hasStart = start > 0 && start < MAX_START_MS;
   return {
@@ -251,5 +252,10 @@ export function normalizeTestReport(report: CtrfReport): {
     durationMs:
       hasStart && stop >= start ? clampInt(stop - start, PG_INTEGER_MAX) : null,
     frameworkVersion: report.results.tool.version ?? null,
+    balanced: argos?.balanced ?? false,
+    plannedTestCount:
+      argos?.plannedTests === undefined
+        ? null
+        : clampInt(argos.plannedTests, PG_INTEGER_MAX),
   };
 }

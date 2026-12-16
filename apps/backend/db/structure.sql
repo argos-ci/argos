@@ -3554,7 +3554,9 @@ CREATE TABLE public.test_run_shards (
     "passedCount" integer DEFAULT 0 NOT NULL,
     "failedCount" integer DEFAULT 0 NOT NULL,
     "flakyCount" integer DEFAULT 0 NOT NULL,
-    "skippedCount" integer DEFAULT 0 NOT NULL
+    "skippedCount" integer DEFAULT 0 NOT NULL,
+    balanced boolean DEFAULT false NOT NULL,
+    "plannedTestCount" integer
 );
 
 
@@ -3603,6 +3605,12 @@ CREATE TABLE public.test_runs (
     "runAttempt" integer,
     "authSource" text NOT NULL,
     status text NOT NULL,
+    balancing text,
+    "durationMs" integer,
+    "balancingSavingMs" integer,
+    "duplicateTestCount" integer,
+    "unrunTestCount" integer,
+    CONSTRAINT test_runs_balancing_check CHECK ((balancing = ANY (ARRAY['on'::text, 'off'::text, 'mixed'::text]))),
     CONSTRAINT test_runs_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'complete'::text])))
 );
 
@@ -9085,5 +9093,6 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215100000_api-key-exposure.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215120000_test-runs-commit-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261215190000_drop-unused-indexes.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216120000_test-run-analysis.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180000_test-duration-pins.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180001_test-duration-pins-backfill.js', 1, NOW());

@@ -1,17 +1,12 @@
 import { factory } from "@/database/testing";
 
-import {
-  CtrfReportSchema,
-  type ArgosFile,
-  type CtrfReport,
-  type CtrfTest,
-} from "./ctrf";
+import { CtrfReportSchema, type CtrfReport, type CtrfTest } from "./ctrf";
 import { ingestTestReport } from "./ingest";
 
 /** A CTRF report of these tests, as a reporter would upload it. */
 export function createCtrfReport(
   tests: CtrfTest[],
-  files?: ArgosFile[],
+  argos: { balanced?: boolean; plannedTests?: number } = {},
 ): CtrfReport {
   return CtrfReportSchema.parse({
     reportFormat: "CTRF",
@@ -20,7 +15,7 @@ export function createCtrfReport(
       tool: { name: "playwright", version: "1.66.0" },
       summary: { start: 1_765_700_000_000, stop: 1_765_700_010_000 },
       tests,
-      ...(files ? { extra: { argos: { files } } } : {}),
+      extra: { argos },
     },
   });
 }

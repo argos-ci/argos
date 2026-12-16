@@ -194,8 +194,7 @@ export async function ingestTestReport(
   report: CtrfReport,
 ): Promise<void> {
   const { testRun } = shard;
-  const { executions, startedAt, durationMs, frameworkVersion } =
-    normalizeTestReport(report);
+  const { executions, ...shardValues } = normalizeTestReport(report);
   // Executions are dated by the shard, so a retry lands in the same partition
   // and the same day.
   const createdAt = new Date(shard.createdAt);
@@ -228,9 +227,7 @@ export async function ingestTestReport(
       .update({
         ingestedAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        startedAt,
-        durationMs,
-        frameworkVersion,
+        ...shardValues,
         ...counts,
       });
     if (claimed === 0) {

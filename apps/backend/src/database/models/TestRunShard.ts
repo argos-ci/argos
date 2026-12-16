@@ -35,6 +35,8 @@ export class TestRunShard extends Model {
           failedCount: { type: "integer" },
           flakyCount: { type: "integer" },
           skippedCount: { type: "integer" },
+          balanced: { type: "boolean" },
+          plannedTestCount: { type: ["integer", "null"] },
         },
       },
     ],
@@ -58,6 +60,10 @@ export class TestRunShard extends Model {
   failedCount!: number;
   flakyCount!: number;
   skippedCount!: number;
+  /** Whether it ran the tests Argos durations gave it. */
+  balanced!: boolean;
+  /** The tests it set out to run. Null when the report doesn't say. */
+  plannedTestCount!: number | null;
 
   static override get relationMappings(): RelationMappings {
     return {
