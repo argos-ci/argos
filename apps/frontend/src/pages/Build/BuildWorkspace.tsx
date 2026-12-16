@@ -153,7 +153,11 @@ export function BuildWorkspace(props: {
     // sidebar, the screenshot and diff pins), so one provider covers them all.
     <ProjectRepositoryProvider url={repoUrl}>
       <div className="flex min-h-0 flex-1">
-        <BuildLeftSidebar build={build} repoUrl={repoUrl} params={params} />
+        <BuildLeftSidebar
+          build={build}
+          repoUrl={repoUrl}
+          hasOverview={getBuildView(build, { diffId: null }) === "overview"}
+        />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <BuildDetailProviders>
             <JourneyStepHotkeys />
@@ -192,7 +196,7 @@ export function BuildWorkspace(props: {
  */
 export function getBuildView(
   build: DocumentType<typeof _BuildFragment>,
-  params: BuildParams,
+  params: Pick<BuildParams, "diffId">,
 ): "status" | "overview" | "review" {
   switch (build.status) {
     case BuildStatus.Aborted:

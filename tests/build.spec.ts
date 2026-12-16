@@ -168,10 +168,31 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${build.number}/overview`,
     );
 
-    await page.getByRole("tab", { name: "Info" }).click();
+    await page.getByText("More details").click();
     await expect(
       page.locator("dt:has-text('Total screenshots') + dd"),
     ).toHaveText("3");
+  },
+);
+
+loggedTest(
+  "jumps to the first snapshot of a status",
+  async ({ page, auth, team, project }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    const builds = await createBuildScenario({ projectId: project.id });
+    const { number } = builds.diffDetectedBuild;
+    await page.goto(
+      `/${team.account.slug}/${project.name}/builds/${number}/overview`,
+    );
+
+    const menu = page.getByRole("button", { name: "20 snapshots" });
+    await menu.click();
+    await page.getByRole("option", { name: /^Changed/ }).click();
+    await expect(page.getByText("1 / 6", { exact: true })).toBeVisible();
+
+    // The keys answer while the menu is closed.
+    await page.keyboard.press("3");
+    await expect(page.getByText("1 / 8", { exact: true })).toBeVisible();
   },
 );
 

@@ -19,7 +19,6 @@ import { clsx } from "clsx";
 import {
   ChevronDownIcon,
   CornerDownRightIcon,
-  HomeIcon,
   ImagesIcon,
   SquareStackIcon,
   ThumbsDownIcon,
@@ -47,9 +46,10 @@ import {
 } from "@/containers/Build/BuildDiffListPrimitives";
 import { NoScreenshotsBuildEmptyState } from "@/containers/Build/BuildEmptyStates";
 import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
+import { DiffStatusIcon } from "@/containers/Build/DiffStatusIcon";
 import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
 import { Badge } from "@/ui/Badge";
-import { Button, ButtonIcon, LinkButton } from "@/ui/Button";
+import { Button, ButtonIcon } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
 import {
@@ -62,7 +62,6 @@ import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
 import { useEventCallback } from "@/ui/useEventCallback";
 import { useLiveRef } from "@/ui/useLiveRef";
-import { lowTextColorClassNames } from "@/util/colors";
 
 import {
   checkDiffCanBeReviewed,
@@ -73,16 +72,16 @@ import {
   useSearchModeState,
   type DiffListGroup,
 } from "./BuildDiffState";
-import { getBuildOverviewURL, useBuildParams } from "./BuildParams";
 import {
   useGetDiffGroupEvaluationStatus,
+  useGetDiffListStatus,
   useGetDiffStatus,
 } from "./BuildReviewState";
-import { BuildStatsIndicator } from "./BuildStatsIndicator";
 import { EvaluationStatus } from "./EvaluationStatus";
 import { getBrowserLabel } from "./metadata/browser/browserLabels";
 import { FilterStateContext } from "./metadata/filters/FilterState";
 import { resolveDiffMetadata } from "./metadata/utils";
+import { StatusJumpChips } from "./phone/StatusJumpChips";
 import { ScreenshotDiffThumbnail } from "./sidebar/ScreenshotDiffThumbnail";
 import {
   useSnapshotDisplay,
@@ -513,15 +512,6 @@ function ShowSubItemToggle(props: {
   );
 }
 
-function DiffStatusIcon(props: { group: DiffGroupName }) {
-  const def = getDiffGroupDefinition(props.group);
-  return (
-    <def.icon
-      className={clsx("size-3 shrink-0", lowTextColorClassNames[def.color])}
-    />
-  );
-}
-
 function DiffStatusIndicator(props: { group: DiffGroupName }) {
   return (
     <Tooltip content={getDiffGroupDefinition(props.group).label}>
@@ -893,23 +883,7 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
   });
 
   const getDiffStatus = useGetDiffStatus();
-  const getListStatus = useCallback(
-    (diff: Diff) =>
-      getDiffListStatus(diff, getDiffStatus(diff.id), { isSubsetBuild }),
-    [getDiffStatus, isSubsetBuild],
-  );
-
-  // The first diff listed under that status, review included, whichever way
-  // the list is grouped: by status, that is the first of its section.
-  const openGroup = useCallback(
-    (name: DiffGroupName) => {
-      const firstDiff = diffs.find((diff) => getListStatus(diff) === name);
-      if (firstDiff) {
-        setActiveDiff(firstDiff, true);
-      }
-    },
-    [diffs, getListStatus, setActiveDiff],
-  );
+  const getListStatus = useGetDiffListStatus();
 
   // Per group rather than in the header, which renders on every scroll.
   const groupReviews = useMemo(() => {
@@ -1087,30 +1061,19 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
   );
 
   const getDiffGroupStatus = useGetDiffGroupEvaluationStatus();
-  const hasOverview = (stats?.total ?? 0) > 0;
 
   return (
     <>
-      {stats && !searchMode && (
+      {/* The desktop's way to a status is the menu in the sidebar's bar. */}
+      {stats && !searchMode && isPhone && (
         // The hairline sits on the wrapper, not on the scroller: the fade would
         // take the separator's ends with it and leave the rule looking broken.
         <div className="border-b-thin shrink-0">
-          <div
-            className={clsx(
-              "no-scrollbar scroll-mask-x-from-90% flex items-center gap-2 overflow-x-auto",
-              // `h-8` is the height of the counts: without any (a subset build
-              // that only skipped snapshots), the Overview button would leave
-              // the bar 8px shorter.
-              isPhone ? "px-4 pb-3" : "h-8 px-2",
-            )}
-          >
-            {/* The phone's bar already has the way back to the overview. */}
-            {hasOverview && !isPhone && <OverviewButton />}
-            <BuildStatsIndicator
+          <div className="no-scrollbar scroll-mask-x-from-90% overflow-x-auto px-4 pb-3">
+            <StatusJumpChips
               stats={stats}
-              onClickGroup={isPhone ? scrollToGroup : openGroup}
+              onJump={scrollToGroup}
               isSubsetBuild={isSubsetBuild}
-              touch={isPhone}
             />
           </div>
         </div>
@@ -1276,30 +1239,4 @@ export function BuildDiffList(props: BuildDiffListProps) {
     return null;
   }
   return <InternalBuildDiffList {...props} />;
-}
-
-/**
- * Link to the build overview: a button next to the sidebar's tabs, filled in
- * while the overview is the page being shown.
- */
-function OverviewButton() {
-  const params = useBuildParams();
-  if (!params) {
-    return null;
-  }
-  const selected = params.diffId == null;
-  return (
-    <Tooltip content="Overview">
-      <LinkButton
-        href={getBuildOverviewURL(params)}
-        variant="ghost"
-        size="small"
-        iconOnly
-        aria-label="Overview"
-        aria-current={selected ? "page" : undefined}
-      >
-        <HomeIcon />
-      </LinkButton>
-    </Tooltip>
-  );
 }

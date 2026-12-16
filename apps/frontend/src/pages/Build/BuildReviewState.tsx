@@ -11,6 +11,7 @@ import { atomFamily } from "jotai-family";
 import { useAtom } from "jotai/react";
 import { atomWithStorage } from "jotai/utils";
 
+import { getDiffListStatus } from "@/containers/Build/BuildDiffGroup";
 import {
   BuildReviewEvent,
   BuildStatus,
@@ -419,6 +420,19 @@ export function useGetDiffStatus() {
         : null;
     },
     [getDiffEvaluationStatus],
+  );
+}
+
+/**
+ * The status group a diff is listed under, its review included.
+ */
+export function useGetDiffListStatus() {
+  const { isSubsetBuild } = useBuildDiffState();
+  const getDiffStatus = useGetDiffStatus();
+  return useCallback(
+    (diff: Diff) =>
+      getDiffListStatus(diff, getDiffStatus(diff.id), { isSubsetBuild }),
+    [getDiffStatus, isSubsetBuild],
   );
 }
 

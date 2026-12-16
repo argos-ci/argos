@@ -1,3 +1,4 @@
+import { createContext, memo, use } from "react";
 import { assertNever } from "@argos/util/assertNever";
 import { formatDuration } from "@argos/util/date-format";
 import clsx from "clsx";
@@ -24,6 +25,10 @@ import {
 import { lowTextColorClassNames } from "@/util/colors";
 
 import { getProjectURL } from "../Project/ProjectParams";
+import {
+  contextGridClassName,
+  contextLabelClassName,
+} from "./BuildOverview/shared";
 import { BuildParams, getBuildURL } from "./BuildParams";
 import { BranchLink, CommitLink } from "./GitLink";
 
@@ -76,18 +81,26 @@ const _BuildFragment = graphql(`
   }
 `);
 
+/** Whether a value sits next to its name, as in the overview's context card. */
+const InlineContext = createContext(false);
+
 // On a phone the list is drawn like the snapshot's metadata next to it: one
 // white card, a hairline between entries, the name above the value.
 function Dt(props: { children: React.ReactNode }) {
   const isPhone = useIsPhoneLayout();
+  const inline = use(InlineContext);
   return (
     <dt
-      className={clsx(
-        "text-low text-xs",
-        isPhone
-          ? "border-t-thin px-4 pt-2.5 pb-1 first:border-t-0"
-          : "mb-1 font-[450]",
-      )}
+      className={
+        inline
+          ? contextLabelClassName
+          : clsx(
+              "text-low text-xs",
+              isPhone
+                ? "border-t-thin px-4 pt-2.5 pb-1 first:border-t-0"
+                : "mb-1 font-[450]",
+            )
+      }
     >
       {props.children}
     </dt>
@@ -96,12 +109,19 @@ function Dt(props: { children: React.ReactNode }) {
 
 function Dd(props: { children: React.ReactNode }) {
   const isPhone = useIsPhoneLayout();
+  const inline = use(InlineContext);
   return (
     <dd
       className={clsx(
-        "text-default text-sm font-medium",
-        // No tooltip on a phone: a long branch name wraps instead of being cut.
-        isPhone ? "px-4 pb-2.5 wrap-anywhere" : "mb-6",
+        "text-default font-medium",
+        inline
+          ? "min-w-0 wrap-anywhere"
+          : [
+              "text-sm",
+              // No tooltip on a phone: a long branch name wraps instead of
+              // being cut.
+              isPhone ? "px-4 pb-2.5 wrap-anywhere" : "mb-6",
+            ],
       )}
     >
       {props.children}
@@ -175,12 +195,29 @@ function Duration({ start, end }: { start: string; end: string }) {
   return formatDuration(new Date(end).getTime() - new Date(start).getTime());
 }
 
-export function BuildInfos(props: {
+type BuildInfosProps = {
   repoUrl: string | null;
   build: DocumentType<typeof _BuildFragment>;
   params: BuildParams;
-}) {
-  const { build, params } = props;
+};
+
+/**
+ * The infos the overview's context card does not already show, in the same two
+ * columns.
+ */
+export const BuildContextDetails = memo(function BuildContextDetails(
+  props: BuildInfosProps,
+) {
+  return (
+    <InlineContext value>
+      <dl className={contextGridClassName}>
+        <BuildInfosEntries {...props} omitContext />
+      </dl>
+    </InlineContext>
+  );
+});
+
+export function BuildInfos(props: BuildInfosProps) {
   const isPhone = useIsPhoneLayout();
   return (
     <dl
@@ -190,6 +227,20 @@ export function BuildInfos(props: {
           : undefined
       }
     >
+      <BuildInfosEntries {...props} />
+    </dl>
+  );
+}
+
+function BuildInfosEntries(
+  props: BuildInfosProps & {
+    /** Leave out what the overview's context card shows. */
+    omitContext?: boolean;
+  },
+) {
+  const { build, params, omitContext = false } = props;
+  return (
+    <>
       <Dt>Created</Dt>
       <Dd>
         <Time date={build.createdAt} format="dateTime" />
@@ -252,20 +303,24 @@ export function BuildInfos(props: {
         </>
       ) : null}
 
-      <Dt>Baseline build</Dt>
-      <Dd>
-        {build.baseBuild ? (
-          <BuildLink
-            accountSlug={params.accountSlug}
-            projectName={params.projectName}
-            buildNumber={build.baseBuild.number}
-          />
-        ) : (
-          "-"
-        )}
-      </Dd>
+      {omitContext ? null : (
+        <>
+          <Dt>Baseline build</Dt>
+          <Dd>
+            {build.baseBuild ? (
+              <BuildLink
+                accountSlug={params.accountSlug}
+                projectName={params.projectName}
+                buildNumber={build.baseBuild.number}
+              />
+            ) : (
+              "-"
+            )}
+          </Dd>
+        </>
+      )}
 
-      {build.baseBranch ? (
+      {build.baseBranch && (!omitContext || build.baseBranchResolvedFrom) ? (
         <>
           <Dt>Base branch</Dt>
           <Dd>
@@ -295,14 +350,18 @@ export function BuildInfos(props: {
         )}
       </Dd>
 
-      <Dt>Changes branch</Dt>
-      <Dd>
-        {build.branch ? (
-          <BranchLink repoUrl={props.repoUrl} branch={build.branch} />
-        ) : (
-          "-"
-        )}
-      </Dd>
+      {omitContext ? null : (
+        <>
+          <Dt>Changes branch</Dt>
+          <Dd>
+            {build.branch ? (
+              <BranchLink repoUrl={props.repoUrl} branch={build.branch} />
+            ) : (
+              "-"
+            )}
+          </Dd>
+        </>
+      )}
 
       <Dt>Changes commit</Dt>
       <Dd>
@@ -381,7 +440,7 @@ export function BuildInfos(props: {
           )}
         </>
       ) : null}
-    </dl>
+    </>
   );
 }
 

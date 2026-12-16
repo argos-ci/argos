@@ -1,16 +1,20 @@
 import { clsx } from "clsx";
+import { useAtom } from "jotai";
 import { MonitorSmartphoneIcon, SunMoonIcon } from "lucide-react";
 
 import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
+import { atomWithViewerPreference } from "@/containers/Build/viewerPreference";
 import { DocumentType, graphql } from "@/gql";
 import { BuildType } from "@/gql/graphql";
+import { Details, Summary } from "@/ui/Details";
 import { Link } from "@/ui/Link";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
 import { StackedItems } from "@/ui/StackedItems";
 import { Truncable } from "@/ui/Truncable";
 import { capitalize } from "@/util/string";
 
-import { getBuildURL, useBuildParams } from "../BuildParams";
+import { BuildContextDetails } from "../BuildInfos";
+import { getBuildURL, useBuildParams, type BuildParams } from "../BuildParams";
 import { BranchLink } from "../GitLink";
 import {
   AutomationLibraryIcon,
@@ -24,9 +28,11 @@ import {
   isColorScheme,
   viewportIcons,
 } from "../metadata/metadataIcons";
+import { contextGridClassName, contextLabelClassName } from "./shared";
 
 const _BuildFragment = graphql(`
   fragment ContextSection_Build on Build {
+    ...BuildInfos_Build
     type
     storybook
     branch
@@ -91,7 +97,7 @@ function DefinitionRow(props: {
   const isPhone = useIsPhoneLayout();
   return (
     <div className="contents">
-      <span className={clsx("text-low font-[450]", isPhone && "self-start")}>
+      <span className={clsx(contextLabelClassName, isPhone && "self-start")}>
         {props.label}
       </span>
       <div className="flex min-w-0 items-center gap-1.5">
@@ -141,6 +147,35 @@ function CompareToField(props: {
   );
 }
 
+export const DETAILS_OPEN_KEY = "preferences.buildDetailsOpen";
+
+const detailsOpenAtom = atomWithViewerPreference<boolean>(
+  DETAILS_OPEN_KEY,
+  false,
+);
+
+function MoreDetails(props: {
+  build: Build;
+  repoUrl: string | null;
+  params: BuildParams;
+}) {
+  const [open, setOpen] = useAtom(detailsOpenAtom);
+  return (
+    <Details
+      className="mt-3 px-4 text-xs"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <Summary>More details</Summary>
+      {open ? (
+        <div className="pt-1">
+          <BuildContextDetails {...props} />
+        </div>
+      ) : null}
+    </Details>
+  );
+}
+
 /**
  * Card of the build's technical context: framework, browser, viewports, color
  * schemes, and the branches it ran on and compared against.
@@ -152,6 +187,7 @@ export function ContextSection(props: {
   const { build, repoUrl } = props;
   const { branch, baseBranch, baseBuild, impactAnalysis: analysis } = build;
   const params = useBuildParams();
+  const isPhone = useIsPhoneLayout();
   const browsers = analysis?.buildBrowsers ?? [];
   const viewports = analysis?.buildViewports ?? [];
   const colorSchemes = analysis?.buildColorSchemes ?? [];
@@ -190,7 +226,7 @@ export function ContextSection(props: {
       <PanelHeader>
         <PanelTitle>Context</PanelTitle>
       </PanelHeader>
-      <div className="grid grid-cols-[7rem_1fr] items-center gap-x-3 gap-y-3.5 px-4 text-xs">
+      <div className={clsx(contextGridClassName, "items-center px-4")}>
         {frameworks.length > 0 ? (
           <DefinitionRow
             label={pluralize(frameworks.length, "Framework", "Frameworks")}
@@ -284,6 +320,10 @@ export function ContextSection(props: {
           </DefinitionRow>
         ) : null}
       </div>
+      {/* A phone has the details in the review's own sheet. */}
+      {params && !isPhone ? (
+        <MoreDetails build={build} repoUrl={repoUrl} params={params} />
+      ) : null}
     </Panel>
   );
 }
