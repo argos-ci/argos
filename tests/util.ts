@@ -274,9 +274,14 @@ export async function screenshot(
         ctx.restore = null;
       }
     },
+    // A toast sticks to the viewport, so a full page shows it wherever the page
+    // was scrolled to, and it leaves on its own.
     argosCSS: `
     [data-testid="avatar"] {
       background-color: #4527a0 !important;
+    }
+    [data-sonner-toaster] {
+      display: none !important;
     }
     ${otherOptions.argosCSS ?? ""}
     `,
