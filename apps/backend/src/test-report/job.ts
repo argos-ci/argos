@@ -1,14 +1,14 @@
 import { TestRunShard } from "@/database/models";
 import { createModelJob } from "@/job-core";
 
-import { completeTestRunIfLastShard } from "./complete";
+import { testRunAnalysisJob } from "./analysis-job";
 import { ingestTestReport } from "./ingest";
 import { readReport } from "./storage";
 
 /**
- * Read the report a shard uploaded and store what it holds, then complete the
- * run if it was the last one. Queued by `finalizeTestReport`, once the file is
- * in the bucket.
+ * Read the report a shard uploaded and store what it holds, then have the run
+ * analyzed if that completed it. Queued by `finalizeTestReport`, once the file
+ * is in the bucket.
  */
 export const testReportJob = createModelJob(
   "testReport",
@@ -24,7 +24,10 @@ export const testReportJob = createModelJob(
       });
       await ingestTestReport(shardWithRun, report);
     }
-    await completeTestRunIfLastShard(shardWithRun.testRun);
+    const testRun = await shardWithRun.testRun.$query();
+    if (testRun.status === "complete") {
+      await testRunAnalysisJob.push(testRun.id);
+    }
   },
   {
     // A shard is pending from its creation, but only queued once finalized.

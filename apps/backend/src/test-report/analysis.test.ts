@@ -1,9 +1,12 @@
+import { sum } from "lodash-es";
 import { describe, expect, test } from "vitest";
 import {
   BaseSequencer,
   type TestSpecification,
   type Vitest,
 } from "vitest/node";
+
+import { PG_INTEGER_MAX } from "@/database/util/biginteger";
 
 import {
   analyzeTestRun,
@@ -30,7 +33,7 @@ function getFileExecutions(input: FileTests): AnalyzedExecution[] {
       testCaseId: id,
       kind: "file",
       outcome: "passed",
-      durationMs: tests.reduce<number>((sum, ms) => sum + (ms ?? 0), 0),
+      durationMs: sum(tests.map((durationMs) => durationMs ?? 0)),
     },
     ...tests.map((durationMs, index): AnalyzedExecution => ({
       ...base,
@@ -60,10 +63,8 @@ function createBalancedShard(durationMs: number | null, files: FileTests[]) {
   return createShard(durationMs, files, { balanced: true });
 }
 
-const noEstimates = { unbalancedEstimateMs: null, balancedEstimateMs: null };
-
 describe("analyzeTestRun", () => {
-  test("estimates a run without balancing as if it had balanced", () => {
+  test("estimates what balancing would have saved a run without it", () => {
     expect(
       analyzeTestRun({
         framework: "playwright",
@@ -81,15 +82,14 @@ describe("analyzeTestRun", () => {
     ).toEqual({
       balancing: "off",
       durationMs: 230,
-      unbalancedEstimateMs: null,
-      // Each shard keeps the 30 it spent outside its tests.
-      balancedEstimateMs: 140,
+      // 140 when balanced: each shard keeps the 30 it spent outside its tests.
+      balancingSavingMs: 90,
       duplicateTestCount: 0,
       unrunTestCount: 0,
     });
   });
 
-  test("estimates a balanced run as Playwright would have sharded it", () => {
+  test("estimates what balancing saved from how Playwright shards", () => {
     expect(
       analyzeTestRun({
         framework: "playwright",
@@ -108,9 +108,9 @@ describe("analyzeTestRun", () => {
     ).toEqual({
       balancing: "on",
       durationMs: 140,
-      // 5 tests that aren't skipped: the first shard takes 3 of them, a, b, c.
-      unbalancedEstimateMs: 240,
-      balancedEstimateMs: null,
+      // 5 tests that aren't skipped: Playwright gives 3 of them, a, b and c, to
+      // the first shard, which takes 240.
+      balancingSavingMs: 100,
       duplicateTestCount: 0,
       unrunTestCount: 0,
     });
@@ -128,7 +128,7 @@ describe("analyzeTestRun", () => {
           ]),
         ],
       }),
-    ).toMatchObject({ balancedEstimateMs: 250, duplicateTestCount: 0 });
+    ).toMatchObject({ balancingSavingMs: 150, duplicateTestCount: 0 });
   });
 
   test("shares the units of a shard between its workers", () => {
@@ -146,7 +146,7 @@ describe("analyzeTestRun", () => {
         ],
       }),
       // A file can't take less than itself, however the shards are balanced.
-    ).toMatchObject({ durationMs: 210, balancedEstimateMs: 210 });
+    ).toMatchObject({ durationMs: 210, balancingSavingMs: 0 });
   });
 
   test("orders files as Vitest does", async () => {
@@ -155,9 +155,9 @@ describe("analyzeTestRun", () => {
       tests: [2 ** index],
     }));
     const shards = [files.slice(0, 4), files.slice(4, 8), files.slice(8)];
-    const getDuration = (shard: { tests: number[] }[]) =>
-      shard.reduce((sum, { tests }) => sum + (tests[0] ?? 0), 0);
-    const ownShards = await Promise.all(
+    const getDuration = (shard: typeof files) =>
+      sum(shard.flatMap(({ tests }) => tests));
+    const ownDurations = await Promise.all(
       shards.map(async (_, index) => {
         const sequencer = new BaseSequencer({
           config: {
@@ -170,12 +170,10 @@ describe("analyzeTestRun", () => {
             ({ file }) => ({ moduleId: `/repo/${file}` }) as TestSpecification,
           ),
         );
-        return specs.map((spec) => {
-          const file = files.find(
-            ({ file }) => `/repo/${file}` === spec.moduleId,
-          );
-          return file ?? { tests: [] };
-        });
+        const moduleIds = new Set(specs.map((spec) => spec.moduleId));
+        return getDuration(
+          files.filter(({ file }) => moduleIds.has(`/repo/${file}`)),
+        );
       }),
     );
 
@@ -187,7 +185,8 @@ describe("analyzeTestRun", () => {
         ),
       }),
     ).toMatchObject({
-      unbalancedEstimateMs: Math.max(...ownShards.map(getDuration)),
+      balancingSavingMs:
+        Math.max(...ownDurations) - Math.max(...shards.map(getDuration)),
     });
   });
 
@@ -205,7 +204,7 @@ describe("analyzeTestRun", () => {
           createShard(30, [setup]),
         ],
       }),
-    ).toMatchObject({ balancedEstimateMs: 80, duplicateTestCount: 0 });
+    ).toMatchObject({ balancingSavingMs: 50, duplicateTestCount: 0 });
   });
 
   test("flags a run where one shard fell back to the runner's sharding", () => {
@@ -227,7 +226,7 @@ describe("analyzeTestRun", () => {
     ).toEqual({
       balancing: "mixed",
       durationMs: 110,
-      ...noEstimates,
+      balancingSavingMs: null,
       duplicateTestCount: 1,
       unrunTestCount: 0,
     });
@@ -243,7 +242,31 @@ describe("analyzeTestRun", () => {
           createShard(10, [{ file: "b.spec.ts", tests: [10] }]),
         ],
       }),
-    ).toMatchObject({ ...noEstimates, durationMs: 100, unrunTestCount: 2 });
+    ).toMatchObject({
+      durationMs: 100,
+      balancingSavingMs: null,
+      unrunTestCount: 2,
+    });
+  });
+
+  test("estimates a run whose reports don't say what they planned", () => {
+    const options = { plannedTestCount: null };
+    expect(
+      analyzeTestRun({
+        framework: "playwright",
+        shards: [
+          createShard(
+            110,
+            [
+              { file: "a.spec.ts", tests: [60] },
+              { file: "b.spec.ts", tests: [50] },
+            ],
+            options,
+          ),
+          createShard(10, [{ file: "c.spec.ts", tests: [10] }], options),
+        ],
+      }),
+    ).toMatchObject({ balancingSavingMs: 50, unrunTestCount: null });
   });
 
   test.for([
@@ -268,11 +291,15 @@ describe("analyzeTestRun", () => {
           createShard(durationMs, [{ file: `${index}.test.ts`, tests: [10] }]),
         ),
       }),
-    ).toMatchObject({ ...noEstimates, balancing: "off", durationMs });
+    ).toMatchObject({
+      balancing: "off",
+      durationMs,
+      balancingSavingMs: null,
+    });
   });
 
-  test("takes reports whose durations make no sense", () => {
-    const max = 2_147_483_647;
+  test("keeps the saving within its column when durations make no sense", () => {
+    const max = PG_INTEGER_MAX;
     expect(
       analyzeTestRun({
         framework: "vitest",
@@ -284,6 +311,6 @@ describe("analyzeTestRun", () => {
           createShard(max, []),
         ],
       }),
-    ).toMatchObject({ durationMs: max, balancedEstimateMs: max });
+    ).toMatchObject({ durationMs: max, balancingSavingMs: -max });
   });
 });

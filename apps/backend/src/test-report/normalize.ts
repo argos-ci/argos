@@ -52,7 +52,7 @@ export function normalizeFilePath(filePath: string | undefined): string {
   return filePath.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
 }
 
-export function clampInt(value: number, max: number): number {
+function clampInt(value: number, max: number): number {
   return Math.min(Math.round(value), max);
 }
 

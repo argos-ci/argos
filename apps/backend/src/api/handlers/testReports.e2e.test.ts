@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import request from "supertest";
-import { afterEach, test as base, beforeAll, describe, expect } from "vitest";
+import {
+  afterEach,
+  test as base,
+  beforeAll,
+  describe,
+  expect,
+  vi,
+} from "vitest";
 import z from "zod";
 
 import config from "@/config";
@@ -10,6 +17,7 @@ import { TestRun, TestRunShard, type Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import logger from "@/logger";
 import { uploadFileWithPostUrl } from "@/storage/testing";
+import { testRunAnalysisJob } from "@/test-report/analysis-job";
 import { testReportJob } from "@/test-report/job";
 import { getTestCaseKey } from "@/test-report/normalize";
 import { createIngestedTestRun } from "@/test-report/testing";
@@ -259,8 +267,10 @@ describe("finalizeTestReport", () => {
       .expect(202);
     expect(finalized.body.testReport.status).toBe("processing");
 
+    const push = vi.spyOn(testRunAnalysisJob, "push").mockResolvedValue();
     await testReportJob.run(created.body.testReport.id, { logger });
 
+    expect(push).toHaveBeenCalledWith(created.body.testReport.testRunId);
     await expect(
       knex("test_cases")
         .where("projectId", project.id)

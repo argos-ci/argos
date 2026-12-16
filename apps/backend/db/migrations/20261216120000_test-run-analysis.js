@@ -14,8 +14,7 @@ export const up = async (knex) => {
   await knex.schema.alterTable("test_runs", (table) => {
     table.enum("balancing", ["on", "off", "mixed"]);
     table.integer("durationMs");
-    table.integer("unbalancedEstimateMs");
-    table.integer("balancedEstimateMs");
+    table.integer("balancingSavingMs");
     table.integer("duplicateTestCount");
     table.integer("unrunTestCount");
   });
@@ -28,8 +27,7 @@ export const down = async (knex) => {
   await knex.schema.alterTable("test_runs", (table) => {
     table.dropColumn("unrunTestCount");
     table.dropColumn("duplicateTestCount");
-    table.dropColumn("balancedEstimateMs");
-    table.dropColumn("unbalancedEstimateMs");
+    table.dropColumn("balancingSavingMs");
     table.dropColumn("durationMs");
     table.dropColumn("balancing");
   });

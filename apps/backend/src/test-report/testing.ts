@@ -1,7 +1,5 @@
-import type { TestRunShard } from "@/database/models";
 import { factory } from "@/database/testing";
 
-import { completeTestRunIfLastShard } from "./complete";
 import { CtrfReportSchema, type CtrfReport, type CtrfTest } from "./ctrf";
 import { ingestTestReport } from "./ingest";
 
@@ -22,16 +20,6 @@ export function createCtrfReport(
   });
 }
 
-/** Ingest the report of a shard as its job does, without the bucket. */
-export async function ingestShardReport(
-  shard: TestRunShard,
-  report: CtrfReport,
-): Promise<void> {
-  const shardWithRun = await shard.$fetchGraph("testRun");
-  await ingestTestReport(shardWithRun, report);
-  await completeTestRunIfLastShard(shardWithRun.testRun);
-}
-
 /**
  * A test run of one shard whose report is ingested, as if it was uploaded at
  * `createdAt`.
@@ -50,6 +38,9 @@ export async function createIngestedTestRun(input: {
     testRunId: testRun.id,
     ...dates,
   });
-  await ingestShardReport(shard, createCtrfReport(input.tests));
+  await ingestTestReport(
+    await shard.$fetchGraph("testRun"),
+    createCtrfReport(input.tests),
+  );
   return { testRun, shard };
 }

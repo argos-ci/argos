@@ -80,8 +80,7 @@ export class TestRun extends Model {
             ],
           },
           durationMs: { type: ["integer", "null"] },
-          unbalancedEstimateMs: { type: ["integer", "null"] },
-          balancedEstimateMs: { type: ["integer", "null"] },
+          balancingSavingMs: { type: ["integer", "null"] },
           duplicateTestCount: { type: ["integer", "null"] },
           unrunTestCount: { type: ["integer", "null"] },
         },
@@ -105,20 +104,19 @@ export class TestRun extends Model {
   runAttempt!: number | null;
   authSource!: AuthProjectSource;
   status!: TestRunStatus;
-  /** Null until the run is complete, as is everything below. */
+  /**
+   * Null until the run is complete and analyzed (`src/test-report/analysis.ts`),
+   * as is everything below.
+   */
   balancing!: TestRunBalancing | null;
   /** Its slowest shard's. Null when a shard's report doesn't give its own. */
   durationMs!: number | null;
   /**
-   * About how long a balanced run would have taken without balancing: less
-   * `durationMs`, the time balancing saved. Negative when it cost time.
+   * An estimate of the time balancing saved a run that balanced, or would have
+   * saved one that didn't, at best. Negative when it cost time. Null when the
+   * shards didn't run each test once, or the runner isn't one Argos balances.
    */
-  unbalancedEstimateMs!: number | null;
-  /**
-   * About how long a run without balancing would have taken with it:
-   * `durationMs` less this is the time it would save.
-   */
-  balancedEstimateMs!: number | null;
+  balancingSavingMs!: number | null;
   /** Tests several shards ran, leaving out setup projects, which all do. */
   duplicateTestCount!: number | null;
   /**
