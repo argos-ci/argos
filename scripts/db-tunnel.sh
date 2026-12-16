@@ -9,12 +9,10 @@
 #   scripts/db-tunnel.sh              # keep it running, Ctrl+C to close
 #   scripts/db-tunnel.sh --check      # fail unless the tunnel is open
 #
-# The tunnel carries no credentials: each connection still logs in with an RDS
-# IAM token, see scripts/rds-token.sh.
+# Log in with scripts/rds-token.sh.
 
 set -euo pipefail
 
-PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/db-env.sh
 source "${SCRIPTS}/db-env.sh"
@@ -32,12 +30,8 @@ case "${1:-}" in
     fi
     exit 0
     ;;
-  -h | --help)
-    awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0"
-    exit 0
-    ;;
   *)
-    echo "unknown argument: $1" >&2
+    echo "usage: scripts/db-tunnel.sh [--check]" >&2
     exit 1
     ;;
 esac
@@ -57,17 +51,13 @@ trap 'exit 0' INT TERM
 # Session Manager closes a tunnel nobody uses, and a laptop going to sleep drops
 # it. Reopen it, so a database client left open only has to reconnect.
 while true; do
-  "${SCRIPTS}/require-aws-session.sh"
-
-  # Looked up every time: deploying the stack can replace the instance.
-  INSTANCE_ID=$(aws ec2 describe-instances \
+  # Read every time: deploying the stack can replace the instance.
+  if ! INSTANCE_ID=$(aws cloudformation describe-stacks \
     --region "${RDS_REGION}" \
-    --filters "Name=tag:Name,Values=argos-database-tunnel-production" \
-      "Name=instance-state-name,Values=running" \
-    --query 'sort_by(Reservations[].Instances[], &LaunchTime)[-1].InstanceId' \
-    --output text)
-  if [ "${INSTANCE_ID}" = "None" ]; then
-    echo "No running instance named argos-database-tunnel-production." >&2
+    --stack-name argos-database-tunnel-production \
+    --query "Stacks[0].Outputs[?OutputKey=='InstanceId'].OutputValue" \
+    --output text); then
+    "${SCRIPTS}/require-aws-session.sh"
     exit 1
   fi
 

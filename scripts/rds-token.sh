@@ -15,9 +15,6 @@
 #   scripts/rds-token.sh --psql -c 'select 1'
 # works. Use -- to force what follows to psql (`-- --help`).
 #
-# A token names the RDS instance, never the local end of the tunnel, whichever
-# way the connection goes.
-#
 # TablePlus: set the password field's dropdown to "Command Line" and give it
 # this script with the role you want, e.g.
 #   /path/to/scripts/rds-token.sh --user argos_dev_ro
@@ -47,7 +44,6 @@ SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/db-env.sh
 source "${SCRIPTS}/db-env.sh"
 
-HOST="${RDS_HOST}"
 DATABASE="${RDS_DATABASE:-argos}"
 # Not USER: that is the shell's own variable, and clobbering it makes for
 # confusing failures in anything this script goes on to exec.
@@ -60,7 +56,6 @@ PSQL_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --user) DB_USER="$2"; shift 2 ;;
-    --host) HOST="$2"; shift 2 ;;
     --database) DATABASE="$2"; shift 2 ;;
     --psql) RUN_PSQL=true; shift ;;
     --raw) RAW_OUTPUT=true; shift ;;
@@ -79,16 +74,17 @@ if [ ${#PSQL_ARGS[@]} -gt 0 ] && [ "${RUN_PSQL}" = false ]; then
   exit 1
 fi
 
-# Fail here with a clear message rather than minting a token signed by nothing
-# and letting Postgres report it as a password failure. The check prints only to
-# stderr, so it never lands in the token TablePlus reads from stdout.
-"${SCRIPTS}/require-aws-session.sh"
 if [ "${RUN_PSQL}" = true ]; then
   "${SCRIPTS}/db-tunnel.sh" --check
 fi
 
+# Fail here with a clear message rather than minting a token signed by nothing
+# and letting Postgres report it as a password failure. The check prints only to
+# stderr, so it never lands in the token TablePlus reads from stdout.
+"${SCRIPTS}/require-aws-session.sh"
+
 TOKEN=$(aws rds generate-db-auth-token \
-  --hostname "${HOST}" \
+  --hostname "${RDS_HOST}" \
   --port "${RDS_PORT}" \
   --region "${RDS_REGION}" \
   --username "${DB_USER}")
@@ -98,7 +94,7 @@ if [ "${RUN_PSQL}" = true ]; then
   # PGHOSTADDR is where psql connects, --host what it checks a certificate
   # against when PGSSLMODE asks for it.
   PGPASSWORD="${TOKEN}" PGSSLMODE="${SSLMODE}" PGHOSTADDR=127.0.0.1 exec psql \
-    --host "${HOST}" --port "${TUNNEL_PORT}" \
+    --host "${RDS_HOST}" --port "${TUNNEL_PORT}" \
     --username "${DB_USER}" --dbname "${DATABASE}" \
     ${PSQL_ARGS[@]+"${PSQL_ARGS[@]}"}
 fi

@@ -5,7 +5,6 @@ import type { Construct } from "constructs";
 import { z } from "zod";
 
 export const ArgosDatabaseTunnelStackPropsSchema = z.object({
-  stage: z.enum(["development", "production"]),
   vpcId: z.string(),
   /** A public subnet: the instance reaches Session Manager over the internet. */
   subnetId: z.string(),
@@ -34,7 +33,7 @@ export class ArgosDatabaseTunnelStack extends cdk.Stack {
   ) {
     super(scope, id, props);
 
-    const { stage, vpcId, subnetId, availabilityZone } = props;
+    const { vpcId, subnetId, availabilityZone } = props;
 
     const vpc = ec2.Vpc.fromVpcAttributes(this, "Vpc", {
       vpcId,
@@ -108,9 +107,8 @@ export class ArgosDatabaseTunnelStack extends cdk.Stack {
         },
       ],
     });
-    // `scripts/db-tunnel.sh` finds the instance by this name.
-    cdk.Tags.of(instance).add("Name", `argos-database-tunnel-${stage}`);
 
+    // Read by `scripts/db-tunnel.sh`.
     new cdk.CfnOutput(this, "InstanceId", { value: instance.instanceId });
   }
 }

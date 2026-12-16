@@ -29,15 +29,14 @@ function getRdsSslOptions(hostname: string) {
 /**
  * Where to open the connection. `scripts/db-tunnel.sh` forwards a local port to
  * the RDS instance, while the IAM token and the certificate keep naming the
- * instance itself.
+ * instance itself. A local database ignores the tunnel: the connection would
+ * reach production past the guardrails, which look at the configured host.
  */
 function getAddress(config: Config): { host: string; port: number } {
+  const host = config.get("pg.connection.host");
   const tunnelPort = config.get("pg.connection.tunnelPort");
-  if (tunnelPort === 0) {
-    return {
-      host: config.get("pg.connection.host"),
-      port: config.get("pg.connection.port"),
-    };
+  if (tunnelPort === 0 || !host.endsWith(".rds.amazonaws.com")) {
+    return { host, port: config.get("pg.connection.port") };
   }
   // Not "localhost": `pg` replaces `ssl.servername` with any host that is not
   // an IP address, and the certificate check fails.

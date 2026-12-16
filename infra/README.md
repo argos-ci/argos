@@ -107,7 +107,8 @@ The document:
 }
 ```
 
-> `testReports` is required in production, like `publicFiles`.
+> `testReports` and `databaseTunnel` are required in production, like
+> `publicFiles`.
 
 > `publicFiles` is required in production, for the same reason as `assets`,
 > and optional elsewhere. A development stack needs `allowedOrigins` listing
@@ -398,8 +399,8 @@ pnpm --filter @argos/infra exec cdk deploy argos-database-tunnel-production -c s
 ```
 
 Every deploy looks up the latest Amazon Linux image and replaces the instance
-when there is a newer one. Open tunnels drop, and the script finds the new
-instance by its name.
+when there is a newer one. Open tunnels drop, and the script reads the new
+instance from the stack's `InstanceId` output.
 
 ## Files CDN stack
 

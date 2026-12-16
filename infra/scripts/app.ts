@@ -201,14 +201,19 @@ if (filesConfig) {
   });
 }
 
-// Only where the config describes one: development has no database in AWS.
 const databaseTunnelConfig = rawProps.databaseTunnel ?? null;
 
+// Engineers have no other way to the production database, and an instance left
+// out of the app stops getting new images. Development has no database in AWS.
+if (props.stage === "production" && !databaseTunnelConfig) {
+  throw new Error(
+    "Missing `databaseTunnel` in the production config: refusing to synth without the database tunnel stack.",
+  );
+}
+
 if (databaseTunnelConfig) {
-  const databaseTunnelProps = ArgosDatabaseTunnelStackPropsSchema.parse({
-    stage: props.stage,
-    ...databaseTunnelConfig,
-  });
+  const databaseTunnelProps =
+    ArgosDatabaseTunnelStackPropsSchema.parse(databaseTunnelConfig);
 
   new ArgosDatabaseTunnelStack(app, `argos-database-tunnel-${props.stage}`, {
     ...databaseTunnelProps,

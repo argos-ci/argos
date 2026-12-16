@@ -243,8 +243,8 @@ once:
   referenced by `.env.prod-ro` (`DATABASE_URL` — no password, e.g.
   `postgresql://argos_dev_ro@<rds-host>:5432/<db>`), `SQIDS_ALPHABET`, and the
   production app's `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`;
-- the **Session Manager plugin**, which the tunnel runs on:
-  `brew install --cask session-manager-plugin`;
+- the **Session Manager plugin**, see
+  [docs/database-access.md](docs/database-access.md#open-the-tunnel);
 - **IAM database authentication enabled on the RDS instance**, which is a
   separate switch from the `rds_iam` grant on the role. Both are required, and
   when either is missing RDS answers a perfectly valid token with
