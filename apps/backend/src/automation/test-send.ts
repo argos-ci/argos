@@ -83,7 +83,7 @@ async function getAutomationTestMessage(
       if (!testResolution || !build) {
         throw boom(
           409,
-          "No test of this project has regressed yet. Test this automation once one does.",
+          "No visual test of this project has regressed yet. Test this automation once one does.",
         );
       }
       return {

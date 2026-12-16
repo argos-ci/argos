@@ -48,7 +48,7 @@ export const BuildDetailHeader = memo(function BuildDetailHeader(props: {
         render={
           testId
             ? (title) => (
-                <Tooltip content="View test details">
+                <Tooltip content="View visual test details">
                   <Link
                     to={getTestURL(
                       { ...params, testId },

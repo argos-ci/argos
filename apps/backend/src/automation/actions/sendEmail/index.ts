@@ -53,7 +53,7 @@ async function getHeadline(message: BuildAutomationMessage): Promise<string> {
     }
     case "test.regressed":
       throw new UnretryableError(
-        "An email was sent on Test Regressed, which saving its rule refuses",
+        "An email was sent on Visual Test Regressed, which saving its rule refuses",
       );
     default:
       assertNever(message);

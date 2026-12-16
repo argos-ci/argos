@@ -172,7 +172,7 @@ function TestNameCondition(props: {
   const { form, name } = props;
   return (
     <ConditionRow
-      label={<span>Test name</span>}
+      label={<span>Visual test name</span>}
       operator={
         <OperatorSelector
           form={form}
@@ -185,7 +185,7 @@ function TestNameCondition(props: {
         control={form.control}
         {...form.register(name)}
         hiddenLabel
-        label="Test name"
+        label="Visual test name"
         placeholder="checkout/*"
         scale="sm"
       />
@@ -758,7 +758,7 @@ const conditionSubjects: Record<AutomationInputBuildCondition["type"], string> =
     "build-merge-queue": "Build",
     "review-state": "Review state",
     "review-by": "Reviewed by",
-    "test-name": "Test name",
+    "test-name": "Visual test name",
   };
 
 /** In the menu adding a condition, out of context, a few need more words. */

@@ -124,7 +124,7 @@ export function TestResolutionActions(props: {
         variant="secondary"
         onAsyncAction={async () => {
           await onUnresolve();
-          toast.success("Test unresolved");
+          toast.success("Visual test unresolved");
         }}
       >
         <ButtonIcon>
@@ -142,7 +142,7 @@ export function TestResolutionActions(props: {
           variant="secondary"
           onAsyncAction={async () => {
             await onResolve(null);
-            toast.success("Test resolved");
+            toast.success("Visual test resolved");
           }}
         >
           <ButtonIcon>
@@ -174,7 +174,7 @@ export function TestResolutionActions(props: {
                 icon={<RotateCcwIcon />}
                 onAction={() => {
                   onUnresolve().then(
-                    () => toast.success("Test unresolved"),
+                    () => toast.success("Visual test unresolved"),
                     (error) => toast.error(getErrorMessage(error)),
                   );
                 }}
@@ -210,7 +210,7 @@ export function ResolveInCommitDialog(props: {
   const onSubmit: SubmitHandler<ResolveInCommitInputs> = async (data) => {
     await onResolve(data.commit.trim().toLowerCase());
     state.close();
-    toast.success("Test resolved");
+    toast.success("Visual test resolved");
   };
   return (
     <Dialog size="medium">
@@ -219,8 +219,8 @@ export function ResolveInCommitDialog(props: {
           <DialogTitle>Resolve in a commit</DialogTitle>
           <DialogText>
             Only the reference builds containing this commit can regress the
-            test, so the builds still running without the fix raise no false
-            alarm.
+            visual test, so the builds still running without the fix raise no
+            false alarm.
           </DialogText>
           <FormTextInput
             control={form.control}
@@ -236,7 +236,8 @@ export function ResolveInCommitDialog(props: {
           />
           <DialogText>
             To resolve it from a pull request, write <Code>Fixes {testId}</Code>{" "}
-            in its description: Argos resolves the test in the merge commit.
+            in its description: Argos resolves the visual test in the merge
+            commit.
           </DialogText>
         </DialogBody>
         <DialogFooter>

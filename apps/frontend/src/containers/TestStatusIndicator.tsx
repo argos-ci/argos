@@ -8,13 +8,13 @@ export function TestStatusIndicator(props: { status: TestStatus }) {
   switch (status) {
     case TestStatus.Ongoing:
       return (
-        <Tooltip content="This test is part of the active tests list.">
+        <Tooltip content="This visual test is part of the active visual tests list.">
           <span>Ongoing</span>
         </Tooltip>
       );
     case TestStatus.Removed:
       return (
-        <Tooltip content="This test has been removed from the active tests list.">
+        <Tooltip content="This visual test has been removed from the active visual tests list.">
           <span>Removed</span>
         </Tooltip>
       );

@@ -262,7 +262,7 @@ describe("detectTestRegressions", () => {
     ]);
   });
 
-  test("runs the rules of Test Regressed whose conditions match", async ({
+  test("runs the rules of Visual Test Regressed whose conditions match", async ({
     user,
     project,
     test,

@@ -50,7 +50,7 @@ export function commentNotificationSchema<TShape extends z.ZodRawShape>(
 
 /**
  * Human label for what a comment was posted on, e.g. `build default #42`,
- * `test Header renders` or `checkout.png`. Used in email subjects and copy, so
+ * `visual test Header renders` or `checkout.png`. Used in email subjects and copy, so
  * the same sentence reads correctly for every kind of comment.
  */
 export function getCommentTargetLabel(fields: CommentTargetFields): string {
@@ -61,7 +61,7 @@ export function getCommentTargetLabel(fields: CommentTargetFields): string {
     return `build ${build}`;
   }
   if (fields.testName != null) {
-    return `test ${fields.testName}`;
+    return `visual test ${fields.testName}`;
   }
   // No noun in front of it: a media's name is a file name, and "media
   // checkout.png" reads like a category nobody uses out loud.

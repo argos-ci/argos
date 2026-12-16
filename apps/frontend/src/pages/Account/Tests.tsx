@@ -174,9 +174,9 @@ function PageContent(props: { accountSlug: string }) {
         <EmptyStateIcon>
           <FileImageIcon strokeWidth={1} />
         </EmptyStateIcon>
-        <Heading>No tests</Heading>
+        <Heading>No visual tests</Heading>
         <EmptyStateDescription>
-          There are no tests yet across this account's projects.
+          There are no visual tests yet across this account's projects.
         </EmptyStateDescription>
       </EmptyState>
     );
@@ -188,9 +188,9 @@ function PageContent(props: { accountSlug: string }) {
         <EmptyStateIcon>
           <FileImageIcon strokeWidth={1} />
         </EmptyStateIcon>
-        <Heading>No tests</Heading>
+        <Heading>No visual tests</Heading>
         <EmptyStateDescription>
-          There is no tests matching the filters.
+          No visual test matches the filters.
         </EmptyStateDescription>
         <EmptyStateActions>
           <Button onClick={() => setFilters(null)}>Reset filters</Button>
@@ -251,7 +251,7 @@ function TestsList(props: {
       )}
     >
       <ListHeaderRow>
-        <div className="flex-1 truncate">Test</div>
+        <div className="flex-1 truncate">Visual test</div>
         <div className="w-40 truncate">Project</div>
         <div className="w-30 text-right">Last change</div>
         <div className="w-20 text-center">
@@ -293,7 +293,7 @@ function TestsList(props: {
             if (!test) {
               return (
                 <ListRowLoader key={virtualRow.key} style={style}>
-                  Fetching tests...
+                  Fetching visual tests…
                 </ListRowLoader>
               );
             }
@@ -416,14 +416,15 @@ export function Component() {
   return (
     <Page>
       <Helmet>
-        <title>Tests • {params.accountSlug}</title>
+        <title>Visual tests • {params.accountSlug}</title>
       </Helmet>
       <PageContainer>
         <PageHeader>
           <PageHeaderContent>
-            <Heading>Tests</Heading>
+            <Heading>Visual tests</Heading>
             <PageHeaderHeadline>
-              View all the tests across your projects sorted by flakiness score.
+              View all the visual tests across your projects, sorted by
+              flakiness score.
             </PageHeaderHeadline>
           </PageHeaderContent>
           <PageHeaderActions>
@@ -434,7 +435,7 @@ export function Component() {
               </TextInputIcon>
               <TextInput
                 type="search"
-                placeholder="Search tests…"
+                placeholder="Search visual tests…"
                 scale="sm"
                 value={filters.search ?? ""}
                 onChange={(event) =>

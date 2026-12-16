@@ -38,7 +38,9 @@ loggedTest.beforeEach(async ({ auth, team }) => {
 loggedTest("tests", async ({ page, team, project, builds }) => {
   void builds;
   await page.goto(`/${team.account.slug}/${project.name}/tests`);
-  await expect(page.getByRole("heading", { name: "Tests" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Visual tests" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: /penelope-argos\.jpg/ }),
   ).toBeVisible();
@@ -155,7 +157,7 @@ loggedTest(
     await expect(page.getByText("Last change")).toBeVisible();
     const activity = page.getByRole("heading", { name: "Activity" });
     await expect(activity).toBeVisible();
-    await expect(page.getByText("Test created")).toBeVisible();
+    await expect(page.getByText("Visual test created")).toBeVisible();
 
     // Nobody follows the test until they engage with it.
     await expect(page.getByRole("button", { name: "Subscribe" })).toBeVisible();

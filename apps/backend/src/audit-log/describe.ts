@@ -245,19 +245,19 @@ const SUMMARIES: Summaries = {
   "media.deleted": (data, { project }) =>
     `deleted the media "${data.name}" in the project ${project}`,
   "files.ignored": (_data, { project, test }) =>
-    `ignored a change of the test ${test} in the project ${project}`,
+    `ignored a change of the visual test ${test} in the project ${project}`,
   "files.unignored": (_data, { project, test }) =>
-    `unignored a change of the test ${test} in the project ${project}`,
+    `unignored a change of the visual test ${test} in the project ${project}`,
   "test.resolved": (data, { project, test }) => {
     const where = data.pullRequest
       ? ` from pull request #${data.pullRequest.number}`
       : data.commit
         ? ` in commit ${data.commit.slice(0, 7)}`
         : "";
-    return `resolved the test ${test} in the project ${project}${where}`;
+    return `resolved the visual test ${test} in the project ${project}${where}`;
   },
   "test.unresolved": (_data, { project, test }) =>
-    `unresolved the test ${test} in the project ${project}`,
+    `unresolved the visual test ${test} in the project ${project}`,
 };
 
 /**
@@ -271,7 +271,7 @@ export function summarizeAuditTrail<A extends AuditLogAction>(
 ): string {
   return SUMMARIES[action](data, {
     project: context.projectName ?? "a deleted project",
-    test: context.testName ?? "a deleted test",
+    test: context.testName ?? "a deleted visual test",
   });
 }
 

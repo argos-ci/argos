@@ -15,18 +15,18 @@ import { forbidden, notFound } from "./util";
 async function getTestByGraphqlId(id: string): Promise<Test> {
   const parsed = safeParseTestId(id);
   if (!parsed) {
-    throw notFound("Test not found");
+    throw notFound("Visual test not found");
   }
   const test = await Test.query()
     .findById(parsed.testId)
     .withGraphFetched("project.account");
   if (!test) {
-    throw notFound("Test not found");
+    throw notFound("Visual test not found");
   }
   // The public ID embeds the project name, so a test addressed through another
   // project's ID must not resolve.
   if (test.project.name.toUpperCase() !== parsed.projectName) {
-    throw notFound("Test not found");
+    throw notFound("Visual test not found");
   }
   return test;
 }

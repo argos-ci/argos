@@ -15,7 +15,7 @@ export type AutomationEvent = z.infer<typeof AutomationEventSchema>;
 export const AUTOMATION_EVENT_LABELS: Record<AutomationEvent, string> = {
   [AutomationEvents.BuildCompleted]: "Build Completed",
   [AutomationEvents.BuildReviewed]: "Build Reviewed",
-  [AutomationEvents.TestRegressed]: "Test Regressed",
+  [AutomationEvents.TestRegressed]: "Visual Test Regressed",
   [AutomationEvents.Schedule]: "Schedule",
 };
 

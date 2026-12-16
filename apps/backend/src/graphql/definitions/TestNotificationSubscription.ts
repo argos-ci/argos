@@ -39,7 +39,7 @@ export const resolvers: IResolvers = {
         id: args.input.testId,
         auth,
         permission: "view",
-        message: "You cannot access this test",
+        message: "You cannot access this visual test",
       });
       await subscribeUserToTest({ testId: test.id, userId: auth.user.id });
       return test;
@@ -53,7 +53,7 @@ export const resolvers: IResolvers = {
         id: args.input.testId,
         auth,
         permission: "view",
-        message: "You cannot access this test",
+        message: "You cannot access this visual test",
       });
       await unsubscribeUserFromTest({ testId: test.id, userId: auth.user.id });
       return test;

@@ -386,7 +386,7 @@ function SnapshotName(props: { diff: Diff }) {
   return (
     <Link
       to={getTestURL({ ...params, testId }, { change: diff.change?.id })}
-      aria-label={`${diff.name}, view test details`}
+      aria-label={`${diff.name}, view visual test details`}
       className="underline decoration-1 underline-offset-4"
     >
       {diff.name}

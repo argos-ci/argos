@@ -190,7 +190,7 @@ export async function buildDiscordEmbed(args: {
         const { testName, testUrl, reason } = await getRegressionSummary(
           message.payload,
         );
-        return `🔁 Test ${link(testName, testUrl)} regressed\n${escapeDiscordText(reason)}`;
+        return `🔁 Visual test ${link(testName, testUrl)} regressed\n${escapeDiscordText(reason)}`;
       }
       default:
         assertNever(message);

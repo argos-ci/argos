@@ -18,7 +18,7 @@ export const PROJECT_TOKEN_PERMISSIONS = {
   },
   "projects:read": {
     title: "Read projects",
-    description: "Read builds, screenshot diffs, tests and deployments.",
+    description: "Read builds, screenshot diffs, visual tests and deployments.",
   },
   "media:read": {
     title: "Read media",

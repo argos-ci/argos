@@ -283,13 +283,15 @@ loggedTest(
     await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
     await page.getByLabel("Name").first().fill("Checkout regressions");
     await page.getByRole("checkbox", { name: "Build Completed" }).uncheck();
-    await page.getByRole("checkbox", { name: "Test Regressed" }).check();
+    await page.getByRole("checkbox", { name: "Visual Test Regressed" }).check();
     await page
       .getByRole("combobox")
       .filter({ hasText: "Add condition" })
       .click();
-    await page.getByRole("option", { name: "Test name" }).click();
-    await page.getByRole("textbox", { name: "Test name" }).fill("checkout/*");
+    await page.getByRole("option", { name: "Visual test name" }).click();
+    await page
+      .getByRole("textbox", { name: "Visual test name" })
+      .fill("checkout/*");
 
     await page.getByRole("button", { name: "Add a step" }).click();
     // An email is about a build to look at: a regression has none.
@@ -305,7 +307,7 @@ loggedTest(
       page.getByRole("heading", { name: "Checkout regressions" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /^Trigger: Test Regressed/ }),
+      page.getByRole("button", { name: /^Trigger: Visual Test Regressed/ }),
     ).toBeVisible();
     await expect(page.getByText("checkout/*")).toBeVisible();
   },

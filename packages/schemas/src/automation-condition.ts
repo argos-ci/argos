@@ -229,7 +229,10 @@ function getConditionEvent(
     case "review-by":
       return { event: AutomationEvents.BuildReviewed, subject: "Review" };
     case "test-name":
-      return { event: AutomationEvents.TestRegressed, subject: "Test name" };
+      return {
+        event: AutomationEvents.TestRegressed,
+        subject: "Visual test name",
+      };
     default:
       return null;
   }

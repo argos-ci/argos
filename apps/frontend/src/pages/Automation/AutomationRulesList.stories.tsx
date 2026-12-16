@@ -165,7 +165,7 @@ const rules: AutomationRule[] = [
   }),
   createRule({
     id: "regressed",
-    name: "Alert when a test regresses",
+    name: "Alert when a visual test regresses",
     graph: {
       version: 1,
       trigger: { events: ["test.regressed"], when: noConditions },

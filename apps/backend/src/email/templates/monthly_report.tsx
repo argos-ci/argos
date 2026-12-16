@@ -320,7 +320,7 @@ function renderMonthlyReport(props: MonthlyReportData) {
             },
             {
               value: formatCount(activity.tests.covered),
-              label: `${plural(activity.tests.covered, "test")} covered`,
+              label: `visual ${plural(activity.tests.covered, "test")} covered`,
               detail: `${formatCount(activity.tests.added)} new this month`,
             },
           ]}
@@ -361,12 +361,12 @@ function renderMonthlyReport(props: MonthlyReportData) {
 
         {props.interval === "year" ? <AnnualPlan report={props} /> : null}
 
-        <SectionTitle>Test health</SectionTitle>
+        <SectionTitle>Visual test health</SectionTitle>
         <Paragraph style={{ margin: 0 }}>
           <strong>
             {flakyTests.current === 0
-              ? "No flaky tests"
-              : countOf(flakyTests.current, "flaky test")}
+              ? "No flaky visual tests"
+              : countOf(flakyTests.current, "flaky visual test")}
           </strong>{" "}
           this month
           <Delta
@@ -398,7 +398,7 @@ function renderMonthlyReport(props: MonthlyReportData) {
             ))}
           </Table>
         ) : null}
-        <SectionLink href={testsHref}>See all tests</SectionLink>
+        <SectionLink href={testsHref}>See all visual tests</SectionLink>
 
         {props.news.length > 0 ? (
           <>

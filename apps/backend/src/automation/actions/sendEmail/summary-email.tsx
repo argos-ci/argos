@@ -40,7 +40,7 @@ export const automationSummaryEmailPreviewData: AutomationSummaryEmailData = {
     { label: "Builds", value: 42 },
     { label: "Approved", value: 12 },
     { label: "Rejected", value: 2 },
-    { label: "Tests regressed", value: 1 },
+    { label: "Visual tests regressed", value: 1 },
   ],
   note: "",
 };

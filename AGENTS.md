@@ -65,7 +65,10 @@ confident.
   expired. Create a new one."
 - Toasts are a noun and a past participle, no period: "API key renamed".
 - One name per concept, the one the product and docs use: project API key,
-  personal API key, build, screenshot, team. The secrets people create in
+  personal API key, build, screenshot, visual test, team. A visual test is a
+  screenshot name Argos follows across builds (GraphQL `Test`, REST `/tests`);
+  "test" alone is a test people write and run, in Playwright or Vitest. The
+  secrets people create in
   settings are API keys, never tokens; "token" is for OAuth, GitHub Actions
   OIDC, SCIM and other services' tokens. Identifiers keep their names
   (`ARGOS_TOKEN`, REST paths, MCP tool names, GraphQL types).

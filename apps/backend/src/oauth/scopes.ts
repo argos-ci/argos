@@ -22,7 +22,7 @@ export const OAUTH_SCOPES = {
   "projects:read": {
     title: "Read projects",
     description:
-      "Read your projects, builds, screenshots, diffs, tests, and analytics.",
+      "Read your projects, builds, screenshots, diffs, visual tests, and analytics.",
     level: "read",
   },
   "projects:write": {

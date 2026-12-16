@@ -76,7 +76,7 @@ describe("buildDiscordEmbed", () => {
 
       expect(embed.title).toBe("Build #1");
       expect(embed.description).toMatch(
-        /^🔁 Test \[Checkout \\\*pay\\\*\]\(http:\/\/localhost:3000\/.+\) regressed\nIt was resolved by pull request #12, but it keeps changing: 3 of the 10 auto-approved builds since its fix captured a change \(30%\), against 5% before\.$/,
+        /^🔁 Visual test \[Checkout \\\*pay\\\*\]\(http:\/\/localhost:3000\/.+\) regressed\nIt was resolved by pull request #12, but it keeps changing: 3 of the 10 auto-approved builds since its fix captured a change \(30%\), against 5% before\.$/,
       );
     });
   });

@@ -393,13 +393,15 @@ describe("getGraphProblems", () => {
       ],
     };
     const problems = getGraphProblems(graph, names);
-    expect(problems.nodes.get("tests")).toBe("Needs Test Regressed only");
+    expect(problems.nodes.get("tests")).toBe(
+      "Needs Visual Test Regressed only",
+    );
     expect(problems.panels).toEqual(
       new Map([
         [
           "tests",
           [
-            "Test name conditions need Test Regressed as the trigger's only event",
+            "Visual test name conditions need Visual Test Regressed as the trigger's only event",
           ],
         ],
         ["wait", ["Wait for review doesn't run on Build Reviewed"]],
@@ -489,7 +491,7 @@ describe("getGraphProblems", () => {
     );
   });
 
-  it("reports an email on a step when the trigger listens to Test Regressed", () => {
+  it("reports an email on a step when the trigger listens to Visual Test Regressed", () => {
     const empty = createEmptyGraph();
     const graph: EditorGraph = {
       ...empty,
@@ -507,7 +509,7 @@ describe("getGraphProblems", () => {
       ],
     };
     expect(getGraphProblems(graph, names).nodes).toEqual(
-      new Map([["email", "Doesn't run on Test Regressed"]]),
+      new Map([["email", "Doesn't run on Visual Test Regressed"]]),
     );
   });
 

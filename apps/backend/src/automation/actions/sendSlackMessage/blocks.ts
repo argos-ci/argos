@@ -83,7 +83,7 @@ export function testRegressedBlock(props: {
     type: "section",
     text: {
       type: "mrkdwn",
-      text: `🔁 Test <${testUrl}|${escapeSlackText(testName)}> regressed\n${escapeSlackText(reason)}`,
+      text: `🔁 Visual test <${testUrl}|${escapeSlackText(testName)}> regressed\n${escapeSlackText(reason)}`,
     },
   };
 }
