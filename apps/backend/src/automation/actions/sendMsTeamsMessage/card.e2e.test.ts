@@ -74,7 +74,7 @@ describe("buildMsTeamsCard", () => {
         },
       });
 
-      expect(JSON.stringify(card.body)).toContain("🔁 Test [Checkout");
+      expect(JSON.stringify(card.body)).toContain("🔁 Snapshot [Checkout");
       expect(JSON.stringify(card.body)).toContain("against 5% before.");
     });
   });

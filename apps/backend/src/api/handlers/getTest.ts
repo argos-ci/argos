@@ -24,10 +24,10 @@ import { CreateAPIHandler } from "../util";
 
 export const getTestOperation = {
   operationId: "getTest",
-  summary: "Get a test and its flakiness metrics",
+  summary: "Get a snapshot test and its flakiness metrics",
   description:
-    "Get a test with its flakiness metrics over a period: how many auto-approved builds ran it, how many times it changed, and whether the same change keeps coming back. The metrics also come bucketed over time, so you can tell a test that has always been flaky from one that started recently. Pair it with `listTestChanges` to see what actually keeps changing.",
-  tags: ["Tests"],
+    "Get a snapshot test with its flakiness metrics over a period: how many auto-approved builds ran it, how many times it changed, and whether the same change keeps coming back. The metrics also come bucketed over time, so you can tell whether it has always been flaky or started recently. Pair it with `listTestChanges` to see what actually keeps changing.",
+  tags: ["Snapshot tests"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
     path: z.object({
@@ -41,7 +41,7 @@ export const getTestOperation = {
   },
   responses: {
     "200": {
-      description: "The test and its flakiness metrics",
+      description: "The snapshot test and its flakiness metrics",
       content: {
         "application/json": {
           schema: TestDetailsSchema,

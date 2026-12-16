@@ -1054,6 +1054,33 @@ loggedTest(
 );
 
 loggedTest(
+  "opens the first snapshot asked for before the snapshots load",
+  async ({ page, auth, team, project, builds }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+
+    // The overview shows as soon as the build is in, ahead of its snapshots.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/graphql", async (route) => {
+      if (route.request().postData()?.includes("BuildDiffState_Project")) {
+        await held;
+      }
+      await route.continue();
+    });
+
+    const buildPath = `/${team.account.slug}/${project.name}/builds/${builds.diffDetectedBuild.number}`;
+    await page.goto(buildPath);
+    await getStartButton(page).click();
+    await expect(page).toHaveURL(`${buildPath}/overview`);
+
+    release();
+    await expect(page).toHaveURL(new RegExp(`${buildPath}/\\d+$`));
+  },
+);
+
+loggedTest(
   "says which of the two emptied the snapshot list",
   async ({ page, auth, team, project }) => {
     await ensureTeamOwner({ team: team.team, user: auth.user });

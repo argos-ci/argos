@@ -105,7 +105,7 @@ export async function getAutomationRunMessage(
       invariant(build, "build relation not found", UnretryableError);
       invariant(
         testResolution,
-        "The test is no longer regressed: it was unresolved or deleted.",
+        "The snapshot is no longer regressed: it was unresolved or deleted.",
         AutomationActionFailureError,
       );
       return {

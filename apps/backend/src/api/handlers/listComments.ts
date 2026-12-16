@@ -5,6 +5,7 @@ import { getVisibleTargetComments } from "@/comment/getVisibleComments";
 
 import {
   assertCommentTargetPermission,
+  COMMENT_TARGET_NOUNS,
   loadCommentTargetForUserAuth,
   type CommentAuth,
   type CommentRouteParams,
@@ -53,8 +54,8 @@ export const listBuildCommentsOperation = {
 
 export const listTestCommentsOperation = {
   operationId: "listTestComments",
-  summary: "List the comments on a test",
-  description: "List the comments on a test.",
+  summary: "List the comments on a snapshot test",
+  description: "List the comments on a snapshot test.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:read"]),
   requestParams: {
@@ -96,7 +97,7 @@ async function listTargetComments(input: {
     target,
     auth,
     permission: "view",
-    message: `You do not have permission to view this ${target.type}`,
+    message: `You do not have permission to view this ${COMMENT_TARGET_NOUNS[target.type]}`,
   });
 
   const comments = await getVisibleTargetComments({

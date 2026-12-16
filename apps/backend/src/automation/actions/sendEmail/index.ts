@@ -1,3 +1,4 @@
+import { AUTOMATION_EVENT_LABELS } from "@argos/schemas/automation-event";
 import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 
@@ -53,7 +54,7 @@ async function getHeadline(message: BuildAutomationMessage): Promise<string> {
     }
     case "test.regressed":
       throw new UnretryableError(
-        "An email was sent on Test Regressed, which saving its rule refuses",
+        `An email was sent on ${AUTOMATION_EVENT_LABELS[message.event]}, which saving its rule refuses`,
       );
     default:
       assertNever(message);

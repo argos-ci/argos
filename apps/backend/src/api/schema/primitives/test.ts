@@ -32,14 +32,15 @@ import {
 } from "./test-resolution";
 
 export const TestId = z.string().meta({
-  description: "The test identifier, as returned in a diff's `test.id`",
+  description:
+    "The snapshot test identifier, as returned in a diff's `test.id`",
   example: "WEB-xf23d",
   id: "TestId",
 });
 
 const TestStatusSchema = z.enum(["ongoing", "removed"]).meta({
   description:
-    "`ongoing` when the test still runs: it showed up in the latest build of its build name. `removed` when it did not, so it was deleted, renamed or skipped.",
+    "`ongoing` when the snapshot test still runs: it showed up in the latest build of its build name. `removed` when it did not, so it was deleted, renamed or skipped.",
   id: "TestStatus",
 });
 
@@ -50,10 +51,10 @@ const TestMetricsDataPointSchema = z
     }),
     total: z.number().meta({
       description:
-        "Number of auto-approved builds that compared the test in this bucket.",
+        "Number of auto-approved builds that compared the snapshot test in this bucket.",
     }),
     changes: z.number().meta({
-      description: "Number of times the test changed in this bucket.",
+      description: "Number of times the snapshot test changed in this bucket.",
     }),
     uniqueChanges: z.number().meta({
       description: "Number of those changes that were seen only once.",
@@ -61,7 +62,7 @@ const TestMetricsDataPointSchema = z
   })
   .meta({
     description:
-      "One bucket of a test's metrics over time. The bucket size is derived from the requested period.",
+      "One bucket of a snapshot test's metrics over time. The bucket size is derived from the requested period.",
     id: "TestMetricsDataPoint",
   });
 
@@ -97,34 +98,34 @@ export const TestSummarySchema = TestSchema.extend({
   resolutionStatus: TestResolutionStatusSchema,
 }).meta({
   description:
-    "A test with its flakiness metrics over the requested period. Fetch the test itself for its history and the changes behind the score.",
+    "A snapshot test with its flakiness metrics over the requested period. Fetch it on its own for its history and the changes behind the score.",
   id: "TestSummary",
 });
 
 export const TestDetailsSchema = TestSchema.extend({
   status: TestStatusSchema,
   createdAt: z.iso.datetime().meta({
-    description: "When Argos first saw this test.",
+    description: "When Argos first saw this snapshot test.",
   }),
   url: z.url().meta({
-    description: "URL of the test in Argos.",
+    description: "URL of the snapshot test in Argos.",
   }),
   series: z.array(TestMetricsDataPointSchema).meta({
     description:
-      "The test's metrics bucketed over the requested period, oldest first. Use it to tell a test that has always been flaky from one that only started recently.",
+      "The metrics bucketed over the requested period, oldest first. Use it to tell whether the snapshot test has always been flaky or only started recently.",
   }),
   firstSeenChange: TestChangeOccurrenceSchema.nullable().meta({
     description:
-      "The first time this test ever changed, whatever the period. Null when it never changed.",
+      "The first time this snapshot test ever changed, whatever the period. Null when it never changed.",
   }),
   lastSeenChange: TestChangeOccurrenceSchema.nullable().meta({
     description:
-      "The last time this test changed, whatever the period. Null when it never changed.",
+      "The last time this snapshot test changed, whatever the period. Null when it never changed.",
   }),
   resolution: TestResolutionSchema,
 }).meta({
   description:
-    "A test with its flakiness metrics, both aggregated and over time, and when it first and last changed.",
+    "A snapshot test with its flakiness metrics, both aggregated and over time, and when it first and last changed.",
   id: "TestDetails",
 });
 
@@ -141,7 +142,7 @@ export const TestChangeSchema = ChangeSchema.extend({
   }),
 }).meta({
   description:
-    "One distinct change of a test: an exact visual difference, with how often it came back over the period. A change that keeps reappearing while nothing in the UI changed is a flaky one.",
+    "One distinct change of a snapshot test: an exact visual difference, with how often it came back over the period. A change that keeps reappearing while nothing in the UI changed is a flaky one.",
   id: "TestChange",
 });
 

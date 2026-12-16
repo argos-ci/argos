@@ -6,6 +6,10 @@ import {
   ArgosAssetsStackPropsSchema,
 } from "../lib/assets-stack.ts";
 import {
+  ArgosDatabaseTunnelStack,
+  ArgosDatabaseTunnelStackPropsSchema,
+} from "../lib/database-tunnel-stack.ts";
+import {
   ArgosDeploymentStack,
   ArgosDeploymentStackPropsSchema,
 } from "../lib/deployment-stack.ts";
@@ -192,6 +196,30 @@ if (filesConfig) {
     env: {
       account: process.env["CDK_DEFAULT_ACCOUNT"],
       // For the CloudFront certificate, and next to the root bucket.
+      region: "us-east-1",
+    },
+  });
+}
+
+const databaseTunnelConfig = rawProps.databaseTunnel ?? null;
+
+// Engineers have no other way to the production database, and an instance left
+// out of the app stops getting new images. Development has no database in AWS.
+if (props.stage === "production" && !databaseTunnelConfig) {
+  throw new Error(
+    "Missing `databaseTunnel` in the production config: refusing to synth without the database tunnel stack.",
+  );
+}
+
+if (databaseTunnelConfig) {
+  const databaseTunnelProps =
+    ArgosDatabaseTunnelStackPropsSchema.parse(databaseTunnelConfig);
+
+  new ArgosDatabaseTunnelStack(app, `argos-database-tunnel-${props.stage}`, {
+    ...databaseTunnelProps,
+    env: {
+      account: process.env["CDK_DEFAULT_ACCOUNT"],
+      // Where the database is.
       region: "us-east-1",
     },
   });

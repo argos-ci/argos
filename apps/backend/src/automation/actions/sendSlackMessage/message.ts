@@ -95,7 +95,7 @@ export async function buildSlackMessage(args: {
       blocks.push(
         testRegressedBlock(await getRegressionSummary(message.payload)),
       );
-      text = `Test ${escapeSlackText(message.payload.test.name)} regressed`;
+      text = `Snapshot ${escapeSlackText(message.payload.test.name)} regressed`;
       break;
     }
     default:

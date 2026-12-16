@@ -88,7 +88,7 @@ export function FixFlakinessSection(props: {
         <div className="flex flex-col gap-3 px-4">
           <p className="text-low text-sm">
             Hand this prompt to a coding agent working in your repository. It
-            reads this test's stats and its recurring changes from the Argos
+            reads this snapshot's stats and its recurring changes from the Argos
             API, then fixes what makes the screenshot unstable.
           </p>
           <AiPromptButton

@@ -7,7 +7,7 @@ import { DocumentType, graphql } from "@/gql";
 import { whitePanelsClassName } from "@/ui/PhoneUI";
 
 import { BuildDialogs } from "../BuildDialogs";
-import { useGoToNextDiff } from "../BuildDiffState";
+import { useGoToFirstDiff } from "../BuildDiffState";
 import { ReviewActivitySection } from "../sidebar/ReviewActivitySection";
 import { ReviewersSection } from "../sidebar/ReviewersSection";
 import { BuildSummary, PhoneBrowseFooter } from "./BuildSummary";
@@ -39,7 +39,7 @@ type Build = DocumentType<typeof _BuildFragment>;
 
 export function BuildOverview(props: { build: Build; repoUrl: string | null }) {
   const { build, repoUrl } = props;
-  const goToFirstDiff = useGoToNextDiff();
+  const goToFirstDiff = useGoToFirstDiff();
   useBuildHotkey("goToNextDiff", goToFirstDiff);
   useBuildHotkey("acceptDiff", goToFirstDiff);
   useBuildHotkey("rejectDiff", goToFirstDiff);

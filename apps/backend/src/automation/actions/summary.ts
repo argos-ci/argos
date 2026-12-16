@@ -28,7 +28,7 @@ const COUNT_LABELS: Record<ActivitySummaryCount, string> = {
   builds: "Builds",
   approvedBuilds: "Approved",
   rejectedBuilds: "Rejected",
-  regressedTests: "Tests regressed",
+  regressedTests: "Snapshots regressed",
 };
 
 /** The counts a summary lists, in order. */

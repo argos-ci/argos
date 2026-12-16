@@ -231,17 +231,20 @@ For connecting by hand (TablePlus, `psql`) and for how production authenticates
 at all, see [docs/database-access.md](docs/database-access.md).
 
 ```sh
+scripts/db-tunnel.sh   # in another terminal, keep it running
 pnpm run dev:prod-ro
 ```
 
 The command wraps `pnpm run dev` in `op run --env-file=.env.prod-ro`: no
-secret ever lands on disk or in shell history. It needs three things set up
+secret ever lands on disk or in shell history. It needs four things set up
 once:
 
 - a **1Password item** `argos-prod-ro` in the `argos-dev` vault with the fields
   referenced by `.env.prod-ro` (`DATABASE_URL` — no password, e.g.
   `postgresql://argos_dev_ro@<rds-host>:5432/<db>`), `SQIDS_ALPHABET`, and the
   production app's `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`;
+- the **Session Manager plugin**, see
+  [docs/database-access.md](docs/database-access.md#open-the-tunnel);
 - **IAM database authentication enabled on the RDS instance**, which is a
   separate switch from the `rds_iam` grant on the role. Both are required, and
   when either is missing RDS answers a perfectly valid token with

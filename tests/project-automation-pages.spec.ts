@@ -127,6 +127,9 @@ loggedTest("automations", async ({ page, team, project }) => {
   await expect(page.getByText("Went to Otherwise")).toBeHidden();
 
   // The run history opens the same run on the canvas.
+  // It scrolls smoothly to the canvas: clicking a step meanwhile, Playwright
+  // scrolls the canvas too, and the screenshot shows its other end.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Show on canvas" }).click();
   await expect(page.getByText("Went to Otherwise")).toBeVisible();
   await page.getByRole("button", { name: /^Action: Post in Slack/ }).click();
@@ -283,13 +286,15 @@ loggedTest(
     await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
     await page.getByLabel("Name").first().fill("Checkout regressions");
     await page.getByRole("checkbox", { name: "Build Completed" }).uncheck();
-    await page.getByRole("checkbox", { name: "Test Regressed" }).check();
+    await page.getByRole("checkbox", { name: "Snapshot Regressed" }).check();
     await page
       .getByRole("combobox")
       .filter({ hasText: "Add condition" })
       .click();
-    await page.getByRole("option", { name: "Test name" }).click();
-    await page.getByRole("textbox", { name: "Test name" }).fill("checkout/*");
+    await page.getByRole("option", { name: "Snapshot name" }).click();
+    await page
+      .getByRole("textbox", { name: "Snapshot name" })
+      .fill("checkout/*");
 
     await page.getByRole("button", { name: "Add a step" }).click();
     // An email is about a build to look at: a regression has none.
@@ -305,7 +310,7 @@ loggedTest(
       page.getByRole("heading", { name: "Checkout regressions" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /^Trigger: Test Regressed/ }),
+      page.getByRole("button", { name: /^Trigger: Snapshot Regressed/ }),
     ).toBeVisible();
     await expect(page.getByText("checkout/*")).toBeVisible();
   },

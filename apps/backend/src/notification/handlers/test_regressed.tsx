@@ -53,13 +53,13 @@ export const handler = defineNotificationHandler({
       : `#${buildNumber}`;
     const resolution = getResolutionLabel(props);
     return {
-      subject: `[${accountSlug}/${projectName}] Test ${testName} regressed`,
+      subject: `[${accountSlug}/${projectName}] Snapshot ${testName} regressed`,
       body: (
         <EmailLayout
           preview={`${testName} flaked again in build ${buildLabel} of ${accountSlug}/${projectName}.`}
           preferencesUrl={ctx.preferencesUrl}
         >
-          <H1>Test regressed</H1>
+          <H1>Snapshot regressed</H1>
           <Hi name={ctx.user.name} />
           {changeRate ? (
             <Paragraph>
@@ -86,7 +86,7 @@ export const handler = defineNotificationHandler({
           <Paragraph>
             Argos marked it as regressed. Resolve it again once it is fixed.
           </Paragraph>
-          <Button href={testUrl}>View the test</Button>
+          <Button href={testUrl}>View the snapshot</Button>
         </EmailLayout>
       ),
     };

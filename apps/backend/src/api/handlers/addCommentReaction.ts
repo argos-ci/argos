@@ -57,9 +57,9 @@ export const addBuildCommentReactionOperation = {
 
 export const addTestCommentReactionOperation = {
   operationId: "addTestCommentReaction",
-  summary: "Add an emoji reaction to a comment on a test",
+  summary: "Add an emoji reaction to a comment on a snapshot test",
   description:
-    "Add an emoji reaction to a comment on a test, on behalf of the authenticated user.",
+    "Add an emoji reaction to a comment on a snapshot test, on behalf of the authenticated user.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {
