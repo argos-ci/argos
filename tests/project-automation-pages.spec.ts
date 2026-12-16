@@ -127,6 +127,9 @@ loggedTest("automations", async ({ page, team, project }) => {
   await expect(page.getByText("Went to Otherwise")).toBeHidden();
 
   // The run history opens the same run on the canvas.
+  // It scrolls smoothly to the canvas: clicking a step meanwhile, Playwright
+  // scrolls the canvas too, and the screenshot shows its other end.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Show on canvas" }).click();
   await expect(page.getByText("Went to Otherwise")).toBeVisible();
   await page.getByRole("button", { name: /^Action: Post in Slack/ }).click();

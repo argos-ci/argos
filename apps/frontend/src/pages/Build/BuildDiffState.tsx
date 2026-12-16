@@ -417,6 +417,30 @@ export function useGoToNextDiff() {
   });
 }
 
+/**
+ * Open the first snapshot of the list, from the overview. The overview shows
+ * before the snapshots have loaded: asked for by then, the first one opens once
+ * it is in.
+ */
+export function useGoToFirstDiff() {
+  const getFirstDiff = useGetNextDiff();
+  const { diffs, isLoading, setActiveDiff } = useBuildDiffState();
+  const requestedRef = useRef(false);
+  const goToFirstDiff = useEventCallback(() => {
+    const firstDiff = getFirstDiff();
+    requestedRef.current = !firstDiff && isLoading;
+    if (firstDiff) {
+      setActiveDiff(firstDiff, true);
+    }
+  });
+  useEffect(() => {
+    if (requestedRef.current) {
+      goToFirstDiff();
+    }
+  }, [diffs, isLoading, goToFirstDiff]);
+  return goToFirstDiff;
+}
+
 export function useHasPreviousDiff() {
   const activeDiffIndex = useActiveDiffIndex();
   return activeDiffIndex > 0;

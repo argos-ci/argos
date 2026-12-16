@@ -1,6 +1,7 @@
 import "@storybook/addon-vitest/internal/setup-file-with-project-annotations";
 import "@storybook/addon-vitest/internal/setup-file";
 import { MotionGlobalConfig } from "motion/react";
+import { vi } from "vitest";
 
 declare global {
   /** Read by Base UI: don't wait for animations before unmounting popups. */
@@ -9,6 +10,11 @@ declare global {
 }
 
 globalThis.BASE_UI_ANIMATIONS_DISABLED = true;
+
+// `<Time>` is transparent in screenshots but keeps its width, so "9 days ago"
+// turning into "10 days ago" moved what follows it, on builds that changed
+// nothing. Only `Date` is mocked: timers still run.
+vi.setSystemTime("2026-12-16T11:00:00.000Z");
 
 // A play can run a whole story — mount, interactions, assertions — without the
 // browser ever painting a frame, most reliably on a loaded CI machine. An
