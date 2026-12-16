@@ -47,8 +47,8 @@ importers:
         specifier: ^1.18.0
         version: 1.18.0(graphql@16.14.2)(typescript@7.1.0-beta)
       '@argos-ci/playwright':
-        specifier: ^8.2.0
-        version: 8.2.0(@types/node@26.6.11)(supports-color@10.2.2)
+        specifier: ^8.3.0
+        version: 8.3.0(@types/node@26.6.11)(supports-color@10.2.2)
       '@graphql-codegen/add':
         specifier: ^8.0.0
         version: 8.0.0(graphql@16.14.2)
@@ -954,8 +954,8 @@ packages:
     resolution: {integrity: sha512-Muktad96xRjrgVEWhHjzNkH8felp3WHaG95CvGpz+8ohmEhDpHAd39y8ZxkdmnabDxmDzrVwUGmCcz3q4y/q7w==}
     engines: {node: '>=22.0.0'}
 
-  '@argos-ci/core@7.2.0':
-    resolution: {integrity: sha512-LOrR964s1z5Yja/lFK3NQBlyBT+BLeSCUHBuETqS7/rArGm8HvDFJkYz2O7GCshG3zcMrvf7VdehLY0RUKp28w==}
+  '@argos-ci/core@7.3.0':
+    resolution: {integrity: sha512-tjXfCURLgP7VgY/8RR8+u6bbQXJ5KbI0twEV3OcRdAkJgJ5rhJ60tXRibJunpNUQyBiFJf9/wkRGVzDN+9OVGw==}
     engines: {node: '>=22.0.0'}
 
   '@argos-ci/iris-darwin-arm64@1.2.0':
@@ -998,8 +998,8 @@ packages:
     resolution: {integrity: sha512-bRNhaf2nvi3eH1mBFoT2z7WXLlrnMdjsH/NjUFE5NE6KhhJSjcDdvBRfRzhsIqBwD5/TwqDY949cOouIGWD71g==}
     engines: {node: '>=22.0.0'}
 
-  '@argos-ci/playwright@8.2.0':
-    resolution: {integrity: sha512-073fnhu7EeTUikHYhL5MSzRdQfVM+bWn2bV896+ua+FU2t0FbFI7pDUyVhSpTNUOZrDwgwtfziVgjouQqO9QXg==}
+  '@argos-ci/playwright@8.3.0':
+    resolution: {integrity: sha512-1VxvlZzUrwGskrdG+Tl7jc1OLGxdPeSdWE1NEYVwKDnofDfIpoleUmOOhvjdZoXqkYBcI1nrZwH+wKgR+krOkQ==}
     engines: {node: '>=22.0.0'}
 
   '@argos-ci/storybook@7.1.0':
@@ -8477,7 +8477,7 @@ snapshots:
       - '@types/node'
       - supports-color
 
-  '@argos-ci/core@7.2.0(@types/node@26.6.11)(supports-color@10.2.2)':
+  '@argos-ci/core@7.3.0(@types/node@26.6.11)(supports-color@10.2.2)':
     dependencies:
       '@argos-ci/api-client': 0.42.0(supports-color@10.2.2)
       '@argos-ci/util': 5.1.0
@@ -8526,10 +8526,10 @@ snapshots:
       - '@types/node'
       - supports-color
 
-  '@argos-ci/playwright@8.2.0(@types/node@26.6.11)(supports-color@10.2.2)':
+  '@argos-ci/playwright@8.3.0(@types/node@26.6.11)(supports-color@10.2.2)':
     dependencies:
       '@argos-ci/browser': 6.7.0
-      '@argos-ci/core': 7.2.0(@types/node@26.6.11)(supports-color@10.2.2)
+      '@argos-ci/core': 7.3.0(@types/node@26.6.11)(supports-color@10.2.2)
       '@argos-ci/util': 5.1.0
       chalk: 6.0.1
       debug: 4.4.3(supports-color@10.2.2)
