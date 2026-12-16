@@ -42,7 +42,7 @@ export function TeamGitHubLight(props: {
           GitHub without content access
         </CardTitle>
         <CardParagraph>
-          Setup a GitHub app without content read permissions to use Argos
+          Set up a GitHub app without content read permissions to use Argos
           without giving access to your code.
         </CardParagraph>
         {team.githubLightInstallation && (

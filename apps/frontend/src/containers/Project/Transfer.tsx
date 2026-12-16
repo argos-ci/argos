@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useApolloClient, useQuery } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { ArrowRightCircleIcon, CheckCircle2Icon } from "lucide-react";
+import { ArrowRightCircleIcon } from "lucide-react";
 import { SubmitHandler, useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 
 import { DocumentType, graphql } from "@/gql";
 import { AccountPermission } from "@/gql/graphql";
+import { getProjectURL } from "@/pages/Project/ProjectParams";
 import { Button } from "@/ui/Button";
 import {
   Card,
@@ -23,11 +24,13 @@ import {
   DialogText,
   DialogTitle,
   DialogTrigger,
+  useOverlayTriggerState,
 } from "@/ui/Dialog";
 import { Form } from "@/ui/Form";
 import { FormSubmit } from "@/ui/FormSubmit";
 import { FormTextInput } from "@/ui/FormTextInput";
 import { Modal } from "@/ui/Modal";
+import { toast } from "@/ui/Toaster";
 
 import { AccountAvatar } from "../AccountAvatar";
 import { AccountSelector } from "../AccountSelector";
@@ -83,20 +86,19 @@ const SelectAccountStep = (props: SelectAccountStepProps) => {
       <DialogBody>
         <DialogTitle>Transfer Project</DialogTitle>
         <DialogText>
-          Select a Argos Account to transfer your Project to.
+          Select the Argos account to transfer your project to.
         </DialogText>
 
         <DialogText>
           <strong>
-            Your Project and all of its dependencies (such as builds and
-            screenshots) will be transferred.
+            Your project and everything in it, builds and screenshots included,
+            moves to that account.
           </strong>
         </DialogText>
 
         <DialogText>
-          Prior to the transfer, you will be presented with the included
-          dependencies, and how potential conflicts or plan changes will be
-          resolved.
+          Before the transfer, Argos shows what is included and how it resolves
+          conflicts and plan changes.
         </DialogText>
 
         <AccountSelector
@@ -194,7 +196,6 @@ type ReviewStepProps = {
   actualAccountId: string;
   targetAccountId: string;
   onBack: () => void;
-  onContinue: () => void;
 };
 
 type ReviewInputs = {
@@ -213,6 +214,8 @@ const ReviewStep = (props: ReviewStepProps) => {
     throw error;
   }
   const client = useApolloClient();
+  const navigate = useNavigate();
+  const dialog = useOverlayTriggerState();
   const readAccountFromCache = (id: string) => {
     return client.readFragment({
       fragment: AccountFragment,
@@ -232,15 +235,25 @@ const ReviewStep = (props: ReviewStepProps) => {
     },
   });
   const onSubmit: SubmitHandler<ReviewInputs> = async (data) => {
-    await client.mutate({
+    const result = await client.mutate({
       mutation: TransferProjectMutation,
+      // The page behind still reads the project at its old address. Cached, the
+      // new account makes it refetch there and show "Page not found".
+      fetchPolicy: "no-cache",
       variables: {
         projectId: props.projectId,
         targetAccountId: props.targetAccountId,
         name: data.name,
       },
     });
-    props.onContinue();
+    invariant(result.data, "The transfer returned no project");
+    const { account, name } = result.data.transferProject;
+    dialog.close();
+    toast.success(`Project transferred to ${account.name || account.slug}`);
+    await navigate(
+      `${getProjectURL({ accountSlug: account.slug, projectName: name })}/settings`,
+      { replace: true },
+    );
   };
   return (
     <>
@@ -297,16 +310,14 @@ const ReviewStep = (props: ReviewStepProps) => {
               data.actualAccount.plan?.id === data.targetAccount.plan?.id;
             return (
               <>
-                <DialogText>
-                  The following elements will be transfered:
-                </DialogText>
+                <DialogText>The transfer includes:</DialogText>
                 <ul className="list-disc pl-4">
                   {buildCount > 0 ? (
                     <li>
                       {buildCount} build{buildCount > 1 && "s"}
                     </li>
                   ) : (
-                    <li>No build</li>
+                    <li>No builds</li>
                   )}
                   {screenshotCount > 0 ? (
                     <li>
@@ -325,16 +336,19 @@ const ReviewStep = (props: ReviewStepProps) => {
                         : ""}
                       .
                     </strong>{" "}
-                    The project will be transfered without any change to the
-                    plan.
+                    The project's plan does not change.
                   </DialogText>
                 ) : (
                   <DialogText>
-                    The project is actually on the plan{" "}
-                    {data.actualAccount.plan?.displayName ?? `"no plan"`}. The
-                    project will be transfered to the target account and the
-                    plan will be changed to{" "}
-                    {data.targetAccount.plan?.displayName ?? `"no plan"`}.
+                    The project's plan changes from{" "}
+                    <strong>
+                      {data.actualAccount.plan?.displayName ?? "no plan"}
+                    </strong>{" "}
+                    to{" "}
+                    <strong>
+                      {data.targetAccount.plan?.displayName ?? "no plan"}
+                    </strong>
+                    .
                   </DialogText>
                 )}
               </>
@@ -352,93 +366,40 @@ const ReviewStep = (props: ReviewStepProps) => {
   );
 };
 
-type SuccessStepProps = {
-  accountName: string;
-  onContinue: () => void;
-};
-
-const SuccessStep = (props: SuccessStepProps) => {
-  return (
-    <>
-      <DialogBody>
-        <DialogTitle>Transfer Project</DialogTitle>
-        <div className="my-8 flex justify-center">
-          <CheckCircle2Icon
-            className="text-success"
-            style={{ width: 80, height: 80 }}
-          />
-        </div>
-        <DialogText className="text-center text-lg">
-          Project transfered successfully.
-          <br />
-          You can now access the project from{" "}
-          <strong>{props.accountName}</strong>.
-        </DialogText>
-      </DialogBody>
-      <DialogFooter>
-        <DialogDismiss
-          single
-          autoFocus
-          onClick={() => {
-            props.onContinue();
-          }}
-        >
-          OK
-        </DialogDismiss>
-      </DialogFooter>
-    </>
-  );
+const TransferSteps = (props: TransferDialogButtonProps) => {
+  const { project } = props;
+  const [targetAccountId, setTargetAccountId] = useState<string>("");
+  const [step, setStep] = useState<"select" | "review">("select");
+  switch (step) {
+    case "select":
+      return (
+        <SelectAccountStep
+          actualAccountId={project.account.id}
+          targetAccountId={targetAccountId}
+          setTargetAccountId={setTargetAccountId}
+          onContinue={() => setStep("review")}
+        />
+      );
+    case "review":
+      return (
+        <ReviewStep
+          actualAccountId={project.account.id}
+          targetAccountId={targetAccountId}
+          projectId={project.id}
+          projectName={project.name}
+          onBack={() => setStep("select")}
+        />
+      );
+  }
 };
 
 const TransferDialogButton = (props: TransferDialogButtonProps) => {
-  const { project } = props;
-  const [targetAccountId, setTargetAccountId] = useState<string>("");
-  const [step, setStep] = useState<"select" | "review" | "success">("select");
-  const navigate = useNavigate();
   return (
     <DialogTrigger>
       <Button>Transfer</Button>
       <Modal>
         <Dialog size="medium">
-          {(() => {
-            switch (step) {
-              case "select":
-                return (
-                  <SelectAccountStep
-                    actualAccountId={project.account.id}
-                    targetAccountId={targetAccountId}
-                    setTargetAccountId={setTargetAccountId}
-                    onContinue={() => {
-                      setStep("review");
-                    }}
-                  />
-                );
-              case "review":
-                return (
-                  <ReviewStep
-                    actualAccountId={project.account.id}
-                    targetAccountId={targetAccountId}
-                    projectId={project.id}
-                    projectName={project.name}
-                    onBack={() => setStep("select")}
-                    onContinue={() => {
-                      setStep("success");
-                    }}
-                  />
-                );
-              case "success":
-                return (
-                  <SuccessStep
-                    accountName={project.account.name || project.account.slug}
-                    onContinue={() => {
-                      navigate(`/${project.slug}/settings`, {
-                        replace: true,
-                      });
-                    }}
-                  />
-                );
-            }
-          })()}
+          <TransferSteps project={props.project} />
         </Dialog>
       </Modal>
     </DialogTrigger>
