@@ -203,6 +203,31 @@ loggedTest(
 );
 
 loggedTest(
+  "project settings - transfer the project to another account",
+  async ({ page, team, auth, project }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    await page.goto(`/${team.account.slug}/${project.name}/settings`);
+    await page.getByRole("button", { name: "Transfer" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Transfer Project" });
+    await dialog.getByRole("combobox").click();
+    await page.getByRole("option", { disabled: false }).click();
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    const name = `${project.name}-moved`;
+    await dialog.getByRole("textbox", { name: "New Project name" }).fill(name);
+    await dialog.getByRole("button", { name: "Transfer" }).click();
+
+    // The old address no longer leads to the project.
+    await page.waitForURL(`/${auth.account.slug}/${name}/settings`);
+    await expect(page.getByText(/^Project transferred to/)).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByRole("textbox", { name: "Project name" }),
+    ).toHaveValue(name);
+  },
+);
+
+loggedTest(
   "project settings - rotate a project token",
   async ({ page, team, auth, project }) => {
     await ensureTeamOwner({ team: team.team, user: auth.user });
