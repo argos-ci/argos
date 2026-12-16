@@ -44,9 +44,9 @@ export const deleteBuildCommentOperation = {
 
 export const deleteTestCommentOperation = {
   operationId: "deleteTestComment",
-  summary: "Delete a comment on a visual test",
+  summary: "Delete a comment on a snapshot test",
   description:
-    "Delete a comment on a visual test. Only the comment's author can delete it.",
+    "Delete a comment on a snapshot test. Only the comment's author can delete it.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {

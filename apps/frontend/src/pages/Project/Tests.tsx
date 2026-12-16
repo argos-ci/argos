@@ -219,11 +219,12 @@ function PageContent(props: {
           <EmptyStateIllustration>
             <TestsIllustration />
           </EmptyStateIllustration>
-          <Heading>No visual tests yet</Heading>
+          <Heading>No snapshots yet</Heading>
           <EmptyStateDescription>
-            A visual test is one screenshot name, followed across builds. Once
-            your suite uploads its first build, every screenshot shows up here
-            with the metrics that tell you which ones you can trust.
+            A snapshot is a screenshot, or a text file such as JSON, that Argos
+            follows across builds by its name. Once your suite uploads its first
+            build, every snapshot shows up here with the metrics that tell you
+            which ones you can trust.
           </EmptyStateDescription>
           <EmptyStateLearnMore href="https://argos-ci.com/docs/learn/reliability-and-flakiness/tests-dashboard" />
           <EmptyStateSteps>
@@ -232,24 +233,24 @@ function PageContent(props: {
               step="In your suite"
               title="Take a screenshot"
             >
-              Call Argos from Playwright, Cypress, Storybook or the CLI. The
-              name you give each screenshot becomes the visual test.
+              Call Argos from Playwright, Cypress, Storybook or the CLI. Argos
+              follows each screenshot by the name you give it.
             </EmptyStateStep>
             <EmptyStateStep
               icon={<GitCompareArrowsIcon />}
               step="On every build"
               title="Argos compares it"
             >
-              Each run is diffed against the baseline, so a visual test
-              accumulates a history of when it changed and when it stayed put.
+              Each run is diffed against the baseline, so you get a history of
+              when it changed and when it stayed put.
             </EmptyStateStep>
             <EmptyStateStep
               icon={<ActivityIcon />}
               step="Back here"
               title="Spot the flaky ones"
             >
-              Flakiness, stability and consistency are scored per visual test,
-              so the noisiest ones sort to the top.
+              Flakiness, stability and consistency are scored per snapshot, so
+              the noisiest ones sort to the top.
             </EmptyStateStep>
           </EmptyStateSteps>
         </EmptyState>
@@ -261,10 +262,9 @@ function PageContent(props: {
     <PageContainer>
       <PageHeader>
         <PageHeaderContent>
-          <Heading>Visual tests</Heading>
+          <Heading>Snapshots</Heading>
           <PageHeaderHeadline>
-            View all the visual tests of this project, sorted by flakiness
-            score.
+            View all the snapshots of this project, sorted by flakiness score.
           </PageHeaderHeadline>
         </PageHeaderContent>
         <PageHeaderActions>
@@ -277,7 +277,7 @@ function PageContent(props: {
             />
           )}
           <SearchInput
-            placeholder="Search visual tests…"
+            placeholder="Search snapshots…"
             value={filters.search}
             onChange={(search) => setFilters({ search })}
           />
@@ -295,9 +295,9 @@ function PageContent(props: {
             <EmptyStateIcon>
               <FileImageIcon strokeWidth={1} />
             </EmptyStateIcon>
-            <Heading>No visual tests</Heading>
+            <Heading>No snapshots</Heading>
             <EmptyStateDescription>
-              No visual test matches the filters.
+              No snapshot matches the filters.
             </EmptyStateDescription>
             <EmptyStateActions>
               <Button onClick={() => setFilters(null)}>Reset filters</Button>
@@ -373,7 +373,7 @@ function TestsList(props: {
       )}
     >
       <ListHeaderRow>
-        <div className="flex-1 truncate">Visual test</div>
+        <div className="flex-1 truncate">Snapshot</div>
         <div className="w-30 text-right">Last change</div>
         <div className="w-20 text-center">
           <Tooltip content={<FlakinessTooltip />}>
@@ -419,7 +419,7 @@ function TestsList(props: {
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
                 >
-                  Fetching visual tests…
+                  Fetching snapshots…
                 </ListRowLoader>
               );
             }
@@ -548,7 +548,7 @@ export function Component() {
 
   return (
     <Page>
-      <ProjectTitle params={params}>Visual tests</ProjectTitle>
+      <ProjectTitle params={params}>Snapshots</ProjectTitle>
       <PageContent projectQueryRef={projectQueryRef} params={params} />
     </Page>
   );

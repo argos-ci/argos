@@ -283,14 +283,14 @@ loggedTest(
     await page.goto(`/${team.account.slug}/${project.name}/automations/new`);
     await page.getByLabel("Name").first().fill("Checkout regressions");
     await page.getByRole("checkbox", { name: "Build Completed" }).uncheck();
-    await page.getByRole("checkbox", { name: "Visual Test Regressed" }).check();
+    await page.getByRole("checkbox", { name: "Snapshot Regressed" }).check();
     await page
       .getByRole("combobox")
       .filter({ hasText: "Add condition" })
       .click();
-    await page.getByRole("option", { name: "Visual test name" }).click();
+    await page.getByRole("option", { name: "Snapshot name" }).click();
     await page
-      .getByRole("textbox", { name: "Visual test name" })
+      .getByRole("textbox", { name: "Snapshot name" })
       .fill("checkout/*");
 
     await page.getByRole("button", { name: "Add a step" }).click();
@@ -307,7 +307,7 @@ loggedTest(
       page.getByRole("heading", { name: "Checkout regressions" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /^Trigger: Visual Test Regressed/ }),
+      page.getByRole("button", { name: /^Trigger: Snapshot Regressed/ }),
     ).toBeVisible();
     await expect(page.getByText("checkout/*")).toBeVisible();
   },

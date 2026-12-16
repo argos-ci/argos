@@ -104,7 +104,7 @@ const BuildScreenshotCountConditionSchema = z.object({
   type: z.literal("build-screenshot-count"),
   status: z.enum(SCREENSHOT_COUNT_STATUSES).meta({
     description:
-      "The screenshots counted, by how they compare. `flaky` and `not-flaky` split the changed ones: a change is flaky when Argos saw it more than once over the last 7 days, or its test's flakiness over them is 0.35 or more.",
+      "The screenshots counted, by how they compare. `flaky` and `not-flaky` split the changed ones: a change is flaky when Argos saw it more than once over the last 7 days, or its snapshot test's flakiness over them is 0.35 or more.",
   }),
   operator: z.enum(["gt", "lt"]).meta({
     description: "`gt`: more than `value`. `lt`: fewer than `value`.",
@@ -140,7 +140,7 @@ const TestNameConditionSchema = z.object({
   type: z.literal("test-name"),
   value: ConditionTextSchema.meta({
     description:
-      "A glob pattern the test's name matches, such as `checkout/*`.",
+      "A glob pattern the snapshot test's name matches, such as `checkout/*`.",
   }),
 });
 
@@ -231,7 +231,7 @@ function getConditionEvent(
     case "test-name":
       return {
         event: AutomationEvents.TestRegressed,
-        subject: "Visual test name",
+        subject: "Snapshot name",
       };
     default:
       return null;

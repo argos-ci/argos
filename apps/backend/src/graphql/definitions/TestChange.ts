@@ -239,7 +239,7 @@ async function runChangeMutaton(
   const changeIdPayload = safeParseTestChangeId(changeId);
 
   if (!changeIdPayload) {
-    throw notFound("Visual test change not found");
+    throw notFound("Change not found");
   }
 
   const projectQuery = Project.queryNotDeleted()
@@ -262,7 +262,7 @@ async function runChangeMutaton(
   }
 
   if (!test || test.projectId !== project.id) {
-    throw notFound("Visual test change not found");
+    throw notFound("Change not found");
   }
 
   const denial = await getChangeMutationDenial(project, auth);
@@ -270,7 +270,7 @@ async function runChangeMutaton(
   switch (denial) {
     case "forbidden":
       throw forbidden(
-        "You do not have permission to ignore visual test changes in this project",
+        "You do not have permission to ignore changes in this project",
       );
     case "ignore-disabled":
       throw badUserInput("The ignore feature is disabled for this project.");

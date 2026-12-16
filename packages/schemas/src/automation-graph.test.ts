@@ -380,7 +380,7 @@ describe("createAutomationGraphInputSchema", () => {
       [
         {
           message:
-            "Visual test name conditions need Visual Test Regressed as the trigger's only event",
+            "Snapshot name conditions need Snapshot Regressed as the trigger's only event",
           path: "trigger.when.conditions",
         },
       ],
@@ -444,7 +444,7 @@ describe("createAutomationGraphInputSchema", () => {
       [{ message: "Must be 30 days or less", path: "steps.0.minutes" }],
     ],
     [
-      "an email on a trigger with Visual Test Regressed",
+      "an email on a trigger with Snapshot Regressed",
       {
         version: 1,
         trigger: { ...trigger, events: ["build.completed", "test.regressed"] },
@@ -452,7 +452,7 @@ describe("createAutomationGraphInputSchema", () => {
       },
       [
         {
-          message: "This action doesn't run on Visual Test Regressed",
+          message: "This action doesn't run on Snapshot Regressed",
           path: "steps.0.otherwise.steps.0.action",
         },
       ],
@@ -480,7 +480,7 @@ describe("createAutomationGraphInputSchema", () => {
     ).toBe(true);
   });
 
-  it("accepts a test name condition when the trigger only has Visual Test Regressed", () => {
+  it("accepts a test name condition when the trigger only has Snapshot Regressed", () => {
     expect(
       InputSchema.safeParse({
         version: 1,

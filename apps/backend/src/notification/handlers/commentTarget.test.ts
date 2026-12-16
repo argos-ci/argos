@@ -49,9 +49,7 @@ describe("getCommentTargetLabel", () => {
   });
 
   it("names a test", () => {
-    expect(getCommentTargetLabel(TEST_TARGET)).toBe(
-      "visual test Header renders",
-    );
+    expect(getCommentTargetLabel(TEST_TARGET)).toBe("snapshot Header renders");
   });
 
   it("names a media by its file name alone", () => {
@@ -83,7 +81,7 @@ describe.each(handlers)("$name", ({ handler }) => {
       ctx,
     });
     const html = await emailToText(rendered);
-    expect(html).toContain("visual test Header renders");
+    expect(html).toContain("snapshot Header renders");
     // No stray "build …" wording left over from the build-only copy.
     expect(html).not.toContain("build default");
   });

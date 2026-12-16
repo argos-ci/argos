@@ -4,7 +4,7 @@ export const ChangeSchema = z
   .object({
     id: z.string().meta({
       description:
-        "Unique identifier of the change (a visual test and fingerprint pair). Use it with the ignore/unignore endpoints.",
+        "Unique identifier of the change (a snapshot test and fingerprint pair). Use it with the ignore/unignore endpoints.",
     }),
     ignored: z.boolean().meta({
       description:
@@ -17,6 +17,6 @@ export const ChangeSchema = z
   })
   .meta({
     description:
-      "A visual test change: a specific visual difference (fingerprint) of a visual test that can be ignored to silence flaky changes.",
+      "A change of a snapshot test: one exact difference (fingerprint), which can be ignored when it is flaky.",
     id: "Change",
   });

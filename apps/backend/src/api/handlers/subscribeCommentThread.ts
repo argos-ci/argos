@@ -69,9 +69,9 @@ export const unsubscribeBuildCommentThreadOperation = {
 
 export const subscribeTestCommentThreadOperation = {
   operationId: "subscribeTestCommentThread",
-  summary: "Subscribe to a visual test comment thread's notifications",
+  summary: "Subscribe to a snapshot test comment thread's notifications",
   description:
-    "Subscribe the authenticated user to a comment thread on a visual test to receive notifications about new replies.",
+    "Subscribe the authenticated user to a comment thread on a snapshot test to receive notifications about new replies.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: { path: TestPathParams },
@@ -91,9 +91,9 @@ export const subscribeMediaCommentThreadOperation = {
 
 export const unsubscribeTestCommentThreadOperation = {
   operationId: "unsubscribeTestCommentThread",
-  summary: "Unsubscribe from a visual test comment thread's notifications",
+  summary: "Unsubscribe from a snapshot test comment thread's notifications",
   description:
-    "Unsubscribe the authenticated user from a visual test comment thread's notifications.",
+    "Unsubscribe the authenticated user from a snapshot test comment thread's notifications.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: { path: TestPathParams },

@@ -387,7 +387,7 @@ function ChangesExplorer(props: {
             </EmptyStateIcon>
             <Heading>No ignored changes</Heading>
             <EmptyStateDescription>
-              No ignored change showed up in this visual test over the{" "}
+              No ignored change showed up in this snapshot over the{" "}
               {periodLabel}. Widen the period to look further back, or ignore a
               change from its toolbar when it keeps coming back without anything
               really changing.
@@ -408,7 +408,7 @@ function ChangesExplorer(props: {
             </EmptyStateIcon>
             <Heading>No changes</Heading>
             <EmptyStateDescription>
-              This visual test remained unchanged over the {periodLabel}.
+              This snapshot remained unchanged over the {periodLabel}.
             </EmptyStateDescription>
           </EmptyState>
         )}

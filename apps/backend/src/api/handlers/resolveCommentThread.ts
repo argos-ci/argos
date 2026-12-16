@@ -67,8 +67,8 @@ export const unresolveBuildCommentThreadOperation = {
 
 export const resolveTestCommentThreadOperation = {
   operationId: "resolveTestCommentThread",
-  summary: "Mark a visual test comment thread as resolved",
-  description: "Mark a comment thread on a visual test as resolved.",
+  summary: "Mark a snapshot test comment thread as resolved",
+  description: "Mark a comment thread on a snapshot test as resolved.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: { path: TestPathParams },
@@ -87,8 +87,9 @@ export const resolveMediaCommentThreadOperation = {
 
 export const unresolveTestCommentThreadOperation = {
   operationId: "unresolveTestCommentThread",
-  summary: "Reopen a resolved visual test comment thread",
-  description: "Reopen a previously resolved comment thread on a visual test.",
+  summary: "Reopen a resolved snapshot test comment thread",
+  description:
+    "Reopen a previously resolved comment thread on a snapshot test.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: { path: TestPathParams },

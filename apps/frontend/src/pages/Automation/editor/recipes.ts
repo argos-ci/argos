@@ -89,8 +89,8 @@ export const AUTOMATION_RECIPES = [
   },
   {
     id: "test-regressed",
-    name: "Alert when a visual test regresses",
-    description: "A visual test marked as resolved changes again.",
+    name: "Alert when a snapshot regresses",
+    description: "A snapshot marked as resolved changes again.",
     createGraph: () => ({
       ...createEmptyGraph(),
       trigger: createTrigger([AutomationEvents.TestRegressed]),

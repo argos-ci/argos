@@ -253,7 +253,7 @@ describe("testAutomationActions", () => {
     }).expect(400);
 
     expect(res.body.error).toBe(
-      "This action doesn't run on Visual Test Regressed",
+      "This action doesn't run on Snapshot Regressed",
     );
   });
 });

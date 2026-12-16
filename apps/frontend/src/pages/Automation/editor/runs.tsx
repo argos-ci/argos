@@ -336,7 +336,7 @@ function getCancelReasonLabel(
       return "The rule changed and no longer has this step.";
     case AutomationRunCancelReason.SourceGone:
       return event === AutomationEvents.TestRegressed
-        ? "The visual test is no longer regressed."
+        ? "The snapshot is no longer regressed."
         : "The build was deleted.";
     default:
       assertNever(reason);

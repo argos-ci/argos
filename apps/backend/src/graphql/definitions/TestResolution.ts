@@ -89,7 +89,7 @@ export const resolvers: IResolvers = {
         id: args.input.testId,
         auth,
         permission: "review",
-        message: "You do not have permission to resolve this visual test",
+        message: "You do not have permission to resolve this snapshot",
       });
       await resolveTest({
         test,
@@ -109,7 +109,7 @@ export const resolvers: IResolvers = {
         id: args.input.testId,
         auth,
         permission: "review",
-        message: "You do not have permission to unresolve this visual test",
+        message: "You do not have permission to unresolve this snapshot",
       });
       await unresolveTest({ test, actor: auth });
       return test;

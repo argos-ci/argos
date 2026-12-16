@@ -39,7 +39,7 @@ loggedTest("tests", async ({ page, team, project, builds }) => {
   void builds;
   await page.goto(`/${team.account.slug}/${project.name}/tests`);
   await expect(
-    page.getByRole("heading", { name: "Visual tests" }),
+    page.getByRole("heading", { name: "Snapshots", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: /penelope-argos\.jpg/ }),
@@ -157,7 +157,7 @@ loggedTest(
     await expect(page.getByText("Last change")).toBeVisible();
     const activity = page.getByRole("heading", { name: "Activity" });
     await expect(activity).toBeVisible();
-    await expect(page.getByText("Visual test created")).toBeVisible();
+    await expect(page.getByText("Snapshot created")).toBeVisible();
 
     // Nobody follows the test until they engage with it.
     await expect(page.getByRole("button", { name: "Subscribe" })).toBeVisible();
@@ -258,9 +258,9 @@ loggedTest(
     const href = (await fixButton.getAttribute("href")) ?? "";
     expect(href).toMatch(/^claude:\/\/code\/new\?q=/);
     const prompt = new URLSearchParams(href.split("?")[1]).get("q") ?? "";
-    expect(prompt).toContain("Fix the flaky Argos visual test");
+    expect(prompt).toContain("Fix the flaky Argos snapshot test");
     expect(prompt).toContain("penelope-argos.jpg");
-    expect(prompt).toContain(`Test id: ${testId}`);
+    expect(prompt).toContain(`Snapshot test id: ${testId}`);
     expect(prompt).toContain(
       `/projects/${team.account.slug}/${project.name}/tests/${testId}?metricsPeriod=LAST_7_DAYS`,
     );
@@ -295,7 +295,7 @@ loggedTest(
       await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
       await expect
         .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-        .toContain(`Test id: ${testId}`);
+        .toContain(`Snapshot test id: ${testId}`);
     }
 
     // And the choice is remembered, so the next flaky test starts there.

@@ -36,7 +36,7 @@ export function TestActivitySection(props: {
       <div className="px-3">
         <Activity>
           <ActivityItem icon={<FileUpIcon className="size-3.5" />}>
-            Visual test created · <Time date={test.createdAt} />
+            Snapshot created · <Time date={test.createdAt} />
           </ActivityItem>
           {change?.trails.map((trail) => (
             <ActivityItem

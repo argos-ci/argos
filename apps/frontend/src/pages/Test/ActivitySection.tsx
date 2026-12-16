@@ -179,7 +179,7 @@ export function ActivitySection(props: { test: Test }) {
         <div className="px-3 select-none">
           <Activity gap={false}>
             <ActivityItem icon={<FileUpIcon className="size-3.5" />}>
-              Visual test created · <Time date={test.createdAt} />
+              Snapshot created · <Time date={test.createdAt} />
             </ActivityItem>
             <AnimatePresence initial={false}>
               {getFeedItems({ threads, trails: test.trails }).map((item) =>
@@ -261,8 +261,8 @@ function TestSubscribeToggle(props: { test: Test }) {
       subscribed={test.subscribed}
       onToggle={handleToggle}
       toastId={`test-subscription:${test.id}`}
-      subscribedMessage="You will receive notifications for this visual test."
-      unsubscribedMessage="You will no longer receive notifications for this visual test."
+      subscribedMessage="You will receive notifications for this snapshot."
+      unsubscribedMessage="You will no longer receive notifications for this snapshot."
     />
   );
 }

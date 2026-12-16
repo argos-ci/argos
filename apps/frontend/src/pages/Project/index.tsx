@@ -56,7 +56,7 @@ function ProjectTabs(props: {
         owner={<FolderCode size={18} />}
       >
         <TabLink href="">Builds</TabLink>
-        <TabLink href="tests">Visual tests</TabLink>
+        <TabLink href="tests">Snapshots</TabLink>
         {/* The ignore ledger is only meaningful while the feature is on; the
             page itself still explains itself if reached by a direct link. */}
         {ignoreEnabled && <TabLink href="ignored">Ignored</TabLink>}

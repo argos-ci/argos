@@ -47,10 +47,10 @@ const IgnoreQueryParams = z.object({
 
 export const ignoreChangeOperation = {
   operationId: "ignoreChange",
-  summary: "Ignore a visual test change",
+  summary: "Ignore a change of a snapshot test",
   description:
-    "Ignore a visual test change so its diffs no longer require review and are automatically approved on future builds. Use it to silence a change that has been identified as flaky.",
-  tags: ["Visual tests"],
+    "Ignore a change so its diffs no longer require review and are automatically approved on future builds. Use it to silence a change that has been identified as flaky.",
+  tags: ["Snapshot tests"],
   security: patOrOAuthAuth(["reviews:write"]),
   requestParams: {
     path: IgnorePathParams,
@@ -75,10 +75,10 @@ export const ignoreChangeOperation = {
 
 export const unignoreChangeOperation = {
   operationId: "unignoreChange",
-  summary: "Unignore a visual test change",
+  summary: "Unignore a change of a snapshot test",
   description:
-    "Stop ignoring a visual test change so its diffs require review again on future builds.",
-  tags: ["Visual tests"],
+    "Stop ignoring a change so its diffs require review again on future builds.",
+  tags: ["Snapshot tests"],
   security: patOrOAuthAuth(["reviews:write"]),
   requestParams: {
     path: IgnorePathParams,

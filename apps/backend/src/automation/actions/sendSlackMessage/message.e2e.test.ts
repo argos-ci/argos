@@ -63,7 +63,7 @@ describe("buildSlackMessage", () => {
         },
       });
 
-      expect(slackMessage.text).toBe("Visual test Checkout *pay* regressed");
+      expect(slackMessage.text).toBe("Snapshot Checkout *pay* regressed");
       const texts = slackMessage.blocks.flatMap((block) =>
         "text" in block && block.text && typeof block.text !== "string"
           ? [block.text.text]
@@ -71,7 +71,7 @@ describe("buildSlackMessage", () => {
       );
       expect(texts).toContainEqual(
         expect.stringMatching(
-          /^🔁 Visual test <http:\/\/localhost:3000\/.+\/tests\/.+\|Checkout \*pay\*> regressed\nIt was resolved by pull request #12, but it keeps changing: 3 of the 10 auto-approved builds since its fix captured a change \(30%\), against 5% before\.$/,
+          /^🔁 Snapshot <http:\/\/localhost:3000\/.+\/tests\/.+\|Checkout \*pay\*> regressed\nIt was resolved by pull request #12, but it keeps changing: 3 of the 10 auto-approved builds since its fix captured a change \(30%\), against 5% before\.$/,
         ),
       );
     });

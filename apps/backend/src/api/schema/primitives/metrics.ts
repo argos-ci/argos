@@ -17,8 +17,7 @@ export const MetricsPeriodSchema = z
   ])
   .default("LAST_7_DAYS")
   .meta({
-    description:
-      "Period over which the visual test flakiness metrics are computed.",
+    description: "Period over which the flakiness metrics are computed.",
   });
 
 export type MetricsPeriod = z.infer<typeof MetricsPeriodSchema>;

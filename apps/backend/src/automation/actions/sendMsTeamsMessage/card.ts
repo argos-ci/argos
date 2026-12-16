@@ -209,7 +209,7 @@ export async function buildMsTeamsCard(args: {
     );
     body.push(
       statusBlock({
-        text: `🔁 Visual test ${link(testName, testUrl)} regressed\n\n${escapeMsTeamsText(reason)}`,
+        text: `🔁 Snapshot ${link(testName, testUrl)} regressed\n\n${escapeMsTeamsText(reason)}`,
       }),
     );
   }

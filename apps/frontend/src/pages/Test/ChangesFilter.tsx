@@ -50,7 +50,7 @@ export function ChangesFilterToggle(props: { state: ChangesFilterState }) {
       >
         All
       </Button>
-      <Tooltip content="Only the changes this visual test no longer asks you to review.">
+      <Tooltip content="Only the changes this snapshot no longer asks you to review.">
         <Button
           variant="secondary"
           size="small"
