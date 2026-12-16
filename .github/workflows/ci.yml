@@ -16,7 +16,7 @@ env:
   SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
 # The organization's plan runs 20 jobs at once, across every repository, and a
-# run takes 11. A pull request pushed again cancels its previous run instead of
+# run takes 12. A pull request pushed again cancels its previous run instead of
 # queueing behind it. Pushes to `main` each get a group of their own: every
 # commit there needs its Argos builds, the baselines of later pull requests.
 concurrency:
@@ -229,10 +229,15 @@ jobs:
             npm run test:e2e -- --shard="$SHARD"
 
   # The image only gets built on release otherwise, so a file the runtime stage
-  # forgets to copy would first show up as a failed deploy.
+  # forgets to copy would first show up as a failed deploy. Both architectures
+  # are built, as on release, and each runner checks its own.
   docker-image:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
 
     steps:
       - name: Check out repository code
@@ -248,6 +253,7 @@ jobs:
       - name: Build image
         run: >-
           docker buildx build --target runtime
+          --platform linux/amd64,linux/arm64
           --build-arg ASSETS_BASE_URL=https://assets.argos-ci.com
           --output type=image,name=argos:ci,unpack=true,compression=uncompressed
           .

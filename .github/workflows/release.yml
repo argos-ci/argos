@@ -86,6 +86,13 @@ jobs:
           context: .
           push: true
           target: runtime
+          # Each ECS task definition picks its architecture, so a service moves
+          # to ARM, or back, without a new image.
+          platforms: linux/amd64,linux/arm64
+          # The registry keeps its last 20 entries, and an attestation is one per
+          # architecture: without them a release takes as many entries as it did
+          # with one architecture, and rollbacks reach as far back.
+          provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=registry,ref=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ env.ECR_CACHE_TAG }}
