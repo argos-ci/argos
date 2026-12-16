@@ -36,6 +36,11 @@ loggedTest(
       stripeCreatedAt: new Date(
         Date.now() - 30 * 24 * 3600 * 1000,
       ).toISOString(),
+      // Before the window of the staff revenue page, which sums every team in
+      // the database the specs share and fails on an invoice without lines.
+      finalizedAt: new Date(
+        Date.now() - 5 * 365 * 24 * 3600 * 1000,
+      ).toISOString(),
       status: "uncollectible",
       billingReason: "subscription_cycle",
       currency: "usd",
