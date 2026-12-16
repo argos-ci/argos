@@ -58,6 +58,7 @@ import * as TeamMemberAccess from "./TeamMemberAccess";
 import * as TeamScim from "./TeamScim";
 import * as Test from "./Test";
 import * as TestChange from "./TestChange";
+import * as TestInsights from "./TestInsights";
 import * as TestNotificationSubscription from "./TestNotificationSubscription";
 import * as TestResolution from "./TestResolution";
 import * as TimeSeries from "./TimeSeries";
@@ -128,6 +129,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   TeamScim,
   Test,
   TestChange,
+  TestInsights,
   TestNotificationSubscription,
   TestResolution,
   TimeSeries,

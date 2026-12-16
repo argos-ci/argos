@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict nDPAzvxDRzwiAqMYqnL57w0Cu6FJ6Y7UXm55Pble4mS9xaJqjRb2CcX7Dhudbj2
+\restrict aDvuxq640wNX0UQEAAojBxeMQdWfUPqYeHGHfegih9ShWIh26sBcfvghNO6S65b
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -7287,6 +7287,13 @@ CREATE INDEX test_runs_createdat_index ON public.test_runs USING btree ("created
 
 
 --
+-- Name: test_runs_projectid_createdat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_runs_projectid_createdat_index ON public.test_runs USING btree ("projectId", "createdAt");
+
+
+--
 -- Name: test_runs_projectid_name_commit_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8755,7 +8762,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict nDPAzvxDRzwiAqMYqnL57w0Cu6FJ6Y7UXm55Pble4mS9xaJqjRb2CcX7Dhudbj2
+\unrestrict aDvuxq640wNX0UQEAAojBxeMQdWfUPqYeHGHfegih9ShWIh26sBcfvghNO6S65b
 
 -- Knex migrations
 
@@ -9096,3 +9103,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216120000_test-run-analysis.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180000_test-duration-pins.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180001_test-duration-pins-backfill.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216220000_test-runs-project-date-index.js', 1, NOW());

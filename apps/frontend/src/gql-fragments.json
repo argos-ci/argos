@@ -1,9 +1,6 @@
 {
   "possibleTypes": {
-    "Account": [
-      "Team",
-      "User"
-    ],
+    "Account": ["Team", "User"],
     "CommentAnchor": [
       "CommentAreaAnchor",
       "CommentLinesAnchor",
@@ -72,6 +69,7 @@
       "Screenshot",
       "ScreenshotBucket",
       "ScreenshotDiff",
+      "ShardedTestRun",
       "SlackInstallation",
       "Team",
       "TeamDomain",
@@ -85,14 +83,7 @@
       "Webhook",
       "WebhookDelivery"
     ],
-    "PullRequest": [
-      "GithubPullRequest",
-      "OriginPullRequest"
-    ],
-    "Repository": [
-      "GithubRepository",
-      "GitlabProject",
-      "OriginRepository"
-    ]
+    "PullRequest": ["GithubPullRequest", "OriginPullRequest"],
+    "Repository": ["GithubRepository", "GitlabProject", "OriginRepository"]
   }
 }

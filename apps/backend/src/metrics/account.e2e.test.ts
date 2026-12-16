@@ -7,7 +7,6 @@ import {
   getAccountBuildMetrics,
   getAccountMetrics,
   getAccountScreenshotMetrics,
-  InvalidAccountMetricsInputError,
 } from "./account";
 
 describe("getAccountScreenshotMetrics", () => {
@@ -376,7 +375,7 @@ describe("getAccountMetrics", () => {
           groupBy: "day",
           timeZone,
         }),
-      ).rejects.toThrow(InvalidAccountMetricsInputError);
+      ).rejects.toMatchObject({ statusCode: 400, field: "timeZone" });
     },
   );
 
@@ -404,7 +403,7 @@ describe("getAccountMetrics", () => {
         to: new Date("2026-01-03T00:00:00.000Z"),
         groupBy: "month",
       }),
-    ).rejects.toThrow(InvalidAccountMetricsInputError);
+    ).rejects.toMatchObject({ statusCode: 400, field: ["from", "to"] });
   });
 
   it("returns no metrics when no project names match", async () => {

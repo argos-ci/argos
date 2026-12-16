@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { CloudIcon } from "lucide-react";
 import {
   parseAsBoolean,
@@ -10,14 +9,8 @@ import {
 import { DeploymentStatusDot } from "@/containers/DeploymentBadges";
 import { DeploymentEnvironment, DeploymentStatus } from "@/gql/graphql";
 import { BrandShield } from "@/ui/BrandShield";
-import { ListBox, ListBoxItem } from "@/ui/ListBox";
+import { FilterSelect, type FilterOption } from "@/ui/FilterSelect";
 import { SearchInput } from "@/ui/SearchInput";
-import {
-  Select,
-  SelectButton,
-  SelectValue,
-  SelectValueLabel,
-} from "@/ui/Select";
 import {
   deploymentEnvironmentLabels,
   deploymentStatusDescriptors,
@@ -43,57 +36,6 @@ export const deploymentFiltersSchema = {
 };
 
 export type DeploymentFiltersValue = Values<typeof deploymentFiltersSchema>;
-
-type FilterOption<T extends string> = {
-  value: T;
-  label: string;
-  icon?: ReactNode;
-};
-
-const ALL = "all";
-
-/** A select whose first option lifts the filter. */
-function FilterSelect<T extends string>(props: {
-  "aria-label": string;
-  allLabel: string;
-  options: FilterOption<T>[];
-  value: T | null;
-  onChange: (value: T | null) => void;
-}) {
-  const { options, allLabel, value, onChange } = props;
-  const items: Record<string, ReactNode> = { [ALL]: allLabel };
-  for (const option of options) {
-    items[option.value] = option.icon ? (
-      <SelectValueLabel icon={option.icon}>{option.label}</SelectValueLabel>
-    ) : (
-      option.label
-    );
-  }
-  return (
-    <Select<T | typeof ALL>
-      aria-label={props["aria-label"]}
-      items={items}
-      value={value ?? ALL}
-      onValueChange={(next) => onChange(next === ALL ? null : next)}
-    >
-      <SelectButton className="text-sm">
-        <SelectValue />
-      </SelectButton>
-      <ListBox>
-        <ListBoxItem value={ALL}>{allLabel}</ListBoxItem>
-        {options.map((option) => (
-          <ListBoxItem
-            key={option.value}
-            value={option.value}
-            icon={option.icon}
-          >
-            {option.label}
-          </ListBoxItem>
-        ))}
-      </ListBox>
-    </Select>
-  );
-}
 
 const environmentOptions = DeploymentEnvironments.map((environment) => ({
   value: environment,

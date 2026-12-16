@@ -60,6 +60,7 @@ function ProjectTabs(props: {
         {/* The ignore ledger is only meaningful while the feature is on; the
             page itself still explains itself if reached by a direct link. */}
         {ignoreEnabled && <TabLink href="ignored">Ignored</TabLink>}
+        <TabLink href="test-insights">Test insights</TabLink>
         <TabLink href="deployments">Deployments</TabLink>
         {showAutomationsTab && (
           <TabLink href="automations">Automations</TabLink>

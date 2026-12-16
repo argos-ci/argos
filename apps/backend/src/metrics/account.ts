@@ -2,6 +2,9 @@ import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
 import { clampedStorybookCount, Project } from "@/database/models";
+import { boom } from "@/util/error";
+
+import { queryInTimeZone } from "./time-zone";
 
 type AccountMetricsGroupBy = "month" | "week" | "day";
 
@@ -44,40 +47,6 @@ const ACCOUNT_METRICS_MAX_RANGE_DAYS = 365;
  * today) measures 366 days for the two days after the clocks go back.
  */
 const DST_SHIFT_IN_MS = 60 * 60 * 1000;
-
-export class InvalidAccountMetricsInputError extends Error {}
-
-/**
- * Postgres reads a POSIX zone in `AT TIME ZONE` with the sign inverted
- * ("+02:00" and "UTC+2" are both UTC-2), so it would shift every bucket
- * without failing. Intl rejects "UTC+2" but accepts "+02:00", hence both
- * checks. Intl also accepts ICU-only IDs Postgres does not know ("AET"):
- * `isUnknownTimeZoneError` catches those once the query runs.
- */
-function checkIsSupportedTimeZone(timeZone: string) {
-  if (/^[+-]/.test(timeZone)) {
-    return false;
-  }
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function getUnknownTimeZoneMessage(timeZone: string) {
-  return `Unknown time zone "${timeZone}". Use an IANA name such as Europe/Paris.`;
-}
-
-function isUnknownTimeZoneError(error: unknown) {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    error.code === "22023" &&
-    error.message.includes("time zone")
-  );
-}
 
 /**
  * SQL fragments shared by the metrics queries. Buckets are computed on local
@@ -157,48 +126,37 @@ export async function getAccountMetrics(input: GetAccountMetricsInput) {
   const to = input.to ?? new Date();
 
   if (input.from.getTime() > to.getTime()) {
-    throw new InvalidAccountMetricsInputError("`from` must be before `to`.");
+    throw boom(400, "`from` must be before `to`.", { field: ["from", "to"] });
   }
 
   const durationDays = Math.floor(
     (to.getTime() - input.from.getTime() - DST_SHIFT_IN_MS) / DAY_IN_MS,
   );
   if (durationDays > ACCOUNT_METRICS_MAX_RANGE_DAYS) {
-    throw new InvalidAccountMetricsInputError(
+    throw boom(
+      400,
       `Date range cannot exceed ${ACCOUNT_METRICS_MAX_RANGE_DAYS} days.`,
+      { field: ["from", "to"] },
     );
   }
 
   const timeZone = input.timeZone ?? "UTC";
-  if (!checkIsSupportedTimeZone(timeZone)) {
-    throw new InvalidAccountMetricsInputError(
-      getUnknownTimeZoneMessage(timeZone),
-    );
-  }
-
-  const projectFilter = await resolveProjectIds(input);
-  const params: AccountMetricsAggregationInput = {
-    accountId: input.accountId,
-    ...projectFilter,
-    from: input.from,
-    to,
-    groupBy: input.groupBy,
-    timeZone,
-  };
-  try {
+  return queryInTimeZone(timeZone, async () => {
+    const projectFilter = await resolveProjectIds(input);
+    const params: AccountMetricsAggregationInput = {
+      accountId: input.accountId,
+      ...projectFilter,
+      from: input.from,
+      to,
+      groupBy: input.groupBy,
+      timeZone,
+    };
     const [screenshots, builds] = await Promise.all([
       getAccountScreenshotMetrics(params),
       getAccountBuildMetrics(params),
     ]);
     return { screenshots, builds };
-  } catch (error) {
-    if (isUnknownTimeZoneError(error)) {
-      throw new InvalidAccountMetricsInputError(
-        getUnknownTimeZoneMessage(timeZone),
-      );
-    }
-    throw error;
-  }
+  });
 }
 
 /**

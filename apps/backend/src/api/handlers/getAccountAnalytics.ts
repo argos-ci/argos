@@ -3,11 +3,7 @@ import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
 import { getRestrictedVisibleProjectIds } from "@/database/services/project";
-import {
-  getAccountMetrics,
-  InvalidAccountMetricsInputError,
-} from "@/metrics/account";
-import { boom } from "@/util/error";
+import { getAccountMetrics } from "@/metrics/account";
 
 import { getAccountForAuth } from "../auth/project";
 import { AccountSlug } from "../schema/primitives/project";
@@ -174,18 +170,11 @@ export const getAccountAnalytics: CreateAPIHandler = ({ get }) => {
       account,
       auth,
     });
-    try {
-      const metrics = await getAccountMetrics({
-        accountId: account.id,
-        visibleProjectIds,
-        ...req.ctx.query,
-      });
-      res.send(serializeAccountAnalytics(metrics));
-    } catch (error) {
-      if (error instanceof InvalidAccountMetricsInputError) {
-        throw boom(400, error.message);
-      }
-      throw error;
-    }
+    const metrics = await getAccountMetrics({
+      accountId: account.id,
+      visibleProjectIds,
+      ...req.ctx.query,
+    });
+    res.send(serializeAccountAnalytics(metrics));
   });
 };

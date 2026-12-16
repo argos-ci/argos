@@ -1,4 +1,5 @@
 import { ComponentPropsWithRef, createContext, use } from "react";
+import { formatDuration } from "@argos/util/date-format";
 import NumberFlow from "@number-flow/react";
 import { clsx } from "clsx";
 
@@ -18,8 +19,16 @@ type StatTileProps = ComponentPropsWithRef<"div"> & {
   color: StatTileColor;
   label: string;
   value: number | null | undefined;
-  /** `currency` renders money, US dollars unless `currency` says otherwise. */
-  format?: "number" | "percent" | "currency";
+  /**
+   * `currency` renders money, US dollars unless `currency` says otherwise.
+   * `duration` takes milliseconds.
+   */
+  format?: "number" | "percent" | "currency" | "duration";
+  /**
+   * Significant digits of a `percent` that is often below one: rounded to a
+   * whole percent, it would read as none.
+   */
+  significantDigits?: number;
   /** ISO code for `format="currency"` — the staff pages price in USD, the revenue page in EUR. */
   currency?: string;
   /**
@@ -111,6 +120,7 @@ export function StatTile({
   label,
   value,
   format = "number",
+  significantDigits,
   currency = "USD",
   locales,
   hint,
@@ -139,22 +149,31 @@ export function StatTile({
         </span>
       </div>
       <div className={phone.body}>
+        {/* As tall as `NumberFlow`, which leaves its digits room to roll in: a
+            tile that loads, or shows text, lines up with the others. */}
         <div
           className={clsx(
-            "relative text-3xl leading-none font-black tabular-nums",
+            "relative flex min-h-[1.5em] items-center text-3xl leading-none font-black tabular-nums",
             phone.value,
           )}
         >
           {value === undefined ? (
             <div className="bg-subtle h-[1em] w-24 rounded-sm" />
           ) : value === null ? (
-            <span className="text-low">-</span>
+            <div className="text-low">-</div>
           ) : format === "percent" ? (
             <NumberFlow
               value={value}
               locales={locales}
-              format={{ style: "percent", maximumFractionDigits: 0 }}
+              format={{
+                style: "percent",
+                ...(significantDigits
+                  ? { maximumSignificantDigits: significantDigits }
+                  : { maximumFractionDigits: 0 }),
+              }}
             />
+          ) : format === "duration" ? (
+            `${value < 0 ? "-" : ""}${formatDuration(Math.abs(value))}`
           ) : format === "currency" ? (
             <NumberFlow
               value={value}

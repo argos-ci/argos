@@ -352,6 +352,18 @@ function estimateSaving(input: {
 }
 
 /**
+ * Whether a row of `test_runs` took the time its suite takes: not when it was
+ * stopped, or when its shards didn't split the tests the same way. Keep it in
+ * sync with the runs `analyzeTestRun` estimates no saving for.
+ */
+export const REPRESENTATIVE_RUN_SQL = `(
+  "durationMs" IS NOT NULL
+  AND balancing IN ('on', 'off')
+  AND "duplicateTestCount" = 0
+  AND coalesce("unrunTestCount", 0) = 0
+)`;
+
+/**
  * Check that the shards of a complete run ran each test once, and estimate the
  * time balancing saved it, or would have. No estimate for a run whose tests
  * didn't each run once: its durations are not those of the suite.

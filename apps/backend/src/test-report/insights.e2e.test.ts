@@ -1,0 +1,229 @@
+import { invariant } from "@argos/util/invariant";
+import { test as base, describe, expect } from "vitest";
+
+import type { Project, TestRun, TestRunShard } from "@/database/models";
+import { factory, setupDatabase } from "@/database/testing";
+
+import { getTestInsights } from "./insights";
+
+const MINUTE = 60_000;
+
+/** The 31st: the month starts a day before the 30 days the insights cover. */
+const NOW = new Date("2026-10-31T12:00:00.000Z");
+
+const test = base.extend<{ project: Project }>({
+  project: async ({}, use) => {
+    await setupDatabase();
+    await use(await factory.Project.create());
+  },
+});
+
+/** An analyzed run of two shards: the slowest one, and one of `fastestShardMs`. */
+async function createRun(
+  values: Partial<TestRun> & {
+    projectId: string;
+    durationMs: number;
+    fastestShardMs?: number;
+    counts?: Partial<TestRunShard>;
+  },
+) {
+  const { fastestShardMs, counts, ...runValues } = values;
+  const testRun = await factory.TestRun.create({
+    createdAt: "2026-10-30T10:00:00.000Z",
+    status: "complete",
+    shardTotal: 2,
+    balancing: "off",
+    balancingSavingMs: 0,
+    duplicateTestCount: 0,
+    unrunTestCount: 0,
+    ...runValues,
+  });
+  await factory.TestRunShard.create({
+    testRunId: testRun.id,
+    index: 1,
+    durationMs: values.durationMs,
+    ...counts,
+  });
+  await factory.TestRunShard.create({
+    testRunId: testRun.id,
+    index: 2,
+    durationMs: fastestShardMs ?? values.durationMs,
+  });
+  return testRun;
+}
+
+function getSuites(project: Project, timeZone = "UTC") {
+  return getTestInsights({ projectId: project.id, timeZone, now: NOW });
+}
+
+async function getSuite(project: Project, timeZone?: string) {
+  const [suite, ...others] = await getSuites(project, timeZone);
+  invariant(suite && others.length === 0, "Expected runs of a single suite");
+  return suite;
+}
+
+describe("getTestInsights", () => {
+  test("returns no suite without test runs", async ({ project }) => {
+    await createRun({
+      projectId: (await factory.Project.create()).id,
+      durationMs: MINUTE,
+    });
+    expect(await getSuites(project)).toEqual([]);
+  });
+
+  test("measures runs that ran their whole suite, and counts the others", async ({
+    project,
+  }) => {
+    const projectId = project.id;
+    await createRun({ projectId, durationMs: 4 * MINUTE });
+    const last = await createRun({
+      projectId,
+      durationMs: 6 * MINUTE,
+      fastestShardMs: 2 * MINUTE,
+      createdAt: "2026-10-30T11:00:00.000Z",
+      counts: {
+        passedCount: 7,
+        failedCount: 1,
+        flakyCount: 2,
+        skippedCount: 5,
+      },
+    });
+    await createRun({ projectId, durationMs: MINUTE, unrunTestCount: 12 });
+    await createRun({ projectId, durationMs: MINUTE, duplicateTestCount: 1 });
+    await createRun({ projectId, durationMs: MINUTE, balancing: "mixed" });
+    await factory.TestRun.create({
+      projectId,
+      createdAt: "2026-10-30T10:00:00.000Z",
+    });
+    const suite = await getSuite(project);
+    expect(suite).toMatchObject({
+      runCount: 6,
+      medianDurationMs: 5 * MINUTE,
+      testCount: 10,
+      flakyTestCount: 2,
+    });
+    expect(suite.days.at(-2)).toMatchObject({
+      date: new Date("2026-10-30T00:00:00.000Z"),
+      runCount: 6,
+      durationMs: 5 * MINUTE,
+    });
+    expect(suite.shardedRuns).toHaveLength(2);
+    expect(suite.shardedRuns.at(-1)).toMatchObject({
+      id: last.id,
+      fastestShardMs: 2 * MINUTE,
+      slowestShardMs: 6 * MINUTE,
+      balanced: false,
+    });
+  });
+
+  test("tells what balancing saved from what it would save", async ({
+    project,
+  }) => {
+    const projectId = project.id;
+    const balanced = { projectId, name: "e2e", balancing: "on" as const };
+    await createRun({
+      ...balanced,
+      durationMs: 4 * MINUTE,
+      balancingSavingMs: 2 * MINUTE,
+    });
+    await createRun({
+      ...balanced,
+      durationMs: 4 * MINUTE,
+      balancingSavingMs: MINUTE,
+      createdAt: "2026-10-01T10:00:00.000Z",
+    });
+    await createRun({
+      ...balanced,
+      durationMs: 4 * MINUTE,
+      balancingSavingMs: 10 * MINUTE,
+      createdAt: "2026-09-30T10:00:00.000Z",
+    });
+    await createRun({
+      projectId,
+      name: "unit",
+      durationMs: 10 * MINUTE,
+      balancingSavingMs: 3 * MINUTE,
+    });
+
+    const [e2e, unit] = await getSuites(project);
+    expect(e2e).toMatchObject({
+      name: "e2e",
+      runCount: 1,
+      medianDurationMs: 4 * MINUTE,
+      balanced: true,
+      // October 1 is in the month, and before the 30 days.
+      savedThisMonthMs: 3 * MINUTE,
+      potentialSavingRunCount: 0,
+    });
+    expect(e2e?.days.at(-2)).toMatchObject({
+      durationMs: 4 * MINUTE,
+      durationWithoutBalancingMs: 6 * MINUTE,
+      durationWithBalancingMs: 4 * MINUTE,
+    });
+    expect(unit).toMatchObject({
+      name: "unit",
+      runCount: 1,
+      medianDurationMs: 10 * MINUTE,
+      balanced: false,
+      savedThisMonthMs: 0,
+      potentialSavingMs: 3 * MINUTE,
+      potentialSavingRunCount: 1,
+    });
+    expect(unit?.days.at(-2)).toMatchObject({
+      durationMs: 10 * MINUTE,
+      durationWithoutBalancingMs: 10 * MINUTE,
+      durationWithBalancingMs: 7 * MINUTE,
+    });
+  });
+
+  test("keeps the figures of a suite apart from the others", async ({
+    project,
+  }) => {
+    const projectId = project.id;
+    await createRun({
+      projectId,
+      name: "e2e",
+      durationMs: 6 * MINUTE,
+      counts: { passedCount: 9, flakyCount: 1 },
+    });
+    // More runs than are compared: they don't push out those of e2e.
+    for (let index = 0; index < 31; index++) {
+      await createRun({
+        projectId,
+        name: "unit",
+        durationMs: MINUTE,
+        createdAt: new Date(NOW.getTime() - index * MINUTE).toISOString(),
+        counts: { passedCount: 2 },
+      });
+    }
+    const [unit, e2e] = await getSuites(project);
+    expect(unit).toMatchObject({ name: "unit", runCount: 31, testCount: 62 });
+    expect(unit?.shardedRuns).toHaveLength(30);
+    expect(e2e).toMatchObject({
+      name: "e2e",
+      runCount: 1,
+      testCount: 10,
+      flakyTestCount: 1,
+      medianDurationMs: 6 * MINUTE,
+    });
+    expect(e2e?.shardedRuns).toHaveLength(1);
+    expect(e2e?.days).toHaveLength(30);
+    expect(e2e?.days.at(-1)).toMatchObject({ runCount: 0, durationMs: null });
+  });
+
+  test("cuts days in the time zone it is asked for", async ({ project }) => {
+    await createRun({
+      projectId: project.id,
+      durationMs: MINUTE,
+      createdAt: "2026-10-30T23:30:00.000Z",
+    });
+    const suite = await getSuite(project, "Europe/Paris");
+    expect(suite.days).toHaveLength(30);
+    expect(suite.days.at(-1)).toMatchObject({
+      // Midnight in Paris, after the clocks went back on October 25.
+      date: new Date("2026-10-30T23:00:00.000Z"),
+      runCount: 1,
+    });
+    expect(suite.days[0]?.date).toEqual(new Date("2026-10-01T22:00:00.000Z"));
+  });
+});

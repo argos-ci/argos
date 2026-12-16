@@ -43,6 +43,11 @@ export const chartTickDateFormatter = new Intl.DateTimeFormat(undefined, {
   hour12: false,
 });
 
+/** A count and the noun it is about: "1 run", "1,204 runs". */
+export function formatCount(count: number, noun: string) {
+  return `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 export function formatList(items: string[]) {
   if (items.length === 0) {
     return "";

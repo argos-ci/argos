@@ -38,6 +38,8 @@ import { Subscription } from "./models/Subscription";
 import { Team } from "./models/Team";
 import { TeamUser } from "./models/TeamUser";
 import { Test } from "./models/Test";
+import { TestRun } from "./models/TestRun";
+import { TestRunShard } from "./models/TestRunShard";
 import { User } from "./models/User";
 import { UserPasskey } from "./models/UserPasskey";
 import { ignoreChange } from "./services/ignored-change";
@@ -2631,6 +2633,67 @@ async function createRealWorldBuildScenario(input: {
   await concludeBuild({ build, notify: false });
 
   return build;
+}
+
+/**
+ * Two suites of two shards that ran on the last three commits: `e2e`, which
+ * balances them, and `unit`, which doesn't and would gain from it.
+ */
+export async function createTestRunScenario(input: { projectId: string }) {
+  const minute = 60_000;
+  const suites = [
+    {
+      name: "e2e",
+      framework: "playwright",
+      balanced: true,
+      shardDurationsMs: [6 * minute, 5.5 * minute],
+      balancingSavingMs: 2.5 * minute,
+      flakyCount: 1,
+    },
+    {
+      name: "unit",
+      framework: "vitest",
+      balanced: false,
+      shardDurationsMs: [3 * minute, 1.5 * minute],
+      balancingSavingMs: 0.75 * minute,
+      flakyCount: 0,
+    },
+  ];
+  const commits = ["a", "b", "c"].map((digit) => digit.repeat(40));
+  for (const suite of suites) {
+    const testRuns = await TestRun.query().insertAndFetch(
+      commits.map((commit) => ({
+        projectId: input.projectId,
+        name: suite.name,
+        framework: suite.framework,
+        externalId: `${suite.name}-${commit}`,
+        shardTotal: suite.shardDurationsMs.length,
+        commit,
+        branch: "main",
+        authSource: "project-token" as const,
+        status: "complete" as const,
+        balancing: suite.balanced ? ("on" as const) : ("off" as const),
+        durationMs: Math.max(...suite.shardDurationsMs),
+        balancingSavingMs: suite.balancingSavingMs,
+        duplicateTestCount: 0,
+        unrunTestCount: 0,
+      })),
+    );
+    await TestRunShard.query().insert(
+      testRuns.flatMap((testRun) =>
+        suite.shardDurationsMs.map((durationMs, index) => ({
+          testRunId: testRun.id,
+          index: index + 1,
+          sha256: "e".repeat(64),
+          jobStatus: "complete" as const,
+          durationMs,
+          balanced: suite.balanced,
+          passedCount: 25 - suite.flakyCount,
+          flakyCount: suite.flakyCount,
+        })),
+      ),
+    );
+  }
 }
 
 export async function createDeploymentScenario(input: {
