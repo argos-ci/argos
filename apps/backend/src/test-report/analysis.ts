@@ -291,7 +291,7 @@ function createEstimator(input: {
   shards: UnitGroup[];
 }): (plan: Unit[][]) => number {
   const { runner, shards } = input;
-  // Reports don't give the number of workers: these are the fewest that run
+  // Nothing stored gives the number of workers: these are the fewest that run
   // each shard's units in the time it took.
   const concurrency = Math.max(
     ...shards.map(
