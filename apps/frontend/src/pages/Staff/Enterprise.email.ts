@@ -28,38 +28,3 @@ export function getEnterpriseOfferEmail(input: {
     ].join("\n"),
   };
 }
-
-function formatRenewalDate(date: Date): string {
-  return date.toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-/**
- * The email opening the renewal of a yearly contract, to send before its term
- * ends: an annual Enterprise plan is renegotiated then. It names no usage and
- * no amount, which are for the call.
- */
-export function getRenewalEmail(input: {
-  owners: Owner[];
-  teamName: string;
-  renewsOn: Date;
-}): { subject: string; body: string } {
-  const { owners, teamName } = input;
-  const renewsOn = formatRenewalDate(input.renewsOn);
-
-  return {
-    subject: `Your Argos plan renews on ${renewsOn}`,
-    body: [
-      getGreeting(owners),
-      "",
-      `The annual Argos plan of ${teamName} renews on ${renewsOn}.`,
-      "",
-      `Before it does, I'd like to go over with you how your team uses Argos, so the plan we renew fits the year ahead. Would you be open to a quick call? You can book a time here: ${BOOK_A_CALL_HREF}`,
-      "",
-      "Have a great day,",
-    ].join("\n"),
-  };
-}

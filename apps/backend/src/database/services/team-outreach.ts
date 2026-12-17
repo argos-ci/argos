@@ -46,13 +46,21 @@ export async function logTeamOutreach(
   });
 }
 
-/** Take back a one-off action, when it was marked by mistake. */
-export async function unmarkTeamOutreach(action: OneOffAction): Promise<void> {
+/**
+ * Take back an action marked by mistake. `since` keeps what was recorded
+ * before it, for an email sent again every term.
+ */
+export async function unmarkTeamOutreach(
+  action: OneOffAction & { since?: Date | undefined },
+): Promise<void> {
   const query = TeamOutreach.query()
     .delete()
     .where({ teamId: action.teamId, type: action.type });
   if (action.subscriptionId) {
     query.where("subscriptionId", action.subscriptionId);
+  }
+  if (action.since) {
+    query.where("createdAt", ">=", action.since.toISOString());
   }
   await query;
 }

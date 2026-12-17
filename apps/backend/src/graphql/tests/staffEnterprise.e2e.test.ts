@@ -68,9 +68,11 @@ const SetContactMutation = `
   }
 `;
 
-const LogRenewalEmailMutation = `
-  mutation LogRenewalEmail($subscriptionId: ID!) {
-    logStaffEnterpriseRenewalEmail(input: { subscriptionId: $subscriptionId }) {
+const SetRenewalContactMutation = `
+  mutation SetRenewalContact($subscriptionId: ID!, $contacted: Boolean!) {
+    setStaffEnterpriseRenewalContact(
+      input: { subscriptionId: $subscriptionId, contacted: $contacted }
+    ) {
       id
       renewalEmailedAt
     }
@@ -365,8 +367,8 @@ describe("GraphQL staffEnterprise", () => {
     const res = await request(app)
       .post("/graphql")
       .send({
-        query: LogRenewalEmailMutation,
-        variables: { subscriptionId: subscription.id },
+        query: SetRenewalContactMutation,
+        variables: { subscriptionId: subscription.id, contacted: true },
       });
 
     expect(res.body.errors[0].extensions.code).toBe("BAD_USER_INPUT");
@@ -397,7 +399,7 @@ describe("GraphQL staffEnterprise", () => {
     expectNoGraphQLError(clear);
   });
 
-  it("records the renewal emails of the running term", async () => {
+  it("records the renewal email of the running term, then clears it", async () => {
     const viewer = await createViewer({ staff: true });
     const { teamAccount, subscription } = await createContractTeam({
       plan: { name: "Entreprise Annual", interval: "year", usageBased: true },
@@ -417,19 +419,29 @@ describe("GraphQL staffEnterprise", () => {
     expect(before?.renewalEmailedAt).toBeNull();
 
     const app = await createApp(viewer);
-    const res = await request(app)
-      .post("/graphql")
-      .send({
-        query: LogRenewalEmailMutation,
-        variables: { subscriptionId: subscription.id },
-      });
-    expectNoGraphQLError(res);
-    const logged = res.body.data.logStaffEnterpriseRenewalEmail;
-    expect(logged.id).toBe(subscription.id);
-    expect(logged.renewalEmailedAt).not.toBeNull();
+    async function setContact(contacted: boolean) {
+      const res = await request(app)
+        .post("/graphql")
+        .send({
+          query: SetRenewalContactMutation,
+          variables: { subscriptionId: subscription.id, contacted },
+        });
+      expectNoGraphQLError(res);
+      return res.body.data.setStaffEnterpriseRenewalContact;
+    }
 
+    const marked = await setContact(true);
+    expect(marked.id).toBe(subscription.id);
+    expect(marked.renewalEmailedAt).not.toBeNull();
     const [after] = (await queryEnterprise(viewer)).contracts;
-    expect(after?.renewalEmailedAt).toBe(logged.renewalEmailedAt);
+    expect(after?.renewalEmailedAt).toBe(marked.renewalEmailedAt);
+
+    const cleared = await setContact(false);
+    expect(cleared.renewalEmailedAt).toBeNull();
+    // Last year's email stays on record.
+    await expect(
+      TeamOutreach.query().where("subscriptionId", subscription.id),
+    ).resolves.toHaveLength(1);
   });
 
   it("records that the team was emailed the offer, then clears it", async () => {
