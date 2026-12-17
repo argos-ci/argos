@@ -8,8 +8,8 @@ import type { ArgosFile, CtrfReport, CtrfTest } from "./ctrf";
 export type TestCaseOutcome = "passed" | "failed" | "flaky" | "skipped";
 
 /**
- * What one test, or one file, did in a report: a row of
- * `test_case_executions`, before its test case has an id.
+ * What one test, or one file, did in a report. `test_case_executions` stores
+ * it, but for its start.
  */
 export type TestCaseExecutionInput = {
   key: string;
@@ -21,6 +21,11 @@ export type TestCaseExecutionInput = {
   outcome: TestCaseOutcome;
   attempts: number;
   durationMs: number;
+  /**
+   * When its first attempt started, in epoch milliseconds. Null for a file, and
+   * when the report doesn't say.
+   */
+  startMs: number | null;
 };
 
 /** The largest value a `smallint` column holds. */
@@ -78,6 +83,17 @@ export function getTestOutcome(test: CtrfTest): TestCaseOutcome {
   return retried ? "flaky" : "passed";
 }
 
+/**
+ * A start past year 9999 is in another unit, from a reporter writing
+ * microseconds: no timestamp column takes it.
+ */
+const MAX_START_MS = Date.UTC(10_000, 0, 1);
+
+/** A start in epoch milliseconds, null when it can't be one. */
+function getStartMs(start: number | undefined): number | null {
+  return start && start > 0 && start < MAX_START_MS ? start : null;
+}
+
 function getTestExecution(test: CtrfTest): TestCaseExecutionInput {
   const file = normalizeFilePath(test.filePath);
   const titlePath = [...(test.suite ?? []), test.name];
@@ -101,6 +117,7 @@ function getTestExecution(test: CtrfTest): TestCaseExecutionInput {
       MAX_SMALLINT,
     ),
     durationMs: clampInt(durationMs, PG_INTEGER_MAX),
+    startMs: getStartMs((earlierAttempts[0] ?? test).start),
   };
 }
 
@@ -191,14 +208,9 @@ function getFileExecutions(
       entry.measuredDurationMs ?? entry.testsDurationMs,
       PG_INTEGER_MAX,
     ),
+    startMs: null,
   }));
 }
-
-/**
- * A start past year 9999 is in another unit, from a reporter writing
- * microseconds: no timestamp column takes it.
- */
-const MAX_START_MS = Date.UTC(10_000, 0, 1);
 
 /**
  * The tests of a report, each listing a run of its own. A test listed again
@@ -245,12 +257,14 @@ export function normalizeTestReport(report: CtrfReport): {
   const tests = getTestExecutions(report.results.tests);
   const files = getFileExecutions(tests, argos?.files ?? []);
   const { start, stop } = report.results.summary;
-  const hasStart = start > 0 && start < MAX_START_MS;
+  const startMs = getStartMs(start);
   return {
     executions: [...tests, ...files],
-    startedAt: hasStart ? new Date(start).toISOString() : null,
+    startedAt: startMs === null ? null : new Date(startMs).toISOString(),
     durationMs:
-      hasStart && stop >= start ? clampInt(stop - start, PG_INTEGER_MAX) : null,
+      startMs !== null && stop >= startMs
+        ? clampInt(stop - startMs, PG_INTEGER_MAX)
+        : null,
     frameworkVersion: report.results.tool.version ?? null,
     balanced: argos?.balanced ?? false,
     plannedTestCount:

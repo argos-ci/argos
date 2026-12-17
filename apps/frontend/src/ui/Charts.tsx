@@ -116,7 +116,7 @@ export const ChartTooltip = RechartsPrimitive.Tooltip;
 export function ChartTooltipContent({
   ref,
   active,
-  payload,
+  payload: series,
   className,
   indicator = "dot",
   hideLabel = false,
@@ -148,6 +148,12 @@ export function ChartTooltipContent({
     valueFormatter?: (value: number) => React.ReactNode;
   }) {
   const { config } = useChart();
+
+  // Recharts leaves `tooltipType="none"` to the content it is given.
+  const payload = React.useMemo(
+    () => series?.filter((item) => item.type !== "none"),
+    [series],
+  );
 
   const tooltipLabel = React.useMemo(() => {
     if (hideLabel || !payload?.length) {

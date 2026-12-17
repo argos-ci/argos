@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { startOfMonth } from "@argos/util/date";
-import { formatDate, formatDuration } from "@argos/util/date-format";
+import { formatDuration } from "@argos/util/date-format";
 import {
   ClockIcon,
   PlayIcon,
@@ -30,12 +30,16 @@ import { StatTile, StatTileGroup } from "@/ui/StatTile";
 import { formatCount, formatList } from "@/util/intl";
 
 import { AutomationLibraryIcon } from "../Build/metadata/automationLibrary/AutomationLibraryIcon";
-import type {
-  ChartSuite,
-  DurationComparison,
-  TestSuite,
-} from "./TestInsightsCharts";
+import type { DurationComparison } from "./TestInsightsCharts";
 import { TestInsightsEmptyState } from "./TestInsightsEmptyState";
+import { BalancingGain } from "./TestInsightsGain";
+import {
+  formatDay,
+  getDayCount,
+  MIN_SAVING_PER_RUN_MS,
+  type ChartSuite,
+  type TestSuite,
+} from "./TestInsightsSuites";
 
 // Every project page links to this one, so it preloads its route: imported
 // statically, recharts would load with each of them.
@@ -44,9 +48,9 @@ const RunDurationChart = lazy(() =>
     default: module.RunDurationChart,
   })),
 );
-const ShardSpreadChart = lazy(() =>
+const RecentRunsChart = lazy(() =>
   import("./TestInsightsCharts").then((module) => ({
-    default: module.ShardSpreadChart,
+    default: module.RecentRunsChart,
   })),
 );
 
@@ -144,9 +148,17 @@ function Insights(props: { suites: ChartSuite[] }) {
   const isBalanced = suites.some((suite) => suite.balanced);
   const savings = getBalancingSavings(suites);
   const slowestSuite = getSlowestSuite(suites);
+  const measuresGain = suites.some((suite) => suite.balancedRuns);
+  // The gain already gives the median of the suites that balance.
+  const showsMedian = suites.some((suite) => !suite.balancedRuns);
   return (
     <div className="flex flex-col gap-4">
-      <StatTileGroup className="sm:grid-cols-2 lg:grid-cols-4">
+      {measuresGain ? <BalancingGain suites={suites} /> : null}
+      <StatTileGroup
+        className={
+          showsMedian ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"
+        }
+      >
         <StatTile
           icon={PlayIcon}
           color="primary"
@@ -154,18 +166,20 @@ function Insights(props: { suites: ChartSuite[] }) {
           value={runCount}
           hint={`${(runCount / getDayCount(suites)).toLocaleString(undefined, { maximumFractionDigits: 1 })} avg / day`}
         />
-        <StatTile
-          icon={TimerIcon}
-          color="storybook"
-          label="Median run duration"
-          value={slowestSuite?.medianDurationMs ?? null}
-          format="duration"
-          hint={
-            slowestSuite && suites.length > 1
-              ? `${slowestSuite.name}, the slowest suite`
-              : "Until the last shard finishes"
-          }
-        />
+        {showsMedian ? (
+          <StatTile
+            icon={TimerIcon}
+            color="storybook"
+            label="Median run duration"
+            value={slowestSuite?.medianDurationMs ?? null}
+            format="duration"
+            hint={
+              slowestSuite && suites.length > 1
+                ? `${slowestSuite.name}, the slowest suite`
+                : "Until the last shard finishes"
+            }
+          />
+        ) : null}
         <StatTile
           icon={ScaleIcon}
           color="success"
@@ -176,7 +190,7 @@ function Insights(props: { suites: ChartSuite[] }) {
           format="duration"
           hint={
             isBalanced
-              ? `Estimate since ${formatMonthStart()}`
+              ? `Estimate since ${formatDay(startOfMonth(new Date()))}`
               : "Balancing is off"
           }
         />
@@ -201,7 +215,13 @@ function Insights(props: { suites: ChartSuite[] }) {
           ) : null}
           <Charts
             suites={suites}
-            comparison={getComparison({ isBalanced, savings })}
+            comparison={
+              measuresGain
+                ? "withoutBalancing"
+                : savings
+                  ? "withBalancing"
+                  : null
+            }
           />
         </>
       ) : (
@@ -227,16 +247,24 @@ function Charts(props: {
         })}
       >
         <Suspense fallback={<ChartFallback />}>
-          <RunDurationChart suites={drawnSuites} comparison={comparison} />
+          <RunDurationChart
+            suites={drawnSuites}
+            // With an estimate per suite, the lines would cross out of reading.
+            comparison={suites.length === 1 ? comparison : null}
+          />
         </Suspense>
       </ChartCard>
       <ChartCard
-        title="Shard spread"
-        description="Fastest to slowest shard of each recent run. The shorter the bar, the better the balance."
+        title="Recent runs"
+        description={
+          comparison === "withoutBalancing"
+            ? "Until the last shard finishes, with the time balancing saved on top."
+            : "Until the last shard finishes."
+        }
       >
         {drawnSuites.some((suite) => suite.shardedRuns.length > 0) ? (
           <Suspense fallback={<ChartFallback />}>
-            <ShardSpreadChart suites={drawnSuites} />
+            <RecentRunsChart suites={drawnSuites} />
           </Suspense>
         ) : (
           <p className="text-low max-w-60 text-center text-sm text-balance">
@@ -252,16 +280,6 @@ function Charts(props: {
 /** Empty: the card holds the space of the chart. */
 function ChartFallback() {
   return <div aria-busy />;
-}
-
-function getComparison(input: {
-  isBalanced: boolean;
-  savings: BalancingSavings | null;
-}): DurationComparison {
-  if (input.isBalanced) {
-    return "withoutBalancing";
-  }
-  return input.savings ? "withBalancing" : null;
 }
 
 function getDurationDescription(input: {
@@ -299,21 +317,6 @@ function getSlowestSuite(suites: TestSuite[]) {
     )
     .toSorted((a, b) => b.medianDurationMs - a.medianDurationMs)
     .at(0);
-}
-
-/** The days since the first run: a new project has few. */
-function getDayCount(suites: TestSuite[]) {
-  return Math.max(
-    ...suites.map(
-      ({ days }) => days.length - days.findIndex((day) => day.runCount > 0),
-    ),
-  );
-}
-
-function formatMonthStart() {
-  return formatDate(startOfMonth(new Date()), "monthDay", {
-    locale: navigator.language,
-  });
 }
 
 function Collecting() {
@@ -388,9 +391,6 @@ type BalancingSavings = {
   totalMs: number;
   perRunMs: number;
 };
-
-/** Below this, shards already finish together. */
-const MIN_SAVING_PER_RUN_MS = 1000;
 
 /** What balancing the suites that don't would save, null when not worth it. */
 function getBalancingSavings(suites: TestSuite[]): BalancingSavings | null {

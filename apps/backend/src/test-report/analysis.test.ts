@@ -21,26 +21,35 @@ type FileTests = {
   tests: (number | null)[];
   /** The number of its first test, when another shard ran the others. */
   from?: number;
+  /** When its first test started, the others one after the other. */
+  startMs?: number;
 };
 
 function getFileExecutions(input: FileTests): AnalyzedExecution[] {
-  const { file, variant = null, tests, from = 1 } = input;
+  const { file, variant = null, tests, from = 1, startMs } = input;
   const base = { file, variant, repeatIndex: 0 };
   const id = `${variant}/${file}`;
+  const getDuration = (durations: (number | null)[]) =>
+    sum(durations.map((durationMs) => durationMs ?? 0));
   return [
     {
       ...base,
-      testCaseId: id,
+      key: id,
       kind: "file",
       outcome: "passed",
-      durationMs: sum(tests.map((durationMs) => durationMs ?? 0)),
+      durationMs: getDuration(tests),
+      startMs: null,
     },
     ...tests.map((durationMs, index): AnalyzedExecution => ({
       ...base,
-      testCaseId: `${id}/${from + index}`,
+      key: `${id}/${from + index}`,
       kind: "test",
       outcome: durationMs === null ? "skipped" : "passed",
       durationMs: durationMs ?? 0,
+      startMs:
+        startMs === undefined
+          ? null
+          : startMs + getDuration(tests.slice(0, index)),
     })),
   ];
 }
@@ -147,6 +156,65 @@ describe("analyzeTestRun", () => {
       }),
       // A file can't take less than itself, however the shards are balanced.
     ).toMatchObject({ durationMs: 210, balancingSavingMs: 0 });
+  });
+
+  test("credits balancing with starting the longest files first", () => {
+    const shards = [
+      createBalancedShard(310, [
+        { file: "d.spec.ts", tests: [300], startMs: 0 },
+        { file: "e.spec.ts", tests: [300], startMs: 0 },
+      ]),
+      createBalancedShard(310, [
+        { file: "a.spec.ts", tests: [100], startMs: 200 },
+        { file: "b.spec.ts", tests: [100], startMs: 100 },
+        { file: "c.spec.ts", tests: [100], startMs: 0 },
+        // The longest, and the last one Playwright would have started.
+        { file: "f.spec.ts", tests: [300], startMs: 0 },
+      ]),
+    ];
+    expect(
+      analyzeTestRun({ framework: "playwright", shards }),
+      // Two workers. Playwright gives d, e and f to the second shard: f waits
+      // for one of the others.
+    ).toMatchObject({ durationMs: 310, balancingSavingMs: 300 });
+  });
+
+  test("keeps whole a file whose tests ran one after the other", () => {
+    expect(
+      analyzeTestRun({
+        framework: "playwright",
+        shards: [
+          createShard(210, [
+            // Parallel: both shards ran some.
+            { file: "a.spec.ts", tests: [50], startMs: 0 },
+            { file: "b.spec.ts", tests: [50, 50, 50, 50], startMs: 0 },
+          ]),
+          createShard(60, [
+            { file: "a.spec.ts", tests: [50], from: 2, startMs: 0 },
+          ]),
+        ],
+      }),
+      // Were its tests spread over the shards, the run would take 110.
+    ).toMatchObject({ durationMs: 210, balancingSavingMs: 0 });
+  });
+
+  test("moves single tests of every file when shards have one worker", () => {
+    expect(
+      analyzeTestRun({
+        framework: "playwright",
+        shards: [
+          createShard(410, [
+            { file: "a.spec.ts", tests: [100, 100, 100, 100], startMs: 0 },
+            { file: "b.spec.ts", tests: [10], startMs: 400 },
+          ]),
+          createShard(50, [
+            // Both shards ran some: the suite is `fullyParallel`, a included.
+            { file: "b.spec.ts", tests: [10, 10, 10], from: 2, startMs: 0 },
+            { file: "c.spec.ts", tests: [10, 10], startMs: 30 },
+          ]),
+        ],
+      }),
+    ).toMatchObject({ durationMs: 410, balancingSavingMs: 180 });
   });
 
   test("orders files as Vitest does", async () => {

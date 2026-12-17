@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
 import request from "supertest";
 import {
   afterEach,
@@ -20,7 +18,7 @@ import { uploadFileWithPostUrl } from "@/storage/testing";
 import { testRunAnalysisJob } from "@/test-report/analysis-job";
 import { testReportJob } from "@/test-report/job";
 import { getTestCaseKey } from "@/test-report/normalize";
-import { createIngestedTestRun } from "@/test-report/testing";
+import { createIngestedTestRun, createReportFile } from "@/test-report/testing";
 import { getRedisClient } from "@/util/redis/client";
 import { setupRedis } from "@/util/redis/testing";
 
@@ -45,8 +43,8 @@ const commit = "a".repeat(40);
  * A gzipped CTRF report no earlier run has uploaded: the bucket outlives the
  * database.
  */
-function createReportFile() {
-  const report = {
+function createNewReportFile() {
+  return createReportFile({
     reportFormat: "CTRF",
     specVersion: "0.3.0",
     reportId: crypto.randomUUID(),
@@ -63,9 +61,7 @@ function createReportFile() {
         },
       ],
     },
-  };
-  const bytes = gzipSync(JSON.stringify(report));
-  return { bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+  });
 }
 
 function createBody(overrides: Record<string, unknown> = {}) {
@@ -244,7 +240,7 @@ describe("finalizeTestReport", () => {
   });
 
   test("reads an uploaded report", async ({ project }) => {
-    const file = createReportFile();
+    const file = createNewReportFile();
     const created = await createReport(
       createBody({
         report: {

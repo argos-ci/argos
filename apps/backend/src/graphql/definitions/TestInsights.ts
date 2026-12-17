@@ -28,6 +28,24 @@ export const typeDefs = gql`
     balanced: Boolean!
     fastestShardMs: Int!
     slowestShardMs: Int!
+    "Estimate of what its slowest shard would have taken without balancing: what it took, for a run that didn't balance"
+    durationWithoutBalancingMs: Int!
+  }
+
+  "The runs that balanced their shards, and could be estimated without"
+  type BalancedTestRuns {
+    count: Int!
+    "Median duration of the runs"
+    durationMs: Int!
+    "The same runs, had they not balanced their shards. An estimate."
+    durationWithoutBalancingMs: Int!
+  }
+
+  "The runs measured before one first balanced its shards"
+  type TestRunsBeforeBalancing {
+    count: Int!
+    "Median duration of the runs"
+    durationMs: Int!
   }
 
   "The test runs of a suite over the last 30 days, today included"
@@ -45,6 +63,10 @@ export const typeDefs = gql`
     medianDurationMs: Int
     "Whether some of its runs balanced their shards"
     balanced: Boolean!
+    "When one of its runs first balanced its shards, which can be before the 30 days"
+    balancedSince: DateTime
+    balancedRuns: BalancedTestRuns
+    runsBeforeBalancing: TestRunsBeforeBalancing
     "Estimate of the time balancing saved since the first of the month. Negative when it cost time."
     savedThisMonthMs: Float!
     "Estimate of the time balancing would have saved its runs, at best. Negative when it would have cost time."

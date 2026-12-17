@@ -26,6 +26,16 @@ const ProjectQuery = graphql(`
         flakyTestCount
         medianDurationMs
         balanced
+        balancedSince
+        balancedRuns {
+          count
+          durationMs
+          durationWithoutBalancingMs
+        }
+        runsBeforeBalancing {
+          count
+          durationMs
+        }
         savedThisMonthMs
         potentialSavingMs
         potentialSavingRunCount
@@ -44,6 +54,7 @@ const ProjectQuery = graphql(`
           balanced
           fastestShardMs
           slowestShardMs
+          durationWithoutBalancingMs
         }
       }
     }

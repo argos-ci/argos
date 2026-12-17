@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import type { TestSuite } from "./TestInsightsCharts";
 import { TestInsightsDashboard } from "./TestInsightsDashboard";
+import type { TestSuite } from "./TestInsightsSuites";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -24,6 +24,8 @@ type SuiteInput = {
   savingMs: number;
   /** The day balancing was turned on, counted from the first one. */
   balancedFrom: number;
+  /** The day reports started, the first one by default. */
+  ranFrom?: number;
 };
 
 const NO_RUNS = {
@@ -36,7 +38,7 @@ const NO_RUNS = {
 /** The figures of a suite that rests on weekends. */
 function buildSuite(input: SuiteInput): TestSuite {
   const isBalanced = input.balancedFrom < DAY_COUNT;
-  const isSharded = input.savingMs > 0;
+  const isSharded = input.savingMs !== 0;
   const days = Array.from({ length: DAY_COUNT }, (_, index) => {
     const date = new Date(LAST_DAY - (DAY_COUNT - 1 - index) * DAY);
     const isWeekend = date.getDay() === 0 || date.getDay() === 6;
@@ -47,7 +49,7 @@ function buildSuite(input: SuiteInput): TestSuite {
       __typename: "TestDayInsights" as const,
       date: date.toISOString(),
     };
-    return isWeekend
+    return isWeekend || index < (input.ranFrom ?? 0)
       ? { ...day, ...NO_RUNS }
       : {
           ...day,
@@ -72,6 +74,7 @@ function buildSuite(input: SuiteInput): TestSuite {
         ? input.durationMs + input.savingMs
         : input.durationMs,
     balanced: isBalanced,
+    ...getBalancedFigures(input, days),
     savedThisMonthMs: days
       .slice(Math.max(input.balancedFrom, 14))
       .reduce((sum, day) => sum + day.runCount * input.savingMs, 0),
@@ -79,6 +82,39 @@ function buildSuite(input: SuiteInput): TestSuite {
     potentialSavingRunCount: isBalanced || !isSharded ? 0 : runCount,
     days,
     shardedRuns: isSharded ? buildShardedRuns(input) : [],
+  };
+}
+
+/** The runs of a suite since it balances, and the ones before. */
+function getBalancedFigures(input: SuiteInput, days: TestSuite["days"]) {
+  const { durationMs, savingMs, balancedFrom } = input;
+  const countRuns = (runDays: TestSuite["days"]) =>
+    runDays.reduce((sum, day) => sum + day.runCount, 0);
+  const start = days[balancedFrom];
+  if (!start) {
+    return {
+      balancedSince: null,
+      balancedRuns: null,
+      runsBeforeBalancing: null,
+    };
+  }
+  const runCountBefore = countRuns(days.slice(0, balancedFrom));
+  return {
+    balancedSince: start.date,
+    balancedRuns: {
+      __typename: "BalancedTestRuns" as const,
+      count: countRuns(days.slice(balancedFrom)),
+      durationMs,
+      durationWithoutBalancingMs: durationMs + savingMs,
+    },
+    runsBeforeBalancing:
+      runCountBefore > 0
+        ? {
+            __typename: "TestRunsBeforeBalancing" as const,
+            count: runCountBefore,
+            durationMs: durationMs + savingMs * 0.95,
+          }
+        : null,
   };
 }
 
@@ -104,6 +140,10 @@ function buildShardedRuns(input: SuiteInput): TestSuite["shardedRuns"] {
       balanced,
       fastestShardMs: Math.round(slowest - spread),
       slowestShardMs: Math.round(slowest),
+      durationWithoutBalancingMs: Math.round(
+        slowest +
+          (balanced ? input.savingMs * (1 + getWave(index + 4) * 0.2) : 0),
+      ),
     };
   });
 }
@@ -185,6 +225,30 @@ export const Balanced: Story = {};
 /** Balancing was turned on a few days ago. */
 export const RecentlyBalanced: Story = {
   args: { suites: [buildSuite({ ...e2e, balancedFrom: DAY_COUNT - 3 })] },
+};
+
+/** Reports started two days ago, and balancing yesterday. */
+export const JustBalanced: Story = {
+  args: {
+    suites: [
+      buildSuite({
+        ...e2e,
+        durationMs: 2.9 * MINUTE,
+        ranFrom: DAY_COUNT - 3,
+        balancedFrom: DAY_COUNT - 2,
+      }),
+    ],
+  },
+};
+
+/** Shards finished together already, or balancing even took longer. */
+export const NoTimeSaved: Story = {
+  args: {
+    suites: [
+      buildSuite({ ...e2e, savingMs: 400 }),
+      buildSuite({ ...unit, savingMs: -9 * SECOND, balancedFrom: 0 }),
+    ],
+  },
 };
 
 export const NotBalanced: Story = { args: { suites: [notBalanced] } };
