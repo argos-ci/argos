@@ -1,7 +1,13 @@
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
+
+import type { TestRun } from "@/database/models";
 import { factory } from "@/database/testing";
+import { uploadFileWithPostUrl } from "@/storage/testing";
 
 import { CtrfReportSchema, type CtrfReport, type CtrfTest } from "./ctrf";
 import { ingestTestReport } from "./ingest";
+import { signReportUpload } from "./storage";
 
 /** A CTRF report of these tests, as a reporter would upload it. */
 export function createCtrfReport(
@@ -43,4 +49,32 @@ export async function createIngestedTestRun(input: {
     createCtrfReport(input.tests),
   );
   return { testRun, shard };
+}
+
+/** A report as it is uploaded. */
+export function createReportFile(report: object) {
+  const bytes = gzipSync(JSON.stringify(report));
+  return { bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
+/** A shard of a run whose report is in the bucket. */
+export async function createReportedShard(input: {
+  testRun: TestRun;
+  index: number;
+  report: CtrfReport;
+}): Promise<void> {
+  const { testRun, index, report } = input;
+  const { bytes, sha256 } = createReportFile(report);
+  const shard = await factory.TestRunShard.create({
+    testRunId: testRun.id,
+    index,
+    sha256,
+  });
+  const upload = await signReportUpload({
+    projectId: testRun.projectId,
+    shardId: shard.id,
+    sha256,
+    size: bytes.length,
+  });
+  await uploadFileWithPostUrl(upload, bytes, "application/gzip");
 }

@@ -6,6 +6,9 @@ import { z } from "zod";
  * stored file and ignored here.
  */
 
+/** Epoch milliseconds. A report isn't refused for one that makes no sense. */
+const CtrfStartSchema = z.number().optional().catch(undefined);
+
 /** Most tests a report may list. */
 const MAX_REPORT_TESTS = 100_000;
 
@@ -45,6 +48,8 @@ const CtrfTestSchema = z
     status: CtrfStatusSchema,
     /** The final attempt, in milliseconds. */
     duration: z.number().min(0),
+    /** When the final attempt started. */
+    start: CtrfStartSchema,
     /** Describe titles, outermost first. */
     suite: z.array(z.string()).optional(),
     filePath: z.string().max(1024).optional(),
@@ -56,6 +61,7 @@ const CtrfTestSchema = z
           .object({
             status: CtrfStatusSchema,
             duration: z.number().min(0).optional(),
+            start: CtrfStartSchema,
           })
           .loose(),
       )
