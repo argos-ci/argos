@@ -1,26 +1,8 @@
-import type { ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { UserType } from "@/gql/graphql";
+import { jane } from "@/ui/storyUsers";
 
 import { ChangeCard } from "./TestChangeSection";
-
-const jane = {
-  __typename: "User",
-  id: "1",
-  name: "Jane Doe",
-  slug: "jane",
-  avatar: {
-    __typename: "AccountAvatar",
-    url: null,
-    color: "#7c3aed",
-    initial: "J",
-  },
-  lastSeenAt: null,
-  timezone: null,
-  role: null,
-  type: UserType.User,
-} satisfies ComponentProps<typeof ChangeCard>["ignoredBy"];
 
 const meta = {
   title: "Build/ChangeCard",

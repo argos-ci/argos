@@ -26,9 +26,6 @@ export function Summary(props: {
   chevron?: "start" | "end";
 }) {
   const { icon: Icon, chevron = "start" } = props;
-  const chevronIcon = (
-    <ChevronRightIcon className={clsx(chevronClassName, "text-low")} />
-  );
   return (
     // The native toggle does the work. This used to `preventDefault` the click
     // and then re-open the parent `<details>` by hand through react-aria's
@@ -52,11 +49,16 @@ export function Summary(props: {
             )}
           />
         </span>
-      ) : chevron === "start" ? (
-        chevronIcon
-      ) : null}
+      ) : (
+        <ChevronRightIcon
+          className={clsx(
+            chevronClassName,
+            "text-low",
+            chevron === "end" && "order-last",
+          )}
+        />
+      )}
       {props.children}
-      {!Icon && chevron === "end" ? chevronIcon : null}
     </summary>
   );
 }

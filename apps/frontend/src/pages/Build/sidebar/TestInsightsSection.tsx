@@ -26,7 +26,6 @@ import {
   FlakinessTooltip,
   StabilityTooltip,
 } from "../../Test/Widgets";
-import type { Diff } from "../BuildDiffState";
 import { InsightTitle } from "./InsightTitle";
 
 const _TestFragment = graphql(`
@@ -54,21 +53,28 @@ const insightsOpenAtom = atomWithViewerPreference<boolean>(
 
 export function TestInsightsSection(props: {
   test: DocumentType<typeof _TestFragment>;
-  diff: Diff;
+  occurrences: number;
 }) {
-  const { test, diff } = props;
+  const { test, occurrences } = props;
   const params = useProjectParams();
   invariant(params, "can't be used outside of a project route");
+  // The same change coming back build after build, or a test whose flakiness
+  // score the gauge does not paint green. Either way the capture is noise, and
+  // what has to change is the test rather than the baseline.
+  const isFlaky = checkIsFlakyChange({
+    occurrences,
+    flakiness: test.last7daysMetrics.all.flakiness,
+  });
   const [open, setOpen] = useAtom(insightsOpenAtom);
   return (
     <SnapshotInsightsCard
       metrics={test.last7daysMetrics.all}
-      isFlaky={checkIsFlakySnapshot(diff)}
+      isFlaky={isFlaky}
       href={getTestURL({ ...params, testId: test.id })}
       open={open}
       onOpenChange={setOpen}
     >
-      <FixFlakinessAction diff={diff} />
+      {isFlaky ? <FixFlakinessAction test={test} /> : null}
     </SnapshotInsightsCard>
   );
 }
@@ -194,24 +200,6 @@ function InsightMetrics(props: { metrics: Metrics }) {
 }
 
 /**
- * Whether Argos already considers the snapshot in front of the reviewer flaky:
- * the same change coming back build after build, or a test whose flakiness
- * score the gauge does not paint green. Either way the capture is noise, and
- * what has to change is the test rather than the baseline.
- */
-function checkIsFlakySnapshot(
-  diff: Diff,
-): diff is Diff & { test: NonNullable<Diff["test"]> } {
-  if (!diff.test) {
-    return false;
-  }
-  return checkIsFlakyChange({
-    occurrences: diff.last7daysOccurrences,
-    flakiness: diff.test.last7daysMetrics.all.flakiness,
-  });
-}
-
-/**
  * The way out of the numbers above, at the point where they say the capture is
  * unstable. Only on a snapshot Argos calls flaky: on a stable one there is
  * nothing to fix, and the panel is there to say so.
@@ -219,14 +207,12 @@ function checkIsFlakySnapshot(
  * It hands out the test's prompt, not one about this capture: a flake is what
  * the test does over time, and no single screenshot of it is the right one.
  */
-function FixFlakinessAction(props: { diff: Diff }) {
-  const { diff } = props;
+function FixFlakinessAction(props: {
+  test: DocumentType<typeof _TestFragment>;
+}) {
+  const { test } = props;
   const params = useProjectParams();
   invariant(params, "can't be used outside of a project route");
-  if (!checkIsFlakySnapshot(diff)) {
-    return null;
-  }
-  const { test } = diff;
   const prompt = createFixFlakinessPrompt({
     test: { ...test, metrics: test.last7daysMetrics.all },
     accountSlug: params.accountSlug,

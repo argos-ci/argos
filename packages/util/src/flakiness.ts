@@ -8,6 +8,11 @@ export function checkIsFlakyTest(flakiness: number): boolean {
   return flakiness >= FLAKY_THRESHOLD;
 }
 
+/** Whether a change keeps coming back, given its last 7 days. */
+export function checkIsRecurringChange(occurrences: number): boolean {
+  return occurrences > 1;
+}
+
 /**
  * Whether Argos considers a change flaky: the same change seen more than once
  * over the last 7 days, or a test flaky over them. Shared so the build page and
@@ -19,5 +24,8 @@ export function checkIsFlakyChange(input: {
   /** The test's flakiness over the last 7 days. */
   flakiness: number;
 }): boolean {
-  return input.occurrences > 1 || checkIsFlakyTest(input.flakiness);
+  return (
+    checkIsRecurringChange(input.occurrences) ||
+    checkIsFlakyTest(input.flakiness)
+  );
 }

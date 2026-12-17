@@ -101,7 +101,10 @@ export function RightSidebar(
                   occurrences={activeDiff.last7daysOccurrences}
                 />
               ) : null}
-              <TestInsightsSection test={activeDiff.test} diff={activeDiff} />
+              <TestInsightsSection
+                test={activeDiff.test}
+                occurrences={activeDiff.last7daysOccurrences}
+              />
               <TestActivitySection
                 test={activeDiff.test}
                 change={activeDiff.change ?? null}
