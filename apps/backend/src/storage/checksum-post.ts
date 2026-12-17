@@ -1,5 +1,4 @@
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
-
+import { presignPost } from "./presign";
 import { toS3ChecksumSha256, type S3Client } from "./s3";
 
 /** How long a signed upload stays valid. */
@@ -23,7 +22,7 @@ export function signChecksumPost(input: {
   minBytes: number;
   maxBytes: number;
 }) {
-  return createPresignedPost(input.s3, {
+  return presignPost(input.s3, {
     Bucket: input.Bucket,
     Key: input.Key,
     Expires: UPLOAD_EXPIRES_IN_SECONDS,

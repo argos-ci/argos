@@ -28,10 +28,9 @@ export const ArgosPublicFilesStackPropsSchema = z
      */
     allowedOrigins: z.array(z.string()).min(1),
     /**
-     * IAM identities the app signs its S3 requests with: the user behind the
-     * production access keys, the developers running it locally. Granted
-     * through the bucket policy rather than by changing identities this stack
-     * does not own.
+     * IAM identities the app signs its S3 requests with: the role of its ECS
+     * tasks, the developers running it locally. Granted through the bucket
+     * policy rather than by changing identities this stack does not own.
      */
     appPrincipalArns: z.array(z.string()).min(1),
   })

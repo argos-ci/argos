@@ -94,6 +94,30 @@
       }
     },
     {
+      "files": ["apps/backend/src/**/*.ts", "apps/backend/src/**/*.tsx"],
+      "excludeFiles": [
+        "apps/backend/src/storage/presign.ts",
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@aws-sdk/s3-request-presigner",
+                  "@aws-sdk/s3-presigned-post"
+                ],
+                "message": "Use \"@/storage/presign\": it keeps a signed URL or POST from expiring early with the credentials that signed it."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["apps/backend/src/database/models/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "jsPlugins": ["./tools/oxlint-plugin-argos.js"],

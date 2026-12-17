@@ -58,7 +58,11 @@ The document:
   "appUrl": "https://app.argos-ci.com",
   // PEM P-256 public key matching the app's DEPLOYMENTS_ACCESS_TOKEN_PRIVATE_KEY
   "accessTokenPublicKey": "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n",
-  "appUserArns": ["arn:aws:iam::<ACCOUNT_ID>:user/greg"],
+  // The role of the app's ECS tasks. See "The app's AWS permissions".
+  "appRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsArgosTaskRole",
+  // The users whose access keys the app runs with. In development, also the
+  // one CI runs the backend tests with.
+  "appUserArns": ["arn:aws:iam::<ACCOUNT_ID>:user/<APP_USER>"],
 
   "assets": {
     "domainName": "assets.argos-ci.com",
@@ -84,15 +88,18 @@ The document:
     // Origins the browser uploads from: S3 drops the response of a POST from
     // any other one, so the upload looks failed.
     "allowedOrigins": ["https://app.argos-ci.com"],
-    // Whoever the app's AWS credentials belong to (`aws sts
-    // get-caller-identity` with them). Development lists the developers.
-    "appPrincipalArns": ["arn:aws:iam::<ACCOUNT_ID>:user/<APP_USER>"],
   },
 
-  "testReports": {
-    // Same as `publicFiles`. Development also lists the identity CI runs the
-    // backend tests with: they upload to the development bucket.
-    "appPrincipalArns": ["arn:aws:iam::<ACCOUNT_ID>:user/<APP_USER>"],
+  // Production only: one distribution serves the files of every stage
+  "files": {
+    "domainNames": ["files.argos-ci.com"],
+    "certificateArn": "arn:aws:acm:us-east-1:<ACCOUNT_ID>:certificate/…",
+    // By the first folder of the URL; "" is the bucket of production
+    "buckets": {
+      "": { "name": "<BUCKET>", "region": "us-east-1" },
+      "development": { "name": "<BUCKET>", "region": "eu-west-1" },
+      "test": { "name": "<BUCKET>", "region": "eu-west-1" },
+    },
   },
 
   // Production only
@@ -107,7 +114,7 @@ The document:
 }
 ```
 
-> `testReports` and `databaseTunnel` are required in production, like
+> `appRoleArn`, `files` and `databaseTunnel` are required in production, like
 > `publicFiles`.
 
 > `publicFiles` is required in production, for the same reason as `assets`,
@@ -334,6 +341,26 @@ served from the app origin, because the container never stopped serving
 - **Changing config:** update the SSM parameter (step 4), then redeploy. Config
   is read at synth time, so a parameter change alone does nothing.
 
+## The app's AWS permissions
+
+`ecsArgosTaskRole`, the role of the app's ECS tasks, was created by hand and gets
+its permissions from several places:
+
+| What                                            | Where it is granted                        |
+| ----------------------------------------------- | ------------------------------------------ |
+| Deployments (bucket and tables), custom domains | the deployment stack                       |
+| Screenshots                                     | the files stack                            |
+| Public files, test reports                      | the policies of their buckets              |
+| Database login as `argos_iam`                   | the `rds-auth` policy on the role, by hand |
+
+The stacks find the role through `appRoleArn`, and grant the users in
+`appUserArns` the same access, screenshots aside.
+
+Grant a new permission before releasing the code that needs it. The role can't
+list the screenshots bucket, so S3 answers a missing file with a 403, and
+`nullIfMissing` (`apps/backend/src/storage/checkIfExists.ts`) reads any 403 as a
+missing file: a permission the role lacks looks like a file never uploaded.
+
 ## Public files stack
 
 Browser uploads and the files the app serves by URL (team avatars), described
@@ -373,16 +400,13 @@ POST the app signs, and the ingest job reads them back. Objects expire after
 
 ### One-time setup
 
-1. Add the `testReports` block to `/<stage>/cdk/config.json` (step 4 above),
-   for development and production. Merging runs `cdk deploy --all`, which
-   refuses to synth production without it.
-2. Deploy the stack on its own:
+1. Deploy the stack on its own:
 
    ```sh
    pnpm --filter @argos/infra exec cdk deploy argos-test-reports-production -c stage=production
    ```
 
-3. Only then ship the app. Production reads `argos-test-reports-production`
+2. Only then ship the app. Production reads `argos-test-reports-production`
    from `apps/backend/config/environments/production.json`.
 
 ## Database tunnel stack
@@ -497,12 +521,7 @@ deployment of the same bytes uploads them again.
 
 Deploy this stack before the app release that purges deployments: until the
 index exists, purging a project that has deployments fails and is retried on
-every run. The ECS task role is not managed here, so if it lacks them, grant it
-once:
-
-```sh
-aws iam put-role-policy --role-name <TASK_ROLE_NAME> --policy-name ArgosDeploymentPurge --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:Query","dynamodb:BatchWriteItem"],"Resource":["arn:aws:dynamodb:us-east-1:<ACCOUNT_ID>:table/production_deployment_files","arn:aws:dynamodb:us-east-1:<ACCOUNT_ID>:table/production_deployment_files/index/content_hash","arn:aws:dynamodb:us-east-1:<ACCOUNT_ID>:table/production_files"]},{"Effect":"Allow","Action":"s3:DeleteObject","Resource":"arn:aws:s3:::argos-deployments-production/content/*"}]}'
-```
+every run.
 
 The production bucket and its replica are versioned, so a deleted object stays
 as a noncurrent version for 30 days before it expires.
@@ -561,23 +580,7 @@ informational: customers are pointed at `CustomDomainsTargetHost`
 app builds that same name from the same base domain in `getCustomDomainsTarget()`,
 so the prefix cannot move on one side alone.
 
-#### 3. Grant the task role the tenant permissions
-
-The app creates and deletes tenants, so the **ECS task role** needs the
-statement in `customDomainsPolicyStatement()` (`infra/lib/deployment-stack.ts`).
-The dev IAM group already gets it from the stack; the task role is not managed
-here, so attach it by hand once:
-
-```sh
-aws iam put-role-policy --role-name <TASK_ROLE_NAME> --policy-name ArgosCustomDomains --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudfront:CreateDistributionTenant","cloudfront:GetDistributionTenant","cloudfront:UpdateDistributionTenant","cloudfront:DeleteDistributionTenant","cloudfront:GetManagedCertificateDetails","acm:RequestCertificate","acm:DescribeCertificate","acm:ListCertificates","acm:AddTagsToCertificate"],"Resource":"*"}]}'
-```
-
-The ACM actions are required even though nothing in this codebase calls ACM.
-CloudFront requests the managed certificate **as the calling identity**, so
-without them a tenant fails with "CloudFront cannot access the specified Amazon
-ACM certificate for the operation: RequestCertificate".
-
-#### 4. Set the app environment variables
+#### 3. Set the app environment variables
 
 Both ids are identifiers rather than secrets, so they go in the
 `environment-variables:` block of the `deploy` job in
@@ -597,7 +600,7 @@ self-hosted installs, and what makes this step the switch that turns the feature
 on. It ships with a release rather than separately, so the stack can go out well
 ahead of it.
 
-#### 5. Verify end to end
+#### 4. Verify end to end
 
 Add a domain you control from a project's deployment settings, create the CNAME
 it shows you, then watch it flip:
