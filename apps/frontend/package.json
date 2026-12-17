@@ -15,7 +15,7 @@
   "devDependencies": {
     "@apollo/client": "^4.3.8",
     "@argos-ci/cli": "^7.0.1",
-    "@argos-ci/storybook": "^7.1.6",
+    "@argos-ci/storybook": "^7.2.0",
     "@argos/config-types": "workspace:*",
     "@argos/error-types": "workspace:*",
     "@argos/schemas": "workspace:*",
