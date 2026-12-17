@@ -173,6 +173,14 @@ new ArgosTestReportsStack(app, `argos-test-reports-${props.stage}`, {
 // ImageKit did, so only the stage whose config describes it creates it.
 const filesConfig = rawProps.files ?? null;
 
+// The stack serves the screenshots and lets the app store them: without it, the
+// app would take every file for one that was never uploaded.
+if (props.stage === "production" && !filesConfig) {
+  throw new Error(
+    "Missing `files` in the production config: refusing to synth without the files stack.",
+  );
+}
+
 if (filesConfig) {
   const filesProps = ArgosFilesStackPropsSchema.parse({
     ...filesConfig,

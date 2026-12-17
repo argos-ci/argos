@@ -30,24 +30,58 @@ export async function presignPost(
   return createPresignedPost(s3, options);
 }
 
+const RENEWAL_INTERVAL_MS = 60_000;
+
+/** The last renewal of each client, shared by the files signed around it. */
+const renewals = new WeakMap<
+  S3Client,
+  { startedAt: number; promise: Promise<void> }
+>();
+
 /**
  * S3 refuses a signed URL once the credentials that signed it expire, however
  * long the URL was signed for. The SDK keeps the credentials of the ECS role
  * until five minutes before that, so it would sign URLs that die early. ECS
  * always has newer ones, valid for hours.
+ *
+ * Other credentials may never last long enough (a developer's session), and the
+ * endpoint may be down: a renewal that didn't help is not retried for a minute.
  */
 async function renewCredentialsExpiringWithin(
   s3: S3Client,
   seconds: number,
 ): Promise<void> {
-  const { expiration } = await s3.config.credentials();
-  if (!expiration || expiration.getTime() - Date.now() >= seconds * 1000) {
+  if (checkOutlives(await s3.config.credentials(), seconds)) {
     return;
   }
+  const last = renewals.get(s3);
+  if (last && Date.now() - last.startedAt < RENEWAL_INTERVAL_MS) {
+    return last.promise;
+  }
+  const promise = renewCredentials(s3, seconds);
+  renewals.set(s3, { startedAt: Date.now(), promise });
+  return promise;
+}
+
+async function renewCredentials(s3: S3Client, seconds: number): Promise<void> {
   try {
-    await s3.config.credentials({ forceRefresh: true });
+    const credentials = await s3.config.credentials({ forceRefresh: true });
+    if (!checkOutlives(credentials, seconds)) {
+      logger.warn(
+        { expiration: credentials.expiration, seconds },
+        "AWS credentials expire before the URLs they sign",
+      );
+    }
   } catch (error) {
     // The current ones still sign a URL that works for a while.
     logger.error({ error }, "Failed to renew AWS credentials before signing");
   }
+}
+
+function checkOutlives(
+  credentials: { expiration?: Date | undefined },
+  seconds: number,
+): boolean {
+  const { expiration } = credentials;
+  return !expiration || expiration.getTime() - Date.now() >= seconds * 1000;
 }

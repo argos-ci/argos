@@ -60,8 +60,8 @@ The document:
   "accessTokenPublicKey": "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n",
   // The role of the app's ECS tasks. See "The app's AWS permissions".
   "appRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsArgosTaskRole",
-  // Development only, where the app and the backend tests CI runs use the
-  // access keys of a user
+  // The users whose access keys the app runs with. In development, also the
+  // one CI runs the backend tests with.
   "appUserArns": ["arn:aws:iam::<ACCOUNT_ID>:user/<APP_USER>"],
 
   "assets": {
@@ -90,6 +90,18 @@ The document:
     "allowedOrigins": ["https://app.argos-ci.com"],
   },
 
+  // Production only: one distribution serves the files of every stage
+  "files": {
+    "domainNames": ["files.argos-ci.com"],
+    "certificateArn": "arn:aws:acm:us-east-1:<ACCOUNT_ID>:certificate/…",
+    // By the first folder of the URL; "" is the bucket of production
+    "buckets": {
+      "": { "name": "<BUCKET>", "region": "us-east-1" },
+      "development": { "name": "<BUCKET>", "region": "eu-west-1" },
+      "test": { "name": "<BUCKET>", "region": "eu-west-1" },
+    },
+  },
+
   // Production only
   "databaseTunnel": {
     "vpcId": "vpc-…",
@@ -102,7 +114,7 @@ The document:
 }
 ```
 
-> `appRoleArn` and `databaseTunnel` are required in production, like
+> `appRoleArn`, `files` and `databaseTunnel` are required in production, like
 > `publicFiles`.
 
 > `publicFiles` is required in production, for the same reason as `assets`,
@@ -331,9 +343,8 @@ served from the app origin, because the container never stopped serving
 
 ## The app's AWS permissions
 
-In production the app, the workers and the migrations run with the ECS task role
-`ecsArgosTaskRole`. The role was created by hand, and gets its permissions from
-several places:
+`ecsArgosTaskRole`, the role of the app's ECS tasks, was created by hand and gets
+its permissions from several places:
 
 | What                                            | Where it is granted                        |
 | ----------------------------------------------- | ------------------------------------------ |
@@ -342,7 +353,8 @@ several places:
 | Public files, test reports                      | the policies of their buckets              |
 | Database login as `argos_iam`                   | the `rds-auth` policy on the role, by hand |
 
-The stacks find the role through `appRoleArn`.
+The stacks find the role through `appRoleArn`, and grant the users in
+`appUserArns` the same access, screenshots aside.
 
 Grant a new permission before releasing the code that needs it. The role can't
 list the screenshots bucket, so S3 answers a missing file with a 403, and

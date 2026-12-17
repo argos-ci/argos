@@ -72,4 +72,10 @@ describe.each(signers)("$name", ({ sign }) => {
   ])("$title", async ({ lifetimes, token }) => {
     expect(await sign(createRoleClient(lifetimes))).toBe(token);
   });
+
+  it("doesn't renew again right after a renewal that didn't help", async () => {
+    const s3 = createRoleClient([30 * MINUTE, 30 * MINUTE, 6 * HOUR]);
+    await sign(s3);
+    expect(await sign(s3)).toBe("token-2");
+  });
 });

@@ -94,8 +94,12 @@
       }
     },
     {
-      "files": ["apps/backend/src/**/*.ts"],
-      "excludeFiles": ["apps/backend/src/storage/presign.ts", "**/*.test.ts"],
+      "files": ["apps/backend/src/**/*.ts", "apps/backend/src/**/*.tsx"],
+      "excludeFiles": [
+        "apps/backend/src/storage/presign.ts",
+        "**/*.test.ts",
+        "**/*.test.tsx"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
