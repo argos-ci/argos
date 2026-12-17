@@ -89,6 +89,8 @@ export const updateProjectOperation = {
     "Update a project's settings. Only the fields present in the request are changed. Requires administrator access to the project.",
   tags: ["Projects"],
   security: patOrOAuthAuth(["projects:write"]),
+  // Can make the project public, or report its deployments to GitHub.
+  "x-mcp": { openWorld: true },
   requestParams: {
     path: z.object({
       owner: AccountSlug,

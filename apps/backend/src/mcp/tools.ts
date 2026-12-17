@@ -222,10 +222,11 @@ function buildTool(
       // The Claude connectors directory reads the title from here.
       ...(operation.summary ? { title: operation.summary } : {}),
       readOnlyHint: method === "get",
-      destructiveHint: xMcp?.destructive ?? method === "delete",
+      destructiveHint:
+        xMcp?.destructive ?? (method !== "get" && method !== "post"),
       idempotentHint:
         method === "get" || method === "put" || method === "delete",
-      openWorldHint: false,
+      openWorldHint: xMcp?.openWorld ?? false,
     },
     method,
     path,

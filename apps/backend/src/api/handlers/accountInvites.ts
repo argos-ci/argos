@@ -93,7 +93,7 @@ export const createAccountInvitesOperation = {
     "Invite people to a team by email. Each invited address receives an email with a link to join. Re-inviting an address that already has a pending invite refreshes it. Requires administrator access to the team.",
   tags: ["Members"],
   security: patOrOAuthAuth(["account:admin"]),
-  "x-mcp": { destructive: true },
+  "x-mcp": { destructive: true, openWorld: true },
   requestParams: { path: AccountPathSchema },
   requestBody: {
     required: true,

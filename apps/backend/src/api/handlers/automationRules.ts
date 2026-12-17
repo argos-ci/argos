@@ -285,6 +285,7 @@ export const createAutomationRuleOperation = {
     "Create an automation rule on a project, from a `graph`, or from `events`, `conditions` and `actions` for a rule whose actions run one after the other when every condition matches. Requires administrator access to the project. `getAutomationActionTargets` lists what actions can reach, and `testAutomationActions` sends an action once to check it.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
+  "x-mcp": { openWorld: true },
   requestParams: { path: ProjectPathSchema },
   requestBody: {
     required: true,
@@ -328,6 +329,7 @@ export const updateAutomationRuleOperation = {
     "Replace an automation rule's definition. Requires administrator access to the project. The whole definition is replaced: send the `graph` the rule should end up with, or its `events`, `conditions` and `actions` for a rule without branches. Edit the `graph` that `getAutomationRule` returns and send it back. A rule that isn't `linear` (it branches, waits, runs on a schedule or matches any of several conditions) is replaced with a `graph` only: sending it `events`, `conditions` and `actions` is a 409. Runs waiting at a delay or a Wait for review go on with the new graph, and stop if it no longer has their step.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
+  "x-mcp": { openWorld: true },
   requestParams: { path: RulePathSchema },
   requestBody: {
     required: true,

@@ -190,6 +190,54 @@ describe("buildMcpTools", () => {
     expect(tool!.outputSchema).toBeInstanceOf(z.ZodObject);
   });
 
+  it("marks the tools that overwrite data or cannot be undone as destructive", () => {
+    const safe = mcpTools.filter((tool) => !tool.annotations.destructiveHint);
+    expect(new Set(safe.map((tool) => tool.method))).toEqual(
+      new Set(["get", "post"]),
+    );
+    expect(
+      mcpTools
+        .filter(
+          (tool) => tool.method === "post" && tool.annotations.destructiveHint,
+        )
+        .map((tool) => tool.name)
+        .sort(),
+    ).toMatchInlineSnapshot(`
+      [
+        "createAccountInvites",
+        "deactivateAutomationRule",
+        "dismissReview",
+        "resendWebhookDelivery",
+        "resetAccountInviteLink",
+        "resolveTest",
+        "testAutomationActions",
+        "transferProject",
+      ]
+    `);
+  });
+
+  it("marks the tools that reach outside Argos as open world", () => {
+    expect(
+      mcpTools
+        .filter((tool) => tool.annotations.openWorldHint)
+        .map((tool) => tool.name)
+        .sort(),
+    ).toMatchInlineSnapshot(`
+      [
+        "createAccountInvites",
+        "createAccountWebhook",
+        "createAutomationRule",
+        "createMedia",
+        "finalizeMedia",
+        "resendAutomationEmailConfirmation",
+        "resendWebhookDelivery",
+        "testAutomationActions",
+        "updateAutomationRule",
+        "updateProject",
+      ]
+    `);
+  });
+
   it("roots every output schema at an object, as MCP requires", () => {
     const nonObjectRoots = mcpTools
       .filter(

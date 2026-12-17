@@ -232,7 +232,7 @@ export const testAutomationActionsOperation = {
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
   // Messages and emails can't be recalled.
-  "x-mcp": { destructive: true },
+  "x-mcp": { destructive: true, openWorld: true },
   requestParams: { path: ProjectPathSchema },
   requestBody: {
     required: true,
@@ -286,6 +286,7 @@ export const resendAutomationEmailConfirmationOperation = {
     "Send the confirmation link again to an address outside the team that the project's `sendEmail` actions name, while it is `pending`. Argos sends an address one confirmation email a day. Requires administrator access to the project.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
+  "x-mcp": { openWorld: true },
   requestParams: { path: ProjectPathSchema },
   requestBody: {
     required: true,

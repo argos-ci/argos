@@ -48,13 +48,15 @@ document: see "MCP tools" in the root `AGENTS.md` to update it.
 ### Annotations
 
 `title` is the operation summary. `readOnlyHint` is true for `GET`.
-`destructiveHint` is true for `DELETE`, and
-for an operation flagged with `"x-mcp": { destructive: true }`: one that
-revokes access, cancels something, or sends something that cannot be recalled
-(reset the invite link, dismiss a review, transfer a project, send invites).
-Updates and toggles, such as a `PATCH` or resolving a thread, are not
-destructive. The Claude and ChatGPT directories check these hints against what
-each tool does.
+`destructiveHint` is true for `DELETE`, `PATCH` and `PUT`, which erase or
+overwrite data, and for a `POST` flagged with `"x-mcp": { destructive: true }`:
+one that overwrites something, revokes access, cancels something, or sends
+something that cannot be recalled (reset the invite link, dismiss a review,
+transfer a project, send invites). Toggles, such as resolving a thread, are not
+destructive. `openWorldHint` is true for an operation flagged with
+`"x-mcp": { openWorld: true }`: one that reaches outside Argos, such as an
+email or webhook address the caller picks, a pull request or a public link. The
+Claude and ChatGPT directories check these hints against what each tool does.
 
 ### `x-mcp` operation extension
 
@@ -66,6 +68,7 @@ Operations can opt out or customize their projection:
   name?: string;
   description?: string;
   destructive?: boolean;
+  openWorld?: boolean;
 }
 ```
 
