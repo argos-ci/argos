@@ -271,7 +271,7 @@ export function DiffCommentLayer(props: {
                 replies={thread.replies}
                 highlightedCommentId={null}
                 canReply={canComment}
-                hideScreenshotReference
+                reference="none"
                 embedded
               />
             </div>

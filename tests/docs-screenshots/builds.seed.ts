@@ -26,6 +26,7 @@ import {
   TestResolution,
 } from "../../apps/backend/src/database/models";
 import {
+  commentDoc,
   createProject,
   createTeamAccount,
 } from "../../apps/backend/src/database/seeds";
@@ -291,7 +292,7 @@ export async function seedBuilds(browser: Browser) {
     userId: grace.user.id,
     buildReviewId: rejection.id,
     anchor: { type: "point", x: 0.625, y: 0.5 },
-    content: toParagraph("This button is too big next to Save."),
+    content: commentDoc("This button is too big next to Save."),
     createdAt: ago(12 * MINUTE),
     updatedAt: ago(12 * MINUTE),
   });
@@ -299,7 +300,7 @@ export async function seedBuilds(browser: Browser) {
     ...commented,
     userId: ada.user.id,
     threadId: thread.id,
-    content: toParagraph("Right, I'll bring it back to 48px."),
+    content: commentDoc("Right, I'll bring it back to 48px."),
     createdAt: ago(6 * MINUTE),
     updatedAt: ago(6 * MINUTE),
   });
@@ -329,13 +330,6 @@ const SDK = "@argos-ci/playwright";
 /** A commit of the storefront, the same one for a build and its deployment. */
 function getCommit(n: number): string {
   return createHash("sha1").update(`acme ${n}`).digest("hex");
-}
-
-function toParagraph(text: string) {
-  return {
-    type: "doc",
-    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
-  };
 }
 
 async function seedTeam() {

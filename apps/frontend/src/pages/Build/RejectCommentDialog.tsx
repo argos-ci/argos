@@ -31,7 +31,6 @@ import { getErrorMessage } from "@/util/error";
 import * as sessionStorage from "@/util/session-storage";
 
 import { useBuildDiffState } from "./BuildDiffState";
-import { useSelectReviewTab } from "./RightSidebarState";
 import { ScreenshotDiffThumbnail } from "./sidebar/ScreenshotDiffThumbnail";
 
 // Key used to remember, for the current session, that the reviewer opted out of
@@ -162,7 +161,6 @@ function RejectCommentDialog(props: {
   const projectParams = useProjectParams();
   invariant(projectParams);
   const { diffs, allDiffs } = useBuildDiffState();
-  const selectReviewTab = useSelectReviewTab();
   // The snapshot the note will be attached to, shown above the field so the
   // reviewer sees what they're commenting on (the reject flow always acts on a
   // loaded diff, so this is normally found).
@@ -216,10 +214,9 @@ function RejectCommentDialog(props: {
         },
       })
       .then(() => {
-        // Close, select the tab listing the new comment, and move on to the
-        // next snapshot to review so the reviewer can keep going.
+        // Close and move on to the next snapshot to review so the reviewer
+        // can keep going.
         onClose();
-        selectReviewTab();
         onProceed();
       })
       .catch((error) => {

@@ -4607,7 +4607,7 @@ async function createGithubPullRequest(projectId: string): Promise<string> {
 }
 
 /** A one-paragraph TipTap document, the shape the comment editor produces. */
-function commentDoc(text: string) {
+export function commentDoc(text: string) {
   return {
     type: "doc",
     content: [{ type: "paragraph", content: [{ type: "text", text }] }],

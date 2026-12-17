@@ -12,8 +12,7 @@ import { FlakinessCircleIndicator } from "@/containers/Test/FlakinessCircleIndic
 import { graphql, type DocumentType } from "@/gql";
 import { MetricsPeriod } from "@/gql/graphql";
 import { Details, Summary } from "@/ui/Details";
-import { HeadlessLink } from "@/ui/Link";
-import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
+import { Panel, PanelHeader, PanelLink, PanelTitle } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
 import { compactNumberFormatter } from "@/util/intl";
 
@@ -107,12 +106,7 @@ export function SnapshotInsightsCard(props: {
             "Snapshot insights"
           )}
         </PanelTitle>
-        <HeadlessLink
-          className="hover:text-default text-low flex items-center text-xs"
-          href={href}
-        >
-          See all
-        </HeadlessLink>
+        <PanelLink href={href}>See all</PanelLink>
       </PanelHeader>
       {isFlaky ? (
         <InsightMetrics metrics={metrics} />

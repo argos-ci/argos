@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { useApolloClient } from "@apollo/client/react";
 import { formatDate } from "@argos/util/date-format";
 import { clsx } from "clsx";
@@ -14,6 +14,7 @@ import { useClipboard } from "use-clipboard-copy";
 import { AccountAvatar } from "@/containers/AccountAvatar";
 import { AgentBadge } from "@/containers/AgentBadge";
 import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
+import { CommentReferenceHeader } from "@/containers/Comment/CommentReferenceHeader";
 import { useCommentRoleScope } from "@/containers/Comment/useCommentRoleScope";
 import { useProjectRepositoryUrl } from "@/containers/Project/RepositoryContext";
 import { DocumentType, graphql } from "@/gql";
@@ -63,9 +64,9 @@ function isSelectionCollapsed() {
 const DETAILED_DATE_FORMAT = "preciseWeekday";
 
 // Shared height/opacity transition for content that animates in and out: the
-// reply list, and the thread body collapsing when a thread is resolved. Kept in
-// sync with the comment-removal animation so both feel the same.
-const COLLAPSE_TRANSITION = {
+// reply list, the thread body collapsing when a thread is resolved, and a
+// deleted thread leaving its feed.
+export const COLLAPSE_TRANSITION = {
   duration: 0.25,
   ease: [0.4, 0, 0.2, 1],
   opacity: { duration: 0.15 },
@@ -177,15 +178,16 @@ export function CommentCard(props: {
    */
   draftKeyPrefix: string;
   /**
-   * The snapshot the thread points at: a header quoting it, and how to navigate
-   * there — the whole card shares that navigation. Only build comments reference
-   * a snapshot, and the reference is left out when the thread is rendered
-   * directly on the screenshot it points to (where it would be redundant).
+   * Where the thread points: a header quoting it, and how to navigate there,
+   * which the whole card shares. Left out when the thread is rendered directly
+   * on the spot it points to, where it would be redundant.
    */
-  screenshotReference?: {
-    node: React.ReactNode;
-    onNavigate: () => void;
-  } | null;
+  reference?:
+    | (Pick<
+        ComponentProps<typeof CommentReferenceHeader>,
+        "label" | "onNavigate"
+      > & { content: React.ReactNode })
+    | null;
   /**
    * Drop the card's own border/background/rounding so a surrounding container
    * (e.g. a floating popover on the screenshot) can provide that chrome.
@@ -211,7 +213,7 @@ export function CommentCard(props: {
     className,
     onReply,
     draftKeyPrefix,
-    screenshotReference = null,
+    reference = null,
     embedded = false,
     autoFocusReply = false,
     threadPrompt,
@@ -267,7 +269,7 @@ export function CommentCard(props: {
     });
 
   const isPhone = useIsPhoneLayout();
-  const goToDiff = screenshotReference?.onNavigate ?? null;
+  const goToDiff = reference?.onNavigate ?? null;
   // The whole card navigates to the referenced snapshot, not just the
   // reference header — but only where that header is shown; on the screenshot
   // itself there is nowhere to go.
@@ -389,8 +391,15 @@ export function CommentCard(props: {
         className,
       )}
     >
-      {screenshotReference ? (
-        <div className="border-b-thin">{screenshotReference.node}</div>
+      {reference ? (
+        <div className="border-b-thin">
+          <CommentReferenceHeader
+            label={reference.label}
+            onNavigate={reference.onNavigate}
+          >
+            {reference.content}
+          </CommentReferenceHeader>
+        </div>
       ) : null}
       {resolved ? (
         <ResolvedThreadHeader

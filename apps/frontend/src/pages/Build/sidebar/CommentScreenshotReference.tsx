@@ -1,4 +1,3 @@
-import { invariant } from "@argos/util/invariant";
 import { useSetAtom } from "jotai/react";
 import { MapPinIcon, SquareDashedIcon } from "lucide-react";
 
@@ -44,6 +43,18 @@ function getLinesLabel(anchor: CommentAnchor | null): string | null {
     : `Lines ${anchor.from}-${anchor.to}`;
 }
 
+/** How a comment on a spot of an image is marked. */
+function getImageAnchorMark(anchor: CommentAnchor | null) {
+  switch (getImageAnchor(anchor)?.type) {
+    case "point":
+      return { icon: MapPinIcon, label: "Pinned comment" };
+    case "area":
+      return { icon: SquareDashedIcon, label: "Comment on an area" };
+    case undefined:
+      return null;
+  }
+}
+
 /**
  * Navigate to the diff a comment is anchored to, or `null` when the comment
  * has no linked snapshot. The diff may not be in the current list (filtered
@@ -84,32 +95,16 @@ export function useGoToCommentDiff(input: {
   };
 }
 
-/**
- * A quote of the screenshot a comment is anchored to, shown at the top of the
- * comment thread. Clicking it navigates to that diff in the viewer; the whole
- * card shares that behavior (see {@link useGoToCommentDiff} in `CommentCard`),
- * this button remains the keyboard-accessible control for it.
- */
+/** A quote of the screenshot a thread is about, as its card's header. */
 export function CommentScreenshotReference(props: {
-  commentId: string;
   screenshotDiff: ScreenshotDiff;
   anchor: CommentAnchor | null;
 }) {
-  const { commentId, screenshotDiff, anchor } = props;
-  const goToDiff = useGoToCommentDiff({ commentId, screenshotDiff, anchor });
-  invariant(goToDiff, "always navigable: screenshotDiff is provided");
+  const { screenshotDiff, anchor } = props;
   const linesLabel = getLinesLabel(anchor);
-  const imageAnchorType = getImageAnchor(anchor)?.type;
-
+  const imageMark = getImageAnchorMark(anchor);
   return (
-    <button
-      type="button"
-      onClick={goToDiff}
-      aria-label={`Go to snapshot ${screenshotDiff.name}`}
-      // No hover style or default cursor of its own: the surrounding card
-      // shares this button's navigation and carries the hover affordance.
-      className="text-low focus-ring flex w-full cursor-pointer items-center gap-2 rounded-t-md px-2 py-1.5 text-left text-xs select-none"
-    >
+    <>
       <ScreenshotDiffThumbnail
         screenshotDiff={screenshotDiff}
         className="size-6"
@@ -118,18 +113,32 @@ export function CommentScreenshotReference(props: {
       <span className="min-w-0 flex-1 truncate font-medium">
         {screenshotDiff.name}
       </span>
-      {imageAnchorType === "point" ? (
-        <MapPinIcon className="size-3.5 shrink-0" aria-label="Pinned comment" />
-      ) : null}
-      {imageAnchorType === "area" ? (
-        <SquareDashedIcon
+      {imageMark ? (
+        <imageMark.icon
           className="size-3.5 shrink-0"
-          aria-label="Comment on an area"
+          aria-label={imageMark.label}
         />
       ) : null}
       {linesLabel ? (
         <span className="shrink-0 tabular-nums">{linesLabel}</span>
       ) : null}
-    </button>
+    </>
+  );
+}
+
+/**
+ * Where on its snapshot a comment is, as the header of a thread listed next to
+ * that snapshot.
+ */
+export function CommentAnchorReference(props: { anchor: CommentAnchor }) {
+  const { anchor } = props;
+  const imageMark = getImageAnchorMark(anchor);
+  return imageMark ? (
+    <>
+      <imageMark.icon className="size-3.5 shrink-0" />
+      <span className="font-medium">{imageMark.label}</span>
+    </>
+  ) : (
+    <span className="font-medium tabular-nums">{getLinesLabel(anchor)}</span>
   );
 }

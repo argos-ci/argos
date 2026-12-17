@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { useApolloClient, useSubscription } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { FileUpIcon } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 
 import { CommentCard } from "@/containers/Comment/CommentCard";
 import { applyCommentChange } from "@/containers/Comment/commentChangeCache";
+import { CommentThreadRow } from "@/containers/Comment/CommentThreadRow";
 import {
   getCommentThreads,
   type CommentThread,
@@ -13,18 +13,18 @@ import {
 import { SubscribeToggleButton } from "@/containers/Comment/SubscribeToggleButton";
 import { useHighlightedCommentId } from "@/containers/Comment/useHighlightedCommentId";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
+import { SnapshotCreatedItem } from "@/containers/Test/SnapshotCreatedItem";
 import {
   checkIsTestResolutionTrail,
   TestResolutionActivityItem,
 } from "@/containers/Test/TestResolution";
 import { DocumentType, graphql } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
-import { Activity, ActivityItem } from "@/ui/Activity";
+import { Activity } from "@/ui/Activity";
 import type { EditorValue } from "@/ui/Editor/Editor";
 import { MentionableUsersProvider } from "@/ui/Editor/MentionableUsersContext";
 import { StandaloneEditor } from "@/ui/Editor/StandaloneEditor";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
-import { Time } from "@/ui/Time";
 import { toast } from "@/ui/Toaster";
 import { getMentionUser } from "@/ui/UserCard";
 import { getErrorMessage } from "@/util/error";
@@ -178,9 +178,7 @@ export function ActivitySection(props: { test: Test }) {
         </PanelHeader>
         <div className="px-3 select-none">
           <Activity gap={false}>
-            <ActivityItem icon={<FileUpIcon className="size-3.5" />}>
-              Snapshot created · <Time date={test.createdAt} />
-            </ActivityItem>
+            <SnapshotCreatedItem date={test.createdAt} />
             <AnimatePresence initial={false}>
               {getFeedItems({ threads, trails: test.trails }).map((item) =>
                 item.type === "trail" ? (
@@ -192,17 +190,21 @@ export function ActivitySection(props: { test: Test }) {
                     />
                   </div>
                 ) : (
-                  <CommentRow
+                  <CommentThreadRow
                     key={`comment-${item.thread.root.id}`}
-                    comment={item.thread.root}
-                    replies={item.thread.replies}
-                    highlightedCommentId={highlightedCommentId}
-                    canReply={canComment}
-                    testId={test.id}
-                    onReply={(body) =>
-                      postComment({ threadId: item.thread.root.id, body })
-                    }
-                  />
+                    className="pt-4"
+                  >
+                    <CommentCard
+                      comment={item.thread.root}
+                      replies={item.thread.replies}
+                      highlightedCommentId={highlightedCommentId}
+                      canReply={canComment}
+                      onReply={(body) =>
+                        postComment({ threadId: item.thread.root.id, body })
+                      }
+                      draftKeyPrefix={`test.${test.id}`}
+                    />
+                  </CommentThreadRow>
                 ),
               )}
             </AnimatePresence>
@@ -291,46 +293,5 @@ function getFeedItems(input: {
   ];
   return items.sort(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
-  );
-}
-
-/**
- * A thread in the feed. Carries its own top spacing (rather than relying on a
- * `space-y` gap) so a collapsing comment can shrink that spacing away as part of
- * its own height, keeping the delete animation smooth.
- */
-function CommentRow(props: {
-  comment: Comment;
-  replies: Comment[];
-  highlightedCommentId: string | null;
-  canReply: boolean;
-  testId: string;
-  onReply: (body: EditorValue) => Promise<void>;
-}) {
-  const { comment, replies, highlightedCommentId, canReply, testId, onReply } =
-    props;
-  return (
-    <motion.div
-      className="pt-4 pb-px"
-      style={{ overflowY: "clip" }}
-      exit={{ height: 0, paddingTop: 0, opacity: 0 }}
-      transition={{
-        duration: 0.25,
-        ease: [0.4, 0, 0.2, 1],
-        opacity: { duration: 0.15 },
-      }}
-    >
-      <CommentCard
-        comment={comment}
-        replies={replies}
-        highlightedCommentId={highlightedCommentId}
-        canReply={canReply}
-        onReply={onReply}
-        draftKeyPrefix={`test.${testId}`}
-        // Wider than the activity column on purpose, flirting with the
-        // panel's edge — the card carries its own inset.
-        className="-mx-2.5"
-      />
-    </motion.div>
   );
 }

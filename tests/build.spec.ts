@@ -1,12 +1,15 @@
 import { expect, type Page } from "@playwright/test";
 
+import { formatCommentId } from "../apps/backend/src/comment/id";
 import {
   Build,
   BuildReview,
+  Comment,
   ScreenshotDiff,
 } from "../apps/backend/src/database/models";
 import {
   BuildScenario,
+  commentDoc,
   createBuildScenario,
   createFallbackBaselineScenario,
   createLayoutShiftScenario,
@@ -14,6 +17,7 @@ import {
   createStackedPullRequestsScenario,
   createVariantSwitchersScenario,
 } from "../apps/backend/src/database/seeds";
+import { invariant } from "../packages/util/src/invariant";
 import { loggedTest } from "./logged-test";
 import { ensureTeamOwner, screenshot } from "./util";
 
@@ -75,6 +79,10 @@ function getStartButton(page: Page) {
   return page.getByRole("button", {
     name: /^(Review changes|Browse snapshots|Browse test failures)/,
   });
+}
+
+function getSidebar(page: Page) {
+  return page.getByRole("complementary", { name: "Snapshot details" });
 }
 
 buildExamples.forEach((build) => {
@@ -235,15 +243,10 @@ loggedTest(
     await page.keyboard.press("Escape");
     await expect(thread).toBeHidden();
 
-    // The sidebar marks it as an area comment, and its snapshot reference
-    // opens the thread on the image again.
-    await page
-      .getByRole("tablist", { name: "Sidebar" })
-      .getByRole("tab", { name: "Review" })
-      .click();
-    await expect(page.getByLabel("Comment on an area")).toBeVisible();
-    await page
-      .getByRole("button", { name: "Go to snapshot pricing.png" })
+    // The sidebar marks it as an area comment, which opens the thread on the
+    // image again.
+    await getSidebar(page)
+      .getByRole("button", { name: "Comment on an area" })
       .click();
     await expect(thread).toContainText("This block moved, check the spacing.");
   },
@@ -774,33 +777,69 @@ loggedTest(
 );
 
 loggedTest(
-  "switches the build sidebar between its tabs",
+  "keeps the build sidebar about the snapshot in view",
   async ({ page, auth, team, project, builds }) => {
     await ensureTeamOwner({ team: team.team, user: auth.user });
-    await page.goto(
-      `/${team.account.slug}/${project.name}/builds/${builds.diffDetectedBuild.number}`,
+    const build = builds.diffDetectedBuild;
+    const [diff, otherDiff] = await ScreenshotDiff.query()
+      .where({ buildId: build.id })
+      .orderBy("id")
+      .limit(2);
+    invariant(diff && otherDiff, "The build has less than two snapshots");
+    // After the snapshots, which are created as the test starts.
+    const createdAt = new Date().toISOString();
+    const [, , buildComment] = await Comment.query().insertAndFetch(
+      [
+        { text: "The header lost its margin.", screenshotDiffId: diff.id },
+        { text: "This one is expected.", screenshotDiffId: otherDiff.id },
+        { text: "Ship it once CI is green.", screenshotDiffId: null },
+      ].map(({ text, screenshotDiffId }) => ({
+        buildId: build.id,
+        userId: auth.user.id,
+        screenshotDiffId,
+        content: commentDoc(text),
+        createdAt,
+        updatedAt: createdAt,
+      })),
     );
-    await page
-      .getByRole("button", { name: "dummy-375x1440.png" })
-      .first()
-      .click();
+    invariant(buildComment, "The comment on the build was not created");
 
-    // Both panels fade their edges with a scroll-driven animation, and Base UI
-    // keeps a panel on screen until its animations finish. A scroll-driven one
-    // never does unless patched out (patches/@base-ui__react@*.patch): the
-    // panel switched away from would stay on screen, inert.
-    const tabs = page.getByRole("tablist", { name: "Sidebar" });
-    const metadata = page.getByText("Metadata", { exact: true });
-    const reviewers = page.getByText("Reviewers", { exact: true });
-    await expect(metadata).toBeVisible();
+    const buildURL = `/${team.account.slug}/${project.name}/builds/${build.number}`;
+    const sidebar = getSidebar(page);
+    await page.goto(`${buildURL}/${diff.id}`);
+    await expect(
+      sidebar.getByText("The header lost its margin."),
+    ).toBeVisible();
+    await expect(sidebar.getByText("This one is expected.")).toBeHidden();
+    await expect(sidebar.getByText("Ship it once CI is green.")).toBeHidden();
+    await screenshot(page, "build-snapshot-activity");
 
-    await tabs.getByRole("tab", { name: "Review" }).click();
-    await expect(reviewers).toBeVisible();
-    await expect(metadata).toBeHidden();
+    // A comment written there is about the snapshot: the count of the others
+    // stays the same.
+    await sidebar.getByLabel("Add a comment").fill("Fixed in the next build.");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(sidebar.getByText("Fixed in the next build.")).toBeVisible();
+    const buildLink = sidebar.getByRole("link", {
+      name: "2 more comments on the build",
+    });
+    await expect(buildLink).toBeVisible();
 
-    await tabs.getByRole("tab", { name: "Snapshot" }).click();
-    await expect(metadata).toBeVisible();
-    await expect(reviewers).toBeHidden();
+    await page.goto(`${buildURL}/${otherDiff.id}`);
+    await expect(sidebar.getByText("This one is expected.")).toBeVisible();
+    await expect(sidebar.getByText("Fixed in the next build.")).toBeHidden();
+
+    // The rest is on the overview, where a link to one of those comments lands.
+    await page.goto(
+      `${buildURL}/${diff.id}#${formatCommentId(buildComment.id)}`,
+    );
+    await expect(page).toHaveURL(/\/overview(#|$)/);
+    await expect(sidebar).toBeHidden();
+    await expect(page.getByText("Ship it once CI is green.")).toBeVisible();
+    await expect(page.getByText("Fixed in the next build.")).toBeVisible();
+
+    // The link stays behind: a snapshot opened from there is not sent back.
+    await getStartButton(page).click();
+    await expect(sidebar).toBeVisible();
   },
 );
 
@@ -817,17 +856,17 @@ loggedTest(
       .click();
 
     const toggle = page.locator("button:has(.lucide-panel-right)");
-    const tabs = page.getByRole("tablist", { name: "Sidebar" });
-    await expect(tabs).toBeVisible();
+    const sidebar = getSidebar(page);
+    await expect(sidebar).toBeVisible();
     await toggle.click();
-    await expect(tabs).toBeHidden();
+    await expect(sidebar).toBeHidden();
 
     await page.getByRole("button", { name: "Submit review" }).click();
     const form = page.getByRole("dialog", { name: "Submit review" });
     await form.getByRole("button", { name: "Approve" }).click();
     await expect(form).toBeHidden({ timeout: 15_000 });
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(tabs).toBeHidden();
+    await expect(sidebar).toBeHidden();
   },
 );
 
@@ -845,26 +884,20 @@ loggedTest(
     }
     const buildURL = `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`;
     const toggle = page.locator("button:has(.lucide-panel-right)");
-    const tabs = page.getByRole("tablist", { name: "Sidebar" });
+    const sidebar = getSidebar(page);
 
     await page.goto(buildURL);
     await getStartButton(page).click();
-    await expect(tabs.getByRole("tab", { name: "Snapshot" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(sidebar).toBeVisible();
     await toggle.click();
-    await expect(tabs).toBeHidden();
+    await expect(sidebar).toBeHidden();
 
     // The link a notification sends lands on the overview, which has no
     // sidebar: it opens with the first snapshot.
     await page.goto(`${buildURL}#comment-unknown`);
     await expect(page).toHaveURL(/\/overview#comment-unknown$/);
     await getStartButton(page).click();
-    await expect(tabs.getByRole("tab", { name: "Review" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(sidebar).toBeVisible();
 
     // Through the app's own link: a page load would reset the sidebar anyway.
     await page
@@ -875,7 +908,7 @@ loggedTest(
     );
     await getStartButton(page).click();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(tabs).toBeHidden();
+    await expect(sidebar).toBeHidden();
   },
 );
 

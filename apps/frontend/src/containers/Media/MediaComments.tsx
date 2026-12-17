@@ -300,22 +300,17 @@ function ActivityEntryRow(props: {
               shareUrl: media.url,
               threadId: thread.root.id,
             })}
-            screenshotReference={
+            reference={
               pinned
                 ? {
-                    node: (
+                    content: (
                       <MediaPinnedReference
                         media={media}
                         mediaVersionId={thread.root.mediaVersionId ?? null}
                         viewedVersionId={viewedVersionId}
-                        onNavigate={() =>
-                          onOpenPinned({
-                            id: thread.root.id,
-                            mediaVersionId: thread.root.mediaVersionId ?? null,
-                          })
-                        }
                       />
                     ),
+                    label: "Go to the pinned comment",
                     onNavigate: () =>
                       onOpenPinned({
                         id: thread.root.id,
@@ -363,9 +358,8 @@ function MediaPinnedReference(props: {
   media: Media;
   mediaVersionId: string | null;
   viewedVersionId: string;
-  onNavigate: () => void;
 }) {
-  const { media, mediaVersionId, viewedVersionId, onNavigate } = props;
+  const { media, mediaVersionId, viewedVersionId } = props;
   const version =
     media.versions.find((candidate) => candidate.id === mediaVersionId) ?? null;
   const label =
@@ -375,19 +369,12 @@ function MediaPinnedReference(props: {
         ? `Pinned on v${version.number}`
         : "Pinned on another version";
   return (
-    <button
-      type="button"
-      onClick={onNavigate}
-      aria-label="Go to the pinned comment"
-      // No hover style or default cursor of its own: the surrounding card
-      // shares this button's navigation and carries the hover affordance.
-      className="text-low focus-ring flex w-full cursor-pointer items-center gap-2 rounded-t-md px-2 py-1.5 text-left text-xs select-none"
-    >
+    <>
       {version ? (
         <MediaVersionThumbnail version={version} className="size-6" />
       ) : null}
       <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
       <MapPinPenIcon aria-hidden="true" className="size-3.5 shrink-0" />
-    </button>
+    </>
   );
 }

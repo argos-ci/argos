@@ -3,6 +3,7 @@ import { useApolloClient } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
 
 import { CommentCard } from "@/containers/Comment/CommentCard";
+import { getImageAnchor } from "@/containers/Comment/imageAnchor";
 import { DocumentType, graphql } from "@/gql";
 import { createHandleCommentsPrompt } from "@/pages/Build/BuildCommentsPrompt";
 import { useBuildParams } from "@/pages/Build/BuildParams";
@@ -10,14 +11,22 @@ import { useProjectParams } from "@/pages/Project/ProjectParams";
 import type { EditorValue } from "@/ui/Editor/Editor";
 
 import {
+  CommentAnchorReference,
   CommentScreenshotReference,
   useGoToCommentDiff,
 } from "./CommentScreenshotReference";
 
+/**
+ * Every mutation and subscription writing a comment of a build reads it through
+ * this fragment. A field the build page wants on a comment goes here: asked for
+ * elsewhere, it is missing from a new comment, and the page refetches the build.
+ */
 const _CommentFragment = graphql(`
   fragment BuildCommentCard_Comment on Comment {
     id
     screenshotDiff {
+      id
+      parentName
       ...CommentScreenshotReference_ScreenshotDiff
     }
     anchor {
@@ -57,10 +66,11 @@ export function BuildCommentCard(props: {
   /** Extra classes on the card root, e.g. the sidebar's edge-to-edge margins. */
   className?: string;
   /**
-   * Hide the snapshot-reference header. Used when the thread is rendered
-   * directly on the screenshot it points to, where the reference is redundant.
+   * What the header says of where the thread points: its snapshot (default),
+   * only the spot on it when the surroundings already name the snapshot, or
+   * nothing when the thread is rendered on that very spot.
    */
-  hideScreenshotReference?: boolean;
+  reference?: "snapshot" | "anchor" | "none";
   /**
    * Drop the card's own border/background/rounding so a surrounding container
    * (e.g. a floating popover on the screenshot) can provide that chrome.
@@ -72,12 +82,7 @@ export function BuildCommentCard(props: {
    */
   autoFocusReply?: boolean;
 }) {
-  const {
-    buildId,
-    comment,
-    hideScreenshotReference = false,
-    ...cardProps
-  } = props;
+  const { buildId, comment, reference = "snapshot", ...cardProps } = props;
   const projectParams = useProjectParams();
   invariant(projectParams);
   const buildParams = useBuildParams();
@@ -118,6 +123,33 @@ export function BuildCommentCard(props: {
     });
   };
 
+  const getReference = () => {
+    if (!screenshotDiff || !goToDiff || reference === "none") {
+      return null;
+    }
+    if (reference === "snapshot") {
+      return {
+        content: (
+          <CommentScreenshotReference
+            screenshotDiff={screenshotDiff}
+            anchor={anchor}
+          />
+        ),
+        label: `Go to snapshot ${screenshotDiff.name}`,
+        onNavigate: goToDiff,
+      };
+    }
+    if (!anchor) {
+      return null;
+    }
+    return {
+      content: <CommentAnchorReference anchor={anchor} />,
+      // Only a spot on an image has a thread to open there: one on a line
+      // range already shows under its lines.
+      onNavigate: getImageAnchor(anchor) ? goToDiff : null,
+    };
+  };
+
   return (
     <CommentCard
       {...cardProps}
@@ -125,20 +157,7 @@ export function BuildCommentCard(props: {
       onReply={handleReply}
       threadPrompt={threadPrompt}
       draftKeyPrefix={`build.${buildId}`}
-      screenshotReference={
-        !hideScreenshotReference && screenshotDiff && goToDiff
-          ? {
-              node: (
-                <CommentScreenshotReference
-                  commentId={comment.id}
-                  screenshotDiff={screenshotDiff}
-                  anchor={anchor}
-                />
-              ),
-              onNavigate: goToDiff,
-            }
-          : null
-      }
+      reference={getReference()}
     />
   );
 }

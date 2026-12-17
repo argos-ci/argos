@@ -1,5 +1,7 @@
 import clsx from "clsx";
 
+import { HeadlessLink, type HeadlessLinkProps } from "./Link";
+
 /**
  * The surface that groups related content: a hairline edge, soft corners and a
  * shadow to lift it off the page. Shared with `Card`, so the panels in the build
@@ -79,5 +81,15 @@ export function PanelTitle(props: {
       {Icon ? <Icon className="size-4 shrink-0" strokeWidth={1.75} /> : null}
       {children}
     </h2>
+  );
+}
+
+/** Link at the end of a panel's header, to the page holding the rest. */
+export function PanelLink(props: Omit<HeadlessLinkProps, "className">) {
+  return (
+    <HeadlessLink
+      {...props}
+      className="hover:text-default text-low flex items-center text-xs"
+    />
   );
 }

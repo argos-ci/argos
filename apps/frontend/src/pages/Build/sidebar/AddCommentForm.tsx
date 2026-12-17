@@ -98,8 +98,13 @@ function AttachedSnapshotToggle(props: {
 
 export function AddCommentForm(props: {
   build: DocumentType<typeof _BuildFragment>;
+  /**
+   * The snapshot every comment written here is about. Without it, the one in
+   * view is attached and can be detached.
+   */
+  snapshot?: { id: string };
 }) {
-  const { build } = props;
+  const { build, snapshot } = props;
   const projectParams = useProjectParams();
   invariant(projectParams);
   const { activeDiff } = useBuildDiffState();
@@ -107,7 +112,7 @@ export function AddCommentForm(props: {
   // off and back on. Reset after each submit so the next comment again follows
   // the view.
   const [detached, setDetached] = useState(false);
-  const attachedDiff = detached ? null : activeDiff;
+  const attachedDiff = snapshot ?? (detached ? null : activeDiff);
   const canAddToReview = useCanAddToReview(build);
   const altHeld = useAltKeyHeld();
   const isPhone = useIsPhoneLayout();
@@ -142,8 +147,12 @@ export function AddCommentForm(props: {
   return (
     <StandaloneEditor
       onSubmit={handleSubmit}
-      draftKey={`build.${build.id}.comment`}
-      placeholder="Leave a comment…"
+      draftKey={
+        snapshot
+          ? `build.${build.id}.snapshot.${snapshot.id}.comment`
+          : `build.${build.id}.comment`
+      }
+      placeholder={snapshot ? "Comment on this snapshot…" : "Leave a comment…"}
       submitLabel="Submit the comment"
       emptyMessage={{
         title: "Comment required",
@@ -195,7 +204,7 @@ export function AddCommentForm(props: {
         )
       }
       footerStart={
-        activeDiff ? (
+        activeDiff && !snapshot ? (
           <AttachedSnapshotToggle
             name={activeDiff.name}
             screenshotDiff={activeDiff}

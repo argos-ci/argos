@@ -101,7 +101,8 @@ const _BuildFragment = graphql(`
   fragment PhoneBuildReview_Build on Build {
     ...BuildDiffDetail_Build
     ...BuildInfos_Build
-    ...RightSidebar_Build
+    ...ReviewersSection_Build
+    ...ReviewActivitySection_Build
     ...BuildStatusChip_Build
     ...BuildReviewability_Build
     type
@@ -608,7 +609,7 @@ function ListSheet(props: {
   );
 }
 
-/** The two desktop sidebars' panels, as the three tabs of one sheet. */
+/** What the desktop sidebars and the overview say, as three tabs of one sheet. */
 function DetailsSheet(props: {
   build: Build;
   diff: Diff;

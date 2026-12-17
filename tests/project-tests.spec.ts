@@ -6,6 +6,7 @@ import {
   TestResolution,
 } from "../apps/backend/src/database/models";
 import {
+  commentDoc,
   createFlakyTestScenario,
   createIgnoredChangeScenario,
   createTestChangeScenario,
@@ -13,14 +14,6 @@ import {
 import { formatTestId } from "../apps/backend/src/util/test-id";
 import { loggedTest } from "./logged-test";
 import { ensureTeamOwner, phoneScreenshot, screenshot } from "./util";
-
-/** A one-line rich-text comment body. */
-function doc(text: string) {
-  return {
-    type: "doc",
-    content: [{ type: "paragraph", content: [{ type: "text", text }] }],
-  };
-}
 
 /**
  * The test ID in the breadcrumb is a sqid of the `tests` row id, so the Postgres
@@ -196,12 +189,14 @@ loggedTest(
       {
         testId: test.id,
         userId: auth.user.id,
-        content: doc("This one keeps flapping on CI."),
+        content: commentDoc("This one keeps flapping on CI."),
       },
       {
         testId: test.id,
         userId: auth.user.id,
-        content: doc("Retried it 20 times — the header animation races."),
+        content: commentDoc(
+          "Retried it 20 times — the header animation races.",
+        ),
         agent: "claude-code",
       },
     ]);

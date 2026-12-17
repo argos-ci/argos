@@ -212,7 +212,7 @@ export function ScreenshotCommentLayer(props: {
             replies={thread.replies}
             highlightedCommentId={null}
             canReply={canComment}
-            hideScreenshotReference
+            reference="none"
             embedded
             autoFocusReply
           />

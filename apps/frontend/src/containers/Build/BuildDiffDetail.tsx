@@ -1568,7 +1568,7 @@ const BuildScreenshots = memo(
       if (!checkIsImageContentType(diff.compareScreenshot.contentType)) {
         return (
           // `pt-2`, not `p-4`: the header row tops out level with the right
-          // sidebar's Snapshot/Review tabs, which sit 8px into the same region.
+          // sidebar's first card, which sits 8px into the same region.
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 px-4 pt-2 pb-4">
             <BuildSnapshotsDiff
               base={{
@@ -1627,7 +1627,7 @@ const BuildScreenshots = memo(
 
     return (
       // `pt-2`, not `p-4`: the header row tops out level with the right
-      // sidebar's Snapshot/Review tabs, which sit 8px into the same region.
+      // sidebar's first card, which sits 8px into the same region.
       <div className="flex min-h-0 min-w-0 flex-1 gap-4 px-4 pt-2 pb-4">
         <div className={columnClassName} hidden={!showBaseline}>
           <BaselineScreenshotHeader build={build} />
