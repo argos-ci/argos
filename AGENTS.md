@@ -414,6 +414,9 @@ Specs in `tests/*.spec.ts` run against the built app.
   other unstable text.
 - Locate icon-only buttons by their lucide class
   (`button:has(.lucide-thumbs-up)`): tooltips give them no accessible name.
+- The documentation's screenshots come from `tests/docs-screenshots/`. When a
+  change alters a screen they show, offer to retake them with the
+  `/docs-screenshots` skill.
 
 Seeds live in `apps/backend/src/database/seeds.ts`. Add a focused scenario
 rather than bending `createBuildScenario`, which many baselines depend on. Give
