@@ -224,6 +224,7 @@ describe("buildMcpTools", () => {
         .sort(),
     ).toMatchInlineSnapshot(`
       [
+        "activateAutomationRule",
         "createAccountInvites",
         "createAccountWebhook",
         "createAutomationRule",

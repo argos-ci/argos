@@ -430,6 +430,7 @@ export const activateAutomationRuleOperation = {
     "Resume a paused rule: it runs again from the next event, or the next scheduled time. A project runs up to 100 rules at once. Requires administrator access to the project.",
   tags: ["Automations"],
   security: patOrOAuthAuth(["projects:write"]),
+  "x-mcp": { openWorld: true },
   requestParams: { path: RulePathSchema },
   responses: {
     "200": {
