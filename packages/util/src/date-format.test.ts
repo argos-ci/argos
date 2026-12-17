@@ -144,6 +144,12 @@ describe("#formatRelativeDate", () => {
 });
 
 describe("#formatDuration", () => {
+  it("counts milliseconds below a second", () => {
+    expect(formatDuration(41.4)).toBe("41ms");
+    expect(formatDuration(999)).toBe("999ms");
+    expect(formatDuration(999.6)).toBe("1s");
+  });
+
   it("keeps one decimal below ten seconds", () => {
     expect(formatDuration(1_400)).toBe("1.4s");
     expect(formatDuration(9_990)).toBe("10s");

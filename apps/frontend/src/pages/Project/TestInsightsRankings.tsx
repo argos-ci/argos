@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from "react";
+import { formatDuration } from "@argos/util/date-format";
 import { clsx } from "clsx";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
   CircleCheckIcon,
   TimerIcon,
+  type LucideIcon,
 } from "lucide-react";
 import { useResolvedPath } from "react-router";
 
@@ -21,14 +23,15 @@ import {
 } from "@/ui/Layout";
 import { List, ListHeaderRow, ListRowLink } from "@/ui/List";
 import { Loader } from "@/ui/Loader";
+import { SectionHeader } from "@/ui/SectionHeader";
 import { PillTab, TabList, TabPanel, Tabs } from "@/ui/Tab";
 import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
+import { formatCount } from "@/util/intl";
 
 import {
   formatRate,
   formatStatsDay,
-  formatTestDuration,
   getTestCaseContext,
   getTestCaseName,
 } from "./TestCases";
@@ -39,7 +42,6 @@ const _RankingFragment = graphql(`
     items {
       testCase {
         id
-        kind
         file
         titlePath
         variant
@@ -58,14 +60,15 @@ const _RankingFragment = graphql(`
 type Ranking = DocumentType<typeof _RankingFragment>;
 type RankedTestCase = Ranking["items"][number];
 
+/** As the API names them. */
 export const RANKING_NAMES = [
-  "slowest-files",
-  "slowest-tests",
-  "flaky",
-  "failing",
+  "slowestFiles",
+  "slowestTests",
+  "flakyTests",
+  "failingTests",
 ] as const;
 
-export type RankingName = (typeof RANKING_NAMES)[number];
+type RankingName = (typeof RANKING_NAMES)[number];
 
 /** The tests shown before asking for more. */
 const PREVIEW_COUNT = 10;
@@ -81,7 +84,7 @@ type Column = {
 };
 
 /** A phone has room for the test and the figure it is ranked on. */
-const SECONDARY_CLASS_NAME = "max-md:hidden";
+const SECONDARY_CLASS_NAME = "w-20 max-md:hidden";
 
 const durationColumns: Column[] = [
   {
@@ -89,17 +92,17 @@ const durationColumns: Column[] = [
     tooltip: "Runs that passed on their first attempt",
     className: "w-28",
     render: ({ meanDurationMs }) =>
-      meanDurationMs === null ? "-" : formatTestDuration(meanDurationMs),
+      meanDurationMs === null ? "-" : formatDuration(meanDurationMs),
   },
   {
     label: "Trend",
     tooltip: "Mean duration of the last 7 days, compared with the 23 before",
-    className: clsx("w-20", SECONDARY_CLASS_NAME),
+    className: SECONDARY_CLASS_NAME,
     render: ({ durationChange }) => <DurationChange change={durationChange} />,
   },
   {
     label: "Runs",
-    className: clsx("w-20", SECONDARY_CLASS_NAME),
+    className: SECONDARY_CLASS_NAME,
     render: ({ runCount }) => runCount.toLocaleString(),
   },
 ];
@@ -113,31 +116,33 @@ const RANKINGS: Record<
     /** What a row is, when counted. */
     noun: string;
     columns: Column[];
-    empty: { title: string; description: string };
+    empty: { icon: LucideIcon; title: string; description: string };
   }
 > = {
-  "slowest-files": {
+  slowestFiles: {
     label: "Slowest files",
     showsCount: false,
     noun: "File",
     columns: durationColumns,
     empty: {
+      icon: TimerIcon,
       title: "No durations yet",
       description:
         "Files are ranked once their tests pass on their first attempt.",
     },
   },
-  "slowest-tests": {
+  slowestTests: {
     label: "Slowest tests",
     showsCount: false,
     noun: "Test",
     columns: durationColumns,
     empty: {
+      icon: TimerIcon,
       title: "No durations yet",
       description: "Tests are ranked once they pass on their first attempt.",
     },
   },
-  flaky: {
+  flakyTests: {
     label: "Flaky tests",
     showsCount: true,
     noun: "Test",
@@ -152,22 +157,23 @@ const RANKINGS: Record<
       },
       {
         label: "Flaky rate",
-        className: clsx("w-20", SECONDARY_CLASS_NAME),
+        className: SECONDARY_CLASS_NAME,
         render: ({ flakyCount, runCount }) => formatRate(flakyCount, runCount),
       },
       {
         label: "Last flaky",
-        className: clsx("w-20", SECONDARY_CLASS_NAME),
+        className: SECONDARY_CLASS_NAME,
         render: ({ lastFlakyOn }) =>
           lastFlakyOn ? formatStatsDay(lastFlakyOn) : "-",
       },
     ],
     empty: {
+      icon: CircleCheckIcon,
       title: "No flaky tests",
       description: "No test passed on a retry in the last 30 days.",
     },
   },
-  failing: {
+  failingTests: {
     label: "Failing tests",
     showsCount: true,
     noun: "Test",
@@ -182,18 +188,19 @@ const RANKINGS: Record<
       },
       {
         label: "Failure rate",
-        className: clsx("w-20", SECONDARY_CLASS_NAME),
+        className: SECONDARY_CLASS_NAME,
         render: ({ failedCount, runCount }) =>
           formatRate(failedCount, runCount),
       },
       {
         label: "Last failed",
-        className: clsx("w-20", SECONDARY_CLASS_NAME),
+        className: SECONDARY_CLASS_NAME,
         render: ({ lastFailedOn }) =>
           lastFailedOn ? formatStatsDay(lastFailedOn) : "-",
       },
     ],
     empty: {
+      icon: CircleCheckIcon,
       title: "No failing tests",
       description: "No test failed in the last 30 days.",
     },
@@ -228,8 +235,7 @@ export function TestInsightsRankings(props: {
     <RankingsSection>
       <Tabs
         value={selectedRanking}
-        onValueChange={(value) => {
-          const ranking = RANKING_NAMES.find((name) => name === value);
+        onValueChange={(ranking) => {
           if (ranking) {
             onSelectedRankingChange(ranking);
           }
@@ -255,7 +261,7 @@ export function TestInsightsRankings(props: {
             <FilterSelect
               aria-label="Variant"
               allLabel="All variants"
-              options={getVariantOptions(variants, selectedVariant)}
+              options={variants.map((value) => ({ value, label: value }))}
               value={selectedVariant}
               onChange={onSelectedVariantChange}
             />
@@ -302,25 +308,14 @@ export function TestInsightsRankingsFallback() {
 
 function RankingsSection(props: { children: ReactNode }) {
   return (
-    <section aria-labelledby="test-rankings" className="mt-6">
-      <h2 id="test-rankings" className="font-semibold">
-        Tests
-      </h2>
-      <p className="text-low mb-3 text-sm">
-        Ranked over the last 30 days. Open one to see its history.
-      </p>
+    <section aria-label="Tests" className="mt-6">
+      <SectionHeader
+        title="Tests"
+        description="Ranked over the last 30 days. Open one to see its history."
+      />
       {props.children}
     </section>
   );
-}
-
-/** A variant that stopped running stays listed while it is filtered on. */
-function getVariantOptions(variants: string[], selected: string | null) {
-  const listed =
-    selected === null || variants.includes(selected)
-      ? variants
-      : [...variants, selected];
-  return listed.map((variant) => ({ value: variant, label: variant }));
 }
 
 function RankingTable(props: { name: RankingName; ranking: Ranking }) {
@@ -367,8 +362,8 @@ function RankingTable(props: { name: RankingName; ranking: Ranking }) {
         </Button>
       ) : ranking.totalCount > items.length ? (
         <p className="text-low mt-3 text-center text-xs">
-          Top {items.length} of {ranking.totalCount.toLocaleString()}{" "}
-          {noun.toLowerCase()}s
+          Top {items.length} of{" "}
+          {formatCount(ranking.totalCount, noun.toLowerCase())}
         </p>
       ) : null}
     </>
@@ -418,10 +413,6 @@ function DurationChange(props: { change: number | null }) {
   if (change === null) {
     return <span className="text-low">-</span>;
   }
-  const value = Math.abs(change).toLocaleString(undefined, {
-    style: "percent",
-    maximumFractionDigits: 0,
-  });
   if (Math.abs(change) < MIN_DURATION_CHANGE) {
     return <span className="text-low">Stable</span>;
   }
@@ -436,7 +427,7 @@ function DurationChange(props: { change: number | null }) {
     >
       <Icon className="size-3 shrink-0" aria-hidden />
       <span className="sr-only">{isSlower ? "Slower by" : "Faster by"}</span>
-      {value}
+      {Math.abs(change).toLocaleString(undefined, { style: "percent" })}
     </span>
   );
 }
@@ -447,17 +438,12 @@ function EmptyRanking(props: {
   onVariantReset: (() => void) | null;
 }) {
   const { name, onVariantReset } = props;
-  const { empty, showsCount } = RANKINGS[name];
+  const { empty } = RANKINGS[name];
   return (
     <Card>
       <EmptyState>
         <EmptyStateIcon>
-          {/* An empty list of flaky or failing tests is good news. */}
-          {showsCount ? (
-            <CircleCheckIcon strokeWidth={1} />
-          ) : (
-            <TimerIcon strokeWidth={1} />
-          )}
+          <empty.icon strokeWidth={1} />
         </EmptyStateIcon>
         <Heading>{empty.title}</Heading>
         <EmptyStateDescription>{empty.description}</EmptyStateDescription>

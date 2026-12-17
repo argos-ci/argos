@@ -42,3 +42,6 @@ type Story = StoryObj<typeof meta>;
 export const NoFilter: Story = {};
 
 export const Filtered: Story = { args: { initialValue: "e2e" } };
+
+/** Filtered on a suite that stopped running: it stays listed. */
+export const RemovedOption: Story = { args: { initialValue: "nightly" } };

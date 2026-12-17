@@ -229,12 +229,16 @@ export function formatRelativeDate(
 }
 
 /**
- * Format an elapsed duration in milliseconds as a compact, precise string —
- * `1.4s`, `45s`, `2m 30s`, `1h 5m`. Sub-minute durations keep one decimal below
- * ten seconds so that short builds do not all collapse to the same value.
+ * Format an elapsed duration in milliseconds as a compact, precise string:
+ * `40ms`, `1.4s`, `45s`, `2m 30s`, `1h 5m`. Durations keep one decimal below ten
+ * seconds, and milliseconds below one, so that short builds and unit tests do
+ * not all collapse to the same value.
  */
 export function formatDuration(ms: number): string {
-  const total = Math.max(0, ms);
+  const total = Math.max(0, Math.round(ms));
+  if (total > 0 && total < MS_PER_SECOND) {
+    return `${total}ms`;
+  }
   if (total < 10 * MS_PER_SECOND) {
     const seconds = total / MS_PER_SECOND;
     // Drop a trailing ".0" so whole seconds read as "3s", not "3.0s".

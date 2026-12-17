@@ -222,15 +222,16 @@ describe("the history of a test", () => {
     expect(days).toHaveLength(90);
     expect(days[0]).toEqual({
       date: new Date("2026-09-19T00:00:00.000Z"),
+      runCount: 1,
       passedCount: 1,
       failedCount: 0,
       flakyCount: 0,
-      skippedCount: 0,
       meanDurationMs: 100,
     });
-    expect(days[1]).toMatchObject({ passedCount: 0, meanDurationMs: null });
+    expect(days[1]).toMatchObject({ runCount: 0, meanDurationMs: null });
     expect(days.at(-1)).toMatchObject({
       date: new Date("2026-12-17T00:00:00.000Z"),
+      runCount: 3,
       passedCount: 2,
       failedCount: 1,
       meanDurationMs: 200,

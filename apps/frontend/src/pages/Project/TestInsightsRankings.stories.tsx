@@ -2,15 +2,13 @@ import type { ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent } from "storybook/test";
 
-import { TestCaseKind } from "@/gql/graphql";
-
 import {
   TestInsightsRankings,
   TestInsightsRankingsFallback,
 } from "./TestInsightsRankings";
 
 type Rankings = ComponentProps<typeof TestInsightsRankings>["rankings"];
-type Ranking = Rankings["flaky"];
+type Ranking = Rankings["flakyTests"];
 type RankedTestCase = Ranking["items"][number];
 
 const SECOND = 1000;
@@ -48,7 +46,6 @@ function buildTest(index: number, stats: Partial<RankedTestCase>) {
     testCase: {
       __typename: "TestCase",
       id: String(index + 1),
-      kind: TestCaseKind.Test,
       file: `tests/${pick(titlePath, 0).toLowerCase().replaceAll(" ", "-")}.spec.ts`,
       titlePath,
       variant: pick(VARIANTS, Math.floor(index / TITLES.length) + index),
@@ -90,7 +87,6 @@ const slowestFiles = slowestTests
       meanDurationMs: (item.meanDurationMs ?? 0) * 3,
       testCase: {
         ...item.testCase,
-        kind: TestCaseKind.File,
         titlePath: [],
         file: `tests/${name.toLowerCase().replaceAll(" ", "-")}-${index + 1}.spec.ts`,
       },
@@ -100,7 +96,7 @@ const slowestFiles = slowestTests
 const flakyTests = [41, 12, 12, 5, 3, 1].map((flakyCount, index) =>
   buildTest(index + 2, {
     flakyCount,
-    lastFlakyOn: `2026-12-${16 - index * 2}`.replace(/-(\d)$/, "-0$1"),
+    lastFlakyOn: `2026-12-${String(16 - index * 2).padStart(2, "0")}`,
   }),
 );
 
@@ -115,12 +111,12 @@ const meta = {
   component: TestInsightsRankings,
   args: {
     rankings: {
-      "slowest-files": buildRanking(slowestFiles, 41),
-      "slowest-tests": buildRanking(slowestTests, 1421),
-      flaky: buildRanking(flakyTests),
-      failing: buildRanking(failingTests),
+      slowestFiles: buildRanking(slowestFiles, 41),
+      slowestTests: buildRanking(slowestTests, 1421),
+      flakyTests: buildRanking(flakyTests),
+      failingTests: buildRanking(failingTests),
     },
-    selectedRanking: "slowest-files",
+    selectedRanking: "slowestFiles",
     onSelectedRankingChange: () => {},
     variants: VARIANTS,
     selectedVariant: null,
@@ -147,35 +143,37 @@ type Story = StoryObj<typeof meta>;
 export const SlowestFiles: Story = {};
 
 export const SlowestTests: Story = {
-  args: { selectedRanking: "slowest-tests" },
+  args: { selectedRanking: "slowestTests" },
 };
 
 /** Every test a ranking holds, then how many there are past them. */
 export const Expanded: Story = {
-  args: { selectedRanking: "slowest-tests" },
+  args: { selectedRanking: "slowestTests" },
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Show more" }));
     await expect(canvas.getByText("Top 50 of 1,421 tests")).toBeVisible();
   },
 };
 
-export const FlakyTests: Story = { args: { selectedRanking: "flaky" } };
+export const FlakyTests: Story = { args: { selectedRanking: "flakyTests" } };
 
-export const FailingTests: Story = { args: { selectedRanking: "failing" } };
+export const FailingTests: Story = {
+  args: { selectedRanking: "failingTests" },
+};
 
 export const Phone: Story = {
-  args: { selectedRanking: "flaky" },
+  args: { selectedRanking: "flakyTests" },
   parameters: { viewport: { defaultViewport: 375 } },
 };
 
 /** Unit tests take milliseconds, and run in a single variant. */
 export const UnitTests: Story = {
   args: {
-    selectedRanking: "slowest-tests",
+    selectedRanking: "slowestTests",
     variants: [],
     rankings: {
-      "slowest-files": none,
-      "slowest-tests": buildRanking(
+      slowestFiles: none,
+      slowestTests: buildRanking(
         [840, 312, 95, 41, 12].map((meanDurationMs, index) => {
           const item = buildTest(index, {
             meanDurationMs,
@@ -184,20 +182,20 @@ export const UnitTests: Story = {
           return { ...item, testCase: { ...item.testCase, variant: null } };
         }),
       ),
-      flaky: none,
-      failing: none,
+      flakyTests: none,
+      failingTests: none,
     },
   },
 };
 
 export const LongNames: Story = {
   args: {
-    selectedRanking: "flaky",
+    selectedRanking: "flakyTests",
     rankings: {
-      "slowest-files": none,
-      "slowest-tests": none,
-      failing: none,
-      flaky: buildRanking(
+      slowestFiles: none,
+      slowestTests: none,
+      failingTests: none,
+      flakyTests: buildRanking(
         flakyTests.slice(0, 2).map((item) => ({
           ...item,
           testCase: {
@@ -217,22 +215,22 @@ export const LongNames: Story = {
 
 /** Reports came in, but nothing passed on its first attempt yet. */
 export const NoDurations: Story = {
-  args: { rankings: { ...meta.args.rankings, "slowest-files": none } },
+  args: { rankings: { ...meta.args.rankings, slowestFiles: none } },
 };
 
 export const NoFlakyTests: Story = {
   args: {
-    selectedRanking: "flaky",
-    rankings: { ...meta.args.rankings, flaky: none },
+    selectedRanking: "flakyTests",
+    rankings: { ...meta.args.rankings, flakyTests: none },
   },
 };
 
 /** A variant that stopped running: the filter keeps it, to be lifted. */
 export const NoTestOfVariant: Story = {
   args: {
-    selectedRanking: "failing",
+    selectedRanking: "failingTests",
     selectedVariant: "edge",
-    rankings: { ...meta.args.rankings, failing: none },
+    rankings: { ...meta.args.rankings, failingTests: none },
   },
 };
 

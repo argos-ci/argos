@@ -10,11 +10,11 @@ import { getButtonClassName } from "./Button";
  * Only for tabs that swap content in place. A row of links that happens to
  * look like tabs is navigation, and lives in `TabLink`.
  */
-export function Tabs(props: {
+export function Tabs<Value extends string>(props: {
   children: ReactNode;
-  value?: string | null;
-  defaultValue?: string | null;
-  onValueChange?: (value: string | null) => void;
+  value?: Value | null;
+  defaultValue?: Value | null;
+  onValueChange?: (value: Value | null) => void;
   className?: string;
 }) {
   return <BaseTabs.Root {...props} />;

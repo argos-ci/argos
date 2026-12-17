@@ -22,14 +22,9 @@ type StatTileProps = ComponentPropsWithRef<"div"> & {
   value: number | null | undefined;
   /**
    * `currency` renders money, US dollars unless `currency` says otherwise.
-   * `duration` takes milliseconds. A function writes any other figure.
+   * `duration` takes milliseconds.
    */
-  format?:
-    | "number"
-    | "percent"
-    | "currency"
-    | "duration"
-    | ((value: number) => string);
+  format?: "number" | "percent" | "currency" | "duration";
   /**
    * Significant digits of a `percent` that is often below one: rounded to a
    * whole percent, it would read as none.
@@ -167,8 +162,6 @@ export function StatTile({
             <div className="bg-subtle h-[1em] w-24 rounded-sm" />
           ) : value === null ? (
             <div className="text-low">-</div>
-          ) : typeof format === "function" ? (
-            format(value)
           ) : format === "percent" ? (
             <NumberFlow
               value={value}

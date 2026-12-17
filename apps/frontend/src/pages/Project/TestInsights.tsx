@@ -1,9 +1,19 @@
-import { Suspense, useDeferredValue, useMemo } from "react";
-import { useSuspenseQuery } from "@apollo/client/react";
+import { Suspense, useDeferredValue } from "react";
+import {
+  useBackgroundQuery,
+  useReadQuery,
+  useSuspenseQuery,
+  type QueryRef,
+} from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import {
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryState,
+  useQueryStates,
+} from "nuqs";
 
-import { graphql } from "@/gql";
+import { graphql, type DocumentType } from "@/gql";
 import { Page, PageContainer } from "@/ui/Layout";
 
 import { NotFound } from "../NotFound";
@@ -99,46 +109,46 @@ const RankingsQuery = graphql(`
   }
 `);
 
-const filtersSchema = {
-  suite: parseAsString,
-  variant: parseAsString,
-  ranking: parseAsStringLiteral(RANKING_NAMES).withDefault("slowest-files"),
-};
+type RankingsQueryRef = QueryRef<DocumentType<typeof RankingsQuery>>;
 
-function Rankings(props: { params: ProjectParams }) {
-  const { accountSlug, projectName } = props.params;
-  const [{ suite, variant, ranking }, setFilters] =
-    useQueryStates(filtersSchema);
-  const filters = useMemo(() => ({ suite, variant }), [suite, variant]);
-  const deferredFilters = useDeferredValue(filters);
+const filtersSchema = { suite: parseAsString, variant: parseAsString };
+
+function Rankings(props: { queryRef: RankingsQueryRef; isUpdating: boolean }) {
+  const [{ variant }, setFilters] = useQueryStates(filtersSchema);
+  // Apart from the filters, for the rest of the page not to render with it.
+  const [ranking, setRanking] = useQueryState(
+    "ranking",
+    parseAsStringLiteral(RANKING_NAMES).withDefault("slowestFiles"),
+  );
   const {
     data: { project },
-  } = useSuspenseQuery(RankingsQuery, {
-    variables: { accountSlug, projectName, ...deferredFilters },
-  });
+  } = useReadQuery(props.queryRef);
   invariant(project, "The page renders rankings once it has the project");
-  const { testCaseRankings } = project;
   return (
     <TestInsightsRankings
-      rankings={{
-        "slowest-files": testCaseRankings.slowestFiles,
-        "slowest-tests": testCaseRankings.slowestTests,
-        flaky: testCaseRankings.flakyTests,
-        failing: testCaseRankings.failingTests,
-      }}
+      rankings={project.testCaseRankings}
       selectedRanking={ranking}
-      onSelectedRankingChange={(ranking) => void setFilters({ ranking })}
+      onSelectedRankingChange={setRanking}
       variants={project.testCaseVariants}
       selectedVariant={variant}
       onSelectedVariantChange={(variant) => void setFilters({ variant })}
-      isUpdating={filters !== deferredFilters}
+      isUpdating={props.isUpdating}
     />
   );
 }
 
 function PageContent(props: { params: ProjectParams }) {
   const { params } = props;
-  const [{ suite }, setFilters] = useQueryStates(filtersSchema);
+  const [filters, setFilters] = useQueryStates(filtersSchema);
+  const deferredFilters = useDeferredValue(filters);
+  // Started here, not to wait for the query below.
+  const [rankingsQueryRef] = useBackgroundQuery(RankingsQuery, {
+    variables: {
+      accountSlug: params.accountSlug,
+      projectName: params.projectName,
+      ...deferredFilters,
+    },
+  });
   const {
     data: { project },
   } = useSuspenseQuery(ProjectQuery, {
@@ -154,14 +164,17 @@ function PageContent(props: { params: ProjectParams }) {
   return (
     <TestInsightsDashboard
       suites={project.testInsights}
-      selectedSuite={suite}
+      selectedSuite={filters.suite}
       // Another suite has variants of its own.
       onSelectedSuiteChange={(suite) =>
         void setFilters({ suite, variant: null })
       }
       rankings={
         <Suspense fallback={<TestInsightsRankingsFallback />}>
-          <Rankings params={params} />
+          <Rankings
+            queryRef={rankingsQueryRef}
+            isUpdating={filters !== deferredFilters}
+          />
         </Suspense>
       }
     />

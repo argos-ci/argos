@@ -14,12 +14,6 @@ import { paginateResult } from "./PageInfo";
 const { gql } = gqlTag;
 
 export const typeDefs = gql`
-  enum TestCaseKind {
-    test
-    "A test file, whose duration includes its setup"
-    file
-  }
-
   enum TestCaseOutcome {
     passed
     failed
@@ -31,10 +25,11 @@ export const typeDefs = gql`
   type TestCaseDay {
     "UTC day"
     date: Date!
+    "Skipped runs don't count"
+    runCount: Int!
     passedCount: Int!
     failedCount: Int!
     flakyCount: Int!
-    skippedCount: Int!
     "Mean duration of its runs that passed on their first attempt, null without one"
     meanDurationMs: Int
   }
@@ -63,10 +58,9 @@ export const typeDefs = gql`
     edges: [TestCaseExecution!]!
   }
 
-  "A test or a test file, as test reports name it. Unrelated to Test, a snapshot followed across builds."
+  "A test or a test file, whose duration includes its setup, as test reports name it. Unrelated to Test, a snapshot followed across builds."
   type TestCase implements Node {
     id: ID!
-    kind: TestCaseKind!
     "Relative to the root of the repository"
     file: String!
     "Titles of its describe blocks, then its own. Empty for a file."

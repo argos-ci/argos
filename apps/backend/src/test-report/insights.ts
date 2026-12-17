@@ -6,7 +6,7 @@ import { queryInTimeZone } from "@/metrics/time-zone";
 import { REPRESENTATIVE_RUN_SQL } from "./analysis";
 
 /** The days the insights cover, today included. */
-const PERIOD_DAYS = 30;
+export const PERIOD_DAYS = 30;
 
 /** The sharded runs of a suite whose shards are compared. */
 const SHARDED_RUN_LIMIT = 30;

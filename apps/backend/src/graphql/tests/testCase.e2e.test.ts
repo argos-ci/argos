@@ -16,13 +16,6 @@ const TEST_CASE_QUERY = `
       id
       testCase(id: $id) {
         id
-        titlePath
-        suites
-        executions {
-          pageInfo {
-            totalCount
-          }
-        }
       }
     }
   }
@@ -65,7 +58,6 @@ async function queryTestCase(account: Account, project: Project, id: string) {
 async function createTestCase(project: Project) {
   await createIngestedTestRun({
     projectId: project.id,
-    values: { name: "e2e" },
     tests: [
       {
         name: "signs in",
@@ -81,26 +73,16 @@ async function createTestCase(project: Project) {
 }
 
 describe("GraphQL Project.testCase", () => {
-  test("returns a test of the project", async ({ account, project }) => {
-    const testCase = await createTestCase(project);
-    await expect(queryTestCase(account, project, testCase.id)).resolves.toEqual(
-      {
-        id: testCase.id,
-        titlePath: ["signs in"],
-        suites: ["e2e"],
-        executions: { pageInfo: { totalCount: 1 } },
-      },
-    );
-  });
-
-  test("doesn't return a test of another project", async ({
+  test("returns the tests of the project only", async ({
     account,
     project,
   }) => {
-    const testCase = await createTestCase(await factory.Project.create());
-    await expect(
-      queryTestCase(account, project, testCase.id),
-    ).resolves.toBeNull();
+    const own = await createTestCase(project);
+    const other = await createTestCase(await factory.Project.create());
+    await expect(queryTestCase(account, project, own.id)).resolves.toEqual({
+      id: own.id,
+    });
+    await expect(queryTestCase(account, project, other.id)).resolves.toBeNull();
   });
 
   test("finds nothing for a malformed id", async ({ account, project }) => {

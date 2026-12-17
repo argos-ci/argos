@@ -1,4 +1,4 @@
-import { invariant } from "@argos/util/invariant";
+import { formatDuration } from "@argos/util/date-format";
 import {
   Bar,
   BarChart,
@@ -9,60 +9,28 @@ import {
   YAxis,
 } from "recharts";
 
+import type { TestCaseDetails_TestCaseFragment } from "@/gql/graphql";
 import { ChartTooltip, ChartTooltipContent } from "@/ui/Charts";
-import { formatCount } from "@/util/intl";
 
-import { formatStatsDay, formatTestDuration } from "./TestCases";
+import { STATS_TIME_ZONE } from "./TestCases";
 import {
   ChartLayout,
-  getDayTicks,
+  getDayAxisProps,
+  getDayLabel,
+  getDaysSinceFirstRun,
   getDurationAxisProps,
-  MIN_DAY_COUNT,
-} from "./TestInsightsCharts";
+  type LegendItem,
+} from "./TestCharts";
 
-type TestCaseDay = {
-  date: string;
-  passedCount: number;
-  failedCount: number;
-  flakyCount: number;
-  skippedCount: number;
-  meanDurationMs: number | null;
-};
+type TestCaseDay = TestCaseDetails_TestCaseFragment["days"][number];
 
-const FAILED = { label: "Failed", color: "var(--tomato-9)" };
-// Not the orange of a warning, which reads as the red of a failure.
-const FLAKY = { label: "Flaky", color: "var(--amber-9)" };
-
-/** Both charts draw the days since the first run, for one to explain the other. */
+/** Both charts draw the same days, for one to explain the other. */
 function getDrawnDays(days: TestCaseDay[]) {
-  const firstRun = days.findIndex(
-    (day) => day.passedCount + day.failedCount + day.flakyCount > 0,
-  );
-  return days
-    .slice(Math.min(Math.max(firstRun, 0), days.length - MIN_DAY_COUNT))
-    .map((day) => ({ ...day, ts: Date.parse(day.date) }));
+  return getDaysSinceFirstRun(days).map((day) => ({
+    ...day,
+    ts: Date.parse(day.date),
+  }));
 }
-
-type DrawnDay = ReturnType<typeof getDrawnDays>[number];
-
-function formatTick(ts: number) {
-  return formatStatsDay(new Date(ts).toISOString());
-}
-
-function getDayLabel(payload: readonly { payload?: DrawnDay }[]) {
-  const day = payload[0]?.payload;
-  invariant(day, "A tooltip is shown for a day");
-  const runCount = day.passedCount + day.failedCount + day.flakyCount;
-  return `${formatStatsDay(day.date)}, ${formatCount(runCount, "run")}`;
-}
-
-const dayAxisProps = {
-  dataKey: "ts",
-  tickFormatter: formatTick,
-  tickLine: false,
-  axisLine: false,
-  tickMargin: 12,
-};
 
 export function TestDurationChart(props: { days: TestCaseDay[] }) {
   const days = getDrawnDays(props.days);
@@ -77,17 +45,14 @@ export function TestDurationChart(props: { days: TestCaseDay[] }) {
           {...getDurationAxisProps(
             Math.max(...days.map((day) => day.meanDurationMs ?? 0)),
           )}
-          // Zero reads the same in every unit.
-          tickFormatter={(ms: number) => (ms ? formatTestDuration(ms) : "0")}
           // Holds "12m 30s" on a line.
           width={64}
         />
         <XAxis
-          {...dayAxisProps}
+          {...getDayAxisProps(days, STATS_TIME_ZONE)}
           type="number"
           scale="time"
           domain={["dataMin", "dataMax"]}
-          ticks={getDayTicks(days)}
           minTickGap={16}
           padding={{ left: 24, right: 24 }}
         />
@@ -95,8 +60,10 @@ export function TestDurationChart(props: { days: TestCaseDay[] }) {
           isAnimationActive={false}
           content={
             <ChartTooltipContent
-              valueFormatter={formatTestDuration}
-              labelFormatter={(_value, payload) => getDayLabel(payload)}
+              valueFormatter={formatDuration}
+              labelFormatter={(_value, payload) =>
+                getDayLabel(payload, STATS_TIME_ZONE)
+              }
             />
           }
         />
@@ -122,21 +89,27 @@ export function TestDurationChart(props: { days: TestCaseDay[] }) {
   );
 }
 
+const RESULTS: (LegendItem & { dataKey: keyof TestCaseDay })[] = [
+  {
+    dataKey: "failedCount",
+    label: "Failed",
+    color: "var(--tomato-9)",
+    shape: "bar",
+  },
+  {
+    dataKey: "flakyCount",
+    label: "Flaky",
+    // Not the orange of a warning, which reads as the red of a failure.
+    color: "var(--amber-9)",
+    shape: "bar",
+  },
+];
+
 /** Runs that passed are left out: they would flatten the others to nothing. */
 export function TestResultsChart(props: { days: TestCaseDay[] }) {
   const days = getDrawnDays(props.days);
-  const bar = {
-    stackId: "runs",
-    maxBarSize: 12,
-    isAnimationActive: false,
-    // Keeps two results of a day apart.
-    stroke: "var(--background-color-app)",
-    strokeWidth: 1,
-  };
   return (
-    <ChartLayout
-      legend={[FAILED, FLAKY].map((item) => ({ ...item, shape: "bar" }))}
-    >
+    <ChartLayout legend={RESULTS}>
       <BarChart data={days} margin={{ top: 20, right: 12, left: 0 }}>
         <CartesianGrid vertical={false} />
         <YAxis
@@ -145,27 +118,31 @@ export function TestResultsChart(props: { days: TestCaseDay[] }) {
           axisLine={false}
           width={40}
         />
-        <XAxis {...dayAxisProps} ticks={getDayTicks(days)} minTickGap={16} />
+        <XAxis {...getDayAxisProps(days, STATS_TIME_ZONE)} minTickGap={16} />
         <ChartTooltip
           isAnimationActive={false}
           content={
             <ChartTooltipContent
-              labelFormatter={(_value, payload) => getDayLabel(payload)}
+              labelFormatter={(_value, payload) =>
+                getDayLabel(payload, STATS_TIME_ZONE)
+              }
             />
           }
         />
-        <Bar
-          {...bar}
-          name={FAILED.label}
-          dataKey="failedCount"
-          fill={FAILED.color}
-        />
-        <Bar
-          {...bar}
-          name={FLAKY.label}
-          dataKey="flakyCount"
-          fill={FLAKY.color}
-        />
+        {RESULTS.map(({ dataKey, label, color }) => (
+          <Bar
+            key={dataKey}
+            name={label}
+            dataKey={dataKey}
+            fill={color}
+            stackId="runs"
+            maxBarSize={12}
+            // Keeps two results of a day apart.
+            stroke="var(--background-color-app)"
+            strokeWidth={1}
+            isAnimationActive={false}
+          />
+        ))}
       </BarChart>
     </ChartLayout>
   );

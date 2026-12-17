@@ -1,8 +1,9 @@
 import type { ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { TestCaseKind, TestCaseOutcome } from "@/gql/graphql";
+import { TestCaseOutcome } from "@/gql/graphql";
 
+import { getWave } from "./storyWave";
 import { TestCaseDetails } from "./TestCaseDetails";
 
 type TestCase = ComponentProps<typeof TestCaseDetails>["testCase"];
@@ -15,40 +16,43 @@ const DAY = 24 * HOUR;
 const DAY_COUNT = 90;
 const LAST_DAY = Date.UTC(2026, 11, 16);
 
-/** A wave in place of randomness, so every run of the story draws the same. */
-function getWave(index: number) {
-  return Math.sin(index * 1.7) * 0.6 + Math.sin(index * 0.6) * 0.4;
-}
-
 const NO_RUNS = {
   passedCount: 0,
   failedCount: 0,
   flakyCount: 0,
-  skippedCount: 0,
   meanDurationMs: null,
 };
+
+type DayResults = Omit<TestCase["days"][number], "date" | "runCount">;
+
+function withRunCount<T extends DayResults>(day: T) {
+  return {
+    ...day,
+    runCount: day.passedCount + day.failedCount + day.flakyCount,
+  };
+}
 
 /** The days of a test that gets slower on day 60, and rests on weekends. */
 function buildDays(durationMs: number, ranFrom = 0): TestCase["days"] {
   return Array.from({ length: DAY_COUNT }, (_, index) => {
     const date = new Date(LAST_DAY - (DAY_COUNT - 1 - index) * DAY);
     const isWeekend = date.getUTCDay() === 0 || date.getUTCDay() === 6;
-    const day = {
-      __typename: "TestCaseDay" as const,
+    return withRunCount({
+      __typename: "TestCaseDay",
       date: date.toISOString().slice(0, 10),
-    };
-    return isWeekend || index < ranFrom
-      ? { ...day, ...NO_RUNS }
-      : {
-          ...day,
-          passedCount: Math.round(14 + getWave(index) * 6),
-          failedCount: index % 23 === 4 ? 2 : 0,
-          flakyCount: Math.max(0, Math.round(getWave(index + 3) * 3)),
-          skippedCount: 0,
-          meanDurationMs: Math.round(
-            durationMs * (1 + getWave(index) * 0.08) * (index >= 60 ? 1.35 : 1),
-          ),
-        };
+      ...(isWeekend || index < ranFrom
+        ? NO_RUNS
+        : {
+            passedCount: Math.round(14 + getWave(index) * 6),
+            failedCount: index % 23 === 4 ? 2 : 0,
+            flakyCount: Math.max(0, Math.round(getWave(index + 3) * 3)),
+            meanDurationMs: Math.round(
+              durationMs *
+                (1 + getWave(index) * 0.08) *
+                (index >= 60 ? 1.35 : 1),
+            ),
+          }),
+    });
   });
 }
 
@@ -62,6 +66,13 @@ const OUTCOMES = [
   TestCaseOutcome.Skipped,
 ];
 
+const ATTEMPTS: Record<TestCaseOutcome, number> = {
+  [TestCaseOutcome.Passed]: 1,
+  [TestCaseOutcome.Failed]: 3,
+  [TestCaseOutcome.Flaky]: 2,
+  [TestCaseOutcome.Skipped]: 1,
+};
+
 const BRANCHES = [
   "main",
   "feat/checkout",
@@ -71,14 +82,7 @@ const BRANCHES = [
 function buildExecutions(durationMs: number, suites: string[]): Execution[] {
   return Array.from({ length: 12 }, (_, index) => {
     const outcome = OUTCOMES[index % OUTCOMES.length] ?? TestCaseOutcome.Passed;
-    const attempts =
-      outcome === TestCaseOutcome.Failed
-        ? 3
-        : outcome === TestCaseOutcome.Flaky
-          ? 2
-          : outcome === TestCaseOutcome.Skipped
-            ? 0
-            : 1;
+    const attempts = ATTEMPTS[outcome];
     return {
       __typename: "TestCaseExecution",
       id: `1-${index}-0`,
@@ -109,7 +113,6 @@ function buildTestCase(input: {
   return {
     __typename: "TestCase",
     id: "1",
-    kind: TestCaseKind.Test,
     file: "tests/checkout.spec.ts",
     titlePath: ["Checkout", "completes a purchase with a saved card"],
     variant: "chromium",
@@ -177,7 +180,6 @@ export const File: Story = {
     testCase: buildTestCase({
       durationMs: 96 * SECOND,
       values: {
-        kind: TestCaseKind.File,
         titlePath: [],
         suites: ["e2e", "nightly"],
       },
@@ -196,11 +198,9 @@ export const NeverFails: Story = {
         titlePath: ["applyDiscount", "rounds to the cent"],
         variant: null,
         suites: ["unit"],
-        days: buildDays(41).map((day) => ({
-          ...day,
-          failedCount: 0,
-          flakyCount: 0,
-        })),
+        days: buildDays(41).map((day) =>
+          withRunCount({ ...day, failedCount: 0, flakyCount: 0 }),
+        ),
         executions: {
           ...noExecutions,
           edges: buildExecutions(41, ["unit"]).filter(
@@ -218,13 +218,15 @@ export const AlwaysFails: Story = {
     testCase: buildTestCase({
       durationMs: 12 * SECOND,
       values: {
-        days: buildDays(0, DAY_COUNT - 12).map((day) => ({
-          ...day,
-          passedCount: 0,
-          flakyCount: 0,
-          failedCount: day.passedCount,
-          meanDurationMs: null,
-        })),
+        days: buildDays(0, DAY_COUNT - 12).map((day) =>
+          withRunCount({
+            ...day,
+            passedCount: 0,
+            flakyCount: 0,
+            failedCount: day.passedCount,
+            meanDurationMs: null,
+          }),
+        ),
         executions: {
           ...noExecutions,
           edges: buildExecutions(12 * SECOND, ["e2e"]).filter(

@@ -2163,9 +2163,6 @@ function createChangeOccurrencesSinceLoader() {
   );
 }
 
-/**
- * The resolution of each test, `null` for a test nobody resolved.
- */
 /** The names of the suites that ran a test. */
 function createTestCaseSuitesLoader() {
   return new DataLoader<string, string[]>(async (testCaseIds) => {
@@ -2182,6 +2179,9 @@ function createTestCaseSuitesLoader() {
   });
 }
 
+/**
+ * The resolution of each test, `null` for a test nobody resolved.
+ */
 function createTestResolutionLoader() {
   return new DataLoader<string, TestResolution | null>(async (testIds) => {
     const resolutions = await TestResolution.query().whereIn("testId", [

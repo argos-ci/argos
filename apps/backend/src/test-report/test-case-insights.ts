@@ -3,21 +3,17 @@ import { addDays } from "@argos/util/date";
 import { knex } from "@/database";
 import { TestCase } from "@/database/models";
 
+import { PERIOD_DAYS } from "./insights";
 import type { TestCaseOutcome } from "./normalize";
 import { getStatsDay } from "./partition";
-
-/** The days tests are ranked on, today included. Days are UTC, as stats are. */
-const RANKING_DAYS = 30;
+import { RUN_RETENTION_DAYS } from "./retention";
 
 /** The last days, whose durations are compared with those of the days before. */
 const TREND_DAYS = 7;
 
-/** The tests each ranking holds. */
 const RANKING_LIMIT = 50;
 
-/** The days of history of a test, today included: executions are kept as long. */
-const HISTORY_DAYS = 90;
-
+/** The first of the last days, today included. Days are UTC, as stats are. */
 function getFirstDay(now: Date, dayCount: number): string {
   return getStatsDay(addDays(now, 1 - dayCount));
 }
@@ -101,39 +97,37 @@ export async function getTestCaseRankings(input: {
 }): Promise<Record<RankingName, Ranking>> {
   const { projectId, suite, variant, now = new Date() } = input;
   const recent = "date >= :recentFrom::date";
+  const getStatsSql = (testCaseId: string) => `
+    FROM test_case_daily_stats
+    WHERE "testCaseId" = ${testCaseId}
+      AND date >= :from::date
+      AND date <= :to::date`;
   // Lateral, to read the stats of this project only: joined, Postgres scans
-  // those of every project.
+  // those of every project. The stats that don't rank tests are read last, for
+  // the few that are returned.
   const { rows } = await knex.raw<{ rows: RankingRow[] }>(
     `
     WITH stats AS MATERIALIZED (
-      SELECT test_cases.id, test_cases.kind, totals.*
+      SELECT test_cases.id AS "testCaseId", test_cases.kind, totals.*
       FROM test_cases
       CROSS JOIN LATERAL (
         SELECT
           sum(passed + failed + flaky)::int AS "runCount",
           sum(failed)::int AS "failedCount",
           sum(flaky)::int AS "flakyCount",
-          round(${getMeanDurationSql()})::int AS "meanDurationMs",
-          (${getMeanDurationSql(recent)}
-            / nullif(${getMeanDurationSql(`NOT ${recent}`)}, 0) - 1)::float8
-            AS "durationChange",
-          max(date) FILTER (WHERE failed > 0) AS "lastFailedOn",
-          max(date) FILTER (WHERE flaky > 0) AS "lastFlakyOn"
-        FROM test_case_daily_stats
-        WHERE "testCaseId" = test_cases.id
-          AND date >= :from::date
-          AND date <= :to::date
+          round(${getMeanDurationSql()})::int AS "meanDurationMs"
+        ${getStatsSql("test_cases.id")}
         HAVING sum(passed + failed + flaky) > 0
       ) totals
       WHERE ${getTestCasesSql(suite)}
         ${variant === null ? "" : "AND test_cases.variant = :variant"}
-    ), rankings AS (
+    ), ranked AS (
       ${Object.entries(RANKINGS)
         .map(
           ([name, { filter, order }]) => `(
             SELECT
               '${name}' AS ranking,
-              row_number() OVER (ORDER BY ${order}, id) AS rank,
+              row_number() OVER (ORDER BY ${order}, "testCaseId") AS rank,
               (count(*) OVER ())::int AS "totalCount",
               stats.*
             FROM stats
@@ -144,27 +138,28 @@ export async function getTestCaseRankings(input: {
         )
         .join(" UNION ALL ")}
     )
-    SELECT
-      ranking,
-      "totalCount",
-      id AS "testCaseId",
-      "runCount",
-      "failedCount",
-      "flakyCount",
-      "meanDurationMs",
-      "durationChange",
-      "lastFailedOn"::timestamp AT TIME ZONE 'UTC' AS "lastFailedOn",
-      "lastFlakyOn"::timestamp AT TIME ZONE 'UTC' AS "lastFlakyOn"
-    FROM rankings
-    ORDER BY ranking, rank
+    SELECT *
+    FROM ranked
+    CROSS JOIN LATERAL (
+      SELECT
+        (${getMeanDurationSql(recent)}
+          / nullif(${getMeanDurationSql(`NOT ${recent}`)}, 0) - 1)::float8
+          AS "durationChange",
+        max(date) FILTER (WHERE failed > 0)::timestamp AT TIME ZONE 'UTC'
+          AS "lastFailedOn",
+        max(date) FILTER (WHERE flaky > 0)::timestamp AT TIME ZONE 'UTC'
+          AS "lastFlakyOn"
+      ${getStatsSql(`ranked."testCaseId"`)}
+    ) details
+    ORDER BY rank
     `,
     {
       projectId,
-      from: getFirstDay(now, RANKING_DAYS),
+      suite,
+      variant,
+      from: getFirstDay(now, PERIOD_DAYS),
       recentFrom: getFirstDay(now, TREND_DAYS),
       to: getStatsDay(now),
-      ...(suite === null ? {} : { suite }),
-      ...(variant === null ? {} : { variant }),
     },
   );
 
@@ -217,21 +212,17 @@ export async function getTestCaseVariants(input: {
       )
     ORDER BY variant
     `,
-    {
-      projectId,
-      from: getFirstDay(now, RANKING_DAYS),
-      ...(suite === null ? {} : { suite }),
-    },
+    { projectId, suite, from: getFirstDay(now, PERIOD_DAYS) },
   );
   return rows.map((row) => row.variant);
 }
 
 type TestCaseDay = {
   date: Date;
+  runCount: number;
   passedCount: number;
   failedCount: number;
   flakyCount: number;
-  skippedCount: number;
   meanDurationMs: number | null;
 };
 
@@ -244,10 +235,10 @@ export async function getTestCaseDays(
     `
     SELECT
       series.day AT TIME ZONE 'UTC' AS date,
+      coalesce(stats.passed + stats.failed + stats.flaky, 0) AS "runCount",
       coalesce(stats.passed, 0) AS "passedCount",
       coalesce(stats.failed, 0) AS "failedCount",
       coalesce(stats.flaky, 0) AS "flakyCount",
-      coalesce(stats.skipped, 0) AS "skippedCount",
       round(stats."durationSumMs"::numeric / nullif(stats."durationCount", 0))::int
         AS "meanDurationMs"
     FROM generate_series(:from::timestamp, :to::timestamp, interval '1 day')
@@ -261,7 +252,7 @@ export async function getTestCaseDays(
     `,
     {
       testCaseId,
-      from: getFirstDay(now, HISTORY_DAYS),
+      from: getFirstDay(now, RUN_RETENTION_DAYS),
       to: getStatsDay(now),
     },
   );
@@ -296,7 +287,7 @@ export async function getTestCaseExecutions(input: {
     .where(
       "executions.createdAt",
       ">=",
-      `${getFirstDay(now, HISTORY_DAYS)}T00:00:00Z`,
+      `${getFirstDay(now, RUN_RETENTION_DAYS)}T00:00:00Z`,
     );
   if (outcome) {
     query.where("executions.outcome", outcome);

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { clsx } from "clsx";
 
 import { Card } from "./Card";
@@ -30,7 +31,7 @@ export function ChartCard(props: {
         {props.action ? <div className="shrink-0">{props.action}</div> : null}
       </div>
       <div className="flex min-h-72 flex-1 items-center justify-center p-5">
-        {props.children}
+        <Suspense fallback={<div aria-busy />}>{props.children}</Suspense>
       </div>
     </Card>
   );

@@ -77,10 +77,10 @@ function PageContent(props: { params: ProjectParams; testCaseId: string }) {
       <ProjectTitle params={params}>{getTestCaseName(testCase)}</ProjectTitle>
       <TestCaseDetails
         testCase={testCase}
-        repository={project.repository ?? null}
+        repository={project.repository}
         testInsightsURL={`${getProjectURL(params)}/test-insights`}
         outcome={outcome}
-        onOutcomeChange={(outcome) => void setOutcome(outcome)}
+        onOutcomeChange={setOutcome}
         isUpdating={outcome !== deferredOutcome}
         onLoadMore={() =>
           fetchMore({

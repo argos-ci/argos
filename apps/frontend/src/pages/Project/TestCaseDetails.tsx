@@ -1,4 +1,5 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
+import { formatDuration } from "@argos/util/date-format";
 import { clsx } from "clsx";
 import {
   ArrowLeftIcon,
@@ -8,6 +9,7 @@ import {
   RefreshCwIcon,
   TimerIcon,
   XIcon,
+  type LucideIcon,
 } from "lucide-react";
 
 import { graphql, type DocumentType } from "@/gql";
@@ -28,14 +30,11 @@ import { List, ListLoadMore, ListRow } from "@/ui/List";
 import { StatTile, StatTileGroup } from "@/ui/StatTile";
 import { Time } from "@/ui/Time";
 import { lowTextColorClassNames, type UIColor } from "@/util/colors";
-import { formatCount, formatList } from "@/util/intl";
+import { formatCount } from "@/util/intl";
 
 import { ProjectBranchLink, ProjectCommitLink } from "./ProjectGitLink";
-import {
-  formatTestDuration,
-  getTestCaseContext,
-  getTestCaseName,
-} from "./TestCases";
+import { getTestCaseContext, getTestCaseName } from "./TestCases";
+import { formatSuites } from "./TestInsightsSuites";
 
 // As on the page it is opened from, recharts loads once there is a chart.
 const TestDurationChart = lazy(() =>
@@ -52,17 +51,16 @@ const TestResultsChart = lazy(() =>
 const _TestCaseFragment = graphql(`
   fragment TestCaseDetails_TestCase on TestCase {
     id
-    kind
     file
     titlePath
     variant
     suites
     days {
       date
+      runCount
       passedCount
       failedCount
       flakyCount
-      skippedCount
       meanDurationMs
     }
     executions(first: $first, after: $after, outcome: $outcome) {
@@ -100,7 +98,7 @@ type Repository = DocumentType<typeof _RepositoryFragment>;
 
 const OUTCOMES: Record<
   TestCaseOutcome,
-  { label: string; color: UIColor; icon: React.ComponentType<IconProps> }
+  { label: string; color: UIColor; icon: LucideIcon }
 > = {
   [TestCaseOutcome.Passed]: {
     label: "Passed",
@@ -119,8 +117,6 @@ const OUTCOMES: Record<
     icon: MinusIcon,
   },
 };
-
-type IconProps = { className?: string };
 
 /**
  * The history of a test or of a file. Kept free of data fetching, for its
@@ -224,9 +220,7 @@ export function TestCaseDetails(props: {
 function getHeadline(testCase: TestCase) {
   const { suites } = testCase;
   return [
-    suites.length > 0
-      ? `${formatList(suites)} ${suites.length === 1 ? "suite" : "suites"}`
-      : null,
+    suites.length > 0 ? formatSuites(suites) : null,
     getTestCaseContext(testCase),
   ]
     .filter(Boolean)
@@ -239,14 +233,15 @@ function NoChart(props: { children: ReactNode }) {
 
 /** What the test did over the days of its history. */
 function getTotals(days: TestCase["days"]) {
-  const totals = { passed: 0, failed: 0, flaky: 0, durationMs: 0 };
+  const totals = { runs: 0, passed: 0, failed: 0, flaky: 0, durationMs: 0 };
   for (const day of days) {
+    totals.runs += day.runCount;
     totals.passed += day.passedCount;
     totals.failed += day.failedCount;
     totals.flaky += day.flakyCount;
     totals.durationMs += (day.meanDurationMs ?? 0) * day.passedCount;
   }
-  return { ...totals, runs: totals.passed + totals.failed + totals.flaky };
+  return totals;
 }
 
 function Figures(props: { totals: ReturnType<typeof getTotals> }) {
@@ -266,7 +261,7 @@ function Figures(props: { totals: ReturnType<typeof getTotals> }) {
         color="storybook"
         label="Mean duration"
         value={totals.passed > 0 ? totals.durationMs / totals.passed : null}
-        format={formatTestDuration}
+        format="duration"
         hint="When it passes on its first attempt"
       />
       <StatTile
@@ -300,9 +295,7 @@ function Charts(props: { days: TestCase["days"] }) {
         description="Mean per day of the runs that passed on their first attempt."
       >
         {days.some((day) => day.meanDurationMs !== null) ? (
-          <Suspense fallback={<div aria-busy />}>
-            <TestDurationChart days={days} />
-          </Suspense>
+          <TestDurationChart days={days} />
         ) : (
           <NoChart>No run passed on its first attempt.</NoChart>
         )}
@@ -312,9 +305,7 @@ function Charts(props: { days: TestCase["days"] }) {
         description="Per day. A flaky run passed on a retry."
       >
         {days.some((day) => day.failedCount + day.flakyCount > 0) ? (
-          <Suspense fallback={<div aria-busy />}>
-            <TestResultsChart days={days} />
-          </Suspense>
+          <TestResultsChart days={days} />
         ) : (
           <NoChart>No run failed or needed a retry.</NoChart>
         )}
@@ -347,7 +338,7 @@ function ExecutionRow(props: {
       <div className="w-40 shrink-0 tabular-nums max-md:w-auto max-md:flex-1">
         {execution.outcome === TestCaseOutcome.Skipped
           ? null
-          : formatTestDuration(execution.durationMs)}
+          : formatDuration(execution.durationMs)}
         {execution.attempts > 1 ? (
           <span className="text-low"> in {execution.attempts} attempts</span>
         ) : null}

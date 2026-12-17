@@ -1,6 +1,8 @@
 /**
  * The suites that ran each test. Test cases belong to the project, since two
  * suites can run the same one, and their daily stats don't say which did.
+ * `projectId` repeats that of the test: projects share suite names, and without
+ * it Postgres reads the tests of every project with a suite of that name.
  *
  * @param { import("knex").Knex } knex
  * @returns { Promise<void> }
