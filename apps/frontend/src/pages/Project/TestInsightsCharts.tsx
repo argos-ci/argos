@@ -1,43 +1,48 @@
 import { formatDate, formatDuration } from "@argos/util/date-format";
 import { invariant } from "@argos/util/invariant";
 import {
+  Area,
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
   DefaultZIndexes,
   Line,
-  LineChart,
+  Rectangle,
+  ReferenceLine,
   XAxis,
   YAxis,
+  type BarShapeProps,
 } from "recharts";
 
-import type { ProjectTestInsights_ProjectQuery } from "@/gql/graphql";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  getTimeTicks,
-} from "@/ui/Charts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/ui/Charts";
 import { formatCount } from "@/util/intl";
 
-export type TestSuite = NonNullable<
-  ProjectTestInsights_ProjectQuery["project"]
->["testInsights"][number];
-
-/** A suite to draw, in the color that stands for it in every chart. */
-export type ChartSuite = TestSuite & { color: string };
+import {
+  formatDay,
+  getDayCount,
+  getSavingMs,
+  type ChartSuite,
+  type TestSuite,
+} from "./TestInsightsSuites";
 
 type ShardedRun = TestSuite["shardedRuns"][number] & { suite: string };
 
 /** What isn't a suite: an estimate, or a legend about all of them. */
 const NEUTRAL_COLOR = "var(--gray-9)";
 
+/** The time balancing saved, in every chart and whatever the suite. */
+const SAVED_COLOR = "var(--background-color-success-active)";
+
 /**
- * The runs compared by the shard spread, whatever the number of suites. At most
- * what the API returns for each: past it, a suite's older runs would be missing
- * among those of the others.
+ * The recent runs drawn, whatever the number of suites. At most what the API
+ * returns for each: past it, a suite's older runs would be missing among those
+ * of the others.
  */
-const SHARDED_RUN_COUNT = 30;
+const RECENT_RUN_COUNT = 30;
+
+/** The fewest days drawn, for a line to have somewhere to come from. */
+const MIN_DAY_COUNT = 2;
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -123,10 +128,7 @@ type DurationSeries = {
   durations: (number | null)[];
 };
 
-/**
- * A suite's median run and what it would be otherwise, or the median run of
- * several suites: with an estimate each, the lines would cross out of reading.
- */
+/** The median run of each suite, then what that of a single one would be. */
 function getDurationSeries(
   suites: ChartSuite[],
   comparison: DurationComparison,
@@ -139,7 +141,7 @@ function getDurationSeries(
     isEstimate: false,
     durations: days.map((day) => day.durationMs),
   }));
-  if (others.length > 0 || !comparison) {
+  if (!comparison) {
     return measured;
   }
   const estimate = { color: NEUTRAL_COLOR, isEstimate: true };
@@ -159,27 +161,79 @@ function getDurationSeries(
   ];
 }
 
-/** The median run of each day: a line per suite, as they take different times. */
-export function RunDurationChart(props: {
-  suites: ChartSuite[];
-  /** Ignored for several suites. */
-  comparison: DurationComparison;
-}) {
-  const { suites, comparison } = props;
-  const series = getDurationSeries(suites, comparison);
+/** The days since the first run: a new project has few. */
+function getDrawnDays(suites: ChartSuite[]) {
   const [suite] = suites;
   invariant(suite, "There is no suite to draw");
-  const data = suite.days.map((day, index) => ({
+  const days = suite.days.map((day, index) => ({
+    index,
     ts: new Date(day.date).getTime(),
     runCount: suites.reduce(
       (sum, { days }) => sum + (days[index]?.runCount ?? 0),
       0,
     ),
-    durations: series.map(({ durations }) => durations[index] ?? null),
   }));
-  const first = data[0];
-  const last = data.at(-1);
-  invariant(first && last, "Test insights have no days");
+  return days.slice(-Math.max(getDayCount(suites), MIN_DAY_COUNT));
+}
+
+/** A few days to label, counted back from today. */
+function getDayTicks(days: { ts: number }[]) {
+  const step = days.length > 14 ? 7 : days.length > 7 ? 2 : 1;
+  return days
+    .filter((_day, index) => (days.length - 1 - index) % step === 0)
+    .map((day) => day.ts);
+}
+
+/**
+ * The day balancing started, when runs from before it are drawn: the line drops
+ * there.
+ */
+function getBalancingStart(suites: ChartSuite[], days: { ts: number }[]) {
+  const [suite, ...others] = suites;
+  if (
+    !suite?.balancedSince ||
+    !suite.runsBeforeBalancing ||
+    others.length > 0
+  ) {
+    return null;
+  }
+  const start = Date.parse(suite.balancedSince);
+  return days.findLast((day) => day.ts <= start)?.ts ?? null;
+}
+
+/** What to draw over a duration: the time balancing cost isn't shown there. */
+function getSavedMs(input: Parameters<typeof getSavingMs>[0]) {
+  return Math.max(0, getSavingMs(input));
+}
+
+/** The median run of each day: a line per suite, as they take different times. */
+export function RunDurationChart(props: {
+  suites: ChartSuite[];
+  /** Null for several suites. */
+  comparison: DurationComparison;
+}) {
+  const { suites, comparison } = props;
+  const series = getDurationSeries(suites, comparison);
+  const days = getDrawnDays(suites);
+  const data = days.map((day) => {
+    const durations = series.map(
+      ({ durations }) => durations[day.index] ?? null,
+    );
+    const [durationMs, durationWithoutBalancingMs] = durations;
+    const savedMs =
+      comparison === "withoutBalancing" &&
+      durationMs &&
+      durationWithoutBalancingMs
+        ? getSavedMs({ durationMs, durationWithoutBalancingMs })
+        : 0;
+    return {
+      ...day,
+      durations,
+      savedMs,
+      saved: durationMs ? [durationMs, durationMs + savedMs] : null,
+    };
+  });
+  const showsSaving = data.some((day) => day.savedMs > 0);
   // The first day of a project: points, with no line to go through them.
   const isSingleDay =
     data.filter((day) => day.durations.some((duration) => duration !== null))
@@ -187,19 +241,21 @@ export function RunDurationChart(props: {
   const max = Math.max(
     ...data.flatMap((day) => day.durations.map((duration) => duration ?? 0)),
   );
+  const balancingStart = getBalancingStart(suites, days);
+  const legend: LegendItem[] =
+    series.length > 1
+      ? series.map(({ label, color, isEstimate }) => ({
+          label,
+          color,
+          shape: isEstimate ? "dashed" : "line",
+        }))
+      : [];
+  if (showsSaving) {
+    legend.push({ label: "Time saved", color: SAVED_COLOR, shape: "bar" });
+  }
   return (
-    <ChartLayout
-      legend={
-        series.length > 1
-          ? series.map(({ label, color, isEstimate }) => ({
-              label,
-              color,
-              shape: isEstimate ? "dashed" : "line",
-            }))
-          : []
-      }
-    >
-      <LineChart data={data} margin={{ top: 8, right: 12, left: 0 }}>
+    <ChartLayout legend={legend}>
+      <ComposedChart data={data} margin={{ top: 20, right: 12, left: 0 }}>
         {grid}
         <YAxis {...getDurationAxisProps(max)} />
         <XAxis
@@ -207,11 +263,14 @@ export function RunDurationChart(props: {
           type="number"
           scale="time"
           domain={["dataMin", "dataMax"]}
-          ticks={getTimeTicks(new Date(first.ts), new Date(last.ts), "day", 7)}
+          ticks={getDayTicks(days)}
           tickFormatter={(value: number) => formatDay(new Date(value))}
           tickLine={false}
           axisLine={false}
           tickMargin={12}
+          // Room for the labels of the first and last days, and for the one of the
+          // day balancing started, next to the durations.
+          padding={{ left: 40, right: 24 }}
         />
         <ChartTooltip
           isAnimationActive={false}
@@ -227,6 +286,31 @@ export function RunDurationChart(props: {
             />
           }
         />
+        {showsSaving ? (
+          <Area
+            dataKey="saved"
+            type="linear"
+            fill={SAVED_COLOR}
+            fillOpacity={0.7}
+            stroke="none"
+            activeDot={false}
+            // The tooltip has both lines it runs between.
+            tooltipType="none"
+            connectNulls
+            isAnimationActive={false}
+          />
+        ) : null}
+        {balancingStart === null ? null : (
+          <ReferenceLine
+            x={balancingStart}
+            stroke={NEUTRAL_COLOR}
+            label={{
+              value: "Balancing on",
+              position: "top",
+              fill: "var(--text-color-low)",
+            }}
+          />
+        )}
         {series.map(({ label, color, isEstimate }, index) => (
           <Line
             key={label}
@@ -255,29 +339,25 @@ export function RunDurationChart(props: {
             zIndex={DefaultZIndexes.line + (isEstimate ? 0 : 1)}
           />
         ))}
-      </LineChart>
+      </ComposedChart>
     </ChartLayout>
   );
 }
 
-/** Each run as a bar from its fastest shard to its slowest. */
-export function ShardSpreadChart(props: { suites: ChartSuite[] }) {
+/** What each run took, and the time balancing saved it on top. */
+export function RecentRunsChart(props: { suites: ChartSuite[] }) {
   const { suites } = props;
   const data = suites
     .flatMap((suite) =>
       suite.shardedRuns.map((run) => ({
         ...run,
         suite: suite.name,
-        spread: [run.fastestShardMs, run.slowestShardMs],
-        // Filled when balanced: the color already tells the suite.
-        fill: suite.color,
-        fillOpacity: run.balanced ? 1 : 0.15,
-        stroke: suite.color,
-        strokeWidth: 1.5,
+        savedMs: getSavedMs({ ...run, durationMs: run.slowestShardMs }),
+        color: suite.color,
       })),
     )
     .toSorted((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-    .slice(-SHARDED_RUN_COUNT);
+    .slice(-RECENT_RUN_COUNT);
   const days = new Map(
     data.map((run) => [run.id, formatDay(new Date(run.createdAt))]),
   );
@@ -297,21 +377,31 @@ export function ShardSpreadChart(props: { suites: ChartSuite[] }) {
       }
     }
   }
+  const [suite, ...others] = suites;
+  const color = suite && others.length === 0 ? suite.color : NEUTRAL_COLOR;
   if (new Set(data.map((run) => run.balanced)).size > 1) {
-    const [suite, ...others] = suites;
-    const color = suite && others.length === 0 ? suite.color : NEUTRAL_COLOR;
     legend.push(
       { label: "Balanced", color, shape: "bar" },
       { label: "Not balanced", color, shape: "hollow" },
     );
   }
+  if (data.some((run) => run.savedMs > 0)) {
+    if (legend.length === 0) {
+      legend.push({ label: "Run duration", color, shape: "bar" });
+    }
+    legend.push({
+      label: "Time saved (estimate)",
+      color: SAVED_COLOR,
+      shape: "bar",
+    });
+  }
   return (
     <ChartLayout legend={legend}>
-      <BarChart data={data} margin={{ top: 8, right: 12, left: 0 }}>
+      <BarChart data={data} margin={{ top: 20, right: 12, left: 0 }}>
         {grid}
         <YAxis
           {...getDurationAxisProps(
-            Math.max(...data.map((run) => run.slowestShardMs)),
+            Math.max(...data.map((run) => run.slowestShardMs + run.savedMs)),
           )}
         />
         <XAxis
@@ -334,21 +424,44 @@ export function ShardSpreadChart(props: { suites: ChartSuite[] }) {
                 return <RunLabel run={run} />;
               }}
               formatter={(_value, _name, item) => (
-                <RunShards run={item.payload} />
+                <RunFigures run={item.payload} />
               )}
             />
           }
         />
         <Bar
-          dataKey="spread"
-          radius={3}
+          dataKey="slowestShardMs"
+          stackId="run"
+          radius={2}
           maxBarSize={12}
-          // Shards that finish together still leave a mark.
-          minPointSize={3}
+          shape={RunBar}
+          isAnimationActive={false}
+        />
+        <Bar
+          dataKey="savedMs"
+          stackId="run"
+          radius={2}
+          maxBarSize={12}
+          fill={SAVED_COLOR}
+          // The tooltip of a run has every figure already.
+          tooltipType="none"
           isAnimationActive={false}
         />
       </BarChart>
     </ChartLayout>
+  );
+}
+
+/** Filled when balanced: the color already tells the suite. */
+function RunBar(props: BarShapeProps) {
+  const run: ShardedRun & { color: string } = props.payload;
+  return (
+    <Rectangle
+      {...props}
+      fill={run.color}
+      fillOpacity={run.balanced ? 1 : 0.15}
+      stroke={run.balanced ? "none" : run.color}
+    />
   );
 }
 
@@ -367,16 +480,23 @@ function RunLabel(props: { run: ShardedRun }) {
   );
 }
 
-function RunShards(props: { run: ShardedRun }) {
+function RunFigures(props: { run: ShardedRun }) {
   const { run } = props;
+  const savingMs = getSavingMs({ ...run, durationMs: run.slowestShardMs });
   const rows = [
     { label: "Slowest shard", value: formatDuration(run.slowestShardMs) },
     { label: "Fastest shard", value: formatDuration(run.fastestShardMs) },
-    {
-      label: "Difference",
-      value: formatDuration(run.slowestShardMs - run.fastestShardMs),
-    },
-    { label: "Balancing", value: run.balanced ? "On" : "Off" },
+    ...(run.balanced
+      ? [
+          {
+            label: "Without balancing (estimate)",
+            value: formatDuration(run.durationWithoutBalancingMs),
+          },
+          savingMs < 0
+            ? { label: "Lost", value: formatDuration(-savingMs) }
+            : { label: "Saved", value: formatDuration(savingMs) },
+        ]
+      : [{ label: "Balancing", value: "Off" }]),
   ];
   return (
     <dl className="grid flex-1 grid-cols-[1fr_auto] gap-x-4 gap-y-1">
@@ -388,8 +508,4 @@ function RunShards(props: { run: ShardedRun }) {
       ))}
     </dl>
   );
-}
-
-function formatDay(date: Date) {
-  return formatDate(date, "monthDay", { locale: navigator.language });
 }

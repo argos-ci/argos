@@ -34,6 +34,7 @@ type ShardedRun = {
   balanced: boolean;
   fastestShardMs: number;
   slowestShardMs: number;
+  durationWithoutBalancingMs: number;
 };
 
 type SuiteTotals = {
@@ -43,6 +44,17 @@ type SuiteTotals = {
   medianDurationMs: number | null;
   /** Whether some run of the period balanced its shards. */
   balanced: boolean;
+  /** The runs of the period that balanced and could be estimated. */
+  balancedRuns: {
+    count: number;
+    durationMs: number;
+    /** The same runs, had they not balanced. */
+    durationWithoutBalancingMs: number;
+  } | null;
+  /** When a run first balanced its shards, before the period or in it. */
+  balancedSince: Date | null;
+  /** The runs of the period measured before that one. */
+  runsBeforeBalancing: { count: number; durationMs: number } | null;
   savedThisMonthMs: number;
   /** What balancing would have saved the runs that could be estimated. */
   potentialSavingMs: number;
@@ -80,6 +92,17 @@ function getMedianSql(value: string, filter = REPRESENTATIVE_RUN_SQL) {
   return `(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ${value}) FILTER (WHERE ${filter})))::int`;
 }
 
+/** Figures about some of the runs, null when there is none. */
+function getRunsSql(filter: string, figures: Record<string, string>) {
+  const fields = Object.entries(figures).map(
+    ([name, value]) => `'${name}', ${value}`,
+  );
+  return `CASE WHEN bool_or(${filter}) THEN json_build_object(
+    'count', count(*) FILTER (WHERE ${filter}),
+    ${fields.join(", ")}
+  ) END`;
+}
+
 type Bindings = {
   projectId: string;
   timeZone: string;
@@ -93,15 +116,24 @@ async function query<T>(sql: string, bindings: Bindings): Promise<T[]> {
 
 /** Every suite that ran in the period, the one with the most runs first. */
 function querySuites(bindings: Bindings) {
+  const balancedRun = `"inPeriod" AND balancing = 'on' AND "balancingSavingMs" IS NOT NULL`;
+  const runBeforeBalancing = `"inPeriod" AND "createdAt" < "balancedSince" AND ${REPRESENTATIVE_RUN_SQL}`;
   // The month starts a day before the period on its 31st day.
   return query<SuiteTotals>(
     `
-    WITH runs AS (
+    WITH first_balanced_runs AS (
+      SELECT name, min("createdAt") AS "balancedSince"
+      FROM test_runs
+      WHERE "projectId" = :projectId AND balancing IN ('on', 'mixed')
+      GROUP BY name
+    ), runs AS (
       SELECT
-        *,
+        test_runs.*,
+        first_balanced_runs."balancedSince",
         "createdAt" >= ${PERIOD_START_SQL} AS "inPeriod",
         "createdAt" >= ${MONTH_START_SQL} AS "inMonth"
       FROM test_runs
+      LEFT JOIN first_balanced_runs USING (name)
       WHERE "projectId" = :projectId
         AND "createdAt" >= least(${PERIOD_START_SQL}, ${MONTH_START_SQL})
     )
@@ -113,6 +145,17 @@ function querySuites(bindings: Bindings) {
         AS "medianDurationMs",
       coalesce(bool_or("inPeriod" AND balancing IN ('on', 'mixed')), false)
         AS balanced,
+      ${getRunsSql(balancedRun, {
+        durationMs: getMedianSql(`"durationMs"`, balancedRun),
+        durationWithoutBalancingMs: getMedianSql(
+          getEstimateSql("on"),
+          balancedRun,
+        ),
+      })} AS "balancedRuns",
+      min("balancedSince") AS "balancedSince",
+      ${getRunsSql(runBeforeBalancing, {
+        durationMs: getMedianSql(`"durationMs"`, runBeforeBalancing),
+      })} AS "runsBeforeBalancing",
       coalesce(
         sum("balancingSavingMs") FILTER (WHERE "inMonth" AND balancing = 'on'),
         0
@@ -205,7 +248,8 @@ function queryShardedRuns(bindings: Bindings) {
       runs.commit,
       runs.balancing = 'on' AS balanced,
       shards."fastestShardMs",
-      runs."durationMs" AS "slowestShardMs"
+      runs."durationMs" AS "slowestShardMs",
+      ${getEstimateSql("on")} AS "durationWithoutBalancingMs"
     FROM (
       SELECT
         *,

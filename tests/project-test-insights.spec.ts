@@ -24,7 +24,12 @@ loggedTest("test insights", async ({ page, team, project }) => {
   // Suites take different times: each has its line, and no figure mixes them.
   await expect(page.getByText("e2e, the slowest suite")).toBeVisible();
   await expect(page.locator(".recharts-line")).toHaveCount(2);
-  await expect(page.getByText("Without balancing (estimate)")).toBeHidden();
+  // e2e balances: what a run takes next to what it would have taken.
+  const gain = page.getByRole("region", {
+    name: "Time balancing saves on e2e",
+  });
+  await expect(gain).toContainText("2m 30s");
+  await expect(gain).toContainText("8m 30s");
   // What the three runs of e2e saved.
   await expect(page.getByText("7m 30s", { exact: true })).toBeVisible();
   await expect(page.getByText("6 of 300 passed on a retry")).toBeVisible();
@@ -40,12 +45,14 @@ loggedTest("test insights", async ({ page, team, project }) => {
   await page.getByRole("option", { name: "e2e" }).click();
   await expect(page).toHaveURL(/suite=e2e/);
   await expect(page.getByText("6 of 150 passed on a retry")).toBeVisible();
-  await expect(page.getByText("Without balancing (estimate)")).toBeVisible();
+  await expect(page.getByText("Time saved", { exact: true })).toBeVisible();
+  await expect(gain).toBeVisible();
   await expect(balancing).toBeHidden();
 
   await page.getByRole("combobox", { name: "Suite" }).click();
   await page.getByRole("option", { name: "unit" }).click();
   await expect(page.getByText("Balancing is off")).toBeVisible();
+  await expect(gain).toBeHidden();
   await expect(page.getByText("With balancing (estimate)")).toBeVisible();
   await expect(balancing).toBeVisible();
 });

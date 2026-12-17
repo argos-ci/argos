@@ -176,6 +176,66 @@ describe("getTestInsights", () => {
     });
   });
 
+  test("compares balanced runs with themselves and with those before", async ({
+    project,
+  }) => {
+    const projectId = project.id;
+    const before = { projectId, createdAt: "2026-10-28T10:00:00.000Z" };
+    await createRun({ ...before, durationMs: 9 * MINUTE });
+    await createRun({ ...before, durationMs: 7 * MINUTE });
+    await createRun({ ...before, durationMs: MINUTE, unrunTestCount: 12 });
+    const balanced = { projectId, balancing: "on" as const };
+    await createRun({
+      ...balanced,
+      durationMs: 5 * MINUTE,
+      balancingSavingMs: 4 * MINUTE,
+      createdAt: "2026-10-29T10:00:00.000Z",
+    });
+    const last = await createRun({
+      ...balanced,
+      durationMs: 3 * MINUTE,
+      balancingSavingMs: 2 * MINUTE,
+      createdAt: "2026-10-31T10:00:00.000Z",
+    });
+    // A branch that doesn't balance yet says nothing about the runs before.
+    await createRun({ projectId, durationMs: 30 * MINUTE });
+
+    const suite = await getSuite(project);
+    expect(suite).toMatchObject({
+      balancedSince: new Date("2026-10-29T10:00:00.000Z"),
+      balancedRuns: {
+        count: 2,
+        durationMs: 4 * MINUTE,
+        durationWithoutBalancingMs: 7 * MINUTE,
+      },
+      runsBeforeBalancing: { count: 2, durationMs: 8 * MINUTE },
+    });
+    expect(suite.shardedRuns.at(-1)).toMatchObject({
+      id: last.id,
+      slowestShardMs: 3 * MINUTE,
+      durationWithoutBalancingMs: 5 * MINUTE,
+    });
+  });
+
+  test("has no runs before when a suite balanced before the period", async ({
+    project,
+  }) => {
+    const projectId = project.id;
+    await createRun({
+      projectId,
+      durationMs: 4 * MINUTE,
+      balancing: "on",
+      createdAt: "2026-08-20T10:00:00.000Z",
+    });
+    await createRun({ projectId, durationMs: 9 * MINUTE });
+    expect(await getSuite(project)).toMatchObject({
+      balanced: false,
+      balancedSince: new Date("2026-08-20T10:00:00.000Z"),
+      balancedRuns: null,
+      runsBeforeBalancing: null,
+    });
+  });
+
   test("keeps the figures of a suite apart from the others", async ({
     project,
   }) => {
