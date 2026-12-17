@@ -1,3 +1,4 @@
+import { assertNever } from "@argos/util/assertNever";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
@@ -14,6 +15,8 @@ import {
 
 import { ScreenshotDiffStatus } from "@/gql/graphql";
 import { EvaluationStatus } from "@/pages/Build/EvaluationStatus";
+
+import { type HotkeyName } from "./hotkeys";
 
 /**
  * Where a subset build lists the baseline snapshots it did not upload. Such a
@@ -35,7 +38,7 @@ export const DIFF_GROUPS = [
   SKIPPED_DIFF_GROUP,
 ] as const;
 
-export const DIFF_STATS_GROUPS = DIFF_GROUPS.filter(
+const DIFF_STATS_GROUPS = DIFF_GROUPS.filter(
   (group) =>
     group !== EvaluationStatus.Accepted &&
     group !== EvaluationStatus.Rejected &&
@@ -44,6 +47,9 @@ export const DIFF_STATS_GROUPS = DIFF_GROUPS.filter(
 
 export type DiffGroupName = (typeof DIFF_GROUPS)[number];
 export type DiffStatusGroupName = (typeof DIFF_STATS_GROUPS)[number];
+
+/** How many snapshots of a build have each status. */
+export type DiffStats = Record<DiffStatusGroupName, number>;
 
 function checkIsDiffGroupName(value: unknown): value is DiffGroupName {
   return DIFF_GROUPS.includes(value as DiffGroupName);
@@ -61,6 +67,42 @@ export function getDiffStatusGroup(
     return SKIPPED_DIFF_GROUP;
   }
   return status;
+}
+
+/**
+ * The statuses a build has snapshots in, in the order the list shows them. What
+ * a subset build skipped is left out: counted as removed, it would read as a
+ * regression.
+ */
+export function getStatsGroups(
+  stats: DiffStats,
+  context: { isSubsetBuild: boolean },
+): DiffStatusGroupName[] {
+  return DIFF_STATS_GROUPS.filter(
+    (group) => stats[group] > 0 && getDiffStatusGroup(group, context) === group,
+  );
+}
+
+/** The hotkey that goes to the first snapshot with a status. */
+export function getStatusHotkeyName(group: DiffStatusGroupName): HotkeyName {
+  switch (group) {
+    case ScreenshotDiffStatus.Failure:
+      return "goToFirstFailure";
+    case ScreenshotDiffStatus.Changed:
+      return "goToFirstChanged";
+    case ScreenshotDiffStatus.Added:
+      return "goToFirstAdded";
+    case ScreenshotDiffStatus.Removed:
+      return "goToFirstRemoved";
+    case ScreenshotDiffStatus.Unchanged:
+      return "goToFirstUnchanged";
+    case ScreenshotDiffStatus.RetryFailure:
+      return "goToFirstRetryFailure";
+    case ScreenshotDiffStatus.Ignored:
+      return "goToFirstIgnored";
+    default:
+      assertNever(group);
+  }
 }
 
 /**

@@ -3,6 +3,11 @@ import { GitBranch } from "lucide-react";
 
 import { Code } from "@/ui/Code";
 
+/** The context card's two columns, shared by its rows and its details. */
+export const contextGridClassName =
+  "grid grid-cols-[7rem_1fr] gap-x-3 gap-y-3.5 text-xs";
+export const contextLabelClassName = "text-low font-[450]";
+
 /** Bolded inline text used to highlight a phrase within a sentence. */
 export function Emphasis(props: {
   children: React.ReactNode;
