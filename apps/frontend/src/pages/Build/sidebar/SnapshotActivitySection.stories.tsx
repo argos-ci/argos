@@ -1,28 +1,11 @@
-import type { ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { UserType } from "@/gql/graphql";
+import { SnapshotCreatedItem } from "@/containers/Test/SnapshotCreatedItem";
 import { Activity } from "@/ui/Activity";
+import { jane } from "@/ui/storyUsers";
 
-import { ChangeTrailItem, SnapshotCreatedItem } from "./ActivityRows";
+import { ChangeTrailItem } from "./ActivityRows";
 import { SnapshotActivityCard } from "./SnapshotActivitySection";
-
-const jane = {
-  __typename: "User",
-  id: "1",
-  name: "Jane Doe",
-  slug: "jane",
-  avatar: {
-    __typename: "AccountAvatar",
-    url: null,
-    color: "#7c3aed",
-    initial: "J",
-  },
-  lastSeenAt: null,
-  timezone: null,
-  role: null,
-  type: UserType.User,
-} satisfies ComponentProps<typeof ChangeTrailItem>["user"];
 
 const meta = {
   title: "Build/SnapshotActivityCard",

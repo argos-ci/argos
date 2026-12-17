@@ -1,7 +1,4 @@
-import type { ComponentProps } from "react";
-import clsx from "clsx";
-import { FileUpIcon, FlagIcon, FlagOffIcon } from "lucide-react";
-import { motion } from "motion/react";
+import { FlagIcon, FlagOffIcon } from "lucide-react";
 
 import type { DocumentType } from "@/gql";
 import { ActivityItem } from "@/ui/Activity";
@@ -11,8 +8,6 @@ import {
   UserHoverCard,
   type UserCardFragment,
 } from "@/ui/UserCard";
-
-import { BuildCommentCard } from "./BuildCommentCard";
 
 type User = DocumentType<typeof UserCardFragment>;
 
@@ -28,14 +23,6 @@ export function ActivityUserName(props: { user: User }) {
         {user.name || user.slug}
       </span>
     </UserHoverCard>
-  );
-}
-
-export function SnapshotCreatedItem(props: { date: string }) {
-  return (
-    <ActivityItem icon={<FileUpIcon className="size-3.5" />}>
-      Snapshot created · <Time date={props.date} />
-    </ActivityItem>
   );
 }
 
@@ -64,35 +51,4 @@ function getTrailDescriptor(action: string) {
     default:
       throw new Error(`Unknown action: ${action}`);
   }
-}
-
-/**
- * A comment thread in a feed, collapsing when it is deleted. It carries its own
- * top spacing (`className`), so the gap above shrinks away with it.
- */
-export function CommentThreadRow(
-  props: Omit<ComponentProps<typeof BuildCommentCard>, "className"> & {
-    className?: string;
-  },
-) {
-  const { className, ...cardProps } = props;
-  return (
-    <motion.div
-      className={clsx("pb-px", className)}
-      style={{ overflowY: "clip" }}
-      exit={{ height: 0, paddingTop: 0, opacity: 0 }}
-      transition={{
-        duration: 0.25,
-        ease: [0.4, 0, 0.2, 1],
-        opacity: { duration: 0.15 },
-      }}
-    >
-      <BuildCommentCard
-        {...cardProps}
-        // Wider than the activity column on purpose, flirting with the
-        // panel's edge — the card carries its own inset.
-        className="-mx-2.5"
-      />
-    </motion.div>
-  );
 }

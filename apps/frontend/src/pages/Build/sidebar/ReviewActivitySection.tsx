@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { BanIcon, FileUpIcon, MailCheckIcon } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 
+import { CommentThreadRow } from "@/containers/Comment/CommentThreadRow";
 import {
   getCommentThreads,
   type CommentThread,
@@ -21,9 +22,9 @@ import { Time } from "@/ui/Time";
 import { getMentionUser } from "@/ui/UserCard";
 import { buildReviewDescriptors } from "@/util/build-review";
 
-import { ActivityUserName, CommentThreadRow } from "./ActivityRows";
+import { ActivityUserName } from "./ActivityRows";
 import { AddCommentForm } from "./AddCommentForm";
-import { useBuildActivityUpdates } from "./useBuildActivityUpdates";
+import { BuildCommentCard } from "./BuildCommentCard";
 
 const _BuildFragment = graphql(`
   fragment ReviewActivitySection_Build on Build {
@@ -137,7 +138,6 @@ function toMentionUsers(members: Build["members"]): MentionUser[] {
 
 export function ReviewActivitySection(props: { build: Build }) {
   const { build } = props;
-  useBuildActivityUpdates(build.id);
   const canComment = useProjectPermission(ProjectPermission.Review);
   const entries = getActivityEntries(build);
   const highlightedCommentId = useHighlightedCommentId(
@@ -237,14 +237,15 @@ function ActivityEntryRow(props: {
 
   if (entry.kind === "comment") {
     return (
-      <CommentThreadRow
-        className={spacing}
-        buildId={buildId}
-        comment={entry.thread.root}
-        replies={entry.thread.replies}
-        highlightedCommentId={highlightedCommentId}
-        canReply={canReply}
-      />
+      <CommentThreadRow className={spacing}>
+        <BuildCommentCard
+          buildId={buildId}
+          comment={entry.thread.root}
+          replies={entry.thread.replies}
+          highlightedCommentId={highlightedCommentId}
+          canReply={canReply}
+        />
+      </CommentThreadRow>
     );
   }
 

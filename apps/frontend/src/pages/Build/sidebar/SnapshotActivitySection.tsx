@@ -2,28 +2,27 @@ import { useMemo } from "react";
 import { invariant } from "@argos/util/invariant";
 import { AnimatePresence } from "motion/react";
 
+import { CommentThreadRow } from "@/containers/Comment/CommentThreadRow";
 import {
   getCommentThreads,
   type CommentThread,
 } from "@/containers/Comment/commentThreads";
 import { useHighlightedCommentId } from "@/containers/Comment/useHighlightedCommentId";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
+import { SnapshotCreatedItem } from "@/containers/Test/SnapshotCreatedItem";
 import { graphql, type DocumentType } from "@/gql";
 import { ProjectPermission } from "@/gql/graphql";
 import { Activity } from "@/ui/Activity";
 import { MentionableUsersProvider } from "@/ui/Editor/MentionableUsersContext";
 import { Panel, PanelHeader, PanelLink, PanelTitle } from "@/ui/Panel";
 import { getMentionUser } from "@/ui/UserCard";
+import { formatCount } from "@/util/intl";
 
 import type { Diff } from "../BuildDiffState";
 import { getBuildOverviewURL, useBuildParams } from "../BuildParams";
-import {
-  ChangeTrailItem,
-  CommentThreadRow,
-  SnapshotCreatedItem,
-} from "./ActivityRows";
+import { ChangeTrailItem } from "./ActivityRows";
 import { AddCommentForm } from "./AddCommentForm";
-import { useBuildActivityUpdates } from "./useBuildActivityUpdates";
+import { BuildCommentCard } from "./BuildCommentCard";
 
 const _BuildFragment = graphql(`
   fragment SnapshotActivitySection_Build on Build {
@@ -38,25 +37,8 @@ const _BuildFragment = graphql(`
   }
 `);
 
-const _TestFragment = graphql(`
-  fragment SnapshotActivitySection_Test on Test {
-    id
-    createdAt
-  }
-`);
-
-const _TestChangeFragment = graphql(`
-  fragment SnapshotActivitySection_TestChange on TestChange {
-    id
-    trails {
-      ...Test_AuditTrail
-    }
-  }
-`);
-
 type Build = DocumentType<typeof _BuildFragment>;
-type Test = DocumentType<typeof _TestFragment>;
-type Trail = DocumentType<typeof _TestChangeFragment>["trails"][number];
+type Trail = NonNullable<Diff["change"]>["trails"][number];
 type Thread = CommentThread<Build["comments"][number]>;
 
 /**
@@ -90,7 +72,7 @@ export function checkIsCommentElsewhere(
 }
 
 type Entry =
-  | { kind: "created"; date: string; test: Test }
+  | { kind: "created"; date: string }
   | { kind: "trail"; date: string; trail: Trail }
   | { kind: "comment"; date: string; thread: Thread };
 
@@ -108,11 +90,7 @@ function getEntries(diff: Diff, threads: Thread[]): Entry[] {
     })),
   ];
   if (diff.test) {
-    entries.push({
-      kind: "created",
-      date: diff.test.createdAt,
-      test: diff.test,
-    });
+    entries.push({ kind: "created", date: diff.test.createdAt });
   }
   return entries.sort(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
@@ -127,7 +105,6 @@ export function SnapshotActivitySection(props: { build: Build; diff: Diff }) {
   const { build, diff } = props;
   const params = useBuildParams();
   invariant(params, "The URL of the build page names no build");
-  useBuildActivityUpdates(build.id);
   const canComment = useProjectPermission(ProjectPermission.Review);
   const mentionableUsers = useMemo(
     () => build.members.map(getMentionUser),
@@ -170,13 +147,16 @@ export function SnapshotActivitySection(props: { build: Build; diff: Diff }) {
                     <CommentThreadRow
                       key={`comment-${entry.thread.root.id}`}
                       className={spacing}
-                      buildId={build.id}
-                      comment={entry.thread.root}
-                      replies={entry.thread.replies}
-                      highlightedCommentId={highlightedCommentId}
-                      canReply={canComment}
-                      reference="anchor"
-                    />
+                    >
+                      <BuildCommentCard
+                        buildId={build.id}
+                        comment={entry.thread.root}
+                        replies={entry.thread.replies}
+                        highlightedCommentId={highlightedCommentId}
+                        canReply={canComment}
+                        reference="anchor"
+                      />
+                    </CommentThreadRow>
                   );
               }
             })}
@@ -205,7 +185,7 @@ export function SnapshotActivityCard(props: {
         <PanelTitle>Activity</PanelTitle>
         <PanelLink href={buildHref}>
           {otherCommentCount > 0
-            ? `${otherCommentCount} more ${otherCommentCount === 1 ? "comment" : "comments"} on the build`
+            ? `${formatCount(otherCommentCount, "more comment")} on the build`
             : "See build activity"}
         </PanelLink>
       </PanelHeader>

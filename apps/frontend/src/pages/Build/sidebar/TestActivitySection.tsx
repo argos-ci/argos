@@ -1,8 +1,9 @@
+import { SnapshotCreatedItem } from "@/containers/Test/SnapshotCreatedItem";
 import { graphql, type DocumentType } from "@/gql";
 import { Activity } from "@/ui/Activity";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
 
-import { ChangeTrailItem, SnapshotCreatedItem } from "./ActivityRows";
+import { ChangeTrailItem } from "./ActivityRows";
 
 const _TestFragment = graphql(`
   fragment TestActivitySection_Test on Test {

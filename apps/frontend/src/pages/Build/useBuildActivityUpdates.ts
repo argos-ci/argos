@@ -48,7 +48,10 @@ const BuildReviewChangedSubscription = graphql(`
   }
 `);
 
-/** Keeps the build's comments and reviews live while its activity shows. */
+/**
+ * Keeps the build's comments and reviews live, for everything on the page that
+ * shows them: the activity feeds, the pins and the build's status.
+ */
 export function useBuildActivityUpdates(buildId: string) {
   // `UserCard_user` (spread by the subscription) scopes the author's role to
   // the project, so the operation needs the project's slug/name from the route.
@@ -69,9 +72,8 @@ export function useBuildActivityUpdates(buildId: string) {
       });
     },
   });
-  // Same for reviews: a submitted review is inserted into the build's review
-  // list; a dismissal needs no handling here — the normalized cache merges
-  // `dismissedAt`/`dismissedBy` in place by review id.
+  // A submitted review is inserted into the build's list. A dismissal needs no
+  // handling: the normalized cache merges it in place by review id.
   useSubscription(BuildReviewChangedSubscription, {
     variables: { buildId, accountSlug, projectName },
     onData: ({ client, data }) => {

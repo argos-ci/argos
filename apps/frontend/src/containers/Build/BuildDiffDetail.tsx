@@ -278,14 +278,12 @@ const _DiffFragment = graphql(`
         }
       }
       ...RightSidebar_Test
-      ...TestActivitySection_Test
     }
     last7daysOccurrences: occurrences(period: LAST_7_DAYS)
     change {
       id
       ignored
       ...RightSidebar_TestChange
-      ...TestActivitySection_TestChange
     }
   }
 `);

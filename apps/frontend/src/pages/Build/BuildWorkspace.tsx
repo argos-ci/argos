@@ -26,9 +26,11 @@ import { BuildLeftSidebar } from "./LeftSidebar";
 import { PhoneBuildReview } from "./phone/PhoneBuildReview";
 import { RightSidebar } from "./RightSidebar";
 import { ScreenshotActionsToolbar } from "./ScreenshotActionsToolbar";
+import { useBuildActivityUpdates } from "./useBuildActivityUpdates";
 
 const _BuildFragment = graphql(`
   fragment BuildWorkspace_Build on Build {
+    id
     ...BuildLeftSidebar_Build
     ...BuildStatusDescription_Build
     ...BuildDiffDetail_Build
@@ -117,6 +119,7 @@ export function BuildWorkspace(props: {
   project: DocumentType<typeof _ProjectFragment>;
 }) {
   const { build, project, params } = props;
+  useBuildActivityUpdates(build.id);
   const repoUrl = project.repository?.url ?? null;
   const isPhone = useIsPhone();
   const view = getBuildView(build, params);

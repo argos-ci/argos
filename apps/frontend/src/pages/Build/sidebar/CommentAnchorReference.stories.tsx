@@ -1,27 +1,30 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { CommentReferenceHeader } from "@/containers/Comment/CommentReferenceHeader";
+
 import { CommentAnchorReference } from "./CommentScreenshotReference";
 
-const meta: Meta<typeof CommentAnchorReference> = {
+const meta = {
   title: "Build/CommentAnchorReference",
   component: CommentAnchorReference,
   decorators: [
     (Story) => (
       <div className="w-80 p-4">
         <div className="border-thin bg-app rounded-md">
-          <Story />
+          <CommentReferenceHeader onNavigate={() => {}}>
+            <Story />
+          </CommentReferenceHeader>
         </div>
       </div>
     ),
   ],
   args: {
     anchor: { __typename: "CommentPointAnchor", x: 0.5, y: 0.5 },
-    onOpen: () => {},
   },
-};
+} satisfies Meta<typeof CommentAnchorReference>;
 
 export default meta;
-type Story = StoryObj<typeof CommentAnchorReference>;
+type Story = StoryObj<typeof meta>;
 
 export const Point: Story = {};
 
@@ -40,6 +43,5 @@ export const Area: Story = {
 export const Lines: Story = {
   args: {
     anchor: { __typename: "CommentLinesAnchor", from: 12, to: 18 },
-    onOpen: null,
   },
 };

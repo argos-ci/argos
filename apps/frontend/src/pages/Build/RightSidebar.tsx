@@ -8,7 +8,6 @@ import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
 import { DocumentType, graphql } from "@/gql";
 import { Button } from "@/ui/Button";
 import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
-import { Sidebar } from "@/ui/Sidebar";
 
 import { useBuildDiffState } from "./BuildDiffState";
 import { getBuildOverviewURL, useBuildParams } from "./BuildParams";
@@ -32,14 +31,14 @@ graphql(`
   fragment RightSidebar_Test on Test {
     ...TestChangeSection_Test
     ...TestInsightsSection_Test
-    ...SnapshotActivitySection_Test
+    ...TestActivitySection_Test
   }
 `);
 
 graphql(`
   fragment RightSidebar_TestChange on TestChange {
     ...TestChangeSection_TestChange
-    ...SnapshotActivitySection_TestChange
+    ...TestActivitySection_TestChange
   }
 `);
 
@@ -76,8 +75,8 @@ export function RightSidebar(
   if (!activeDiff) {
     return null;
   }
-  // The sidebar used to list every comment of the build, so a link copied from
-  // it can name a snapshot the comment is not about.
+  // A link copied next to a list of all the build's comments (the phone sheet,
+  // or this sidebar before) can name a snapshot the comment is not about.
   if (
     linkedCommentId &&
     checkIsCommentElsewhere(build, activeDiff, linkedCommentId)
@@ -90,34 +89,35 @@ export function RightSidebar(
     return null;
   }
   return (
-    <Sidebar aria-label="Snapshot details">
-      {/* Only the top edge fades: at the bottom, it would wash out the
-            comment someone is typing there. */}
-      <div className="scroll-mask-t-from-95% flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-2 pr-2 pb-6">
-        <DescriptionSection diff={activeDiff} repoUrl={context.repoUrl} />
-        {activeDiff.test ? (
-          <>
-            {activeDiff.change ? (
-              <TestChangeSection
-                test={activeDiff.test}
-                change={activeDiff.change}
-                occurrences={activeDiff.last7daysOccurrences}
-              />
-            ) : null}
-            <TestInsightsSection
+    <aside
+      aria-label="Snapshot details"
+      // Only the top edge fades: at the bottom, it would wash out the comment
+      // someone is typing there.
+      className="scroll-mask-t-from-95% flex min-h-0 max-w-80 flex-1 flex-col gap-2 overflow-y-auto pt-2 pr-2 pb-6"
+    >
+      <DescriptionSection diff={activeDiff} repoUrl={context.repoUrl} />
+      {activeDiff.test ? (
+        <>
+          {activeDiff.change ? (
+            <TestChangeSection
               test={activeDiff.test}
+              change={activeDiff.change}
               occurrences={activeDiff.last7daysOccurrences}
             />
-          </>
-        ) : null}
-        <SnapshotActivitySection build={build} diff={activeDiff} />
-        <MetadataSection
-          diff={activeDiff}
-          siblingDiffs={siblingDiffs}
-          {...context}
-        />
-      </div>
-    </Sidebar>
+          ) : null}
+          <TestInsightsSection
+            test={activeDiff.test}
+            occurrences={activeDiff.last7daysOccurrences}
+          />
+        </>
+      ) : null}
+      <SnapshotActivitySection build={build} diff={activeDiff} />
+      <MetadataSection
+        diff={activeDiff}
+        siblingDiffs={siblingDiffs}
+        {...context}
+      />
+    </aside>
   );
 }
 

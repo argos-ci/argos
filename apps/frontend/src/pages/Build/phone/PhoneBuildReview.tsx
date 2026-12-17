@@ -609,7 +609,7 @@ function ListSheet(props: {
   );
 }
 
-/** The two desktop sidebars' panels, as the three tabs of one sheet. */
+/** What the desktop sidebars and the overview say, as three tabs of one sheet. */
 function DetailsSheet(props: {
   build: Build;
   diff: Diff;

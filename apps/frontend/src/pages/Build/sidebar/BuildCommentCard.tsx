@@ -123,38 +123,31 @@ export function BuildCommentCard(props: {
     });
   };
 
-  const getScreenshotReference = () => {
-    if (!screenshotDiff || !goToDiff) {
+  const getReference = () => {
+    if (!screenshotDiff || !goToDiff || reference === "none") {
       return null;
     }
-    switch (reference) {
-      case "none":
-        return null;
-      case "anchor": {
-        // Only a spot on an image has a thread to open there: one on a line
-        // range already shows under its lines.
-        const onNavigate = getImageAnchor(anchor) ? goToDiff : null;
-        return anchor
-          ? {
-              node: (
-                <CommentAnchorReference anchor={anchor} onOpen={onNavigate} />
-              ),
-              onNavigate,
-            }
-          : null;
-      }
-      case "snapshot":
-        return {
-          node: (
-            <CommentScreenshotReference
-              commentId={comment.id}
-              screenshotDiff={screenshotDiff}
-              anchor={anchor}
-            />
-          ),
-          onNavigate: goToDiff,
-        };
+    if (reference === "snapshot") {
+      return {
+        content: (
+          <CommentScreenshotReference
+            screenshotDiff={screenshotDiff}
+            anchor={anchor}
+          />
+        ),
+        label: `Go to snapshot ${screenshotDiff.name}`,
+        onNavigate: goToDiff,
+      };
     }
+    if (!anchor) {
+      return null;
+    }
+    return {
+      content: <CommentAnchorReference anchor={anchor} />,
+      // Only a spot on an image has a thread to open there: one on a line
+      // range already shows under its lines.
+      onNavigate: getImageAnchor(anchor) ? goToDiff : null,
+    };
   };
 
   return (
@@ -164,7 +157,7 @@ export function BuildCommentCard(props: {
       onReply={handleReply}
       threadPrompt={threadPrompt}
       draftKeyPrefix={`build.${buildId}`}
-      screenshotReference={getScreenshotReference()}
+      reference={getReference()}
     />
   );
 }

@@ -9,6 +9,7 @@ import {
 } from "../apps/backend/src/database/models";
 import {
   BuildScenario,
+  commentDoc,
   createBuildScenario,
   createFallbackBaselineScenario,
   createLayoutShiftScenario,
@@ -78,6 +79,10 @@ function getStartButton(page: Page) {
   return page.getByRole("button", {
     name: /^(Review changes|Browse snapshots|Browse test failures)/,
   });
+}
+
+function getSidebar(page: Page) {
+  return page.getByRole("complementary", { name: "Snapshot details" });
 }
 
 buildExamples.forEach((build) => {
@@ -240,8 +245,7 @@ loggedTest(
 
     // The sidebar marks it as an area comment, which opens the thread on the
     // image again.
-    await page
-      .getByRole("complementary", { name: "Snapshot details" })
+    await getSidebar(page)
       .getByRole("button", { name: "Comment on an area" })
       .click();
     await expect(thread).toContainText("This block moved, check the spacing.");
@@ -792,10 +796,7 @@ loggedTest(
         buildId: build.id,
         userId: auth.user.id,
         screenshotDiffId,
-        content: {
-          type: "doc",
-          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
-        },
+        content: commentDoc(text),
         createdAt,
         updatedAt: createdAt,
       })),
@@ -803,9 +804,7 @@ loggedTest(
     invariant(buildComment, "The comment on the build was not created");
 
     const buildURL = `/${team.account.slug}/${project.name}/builds/${build.number}`;
-    const sidebar = page.getByRole("complementary", {
-      name: "Snapshot details",
-    });
+    const sidebar = getSidebar(page);
     await page.goto(`${buildURL}/${diff.id}`);
     await expect(
       sidebar.getByText("The header lost its margin."),
@@ -856,9 +855,7 @@ loggedTest(
       .click();
 
     const toggle = page.locator("button:has(.lucide-panel-right)");
-    const sidebar = page.getByRole("complementary", {
-      name: "Snapshot details",
-    });
+    const sidebar = getSidebar(page);
     await expect(sidebar).toBeVisible();
     await toggle.click();
     await expect(sidebar).toBeHidden();
@@ -886,9 +883,7 @@ loggedTest(
     }
     const buildURL = `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`;
     const toggle = page.locator("button:has(.lucide-panel-right)");
-    const sidebar = page.getByRole("complementary", {
-      name: "Snapshot details",
-    });
+    const sidebar = getSidebar(page);
 
     await page.goto(buildURL);
     await getStartButton(page).click();
