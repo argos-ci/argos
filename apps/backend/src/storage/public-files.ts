@@ -5,13 +5,13 @@ import {
   GetObjectCommand,
   NoSuchKey,
 } from "@aws-sdk/client-s3";
-import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import mime from "mime";
 
 import config from "@/config";
 import logger from "@/logger";
 import { boom } from "@/util/error";
 
+import { presignPost } from "./presign";
 import { getS3Client } from "./s3";
 import { getSignedObjectUrl } from "./signed-url";
 import { uploadFromBuffer } from "./upload";
@@ -54,7 +54,7 @@ function getUploadKeyPrefix(userId: string) {
  */
 export async function createUpload(args: { userId: string }) {
   const key = `${getUploadKeyPrefix(args.userId)}${randomUUID()}`;
-  const { url, fields } = await createPresignedPost(getPublicFilesS3Client(), {
+  const { url, fields } = await presignPost(getPublicFilesS3Client(), {
     Bucket: config.get("publicFiles.bucketName"),
     Key: key,
     Expires: UPLOAD_EXPIRES_IN_SECONDS,

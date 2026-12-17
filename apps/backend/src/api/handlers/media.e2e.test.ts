@@ -49,8 +49,8 @@ vi.mock("@/media/object", async (importOriginal) => ({
   deleteDeletedMediaObjects: vi.fn(async () => undefined),
 }));
 
-vi.mock("@aws-sdk/s3-presigned-post", () => ({
-  createPresignedPost: vi.fn(async () => ({
+vi.mock("@/storage/presign", () => ({
+  presignPost: vi.fn(async () => ({
     url: "https://s3.example.com/bucket",
     fields: { key: "media/1/abc.png", policy: "signed" },
   })),

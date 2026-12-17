@@ -5,7 +5,6 @@ import {
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
 import { BatchGetCommand, BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import pRetry from "p-retry";
 
 import config from "@/config";
@@ -17,6 +16,7 @@ import {
   UPLOAD_EXPIRES_IN_SECONDS,
 } from "@/storage/checksum-post";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
+import { presignUrl } from "@/storage/presign";
 import {
   getS3Client,
   S3_CLIENT_MAX_SOCKETS,
@@ -104,7 +104,7 @@ export async function signDeploymentContentUpload(input: {
       minBytes: size,
       maxBytes: size,
     }),
-    getSignedUrl(
+    presignUrl(
       s3,
       new PutObjectCommand({
         Bucket,

@@ -94,6 +94,27 @@
       }
     },
     {
+      "files": ["apps/backend/src/**/*.ts"],
+      "excludeFiles": ["apps/backend/src/storage/presign.ts", "**/*.test.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@aws-sdk/s3-request-presigner",
+                "message": "Use presignUrl from \"@/storage/presign\", it keeps the URL from expiring early with the credentials that signed it."
+              },
+              {
+                "name": "@aws-sdk/s3-presigned-post",
+                "message": "Use presignPost from \"@/storage/presign\", it keeps the POST from expiring early with the credentials that signed it."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["apps/backend/src/database/models/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "jsPlugins": ["./tools/oxlint-plugin-argos.js"],
