@@ -88,6 +88,12 @@ echo "Migrations"
 docker run --rm "${app[@]}" "$image" scripts/release.sh ||
   fail "scripts/release.sh failed"
 
+# Runs once a year, so nothing else would notice it broke.
+echo "Encryption key rotation"
+docker run --rm "${app[@]}" "$image" \
+  node apps/backend/dist/database/bin/rotate-encryption-key.js >/dev/null ||
+  fail "rotate-encryption-key.js failed"
+
 echo "Web process"
 docker run -d --name "$prefix-web" "${app[@]}" -p 127.0.0.1::4001 \
   "$image" ./apps/backend/bin/start.sh web >/dev/null

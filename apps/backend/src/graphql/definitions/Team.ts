@@ -58,7 +58,6 @@ import {
   checkCanBillAddOns,
   checkIsYearlyPlan,
 } from "@/database/services/add-ons";
-import { encryptDeterministic } from "@/database/services/encrypt";
 import { getIsEnterpriseOfferShown } from "@/database/services/enterprise-offer";
 import { setMonthlyReportSubscription } from "@/database/services/monthly-report";
 import { createTeamAccount } from "@/database/services/team";
@@ -73,6 +72,8 @@ import {
 import {
   AlreadyTeamMembersError,
   cancelTeamInvite,
+  findTeamByInviteSecret,
+  findTeamInviteBySecret,
   inviteTeamMembers,
   queryTeamInvites,
 } from "@/database/services/team-invite";
@@ -1102,23 +1103,11 @@ export const resolvers: IResolvers = {
       return getAutoInvitesForUser({ userId: ctx.auth.user.id });
     },
     teamInvite: async (_root, args) => {
-      const team = await Team.query()
-        .withGraphFetched("account")
-        .findOne({ inviteSecret: encryptDeterministic(args.secret) });
-
-      if (team) {
-        return team.account;
-      }
-
-      return null;
+      const team = await findTeamByInviteSecret(args.secret);
+      return team?.account ?? null;
     },
     invite: async (_root, args) => {
-      const teamInvite = await TeamInvite.query()
-        .where("secret", encryptDeterministic(args.secret))
-        .whereRaw(`"expiresAt" > now()`)
-        .first();
-
-      return teamInvite ?? null;
+      return findTeamInviteBySecret(args.secret);
     },
   },
   Mutation: {
@@ -1332,10 +1321,7 @@ export const resolvers: IResolvers = {
         throw unauthenticated();
       }
 
-      const team = await Team.query()
-        .withGraphFetched("account")
-        .findOne({ inviteSecret: encryptDeterministic(args.secret) });
-
+      const team = await findTeamByInviteSecret(args.secret);
       invariant(team, "Invalid invite secret");
 
       const teamUser = await TeamUser.query().findOne({
@@ -1383,17 +1369,13 @@ export const resolvers: IResolvers = {
       return team.account;
     },
     acceptInvite: async (_root, args, ctx) => {
-      const teamInvite = await TeamInvite.query()
-        .where("secret", encryptDeterministic(args.secret))
-        .whereRaw(`"expiresAt" > now()`)
-        .withGraphFetched("team.account")
-        .first();
+      const teamInvite = await findTeamInviteBySecret(args.secret);
 
       if (!teamInvite) {
         throw notFound("Invitation not found or expired");
       }
 
-      const { team } = teamInvite;
+      const { team } = await teamInvite.$fetchGraph("team.account");
       const teamAccount = team.account;
       const email = sanitizeEmail(teamInvite.email);
 

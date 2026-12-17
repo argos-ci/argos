@@ -9,7 +9,10 @@ import {
 import { z } from "zod";
 
 import { generateRandomString } from "../services/crypto";
-import { decrypt, encryptDeterministic } from "../services/encrypt";
+import {
+  decryptAttributes,
+  encryptAttributes,
+} from "../util/encrypted-attributes";
 import { Team } from "./Team";
 import { User } from "./User";
 
@@ -51,18 +54,17 @@ export class TeamInvite extends Model {
 
   // This model extends Objection's Model directly (no `id`, no `updatedAt`),
   // so the encryption hooks of our base Model do not apply.
+  static encryptedAttributes = [];
+  static deterministicEncryptedAttributes = ["secret"];
+
   override $formatDatabaseJson(json: Pojo): Pojo {
     json = super.$formatDatabaseJson(json);
-    if (typeof json["secret"] === "string") {
-      json["secret"] = encryptDeterministic(json["secret"]);
-    }
+    encryptAttributes(TeamInvite, json);
     return json;
   }
 
   override $parseDatabaseJson(json: Pojo, options?: DatabaseJsonOptions): Pojo {
-    if (typeof json["secret"] === "string") {
-      json["secret"] = decrypt(json["secret"]);
-    }
+    decryptAttributes(TeamInvite, json);
     return super.$parseDatabaseJson(json, options);
   }
 

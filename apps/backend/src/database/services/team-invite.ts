@@ -1,5 +1,6 @@
 /**
- * Team invites: listing pending invites, sending new ones, and cancelling them.
+ * Team invites: listing pending invites, sending new ones, cancelling them, and
+ * finding the one a link names.
  *
  * Shared by the GraphQL API (`Team.invites`, `inviteMembers`, `cancelInvite`)
  * and the public REST API (`/accounts/{accountSlug}/invites`) so an invite sent
@@ -22,9 +23,11 @@ import { boom, HTTPError } from "@/util/error";
 import type { RequestLocation } from "@/util/request-location";
 
 import type { Account } from "../models/Account";
+import { Team } from "../models/Team";
 import { TeamInvite } from "../models/TeamInvite";
 import { UserEmail } from "../models/UserEmail";
 import { transaction } from "../transaction";
+import { getDeterministicCiphertexts } from "./encrypt";
 import { assertTeamAdmin, type TeamUserLevel } from "./team-member";
 
 /** How long an invite stays valid. */
@@ -201,6 +204,24 @@ export async function inviteTeamMembers(args: {
   );
 
   return invites;
+}
+
+/** The team an invite link names, with its account, or null for none. */
+export async function findTeamByInviteSecret(secret: string) {
+  const team = await Team.query()
+    .withGraphFetched("account")
+    .whereIn("inviteSecret", getDeterministicCiphertexts(secret))
+    .first();
+  return team ?? null;
+}
+
+/** The pending invite an emailed link names, or null for none. */
+export async function findTeamInviteBySecret(secret: string) {
+  const invite = await TeamInvite.query()
+    .whereIn("secret", getDeterministicCiphertexts(secret))
+    .whereRaw(`"expiresAt" > now()`)
+    .first();
+  return invite ?? null;
 }
 
 /**
