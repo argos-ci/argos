@@ -71,7 +71,6 @@ export function RightSidebar(
       setTab("review");
     }
   }, [hash, setOpenedByLink, setTab]);
-  useEffect(() => () => setOpenedByLink(false), [setOpenedByLink]);
   if (!open || !activeDiff) {
     return null;
   }

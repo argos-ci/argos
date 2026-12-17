@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@apollo/client/react";
 import { clsx } from "clsx";
+import { useSetAtom } from "jotai";
 
 import { PaymentBanner } from "@/containers/PaymentBanner";
 import { GithubIpAllowListBanner } from "@/containers/Project/GithubIpAllowListBanner";
@@ -24,6 +25,7 @@ import { BuildHeader, PhoneBuildHeader } from "./header/BuildHeader";
 import { NewerBuildBanner } from "./NewerBuildBanner";
 import { OvercapacityBanner } from "./OvercapacityBanner";
 import { RejectCommentDialogProvider } from "./RejectCommentDialog";
+import { rightSidebarOpenedByLinkAtom } from "./RightSidebarState";
 
 const ProjectQuery = graphql(`
   query BuildPage_Project(
@@ -89,6 +91,11 @@ export const BuildPage = ({ params }: { params: BuildParams }) => {
     }
     return undefined;
   }, [buildStatusProgress, refetch]);
+
+  // Reset here rather than in the sidebar, which remounts between the overview
+  // (where links from notifications land) and a snapshot.
+  const setOpenedByLink = useSetAtom(rightSidebarOpenedByLinkAtom);
+  useEffect(() => () => setOpenedByLink(false), [setOpenedByLink]);
 
   if (data && !data.project?.build) {
     return <BuildNotFound />;
