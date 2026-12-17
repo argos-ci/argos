@@ -42,14 +42,16 @@ const SAVED_COLOR = "var(--background-color-success-active)";
 const RECENT_RUN_COUNT = 30;
 
 /** The fewest days drawn, for a line to have somewhere to come from. */
-const MIN_DAY_COUNT = 2;
+export const MIN_DAY_COUNT = 2;
 
-const SECOND = 1000;
+const MILLISECOND = 1;
+const SECOND = 1000 * MILLISECOND;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-/** The steps a duration axis counts in: round in seconds, minutes or hours. */
+/** The steps a duration axis counts in: round in every unit. */
 const DURATION_STEPS = [
+  ...[1, 2, 5, 10, 20, 50, 100, 200, 500].map((count) => count * MILLISECOND),
   ...[1, 2, 5, 10, 15, 30].map((count) => count * SECOND),
   ...[1, 2, 5, 10, 15, 30].map((count) => count * MINUTE),
   ...[1, 2, 5, 10, 24].map((count) => count * HOUR),
@@ -58,7 +60,7 @@ const DURATION_STEPS = [
 const MAX_DURATION_STEPS = 5;
 
 /** A duration axis from zero, so lengths compare. */
-function getDurationAxisProps(max: number) {
+export function getDurationAxisProps(max: number) {
   const step =
     DURATION_STEPS.find((step) => max / step <= MAX_DURATION_STEPS) ??
     Math.ceil(max / MAX_DURATION_STEPS / HOUR) * HOUR;
@@ -89,7 +91,7 @@ const legendShapeClassNames: Record<LegendItem["shape"], string> = {
   hollow: "size-2 rounded-xs border-[1.5px]",
 };
 
-function ChartLayout(props: {
+export function ChartLayout(props: {
   /** Empty for a single series, which the card's title names. */
   legend: LegendItem[];
   children: React.ComponentProps<typeof ChartContainer>["children"];
@@ -177,7 +179,7 @@ function getDrawnDays(suites: ChartSuite[]) {
 }
 
 /** A few days to label, counted back from today. */
-function getDayTicks(days: { ts: number }[]) {
+export function getDayTicks(days: { ts: number }[]) {
   const step = days.length > 14 ? 7 : days.length > 7 ? 2 : 1;
   return days
     .filter((_day, index) => (days.length - 1 - index) % step === 0)

@@ -91,6 +91,26 @@ async function upsertTestCases(input: {
   return ids;
 }
 
+/**
+ * Remember which suite ran these tests, for Test insights to filter on it.
+ * Outside the ingest transaction, like the test cases.
+ */
+async function addTestCasesToSuite(input: {
+  projectId: string;
+  suite: string;
+  testCaseIds: string[];
+}): Promise<void> {
+  await knex.raw(
+    `
+    INSERT INTO test_case_suites ("projectId", suite, "testCaseId")
+    SELECT :projectId, :suite, unnest(:testCaseIds::bigint[])
+    ON CONFLICT DO NOTHING
+    `,
+    // In id order, for the same reason as the test cases.
+    { ...input, testCaseIds: input.testCaseIds.toSorted(compareIds) },
+  );
+}
+
 type DailyStats = Record<TestCaseOutcome, number> & {
   testCaseId: string;
   durationSumMs: number;
@@ -213,6 +233,11 @@ export async function ingestTestReport(
   const testCaseIds = await upsertTestCases({
     projectId: testRun.projectId,
     executions,
+  });
+  await addTestCasesToSuite({
+    projectId: testRun.projectId,
+    suite: testRun.name,
+    testCaseIds: Array.from(testCaseIds.values()),
   });
   const rows = executions.map((execution) => {
     const testCaseId = testCaseIds.get(execution.key);

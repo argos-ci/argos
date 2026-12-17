@@ -92,8 +92,10 @@ export function TestInsightsDashboard(props: {
   /** The name of the suite filtered on, null for all of them. */
   selectedSuite: string | null;
   onSelectedSuiteChange: (suite: string | null) => void;
+  /** The tests of the selected suite, which load on their own. */
+  rankings: React.ReactNode;
 }) {
-  const { suites, selectedSuite, onSelectedSuiteChange } = props;
+  const { suites, selectedSuite, onSelectedSuiteChange, rankings } = props;
 
   if (suites.length === 0) {
     return <TestInsightsEmptyState />;
@@ -109,8 +111,8 @@ export function TestInsightsDashboard(props: {
         <PageHeaderContent>
           <Heading>Test insights</Heading>
           <PageHeaderHeadline>
-            How long your test suites take in CI over the last 30 days, and the
-            time balancing saves.
+            How long your test suites take in CI over the last 30 days, the time
+            balancing saves, and the tests that slow them down or fail.
           </PageHeaderHeadline>
         </PageHeaderContent>
         {suites.length > 1 ? (
@@ -132,7 +134,10 @@ export function TestInsightsDashboard(props: {
         ) : null}
       </PageHeader>
       {shownSuites.length > 0 ? (
-        <Insights suites={shownSuites} />
+        <>
+          <Insights suites={shownSuites} />
+          {rankings}
+        </>
       ) : (
         <NoRunOfSuite onReset={() => onSelectedSuiteChange(null)} />
       )}

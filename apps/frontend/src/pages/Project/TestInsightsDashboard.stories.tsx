@@ -176,6 +176,8 @@ const meta = {
     suites: [buildSuite(e2e)],
     selectedSuite: null,
     onSelectedSuiteChange: () => {},
+    // They have stories of their own.
+    rankings: null,
   },
   parameters: {
     layout: "fullscreen",

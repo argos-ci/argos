@@ -142,6 +142,7 @@ const config: CodegenConfig = {
           TeamGithubMember:
             "../../database/models/index.js#GithubAccountMember",
           Test: "../../database/models/index.js#Test",
+          TestCase: "../../database/models/index.js#TestCase",
           TestMetrics: "../../graphql/definitions/Test.js#TestMetrics",
           TestResolution: "../../database/models/index.js#TestResolution",
           TestChange:

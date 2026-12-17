@@ -34,11 +34,13 @@ export async function createIngestedTestRun(input: {
   projectId: string;
   tests: CtrfTest[];
   createdAt?: string;
+  values?: Partial<TestRun> | undefined;
 }) {
   const dates = input.createdAt ? { createdAt: input.createdAt } : {};
   const testRun = await factory.TestRun.create({
     projectId: input.projectId,
     ...dates,
+    ...input.values,
   });
   const shard = await factory.TestRunShard.create({
     testRunId: testRun.id,

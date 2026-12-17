@@ -67,6 +67,7 @@ import {
   Team,
   TeamUser,
   Test,
+  TestCase,
   TestResolution,
   User,
   UserEmail,
@@ -2165,6 +2166,22 @@ function createChangeOccurrencesSinceLoader() {
 /**
  * The resolution of each test, `null` for a test nobody resolved.
  */
+/** The names of the suites that ran a test. */
+function createTestCaseSuitesLoader() {
+  return new DataLoader<string, string[]>(async (testCaseIds) => {
+    const rows: { testCaseId: string; suite: string }[] = await knex(
+      "test_case_suites",
+    )
+      .select("testCaseId", "suite")
+      .whereIn("testCaseId", testCaseIds)
+      .orderBy("suite");
+    const byTestCase = Map.groupBy(rows, ({ testCaseId }) => testCaseId);
+    return testCaseIds.map(
+      (id) => byTestCase.get(id)?.map(({ suite }) => suite) ?? [],
+    );
+  });
+}
+
 function createTestResolutionLoader() {
   return new DataLoader<string, TestResolution | null>(async (testIds) => {
     const resolutions = await TestResolution.query().whereIn("testId", [
@@ -2519,6 +2536,8 @@ export const createLoaders = () => ({
   getChangeStatsLoader: createTestChangeStatsLoader(),
   TestAllMetrics: createTestAllMetricsLoader(),
   TestAuditTrailLoader: createTestAuditTrailLoader(),
+  TestCase: createModelLoader(TestCase),
+  TestCaseSuites: createTestCaseSuitesLoader(),
   TestResolution: createTestResolutionLoader(),
   User: createModelLoader(User),
 });
