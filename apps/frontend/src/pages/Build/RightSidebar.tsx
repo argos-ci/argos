@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import clsx from "clsx";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { PanelRightIcon } from "lucide-react";
 import { useLocation } from "react-router";
 
@@ -14,6 +14,7 @@ import { PillTab, TabList, TabPanel, Tabs } from "@/ui/Tab";
 import { useBuildDiffState } from "./BuildDiffState";
 import {
   rightSidebarOpenAtom,
+  rightSidebarOpenedByLinkAtom,
   rightSidebarTabAtom,
   type RightSidebarTab,
 } from "./RightSidebarState";
@@ -57,7 +58,8 @@ export function RightSidebar(
     build: DocumentType<typeof _BuildFragment>;
   },
 ) {
-  const [open, setOpen] = useAtom(rightSidebarOpenAtom);
+  const open = useAtomValue(rightSidebarOpenAtom);
+  const setOpenedByLink = useSetAtom(rightSidebarOpenedByLinkAtom);
   const [tab, setTab] = useAtom(rightSidebarTabAtom);
   const { activeDiff, siblingDiffs } = useBuildDiffState();
   const { build, ...context } = props;
@@ -65,10 +67,11 @@ export function RightSidebar(
   // Open the sidebar on the Review tab when arriving on a link to a specific comment.
   useEffect(() => {
     if (hash.startsWith("#comment-")) {
-      setOpen(true);
+      setOpenedByLink(true);
       setTab("review");
     }
-  }, [hash, setOpen, setTab]);
+  }, [hash, setOpenedByLink, setTab]);
+  useEffect(() => () => setOpenedByLink(false), [setOpenedByLink]);
   if (!open || !activeDiff) {
     return null;
   }
@@ -133,7 +136,7 @@ function SidebarTabPanel(props: React.ComponentProps<typeof TabPanel>) {
 
 export function RightSidebarToggle() {
   const [open, setOpen] = useAtom(rightSidebarOpenAtom);
-  const toggle = () => setOpen((open) => !open);
+  const toggle = () => setOpen(!open);
   const hotkey = useBuildHotkey("showDetails", toggle, {
     preventDefault: true,
   });
