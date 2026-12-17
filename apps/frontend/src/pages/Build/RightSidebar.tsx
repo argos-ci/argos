@@ -73,7 +73,6 @@ export function RightSidebar(
       setOpenedByLink(true);
     }
   }, [linkedCommentId, setOpenedByLink]);
-  useEffect(() => () => setOpenedByLink(false), [setOpenedByLink]);
   if (!activeDiff) {
     return null;
   }

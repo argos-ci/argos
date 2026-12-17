@@ -836,6 +836,10 @@ loggedTest(
     await expect(sidebar).toBeHidden();
     await expect(page.getByText("Ship it once CI is green.")).toBeVisible();
     await expect(page.getByText("Fixed in the next build.")).toBeVisible();
+
+    // The link stays behind: a snapshot opened from there is not sent back.
+    await getStartButton(page).click();
+    await expect(sidebar).toBeVisible();
   },
 );
 
@@ -850,7 +854,6 @@ loggedTest(
       .getByRole("button", { name: "dummy-375x1440.png" })
       .first()
       .click();
-    const diffURL = page.url();
 
     const toggle = page.locator("button:has(.lucide-panel-right)");
     const sidebar = page.getByRole("complementary", {
@@ -866,12 +869,48 @@ loggedTest(
     await expect(form).toBeHidden({ timeout: 15_000 });
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(sidebar).toBeHidden();
+  },
+);
 
-    // A link to a comment opens it, for that visit only.
-    await page.goto(`${diffURL}#comment-unknown`);
-    await page.reload();
+loggedTest(
+  "opens a closed build sidebar from a comment link, for that build only",
+  async ({ page, auth, team, project }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    const { defaultBuild, newerDefaultBuild } =
+      await createSiblingBuildsScenario({
+        projectId: project.id,
+        withNewerBuild: true,
+      });
+    if (!newerDefaultBuild) {
+      throw new Error("The scenario was seeded with a newer build");
+    }
+    const buildURL = `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`;
+    const toggle = page.locator("button:has(.lucide-panel-right)");
+    const sidebar = page.getByRole("complementary", {
+      name: "Snapshot details",
+    });
+
+    await page.goto(buildURL);
+    await getStartButton(page).click();
     await expect(sidebar).toBeVisible();
-    await page.goto(diffURL);
+    await toggle.click();
+    await expect(sidebar).toBeHidden();
+
+    // The link a notification sends lands on the overview, which has no
+    // sidebar: it opens with the first snapshot.
+    await page.goto(`${buildURL}#comment-unknown`);
+    await expect(page).toHaveURL(/\/overview#comment-unknown$/);
+    await getStartButton(page).click();
+    await expect(sidebar).toBeVisible();
+
+    // Through the app's own link: a page load would reset the sidebar anyway.
+    await page
+      .getByRole("link", { name: `Go to build ${newerDefaultBuild.number}` })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(`/builds/${newerDefaultBuild.number}/overview$`),
+    );
+    await getStartButton(page).click();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(sidebar).toBeHidden();
   },
