@@ -1,12 +1,12 @@
 import { useFragment } from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import clsx from "clsx";
 import { CircleCheckIcon, FlagOffIcon, WavesIcon } from "lucide-react";
 
 import { AccountAvatar } from "@/containers/AccountAvatar";
 import { graphql, type DocumentType } from "@/gql";
 import { HeadlessLink } from "@/ui/Link";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
+import { Tooltip } from "@/ui/Tooltip";
 import { getUserCardData, UserHoverCard } from "@/ui/UserCard";
 import { compactNumberFormatter } from "@/util/intl";
 
@@ -65,86 +65,114 @@ export function TestChangeSection(props: {
   const params = useProjectParams();
   invariant(params, "can't be used outside of a project route");
   const lastTrail = change.trails.at(-1) ?? null;
-  const lastIgnoredTrail =
-    lastTrail?.action === "files.ignored" ? lastTrail : null;
+  return (
+    <ChangeCard
+      occurrences={occurrences}
+      total={test.last7daysMetrics.all.total}
+      ignored={ignored}
+      ignoredBy={lastTrail?.action === "files.ignored" ? lastTrail.user : null}
+      href={getTestURL({ ...params, testId: test.id }, { change: change.id })}
+    />
+  );
+}
+
+/**
+ * Seen once or never, a change is what a reviewer expects and one line says it.
+ * Seen more, it is flaky, and how often is what they decide on.
+ */
+export function ChangeCard(props: {
+  /** Times the change was seen over the last 7 days, in `total` builds. */
+  occurrences: number;
+  total: number;
+  ignored: boolean;
+  ignoredBy:
+    | DocumentType<typeof _TestChangeFragment>["trails"][number]["user"]
+    | null;
+  href: string;
+}) {
+  const { occurrences, total, ignored, ignoredBy, href } = props;
+  const isFlaky = occurrences > 1;
   return (
     <Panel>
-      <PanelHeader>
+      <PanelHeader className={isFlaky ? undefined : "mb-2"}>
         <PanelTitle>Change</PanelTitle>
         <HeadlessLink
           className="hover:text-default text-low flex items-center text-xs"
-          href={getTestURL(
-            { ...params, testId: test.id },
-            { change: change.id },
-          )}
+          href={href}
         >
           See details
         </HeadlessLink>
       </PanelHeader>
-      <div className="shrink-0 px-4">
-        <InsightTitle
-          className="mb-2"
-          title="Occurrences"
-          tooltip={
-            <>
-              The number of auto-approved builds that have shown exactly the
-              same change in the last 7 days.
-            </>
-          }
-        />
-        <div
-          className={clsx(
-            "text-xl font-bold",
-            occurrences > 1 ? "text-danger-low" : "text-success-low",
-          )}
-        >
-          {compactNumberFormatter.format(occurrences)} /{" "}
-          {compactNumberFormatter.format(test.last7daysMetrics.all.total)}
+      {isFlaky ? (
+        <>
+          <div className="shrink-0 px-4">
+            <InsightTitle
+              className="mb-2"
+              title="Occurrences"
+              tooltip={<OccurrencesTooltip />}
+            />
+            <div className="text-danger-low text-xl font-bold">
+              {compactNumberFormatter.format(occurrences)} /{" "}
+              {compactNumberFormatter.format(total)}
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-1.5 px-4 text-xs">
+            {ignored ? (
+              <>
+                <FlagOffIcon className="text-low size-3" />
+                Change ignored{" "}
+                {ignoredBy ? (
+                  <>
+                    by{" "}
+                    <UserHoverCard user={getUserCardData(ignoredBy)}>
+                      <span
+                        tabIndex={0}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <AccountAvatar
+                          avatar={ignoredBy.avatar}
+                          className="size-3.5 border"
+                        />
+                        {ignoredBy.name || ignoredBy.slug}
+                      </span>
+                    </UserHoverCard>
+                  </>
+                ) : null}
+                .
+              </>
+            ) : (
+              <>
+                <WavesIcon className="text-danger-low size-3" />
+                This change is flaky, safe to be ignored.
+              </>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="flex items-center gap-1.5 px-4 text-xs">
+          <CircleCheckIcon className="text-success-low size-3 shrink-0" />
+          <span>
+            <Tooltip content={<OccurrencesTooltip />}>
+              <span className="underline-emphasis">
+                {occurrences === 1 ? "Seen once" : "Not seen"}
+              </span>
+            </Tooltip>
+            {total > 0
+              ? ` in ${compactNumberFormatter.format(total)} ${total === 1 ? "build" : "builds"}`
+              : null}{" "}
+            over 7 days
+          </span>
         </div>
-      </div>
-      <div className="mt-4 flex items-center gap-1.5 px-4 text-xs">
-        {occurrences > 1 ? (
-          ignored ? (
-            <>
-              <FlagOffIcon className="text-low size-3" />
-              Change ignored{" "}
-              {lastIgnoredTrail ? (
-                <>
-                  by{" "}
-                  <UserHoverCard user={getUserCardData(lastIgnoredTrail.user)}>
-                    <span
-                      tabIndex={0}
-                      className="inline-flex items-center gap-1.5"
-                    >
-                      <AccountAvatar
-                        avatar={lastIgnoredTrail.user.avatar}
-                        className="size-3.5 border"
-                      />
-                      {lastIgnoredTrail.user.name || lastIgnoredTrail.user.slug}
-                    </span>
-                  </UserHoverCard>
-                </>
-              ) : null}
-              .
-            </>
-          ) : (
-            <>
-              <WavesIcon className="text-danger-low size-3" />
-              This change is flaky, safe to be ignored.
-            </>
-          )
-        ) : occurrences === 1 ? (
-          <>
-            <CircleCheckIcon className="text-success-low size-3" />
-            Seen once in the last seven days.
-          </>
-        ) : (
-          <>
-            <CircleCheckIcon className="text-success-low size-3" />
-            Not seen in the last seven days.
-          </>
-        )}
-      </div>
+      )}
     </Panel>
+  );
+}
+
+function OccurrencesTooltip() {
+  return (
+    <>
+      The number of auto-approved builds that have shown exactly the same change
+      in the last 7 days.
+    </>
   );
 }

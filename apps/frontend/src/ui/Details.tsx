@@ -22,8 +22,13 @@ export function Summary(props: {
    * row keeps that meaning at rest and still says it can be toggled.
    */
   icon?: React.ComponentType<{ className?: string }>;
+  /** Where the chevron goes when there is no `icon`: before the label, or after. */
+  chevron?: "start" | "end";
 }) {
-  const { icon: Icon } = props;
+  const { icon: Icon, chevron = "start" } = props;
+  const chevronIcon = (
+    <ChevronRightIcon className={clsx(chevronClassName, "text-low")} />
+  );
   return (
     // The native toggle does the work. This used to `preventDefault` the click
     // and then re-open the parent `<details>` by hand through react-aria's
@@ -47,10 +52,11 @@ export function Summary(props: {
             )}
           />
         </span>
-      ) : (
-        <ChevronRightIcon className={clsx(chevronClassName, "text-low")} />
-      )}
+      ) : chevron === "start" ? (
+        chevronIcon
+      ) : null}
       {props.children}
+      {!Icon && chevron === "end" ? chevronIcon : null}
     </summary>
   );
 }

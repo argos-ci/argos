@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { CircleCheckIcon } from "lucide-react";
 import { expect, userEvent, within } from "storybook/test";
 
 import { Details, Summary } from "./Details";
@@ -17,6 +18,21 @@ export const Default: Story = {
       <Summary>Advanced Settings</Summary>
       <div className="text-sm">
         <p>Here are additional configuration options.</p>
+      </div>
+    </Details>
+  ),
+};
+
+/** For a label that carries its own icon, which the chevron would crowd. */
+export const ChevronAtEnd: Story = {
+  render: () => (
+    <Details>
+      <Summary chevron="end">
+        <CircleCheckIcon className="text-success-low size-4" />
+        Not flaky over 7 days
+      </Summary>
+      <div className="text-sm">
+        <p>Here are the numbers.</p>
       </div>
     </Details>
   ),
