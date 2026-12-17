@@ -60,8 +60,8 @@ The document:
   "accessTokenPublicKey": "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n",
   // The role of the app's ECS tasks. See "The app's AWS permissions".
   "appRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsArgosTaskRole",
-  // The users whose access keys the app runs with. In development, also the
-  // one CI runs the backend tests with.
+  // Development only: the users whose access keys the app runs with, and the
+  // one CI runs the backend tests with
   "appUserArns": ["arn:aws:iam::<ACCOUNT_ID>:user/<APP_USER>"],
 
   "assets": {
@@ -343,8 +343,11 @@ served from the app origin, because the container never stopped serving
 
 ## The app's AWS permissions
 
-`ecsArgosTaskRole`, the role of the app's ECS tasks, was created by hand and gets
-its permissions from several places:
+In production the app, the workers and the migrations run as the ECS task role
+`ecsArgosTaskRole`. ECS gives each task temporary credentials for it, which the
+AWS SDK reads only when the environment holds no access key: never add one to the
+`secrets` of `release.yml`. The role was created by hand, and gets its
+permissions from several places:
 
 | What                                            | Where it is granted                        |
 | ----------------------------------------------- | ------------------------------------------ |

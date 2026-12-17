@@ -356,8 +356,6 @@ jobs:
             PUBLIC_FILES_BASE_URL=https://public.argos-ci.com/
           secrets: |
             AMQP_URL=/production/amqp_url
-            AWS_ACCESS_KEY_ID=/production/aws_access_key_id
-            AWS_SECRET_ACCESS_KEY=/production/aws_secret_access_key
             DATABASE_URL=/production/database_url
             DEPLOYMENTS_CLOUDFLARE_ZONE_ID=/production/deployments_cloudflare_zone_id
             DEPLOYMENTS_CLOUDFLARE_API_TOKEN=/production/deployments_cloudflare_api_token
