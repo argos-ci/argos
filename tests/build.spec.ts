@@ -786,7 +786,8 @@ loggedTest(
       .orderBy("id")
       .limit(2);
     invariant(diff && otherDiff, "The build has less than two snapshots");
-    const createdAt = "2026-04-20T11:00:00.000Z";
+    // After the snapshots, which are created as the test starts.
+    const createdAt = new Date().toISOString();
     const [, , buildComment] = await Comment.query().insertAndFetch(
       [
         { text: "The header lost its margin.", screenshotDiffId: diff.id },

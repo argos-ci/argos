@@ -93,7 +93,7 @@ export function RightSidebar(
       aria-label="Snapshot details"
       // Only the top edge fades: at the bottom, it would wash out the comment
       // someone is typing there.
-      className="scroll-mask-t-from-95% flex min-h-0 max-w-80 flex-1 flex-col gap-2 overflow-y-auto pt-2 pr-2 pb-6"
+      className="scroll-mask-t-from-95% flex min-h-0 max-w-80 flex-1 flex-col gap-3 overflow-y-auto pt-2 pr-2 pb-6"
     >
       <DescriptionSection diff={activeDiff} repoUrl={context.repoUrl} />
       {activeDiff.test ? (
