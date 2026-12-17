@@ -13,6 +13,7 @@ import {
 import { factory, setupDatabase } from "@/database/testing";
 import { consumeAuthorizationCode } from "@/oauth/authorization-code";
 import { getApiResourceUrl, getMcpResourceUrl } from "@/oauth/metadata";
+import { API_SCOPE_LIST } from "@/oauth/scopes";
 import { issueTokens, revokeGrant, rotateRefreshToken } from "@/oauth/tokens";
 
 import { apolloServer, createApolloMiddleware } from "../apollo";
@@ -40,6 +41,20 @@ const AuthorizeMutation = `
   mutation Authorize($input: AuthorizeOAuthConsentInput!) {
     authorizeOAuthConsent(input: $input) {
       redirectUri
+    }
+  }
+`;
+
+const ConsentInfoQuery = `
+  query ConsentInfo($clientId: ID!, $redirectUri: String!, $scope: String!) {
+    oauthConsentInfo(
+      clientId: $clientId
+      redirectUri: $redirectUri
+      scope: $scope
+    ) {
+      scopes {
+        scope
+      }
     }
   }
 `;
@@ -122,6 +137,39 @@ describe("OAuth authorization flow", () => {
     expect(auth.clientId).toBe(client.clientId);
     expect([...auth.oauthScopes].sort()).toEqual(["profile", "projects:read"]);
     expect(auth.scope.map((a) => a.id)).toEqual([userAccount.id]);
+  });
+
+  it.each([
+    { scope: "", expected: API_SCOPE_LIST },
+    { scope: "projects:read", expected: ["projects:read"] },
+    { scope: "unknown", expected: [] },
+  ])('offers the scopes to consent to for "$scope"', async (args) => {
+    const userAccount = await factory.UserAccount.create();
+    await userAccount.$fetchGraph("user");
+    const client = await createTestClient();
+    const app = await createApolloServerApp(
+      apolloServer,
+      createApolloMiddleware,
+      { user: userAccount.user!, account: userAccount },
+    );
+
+    const res = await request(app)
+      .post("/graphql")
+      .send({
+        query: ConsentInfoQuery,
+        variables: {
+          clientId: client.clientId,
+          redirectUri: ACTUAL_REDIRECT,
+          scope: args.scope,
+        },
+      });
+
+    expectNoGraphQLError(res);
+    expect(
+      res.body.data.oauthConsentInfo.scopes.map(
+        (entry: { scope: string }) => entry.scope,
+      ),
+    ).toEqual(args.expected);
   });
 
   it("mints an independent grant per authorization, leaving prior sessions alive", async () => {

@@ -9,9 +9,9 @@ import { getClientKnownApp } from "@/oauth/known-apps";
 import { checkIsKnownResource } from "@/oauth/known-resource";
 import { normalizeResource } from "@/oauth/metadata";
 import {
+  getRequestedScopes,
   isOAuthScope,
   OAUTH_SCOPES,
-  parseScopeString,
   type OAuthScopeLevel,
 } from "@/oauth/scopes";
 
@@ -129,7 +129,7 @@ export const resolvers: IResolvers = {
       if (!client) {
         return null;
       }
-      const scopes = parseScopeString(args.scope).map((scope) => ({
+      const scopes = getRequestedScopes(args.scope).map((scope) => ({
         scope,
         title: OAUTH_SCOPES[scope].title,
         description: OAUTH_SCOPES[scope].description,

@@ -123,6 +123,16 @@ export function parseScopeString(
 }
 
 /**
+ * The scopes an authorization request asks for. `scope` is optional, and a
+ * request without it gets a default rather than nothing (RFC 6749 §3.3):
+ * ChatGPT omits it when it connects a plugin. The user still picks what to
+ * grant on the consent screen.
+ */
+export function getRequestedScopes(scope: string): OAuthScope[] {
+  return scope.trim() ? parseScopeString(scope) : API_SCOPE_LIST;
+}
+
+/**
  * Parse a scope string, throwing on any unknown scope. Used where the OAuth
  * spec expects an `invalid_scope` error rather than silent truncation.
  */
