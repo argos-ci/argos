@@ -14,7 +14,7 @@ import {
   useGetReviewedDiffStatuses,
 } from "./BuildReviewState";
 import { EvaluationStatus } from "./EvaluationStatus";
-import { useOpenReviewSidebar } from "./RightSidebarState";
+import { useSelectReviewTab } from "./RightSidebarState";
 
 const CreateBuildReviewMutation = graphql(`
   mutation BuildReviewAction_createBuildReview(
@@ -54,7 +54,7 @@ export function useCreateBuildReviewMutation(
   options?: { onCompleted?: () => void },
 ) {
   const api = useBuildReviewAPI();
-  const openReviewSidebar = useOpenReviewSidebar();
+  const selectReviewTab = useSelectReviewTab();
   const { promptNextReview } = useBuildNextReviewPrompt();
   const projectParams = useProjectParams();
   const client = useApolloClient();
@@ -100,7 +100,7 @@ export function useCreateBuildReviewMutation(
       // back, and undoing into a pre-review state would only misrepresent what
       // was submitted.
       api.clearHistory();
-      openReviewSidebar();
+      selectReviewTab();
       // Approving or rejecting settles this build, so it's the moment to offer
       // the next one. A neutral comment deliberately leaves the build
       // undecided — sending the reviewer elsewhere would fight that intent.

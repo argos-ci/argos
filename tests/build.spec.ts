@@ -805,6 +805,45 @@ loggedTest(
 );
 
 loggedTest(
+  "keeps the build sidebar closed after a review",
+  async ({ page, auth, team, project, builds }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    await page.goto(
+      `/${team.account.slug}/${project.name}/builds/${builds.diffDetectedBuild.number}`,
+    );
+    await page
+      .getByRole("button", { name: "dummy-375x1440.png" })
+      .first()
+      .click();
+    const diffURL = page.url();
+
+    const toggle = page.locator("button:has(.lucide-panel-right)");
+    const tabs = page.getByRole("tablist", { name: "Sidebar" });
+    await expect(tabs).toBeVisible();
+    await toggle.click();
+    await expect(tabs).toBeHidden();
+
+    await page.getByRole("button", { name: "Submit review" }).click();
+    const form = page.getByRole("dialog", { name: "Submit review" });
+    await form.getByRole("button", { name: "Approve" }).click();
+    await expect(form).toBeHidden({ timeout: 15_000 });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(tabs).toBeHidden();
+
+    // A link to a comment opens it on the Review tab, for that visit only.
+    await page.goto(`${diffURL}#comment-unknown`);
+    await page.reload();
+    await expect(tabs.getByRole("tab", { name: "Review" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.goto(diffURL);
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(tabs).toBeHidden();
+  },
+);
+
+loggedTest(
   "undoes and redoes review marks with the keyboard",
   async ({ page, auth, team, project, builds }) => {
     await ensureTeamOwner({ team: team.team, user: auth.user });
