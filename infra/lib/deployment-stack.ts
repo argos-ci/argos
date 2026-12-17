@@ -32,9 +32,16 @@ export const ArgosDeploymentStackPropsSchema = z
     /** The role of the app's ECS tasks, created by hand. */
     appRoleArn: z.string().optional(),
   })
-  .refine((props) => props.appUserArns.length > 0 || props.appRoleArn, {
-    error: "Set `appRoleArn` or `appUserArns`: the app could not deploy a file",
-  });
+  .refine(
+    (props) =>
+      props.stage === "production"
+        ? props.appRoleArn
+        : props.appUserArns.length > 0,
+    {
+      error:
+        "Set `appRoleArn` in production, `appUserArns` in development: the app could not reach its files",
+    },
+  );
 
 type ArgosDeploymentStackOwnProps = z.infer<
   typeof ArgosDeploymentStackPropsSchema
@@ -598,13 +605,11 @@ export class ArgosDeploymentStack extends cdk.Stack {
     // ----------------------------------------------------------------
     // App access
     // ----------------------------------------------------------------
-    const grantAppAccess = (identity: iam.IGrantable) => {
+    const grantAppAccess = (identity: iam.IIdentity) => {
       this.filesTable.grantReadWriteData(identity);
       this.deploymentFilesTable.grantReadWriteData(identity);
       this.bucket.grantReadWrite(identity);
-      identity.grantPrincipal.addToPrincipalPolicy(
-        customDomainsPolicyStatement(),
-      );
+      identity.addToPrincipalPolicy(customDomainsPolicyStatement());
     };
 
     if (appRoleArn) {

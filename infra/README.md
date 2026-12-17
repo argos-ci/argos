@@ -60,7 +60,8 @@ The document:
   "accessTokenPublicKey": "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n",
   // The role of the app's ECS tasks. See "The app's AWS permissions".
   "appRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsArgosTaskRole",
-  // Development only, where the app runs with the access keys of a user
+  // Development only, where the app and the backend tests CI runs use the
+  // access keys of a user
   "appUserArns": ["arn:aws:iam::<ACCOUNT_ID>:user/<APP_USER>"],
 
   "assets": {
@@ -87,14 +88,6 @@ The document:
     // Origins the browser uploads from: S3 drops the response of a POST from
     // any other one, so the upload looks failed.
     "allowedOrigins": ["https://app.argos-ci.com"],
-    // The same role. Development lists the developers.
-    "appPrincipalArns": ["arn:aws:iam::<ACCOUNT_ID>:role/ecsArgosTaskRole"],
-  },
-
-  "testReports": {
-    // Same as `publicFiles`. Development also lists the identity CI runs the
-    // backend tests with: they upload to the development bucket.
-    "appPrincipalArns": ["arn:aws:iam::<ACCOUNT_ID>:role/ecsArgosTaskRole"],
   },
 
   // Production only
@@ -109,7 +102,7 @@ The document:
 }
 ```
 
-> `testReports` and `databaseTunnel` are required in production, like
+> `appRoleArn` and `databaseTunnel` are required in production, like
 > `publicFiles`.
 
 > `publicFiles` is required in production, for the same reason as `assets`,
@@ -342,23 +335,19 @@ In production the app, the workers and the migrations run with the ECS task role
 `ecsArgosTaskRole`. The role was created by hand, and gets its permissions from
 several places:
 
-| What                                            | Where it is granted                                       |
-| ----------------------------------------------- | --------------------------------------------------------- |
-| Deployments (bucket and tables), custom domains | the deployment stack, through `appRoleArn`                |
-| Public files, test reports                      | the policies of their buckets, through `appPrincipalArns` |
-| Screenshots bucket, which predates CDK          | the `ArgosScreenshots` policy on the role, by hand        |
-| Database login as `argos_iam`                   | the `rds-auth` policy on the role, by hand                |
+| What                                            | Where it is granted                        |
+| ----------------------------------------------- | ------------------------------------------ |
+| Deployments (bucket and tables), custom domains | the deployment stack                       |
+| Screenshots                                     | the files stack                            |
+| Public files, test reports                      | the policies of their buckets              |
+| Database login as `argos_iam`                   | the `rds-auth` policy on the role, by hand |
 
-The screenshots policy has no `s3:ListBucket`, so S3 answers a missing key with
-a 403, which `nullIfMissing` (`apps/backend/src/storage/checkIfExists.ts`)
-expects:
+The stacks find the role through `appRoleArn`.
 
-```sh
-aws iam put-role-policy --role-name ecsArgosTaskRole --policy-name ArgosScreenshots --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::argos-ci-production-us-east-1/*"}]}'
-```
-
-Grant a new permission before releasing the code that needs it. The same 403
-makes a permission the role lacks look like a file that was never uploaded.
+Grant a new permission before releasing the code that needs it. The role can't
+list the screenshots bucket, so S3 answers a missing file with a 403, and
+`nullIfMissing` (`apps/backend/src/storage/checkIfExists.ts`) reads any 403 as a
+missing file: a permission the role lacks looks like a file never uploaded.
 
 ## Public files stack
 
@@ -399,16 +388,13 @@ POST the app signs, and the ingest job reads them back. Objects expire after
 
 ### One-time setup
 
-1. Add the `testReports` block to `/<stage>/cdk/config.json` (step 4 above),
-   for development and production. Merging runs `cdk deploy --all`, which
-   refuses to synth production without it.
-2. Deploy the stack on its own:
+1. Deploy the stack on its own:
 
    ```sh
    pnpm --filter @argos/infra exec cdk deploy argos-test-reports-production -c stage=production
    ```
 
-3. Only then ship the app. Production reads `argos-test-reports-production`
+2. Only then ship the app. Production reads `argos-test-reports-production`
    from `apps/backend/config/environments/production.json`.
 
 ## Database tunnel stack
@@ -582,18 +568,7 @@ informational: customers are pointed at `CustomDomainsTargetHost`
 app builds that same name from the same base domain in `getCustomDomainsTarget()`,
 so the prefix cannot move on one side alone.
 
-#### 3. Check the task role's tenant permissions
-
-The app creates and deletes tenants, so the stack grants the statement in
-`customDomainsPolicyStatement()` (`infra/lib/deployment-stack.ts`) to the ECS
-task role in `appRoleArn`, and to the users in `appUserArns`.
-
-The ACM actions are required even though nothing in this codebase calls ACM.
-CloudFront requests the managed certificate **as the calling identity**, so
-without them a tenant fails with "CloudFront cannot access the specified Amazon
-ACM certificate for the operation: RequestCertificate".
-
-#### 4. Set the app environment variables
+#### 3. Set the app environment variables
 
 Both ids are identifiers rather than secrets, so they go in the
 `environment-variables:` block of the `deploy` job in
@@ -613,7 +588,7 @@ self-hosted installs, and what makes this step the switch that turns the feature
 on. It ships with a release rather than separately, so the stack can go out well
 ahead of it.
 
-#### 5. Verify end to end
+#### 4. Verify end to end
 
 Add a domain you control from a project's deployment settings, create the CNAME
 it shows you, then watch it flip:

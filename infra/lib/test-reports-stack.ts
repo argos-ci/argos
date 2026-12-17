@@ -2,24 +2,16 @@ import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import type { Construct } from "constructs";
-import { z } from "zod";
 
-export const ArgosTestReportsStackPropsSchema = z.object({
-  stage: z.enum(["development", "production"]),
+interface ArgosTestReportsStackProps extends cdk.StackProps {
+  stage: "development" | "production";
   /**
    * IAM identities the app signs its S3 requests with: the role of its ECS
    * tasks, the developers and CI running it elsewhere. Granted through the
    * bucket policy, as for the public files bucket.
    */
-  appPrincipalArns: z.array(z.string()).min(1),
-});
-
-type ArgosTestReportsStackOwnProps = z.infer<
-  typeof ArgosTestReportsStackPropsSchema
->;
-
-interface ArgosTestReportsStackProps
-  extends cdk.StackProps, ArgosTestReportsStackOwnProps {}
+  appPrincipalArns: string[];
+}
 
 /**
  * The bucket behind `apps/backend/src/test-report/storage.ts`: one gzipped

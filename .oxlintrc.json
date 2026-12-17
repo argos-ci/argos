@@ -100,14 +100,13 @@
         "no-restricted-imports": [
           "error",
           {
-            "paths": [
+            "patterns": [
               {
-                "name": "@aws-sdk/s3-request-presigner",
-                "message": "Use presignUrl from \"@/storage/presign\", it keeps the URL from expiring early with the credentials that signed it."
-              },
-              {
-                "name": "@aws-sdk/s3-presigned-post",
-                "message": "Use presignPost from \"@/storage/presign\", it keeps the POST from expiring early with the credentials that signed it."
+                "group": [
+                  "@aws-sdk/s3-request-presigner",
+                  "@aws-sdk/s3-presigned-post"
+                ],
+                "message": "Use \"@/storage/presign\": it keeps a signed URL or POST from expiring early with the credentials that signed it."
               }
             ]
           }

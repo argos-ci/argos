@@ -7,6 +7,7 @@ import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
+import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
@@ -33,6 +34,8 @@ export const ArgosFilesStackPropsSchema = z
     /** In us-east-1, covering every name in `domainNames`. */
     certificateArn: z.string().optional(),
     buckets: BucketsSchema,
+    /** The role of the app's ECS tasks, which stores the files served here. */
+    appRoleArn: z.string().optional(),
   })
   .refine(
     (props) => props.domainNames.length === 0 || Boolean(props.certificateArn),
@@ -66,7 +69,7 @@ export class ArgosFilesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ArgosFilesStackProps) {
     super(scope, id, props);
 
-    const { domainNames, certificateArn, buckets } = props;
+    const { domainNames, certificateArn, buckets, appRoleArn } = props;
 
     const bucketsByPrefix = Object.entries(buckets).map(
       ([prefix, { name, region }]) => ({
@@ -191,6 +194,19 @@ export class ArgosFilesStack extends cdk.Stack {
       // Includes `s3:ListBucket`, so a missing key reads as 404, not 403.
       bucket.grantRead(imageFn);
       bucket.grantRead(posterFn);
+    }
+
+    if (appRoleArn) {
+      // Without `s3:ListBucket` on purpose: every customer's files are here,
+      // and only someone who knows a file's hash can name it.
+      iam.Role.fromRoleArn(this, "AppRole", appRoleArn).addToPrincipalPolicy(
+        new iam.PolicyStatement({
+          actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+          resources: bucketsByPrefix
+            .filter((entry) => entry.prefix === "")
+            .map((entry) => entry.bucket.arnForObjects("*")),
+        }),
+      );
     }
 
     const awsOrigins: Array<{ id: string; origin: cloudfront.IOrigin }> = [
