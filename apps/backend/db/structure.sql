@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aDvuxq640wNX0UQEAAojBxeMQdWfUPqYeHGHfegih9ShWIh26sBcfvghNO6S65b
+\restrict SpYRw7yTrBgOxwog1Z7gxmodPiNkah895WBeXTuhBkXfN44aRCcHchHkCTiqeBt
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -5997,6 +5997,22 @@ ALTER TABLE ONLY public.user_signup_attributions
 
 
 --
+-- Name: users users_email_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_email_unique UNIQUE (email);
+
+
+--
+-- Name: users users_gitlabuserid_unique; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_gitlabuserid_unique UNIQUE ("gitlabUserId");
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8762,7 +8778,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aDvuxq640wNX0UQEAAojBxeMQdWfUPqYeHGHfegih9ShWIh26sBcfvghNO6S65b
+\unrestrict SpYRw7yTrBgOxwog1Z7gxmodPiNkah895WBeXTuhBkXfN44aRCcHchHkCTiqeBt
 
 -- Knex migrations
 
@@ -9104,3 +9120,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180000_test-duration-pins.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180001_test-duration-pins-backfill.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216220000_test-runs-project-date-index.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217110000_users-unique-constraints.js', 1, NOW());
