@@ -1,4 +1,5 @@
 import { useFragment } from "@apollo/client/react";
+import { checkIsRecurringChange } from "@argos/util/flakiness";
 import { invariant } from "@argos/util/invariant";
 import { CircleCheckIcon, FlagOffIcon, WavesIcon } from "lucide-react";
 
@@ -90,7 +91,7 @@ export function ChangeCard(props: {
   href: string;
 }) {
   const { occurrences, total, ignored, ignoredBy, href } = props;
-  const isFlaky = occurrences > 1;
+  const isFlaky = checkIsRecurringChange(occurrences);
   return (
     <Panel>
       <PanelHeader className={isFlaky ? undefined : "mb-2"}>
@@ -114,10 +115,10 @@ export function ChangeCard(props: {
             {ignored ? (
               <>
                 <FlagOffIcon className="text-low size-3" />
-                Change ignored{" "}
+                Change ignored
                 {ignoredBy ? (
                   <>
-                    by{" "}
+                    {" by "}
                     <UserHoverCard user={getUserCardData(ignoredBy)}>
                       <span
                         tabIndex={0}

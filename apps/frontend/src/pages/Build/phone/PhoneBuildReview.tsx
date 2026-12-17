@@ -686,7 +686,10 @@ function DetailsSheet(props: {
                 occurrences={diff.last7daysOccurrences}
               />
             ) : null}
-            <TestInsightsSection test={diff.test} diff={diff} />
+            <TestInsightsSection
+              test={diff.test}
+              occurrences={diff.last7daysOccurrences}
+            />
             <TestActivitySection
               test={diff.test}
               change={diff.change ?? null}
