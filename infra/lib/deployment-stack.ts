@@ -18,16 +18,23 @@ import { z } from "zod";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const ArgosDeploymentStackPropsSchema = z.object({
-  stage: z.enum(["development", "production"]),
-  hostedZoneId: z.string(),
-  apiBaseUrl: z.url(),
-  appUrl: z.url(),
-  accessTokenPublicKey: z.string().refine(isP256PublicKey, {
-    error: "accessTokenPublicKey must be a PEM P-256 public key",
-  }),
-  appUserArns: z.array(z.string()).min(1),
-});
+export const ArgosDeploymentStackPropsSchema = z
+  .object({
+    stage: z.enum(["development", "production"]),
+    hostedZoneId: z.string(),
+    apiBaseUrl: z.url(),
+    appUrl: z.url(),
+    accessTokenPublicKey: z.string().refine(isP256PublicKey, {
+      error: "accessTokenPublicKey must be a PEM P-256 public key",
+    }),
+    /** IAM users whose access keys run the app, as in development. */
+    appUserArns: z.array(z.string()).default([]),
+    /** The role of the app's ECS tasks, created by hand. */
+    appRoleArn: z.string().optional(),
+  })
+  .refine((props) => props.appUserArns.length > 0 || props.appRoleArn, {
+    error: "Set `appRoleArn` or `appUserArns`: the app could not deploy a file",
+  });
 
 type ArgosDeploymentStackOwnProps = z.infer<
   typeof ArgosDeploymentStackPropsSchema
@@ -66,7 +73,8 @@ export class ArgosDeploymentStack extends cdk.Stack {
       apiBaseUrl,
       appUrl,
       accessTokenPublicKey,
-      appUserArns = [],
+      appUserArns,
+      appRoleArn,
     } = props;
     const isProduction = stage === "production";
     const baseDomain = STAGE_DOMAINS[stage];
@@ -588,16 +596,24 @@ export class ArgosDeploymentStack extends cdk.Stack {
     const distribution = aliasDistribution;
 
     // ----------------------------------------------------------------
-    // Dev user access
+    // App access
     // ----------------------------------------------------------------
+    const grantAppAccess = (identity: iam.IGrantable) => {
+      this.filesTable.grantReadWriteData(identity);
+      this.deploymentFilesTable.grantReadWriteData(identity);
+      this.bucket.grantReadWrite(identity);
+      identity.grantPrincipal.addToPrincipalPolicy(
+        customDomainsPolicyStatement(),
+      );
+    };
+
+    if (appRoleArn) {
+      grantAppAccess(iam.Role.fromRoleArn(this, "AppRole", appRoleArn));
+    }
+
     if (appUserArns.length > 0) {
       const devGroup = new iam.Group(this, "DevGroup");
-      this.filesTable.grantReadWriteData(devGroup);
-      this.deploymentFilesTable.grantReadWriteData(devGroup);
-      this.bucket.grantReadWrite(devGroup);
-      // So a developer running the app locally can provision custom domains.
-      // The production task role needs the same statement — see the runbook.
-      devGroup.addToPolicy(customDomainsPolicyStatement());
+      grantAppAccess(devGroup);
 
       for (const arn of appUserArns) {
         const user = iam.User.fromUserArn(
