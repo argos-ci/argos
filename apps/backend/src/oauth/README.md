@@ -49,6 +49,9 @@ offers one preset per level ("Read only", "Read and write", "Admin"), each
 granting every requested scope up to it, plus a "Custom" choice of individual
 scopes. The browser remembers the last choice per user and application.
 
+A request without a `scope`, such as the one ChatGPT sends when it connects a
+plugin, offers every scope the REST API and the Argos MCP advertise.
+
 ## CLI login (loopback authorization-code + PKCE, RFC 8252)
 
 Implemented in the **separate CLI repo**; the AS side is here. The CLI is the
