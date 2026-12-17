@@ -260,6 +260,10 @@ Code when the snapshot changes. If they agree:
   (`secondary`): without one it reads as an icon, not as something to press.
   Only a bar that draws its own frame, like the one under a snapshot, goes
   borderless (`FramedToolbar`).
+- The sections of a sidebar are cards (`Panel`), not text split by hairlines:
+  without their edges, where one stops and the next starts is unclear. Make a
+  sidebar quieter by what its cards say: one line when nothing needs the
+  reviewer, the numbers open when something does.
 - Look in `@/ui` before styling by hand (`Callout` for a warning in a form).
   Render `BrandShield` or `BrandLogo` for the Argos mark, never a copy of their
   paths. Markup about to be copied moves to `@/ui` with a `*.stories.tsx`.

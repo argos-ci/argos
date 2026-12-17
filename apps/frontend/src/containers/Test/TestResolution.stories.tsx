@@ -8,6 +8,7 @@ import { DialogTrigger } from "@/ui/Dialog";
 import { Modal } from "@/ui/Modal";
 import { openOverlayParameters } from "@/ui/storyOverlay";
 import { StoryTitle } from "@/ui/StoryTitle";
+import { jane } from "@/ui/storyUsers";
 
 import {
   ResolveInCommitDialog,
@@ -19,23 +20,6 @@ import {
 type Trail = ComponentProps<typeof TestResolutionActivityItem>["trail"];
 
 const TEST_ID = "WEB-XF23D";
-
-const jane = {
-  __typename: "User",
-  id: "1",
-  name: "Jane Doe",
-  slug: "jane",
-  avatar: {
-    __typename: "AccountAvatar",
-    url: null,
-    color: "#7c3aed",
-    initial: "J",
-  },
-  lastSeenAt: null,
-  timezone: null,
-  role: null,
-  type: UserType.User,
-} satisfies Trail["user"];
 
 const argos = {
   ...jane,

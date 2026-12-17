@@ -1,17 +1,20 @@
 import { checkIsFlakyChange } from "@argos/util/flakiness";
 import { invariant } from "@argos/util/invariant";
 import clsx from "clsx";
+import { useAtom } from "jotai";
+import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
 
 import { config } from "@/config";
 import { AiPromptButton } from "@/containers/AiPromptButton";
+import { atomWithViewerPreference } from "@/containers/Build/viewerPreference";
 import { createFixFlakinessPrompt } from "@/containers/Test/FixFlakinessPrompt";
 import { FlakinessCircleIndicator } from "@/containers/Test/FlakinessCircleIndicator";
 import { graphql, type DocumentType } from "@/gql";
 import { MetricsPeriod } from "@/gql/graphql";
+import { Details, Summary } from "@/ui/Details";
 import { HeadlessLink } from "@/ui/Link";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
-import { TooltipIndicator } from "@/ui/TooltipIndicator";
 import { compactNumberFormatter } from "@/util/intl";
 
 import { useProjectParams } from "../../Project/ProjectParams";
@@ -23,7 +26,6 @@ import {
   FlakinessTooltip,
   StabilityTooltip,
 } from "../../Test/Widgets";
-import type { Diff } from "../BuildDiffState";
 import { InsightTitle } from "./InsightTitle";
 
 const _TestFragment = graphql(`
@@ -44,104 +46,157 @@ const _TestFragment = graphql(`
   }
 `);
 
+const insightsOpenAtom = atomWithViewerPreference<boolean>(
+  "preferences.snapshotInsightsOpen",
+  false,
+);
+
 export function TestInsightsSection(props: {
   test: DocumentType<typeof _TestFragment>;
-  diff: Diff;
+  occurrences: number;
 }) {
-  const { test, diff } = props;
+  const { test, occurrences } = props;
   const params = useProjectParams();
   invariant(params, "can't be used outside of a project route");
+  // The same change coming back build after build, or a test whose flakiness
+  // score the gauge does not paint green. Either way the capture is noise, and
+  // what has to change is the test rather than the baseline.
+  const isFlaky = checkIsFlakyChange({
+    occurrences,
+    flakiness: test.last7daysMetrics.all.flakiness,
+  });
+  const [open, setOpen] = useAtom(insightsOpenAtom);
+  return (
+    <SnapshotInsightsCard
+      metrics={test.last7daysMetrics.all}
+      isFlaky={isFlaky}
+      href={getTestURL({ ...params, testId: test.id })}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {isFlaky ? <FixFlakinessAction test={test} /> : null}
+    </SnapshotInsightsCard>
+  );
+}
+
+type Metrics = DocumentType<typeof _TestFragment>["last7daysMetrics"]["all"];
+
+/**
+ * The numbers are there to act on a flaky snapshot. On a stable one they fold
+ * into the line that says so, for the reviewer who wants them anyway.
+ */
+export function SnapshotInsightsCard(props: {
+  metrics: Metrics;
+  isFlaky: boolean;
+  href: string;
+  /** Whether the numbers show on a snapshot that is not flaky. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children?: React.ReactNode;
+}) {
+  const { metrics, isFlaky, href, open, onOpenChange, children } = props;
   return (
     <Panel>
-      <PanelHeader>
+      <PanelHeader className={isFlaky ? undefined : "mb-1.5"}>
         <PanelTitle>
-          Snapshot insights
-          <Tooltip content="Over the last 7 days">
-            <TooltipIndicator />
-          </Tooltip>
+          {isFlaky ? (
+            <Tooltip content="Over the last 7 days">
+              <span className="underline-emphasis">Snapshot insights</span>
+            </Tooltip>
+          ) : (
+            "Snapshot insights"
+          )}
         </PanelTitle>
         <HeadlessLink
           className="hover:text-default text-low flex items-center text-xs"
-          href={getTestURL({ ...params, testId: test.id })}
+          href={href}
         >
           See all
         </HeadlessLink>
       </PanelHeader>
-      <div className="flex">
-        <div className="px-4">
-          <InsightTitle
-            className="mb-2"
-            title="Flakiness"
-            tooltip={<FlakinessTooltip />}
-          />
-          <FlakinessCircleIndicator
-            value={test.last7daysMetrics.all.flakiness}
-            className="size-20"
-          />
-        </div>
-        <div className="flex flex-1 flex-col gap-3 px-4">
-          <InsightRow>
-            <InsightTitle
-              title="Builds"
-              tooltip={<BuildsTooltip periodLabel="over last 7 days" />}
-            />
-            <InsightValue>
-              {compactNumberFormatter.format(test.last7daysMetrics.all.total)}
-            </InsightValue>
-          </InsightRow>
-          <InsightRow>
-            <InsightTitle
-              title="Changes"
-              tooltip={<ChangesTooltip periodLabel="over last 7 days" />}
-            />
-            <InsightValue>
-              {compactNumberFormatter.format(test.last7daysMetrics.all.changes)}
-            </InsightValue>
-          </InsightRow>
-          <InsightRow>
-            <InsightTitle title="Stability" tooltip={<StabilityTooltip />} />
-            <InsightValue>
-              {compactNumberFormatter.format(
-                test.last7daysMetrics.all.stability * 100,
-              )}
-              <InsightUnit>%</InsightUnit>
-            </InsightValue>
-          </InsightRow>
-          <InsightRow>
-            <InsightTitle
-              title="Consistency"
-              tooltip={<ConsistencyTooltip />}
-            />
-            <InsightValue>
-              {compactNumberFormatter.format(
-                test.last7daysMetrics.all.consistency * 100,
-              )}
-              <InsightUnit>%</InsightUnit>
-            </InsightValue>
-          </InsightRow>
-        </div>
-      </div>
-      <FixFlakinessAction diff={diff} />
+      {isFlaky ? (
+        <InsightMetrics metrics={metrics} />
+      ) : (
+        <Details
+          open={open}
+          onToggle={(event) => onOpenChange(event.currentTarget.open)}
+        >
+          <Summary chevron="end" className="mx-3 w-fit text-xs font-normal">
+            {metrics.total > 0 ? (
+              <>
+                <CircleCheckIcon className="text-success-low size-3 shrink-0" />
+                Not flaky over 7 days
+              </>
+            ) : (
+              <>
+                <CircleDashedIcon className="text-low size-3 shrink-0" />
+                No builds to compare over 7 days
+              </>
+            )}
+          </Summary>
+          {open ? (
+            <div className="pt-2">
+              <InsightMetrics metrics={metrics} />
+            </div>
+          ) : null}
+        </Details>
+      )}
+      {children}
     </Panel>
   );
 }
 
-/**
- * Whether Argos already considers the snapshot in front of the reviewer flaky:
- * the same change coming back build after build, or a test whose flakiness
- * score the gauge does not paint green. Either way the capture is noise, and
- * what has to change is the test rather than the baseline.
- */
-function checkIsFlakySnapshot(
-  diff: Diff,
-): diff is Diff & { test: NonNullable<Diff["test"]> } {
-  if (!diff.test) {
-    return false;
-  }
-  return checkIsFlakyChange({
-    occurrences: diff.last7daysOccurrences,
-    flakiness: diff.test.last7daysMetrics.all.flakiness,
-  });
+function InsightMetrics(props: { metrics: Metrics }) {
+  const { metrics } = props;
+  return (
+    <div className="flex">
+      <div className="px-4">
+        <InsightTitle
+          className="mb-2"
+          title="Flakiness"
+          tooltip={<FlakinessTooltip />}
+        />
+        <FlakinessCircleIndicator
+          value={metrics.flakiness}
+          className="size-20"
+        />
+      </div>
+      <div className="flex flex-1 flex-col gap-3 px-4">
+        <InsightRow>
+          <InsightTitle
+            title="Builds"
+            tooltip={<BuildsTooltip periodLabel="last 7 days" />}
+          />
+          <InsightValue>
+            {compactNumberFormatter.format(metrics.total)}
+          </InsightValue>
+        </InsightRow>
+        <InsightRow>
+          <InsightTitle
+            title="Changes"
+            tooltip={<ChangesTooltip periodLabel="last 7 days" />}
+          />
+          <InsightValue>
+            {compactNumberFormatter.format(metrics.changes)}
+          </InsightValue>
+        </InsightRow>
+        <InsightRow>
+          <InsightTitle title="Stability" tooltip={<StabilityTooltip />} />
+          <InsightValue>
+            {compactNumberFormatter.format(metrics.stability * 100)}
+            <InsightUnit>%</InsightUnit>
+          </InsightValue>
+        </InsightRow>
+        <InsightRow>
+          <InsightTitle title="Consistency" tooltip={<ConsistencyTooltip />} />
+          <InsightValue>
+            {compactNumberFormatter.format(metrics.consistency * 100)}
+            <InsightUnit>%</InsightUnit>
+          </InsightValue>
+        </InsightRow>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -152,14 +207,12 @@ function checkIsFlakySnapshot(
  * It hands out the test's prompt, not one about this capture: a flake is what
  * the test does over time, and no single screenshot of it is the right one.
  */
-function FixFlakinessAction(props: { diff: Diff }) {
-  const { diff } = props;
+function FixFlakinessAction(props: {
+  test: DocumentType<typeof _TestFragment>;
+}) {
+  const { test } = props;
   const params = useProjectParams();
   invariant(params, "can't be used outside of a project route");
-  if (!checkIsFlakySnapshot(diff)) {
-    return null;
-  }
-  const { test } = diff;
   const prompt = createFixFlakinessPrompt({
     test: { ...test, metrics: test.last7daysMetrics.all },
     accountSlug: params.accountSlug,
