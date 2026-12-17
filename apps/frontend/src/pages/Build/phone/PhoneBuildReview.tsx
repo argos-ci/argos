@@ -101,7 +101,8 @@ const _BuildFragment = graphql(`
   fragment PhoneBuildReview_Build on Build {
     ...BuildDiffDetail_Build
     ...BuildInfos_Build
-    ...RightSidebar_Build
+    ...ReviewersSection_Build
+    ...ReviewActivitySection_Build
     ...BuildStatusChip_Build
     ...BuildReviewability_Build
     type

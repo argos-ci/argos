@@ -184,7 +184,8 @@ export function CommentCard(props: {
    */
   screenshotReference?: {
     node: React.ReactNode;
-    onNavigate: () => void;
+    /** `null` when the thread is already where it points. */
+    onNavigate: (() => void) | null;
   } | null;
   /**
    * Drop the card's own border/background/rounding so a surrounding container

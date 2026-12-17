@@ -260,6 +260,10 @@ Code when the snapshot changes. If they agree:
   (`secondary`): without one it reads as an icon, not as something to press.
   Only a bar that draws its own frame, like the one under a snapshot, goes
   borderless (`FramedToolbar`).
+- The build page's right sidebar is about the snapshot in view, its comments
+  included. What concerns the whole build (reviewers, reviews, the other
+  comments, the bell) is on the overview: a column holding both needs tabs to
+  stay readable.
 - The sections of a sidebar are cards (`Panel`), not text split by hairlines:
   without their edges, where one stops and the next starts is unclear. Make a
   sidebar quieter by what its cards say: one line when nothing needs the

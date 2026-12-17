@@ -4,8 +4,7 @@ import { CircleCheckIcon, FlagOffIcon, WavesIcon } from "lucide-react";
 
 import { AccountAvatar } from "@/containers/AccountAvatar";
 import { graphql, type DocumentType } from "@/gql";
-import { HeadlessLink } from "@/ui/Link";
-import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
+import { Panel, PanelHeader, PanelLink, PanelTitle } from "@/ui/Panel";
 import { Tooltip } from "@/ui/Tooltip";
 import { getUserCardData, UserHoverCard } from "@/ui/UserCard";
 import { compactNumberFormatter } from "@/util/intl";
@@ -96,12 +95,7 @@ export function ChangeCard(props: {
     <Panel>
       <PanelHeader className={isFlaky ? undefined : "mb-2"}>
         <PanelTitle>Change</PanelTitle>
-        <HeadlessLink
-          className="hover:text-default text-low flex items-center text-xs"
-          href={href}
-        >
-          See details
-        </HeadlessLink>
+        <PanelLink href={href}>See details</PanelLink>
       </PanelHeader>
       {isFlaky ? (
         <>

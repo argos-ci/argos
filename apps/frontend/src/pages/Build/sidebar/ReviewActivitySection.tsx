@@ -1,13 +1,9 @@
 import { useMemo } from "react";
-import type { Reference } from "@apollo/client";
-import { useApolloClient, useSubscription } from "@apollo/client/react";
-import { invariant } from "@argos/util/invariant";
+import { useApolloClient } from "@apollo/client/react";
 import clsx from "clsx";
 import { BanIcon, FileUpIcon, MailCheckIcon } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useParams } from "react-router";
+import { AnimatePresence } from "motion/react";
 
-import { applyCommentChange } from "@/containers/Comment/commentChangeCache";
 import {
   getCommentThreads,
   type CommentThread,
@@ -16,17 +12,18 @@ import { SubscribeToggleButton } from "@/containers/Comment/SubscribeToggleButto
 import { useHighlightedCommentId } from "@/containers/Comment/useHighlightedCommentId";
 import { useProjectPermission } from "@/containers/Project/PermissionsContext";
 import { DocumentType, graphql } from "@/gql";
-import { ProjectPermission, ReviewChangeType } from "@/gql/graphql";
-import { BuildCommentCard } from "@/pages/Build/sidebar/BuildCommentCard";
+import { ProjectPermission } from "@/gql/graphql";
 import { Activity, ActivityItem } from "@/ui/Activity";
 import type { MentionUser } from "@/ui/Editor/mention";
 import { MentionableUsersProvider } from "@/ui/Editor/MentionableUsersContext";
 import { Panel, PanelHeader, PanelTitle } from "@/ui/Panel";
 import { Time } from "@/ui/Time";
-import { getMentionUser, getUserCardData, UserHoverCard } from "@/ui/UserCard";
+import { getMentionUser } from "@/ui/UserCard";
 import { buildReviewDescriptors } from "@/util/build-review";
 
+import { ActivityUserName, CommentThreadRow } from "./ActivityRows";
 import { AddCommentForm } from "./AddCommentForm";
+import { useBuildActivityUpdates } from "./useBuildActivityUpdates";
 
 const _BuildFragment = graphql(`
   fragment ReviewActivitySection_Build on Build {
@@ -78,65 +75,8 @@ const UnsubscribeFromBuildMutation = graphql(`
   }
 `);
 
-const BuildCommentChangedSubscription = graphql(`
-  subscription ReviewActivitySection_buildCommentChanged(
-    $buildId: ID!
-    $accountSlug: String!
-    $projectName: String!
-  ) {
-    buildCommentChanged(buildId: $buildId) {
-      type
-      comment {
-        id
-        threadId
-        ...BuildCommentCard_Comment
-      }
-    }
-  }
-`);
-
-const BuildReviewChangedSubscription = graphql(`
-  subscription ReviewActivitySection_buildReviewChanged(
-    $buildId: ID!
-    $accountSlug: String!
-    $projectName: String!
-  ) {
-    buildReviewChanged(buildId: $buildId) {
-      type
-      review {
-        id
-        date
-        state
-        dismissedAt
-        dismissedBy {
-          ...UserCard_user
-        }
-        user {
-          ...UserCard_user
-        }
-      }
-    }
-  }
-`);
-
 type Build = DocumentType<typeof _BuildFragment>;
 type Comment = Build["comments"][number];
-type ReviewUser = NonNullable<Build["reviews"][number]["user"]>;
-
-/**
- * A reviewer's name in the activity flow, with a hover card showing their
- * avatar and slug — the same card used for comment mentions.
- */
-function ReviewUserName(props: { user: ReviewUser }) {
-  const { user } = props;
-  return (
-    <UserHoverCard user={getUserCardData(user)}>
-      <span tabIndex={0} className="text-default font-medium">
-        {user.name || user.slug}
-      </span>
-    </UserHoverCard>
-  );
-}
 
 type ActivityEntry =
   | { kind: "created"; date: string }
@@ -197,59 +137,7 @@ function toMentionUsers(members: Build["members"]): MentionUser[] {
 
 export function ReviewActivitySection(props: { build: Build }) {
   const { build } = props;
-  // `UserCard_user` (spread by the subscription) scopes the author's role to
-  // the project, so the operation needs the project's slug/name from the route.
-  const { accountSlug, projectName } = useParams();
-  invariant(accountSlug && projectName, "Missing project route params");
-  // Keep the activity feed live.
-  useSubscription(BuildCommentChangedSubscription, {
-    variables: { buildId: build.id, accountSlug, projectName },
-    onData: ({ client, data }) => {
-      const event = data.data?.buildCommentChanged;
-      if (!event) {
-        return;
-      }
-      applyCommentChange({
-        cache: client.cache,
-        parent: { __typename: "Build", id: build.id },
-        type: event.type,
-        commentId: event.comment.id,
-      });
-    },
-  });
-  // Same for reviews: a submitted review is inserted into the build's review
-  // list; a dismissal needs no handling here — the normalized cache merges
-  // `dismissedAt`/`dismissedBy` in place by review id.
-  useSubscription(BuildReviewChangedSubscription, {
-    variables: { buildId: build.id, accountSlug, projectName },
-    onData: ({ client, data }) => {
-      const event = data.data?.buildReviewChanged;
-      if (event?.type !== ReviewChangeType.Submitted) {
-        return;
-      }
-      const { review } = event;
-      client.cache.modify({
-        id: client.cache.identify({ __typename: "Build", id: build.id }),
-        fields: {
-          reviews(
-            existingRefs: readonly Reference[] = [],
-            { readField, toReference },
-          ) {
-            const ref = toReference(review);
-            if (
-              !ref ||
-              existingRefs.some(
-                (existing) => readField("id", existing) === review.id,
-              )
-            ) {
-              return existingRefs;
-            }
-            return [...existingRefs, ref];
-          },
-        },
-      });
-    },
-  });
+  useBuildActivityUpdates(build.id);
   const canComment = useProjectPermission(ProjectPermission.Review);
   const entries = getActivityEntries(build);
   const highlightedCommentId = useHighlightedCommentId(
@@ -349,27 +237,14 @@ function ActivityEntryRow(props: {
 
   if (entry.kind === "comment") {
     return (
-      <motion.div
-        className={clsx("pb-px", spacing)}
-        style={{ overflowY: "clip" }}
-        exit={{ height: 0, paddingTop: 0, opacity: 0 }}
-        transition={{
-          duration: 0.25,
-          ease: [0.4, 0, 0.2, 1],
-          opacity: { duration: 0.15 },
-        }}
-      >
-        <BuildCommentCard
-          buildId={buildId}
-          comment={entry.thread.root}
-          replies={entry.thread.replies}
-          highlightedCommentId={highlightedCommentId}
-          canReply={canReply}
-          // Wider than the activity column on purpose, flirting with the
-          // panel's edge — the card carries its own inset.
-          className="-mx-2.5"
-        />
-      </motion.div>
+      <CommentThreadRow
+        className={spacing}
+        buildId={buildId}
+        comment={entry.thread.root}
+        replies={entry.thread.replies}
+        highlightedCommentId={highlightedCommentId}
+        canReply={canReply}
+      />
     );
   }
 
@@ -399,7 +274,7 @@ function ActivityEntryRow(props: {
             {review.user && (
               <>
                 {" by "}
-                <ReviewUserName user={review.user} />
+                <ActivityUserName user={review.user} />
               </>
             )}
             {" · "}
@@ -415,13 +290,13 @@ function ActivityEntryRow(props: {
             {review.dismissedBy ? (
               <>
                 {" by "}
-                <ReviewUserName user={review.dismissedBy} />
+                <ActivityUserName user={review.dismissedBy} />
               </>
             ) : null}
             {review.user ? (
               <>
                 {" for "}
-                <ReviewUserName user={review.user} />
+                <ActivityUserName user={review.user} />
               </>
             ) : null}
             {" · "}

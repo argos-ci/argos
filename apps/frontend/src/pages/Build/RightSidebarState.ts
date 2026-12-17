@@ -1,5 +1,4 @@
 import { atom } from "jotai";
-import { useSetAtom } from "jotai/react";
 import { atomWithStorage } from "jotai/utils";
 
 const openPreferenceAtom = atomWithStorage<boolean>(
@@ -21,18 +20,3 @@ export const rightSidebarOpenAtom = atom(
     set(openPreferenceAtom, open);
   },
 );
-
-export type RightSidebarTab = "snapshot" | "review";
-
-export const rightSidebarTabAtom = atomWithStorage<RightSidebarTab>(
-  "build.rightSidebar.tab",
-  "snapshot",
-);
-
-/**
- * Put the Review tab forward, leaving a closed sidebar closed.
- */
-export function useSelectReviewTab() {
-  const setTab = useSetAtom(rightSidebarTabAtom);
-  return () => setTab("review");
-}

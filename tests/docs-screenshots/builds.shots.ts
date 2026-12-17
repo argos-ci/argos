@@ -35,8 +35,9 @@ async function openSnapshot(
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 
-function openReviewTab(page: Page) {
-  return page.getByRole("tab", { name: "Review", exact: true }).click();
+async function openOverview(page: Page, seeded: BuildsSeed["latest"]) {
+  await page.goto(`${PROJECT_URL}/builds/${seeded.build.number}`);
+  await expect(page.getByRole("heading", { name: "Reviewers" })).toBeVisible();
 }
 
 /** Picks rows of a menu that stays open, opening it again when it did not. */
@@ -156,7 +157,6 @@ test("review-build-overview.png", async ({ open, save }) => {
   const other = await open(seed.grace, WINDOW);
   await openSnapshot(other, "home.png");
   await openSnapshot(page, "product.png");
-  await openReviewTab(page);
   await rest(page);
   await save(page);
 });
@@ -169,10 +169,22 @@ test("review-presence-user-card.png", async ({ open, save }) => {
     timezoneId: "Asia/Kolkata",
   });
   await openSnapshot(other, "product.png");
-  await openSnapshot(page, "product.png");
-  await openReviewTab(page);
-  await page.getByText("Grace Hopper").first().hover();
-  await save(page, { x: 1110, y: 70, width: 330, height: 200 });
+  await openOverview(page, seed.latest);
+  const name = card(page, "Reviewers").getByText("Grace Hopper");
+  // Scrolling closes the card, so the name is in place before it opens.
+  await name.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await name.hover();
+  const localTime = page.getByText(/local time$/);
+  await expect(localTime).toBeVisible();
+  await save(
+    page,
+    await around(page, [name, localTime], {
+      top: 110,
+      right: 180,
+      bottom: 24,
+      left: 60,
+    }),
+  );
 });
 
 test("review-status-menu.png", async ({ open, save }) => {
@@ -307,10 +319,11 @@ test("review-comment-on-screenshot.png", async ({ open, save }) => {
 
 test("review-request-reviewers.png", async ({ open, save }) => {
   const page = await open(seed.ada, WINDOW);
-  await openSnapshot(page, "product.png", seed.failed);
-  await openReviewTab(page);
+  await openOverview(page, seed.failed);
   await page.getByRole("button", { name: "Add reviewer" }).click();
-  await save(page, { x: 1112, y: 146, width: 328, height: 420 });
+  const members = page.getByRole("listbox", { name: "Project members" });
+  await expect(members).toBeVisible();
+  await save(page, await around(page, [card(page, "Reviewers"), members]));
 });
 
 test("review-popover.png", async ({ open, save }) => {

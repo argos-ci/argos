@@ -1,4 +1,5 @@
 import { invariant } from "@argos/util/invariant";
+import clsx from "clsx";
 import { useSetAtom } from "jotai/react";
 import { MapPinIcon, SquareDashedIcon } from "lucide-react";
 
@@ -42,6 +43,18 @@ function getLinesLabel(anchor: CommentAnchor | null): string | null {
   return anchor.from === anchor.to
     ? `Line ${anchor.from}`
     : `Lines ${anchor.from}-${anchor.to}`;
+}
+
+/** How a comment on a spot of an image is marked. */
+function getImageAnchorMark(anchor: CommentAnchor | null) {
+  switch (getImageAnchor(anchor)?.type) {
+    case "point":
+      return { icon: MapPinIcon, label: "Pinned comment" };
+    case "area":
+      return { icon: SquareDashedIcon, label: "Comment on an area" };
+    case undefined:
+      return null;
+  }
 }
 
 /**
@@ -99,7 +112,7 @@ export function CommentScreenshotReference(props: {
   const goToDiff = useGoToCommentDiff({ commentId, screenshotDiff, anchor });
   invariant(goToDiff, "always navigable: screenshotDiff is provided");
   const linesLabel = getLinesLabel(anchor);
-  const imageAnchorType = getImageAnchor(anchor)?.type;
+  const imageMark = getImageAnchorMark(anchor);
 
   return (
     <button
@@ -118,18 +131,49 @@ export function CommentScreenshotReference(props: {
       <span className="min-w-0 flex-1 truncate font-medium">
         {screenshotDiff.name}
       </span>
-      {imageAnchorType === "point" ? (
-        <MapPinIcon className="size-3.5 shrink-0" aria-label="Pinned comment" />
-      ) : null}
-      {imageAnchorType === "area" ? (
-        <SquareDashedIcon
+      {imageMark ? (
+        <imageMark.icon
           className="size-3.5 shrink-0"
-          aria-label="Comment on an area"
+          aria-label={imageMark.label}
         />
       ) : null}
       {linesLabel ? (
         <span className="shrink-0 tabular-nums">{linesLabel}</span>
       ) : null}
     </button>
+  );
+}
+
+/**
+ * Where on its snapshot a comment is, at the top of a thread listed next to
+ * that snapshot.
+ */
+export function CommentAnchorReference(props: {
+  anchor: CommentAnchor;
+  /** Opens the thread at its spot, or `null` when it already shows there. */
+  onOpen: (() => void) | null;
+}) {
+  const { anchor, onOpen } = props;
+  const imageMark = getImageAnchorMark(anchor);
+  const content = imageMark ? (
+    <>
+      <imageMark.icon className="size-3.5 shrink-0" />
+      {imageMark.label}
+    </>
+  ) : (
+    getLinesLabel(anchor)
+  );
+  const className =
+    "text-low flex w-full items-center gap-1.5 rounded-t-md px-2 py-1.5 text-left text-xs font-medium tabular-nums select-none";
+  return onOpen ? (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={clsx(className, "focus-ring cursor-pointer")}
+    >
+      {content}
+    </button>
+  ) : (
+    <div className={className}>{content}</div>
   );
 }
