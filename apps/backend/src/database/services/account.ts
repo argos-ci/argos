@@ -26,7 +26,7 @@ import { Model } from "../util/model";
 import { getPartialModelUpdate } from "../util/update";
 import { checkIsTeamDomainEmail } from "./team-domain";
 import { recordMembersJoined } from "./team-member";
-import { claimEmail } from "./user-email";
+import { claimEmail, releaseUnverifiedPrimaryEmail } from "./user-email";
 
 const RESERVED_SLUGS = [
   "auth",
@@ -598,9 +598,28 @@ async function getOrCreateUserAccountFromThirdParty<
 
   if (existingUser) {
     await transaction(async (trx) => {
+      let primaryEmail = existingUser.email;
+      if (!primaryEmail && email) {
+        await releaseUnverifiedPrimaryEmail({ trx, email });
+        const claimed = await claimEmail({
+          trx,
+          email,
+          userId: existingUser.id,
+          verified: true,
+        });
+        if (claimed) {
+          primaryEmail = email;
+          await acceptAllInvitesForEmail({
+            trx,
+            email,
+            userId: existingUser.id,
+          });
+        }
+      }
+
       // Either update the id or the email if needed
       const userData = getPartialModelUpdate(existingUser, {
-        email: existingUser.email ?? email,
+        email: primaryEmail,
         deletedAt: null,
         ...("user" in thirdPartyKey ? { [thirdPartyKey.user]: model.id } : {}),
       });
@@ -611,26 +630,6 @@ async function getOrCreateUserAccountFromThirdParty<
       );
 
       await Promise.all([
-        (async () => {
-          // If the existing user doesn't have an email, and we have one, we add it,
-          // and we also accept all invites for this email.
-          if (
-            !existingUser.email &&
-            email &&
-            (await claimEmail({
-              trx,
-              email,
-              userId: existingUser.id,
-              verified: true,
-            }))
-          ) {
-            await acceptAllInvitesForEmail({
-              trx,
-              email,
-              userId: existingUser.id,
-            });
-          }
-        })(),
         accountData
           ? existingUser.account.$clone().$query(trx).patch(accountData)
           : null,
@@ -685,6 +684,7 @@ async function createAccount(args: {
   const slug = await resolveAccountSlug(slugify(args.slug));
   const { emailVerified } = args;
   const { account, user } = await transaction(async (trx) => {
+    await releaseUnverifiedPrimaryEmail({ trx, email });
     const userData: PartialModelRow<User> = { email, ...args.userData };
     const user = await User.query(trx).insertAndFetch(userData);
 

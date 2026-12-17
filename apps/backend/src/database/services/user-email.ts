@@ -2,8 +2,9 @@ import type { TransactionOrKnex } from "objection";
 import { z } from "zod";
 
 import config from "@/config";
-import { UserEmail, type Account } from "@/database/models";
+import { User, UserEmail, type Account } from "@/database/models";
 import { generateRandomString } from "@/database/services/crypto";
+import { transaction } from "@/database/transaction";
 import { sendEmailTemplate } from "@/email/send-email-template";
 import { getRedisClient } from "@/util/redis/client";
 
@@ -68,7 +69,8 @@ async function consumeEmailVerificationToken(args: {
  * holds it unverified loses it: that proves nothing, and the email is the
  * table's primary key. A verified holder keeps it.
  *
- * Returns `false` when the email was already verified, by this user or another.
+ * Returns whether the user holds the email afterwards: `false` when another had
+ * it verified.
  */
 export async function claimEmail(input: {
   email: string;
@@ -78,12 +80,32 @@ export async function claimEmail(input: {
 }): Promise<boolean> {
   const { email, userId, verified, trx } = input;
   await UserEmail.query(trx).delete().where({ email, verified: false });
-  const inserted = await UserEmail.query(trx)
-    .insert([{ email, userId, verified }])
+  await UserEmail.query(trx)
+    .insert({ email, userId, verified })
     .onConflict("email")
-    .ignore()
-    .returning("email");
-  return inserted.length > 0;
+    .ignore();
+  // Read back: on an ignored conflict, Objection returns the input as if it had
+  // been inserted.
+  const held = await UserEmail.query(trx)
+    .select("email")
+    .findOne({ email, userId });
+  return Boolean(held);
+}
+
+/**
+ * Clear an email on the user who has it as primary without having verified it,
+ * such as one a team's IdP created off the team's domains. Call it before
+ * giving the email to another user: `users.email` is unique.
+ */
+export async function releaseUnverifiedPrimaryEmail(input: {
+  email: string;
+  trx: TransactionOrKnex;
+}): Promise<void> {
+  const { email, trx } = input;
+  await User.query(trx)
+    .patch({ email: null })
+    .where("email", email)
+    .whereNotExists(User.relatedQuery("verifiedEmails").where({ email }));
 }
 
 /**
@@ -98,13 +120,19 @@ export async function markEmailAsVerified(input: {
   if (!userId) {
     return false;
   }
-  // Only the row of the user who requested the link: anyone can take over an
-  // unverified email after it was sent, and the click must not verify it for
-  // them.
-  const patched = await UserEmail.query()
-    .where({ email: input.email, userId, verified: false })
-    .patch({ verified: true });
-  return patched > 0;
+  return transaction(async (trx) => {
+    // Only the row of the user who requested the link: anyone can take over an
+    // unverified email after it was sent, and the click must not verify it for
+    // them.
+    const patched = await UserEmail.query(trx)
+      .where({ email: input.email, userId, verified: false })
+      .patch({ verified: true });
+    if (patched === 0) {
+      return false;
+    }
+    await releaseUnverifiedPrimaryEmail({ trx, email: input.email });
+    return true;
+  });
 }
 
 /**

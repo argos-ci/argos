@@ -46,6 +46,22 @@ async function addEmail(args: { account: Account; verified: boolean }) {
   });
 }
 
+/**
+ * Make `EMAIL` the account's primary email without verifying it, as on an
+ * account a team's IdP created off its domains.
+ */
+async function setUnverifiedPrimaryEmail(account: Account) {
+  invariant(account.userId, "user account has no user");
+  await addEmail({ account, verified: false });
+  await User.query().findById(account.userId).patch({ email: EMAIL });
+}
+
+async function expectPrimaryEmailOnlyOn(account: Account) {
+  expect(await User.query().where("email", EMAIL)).toMatchObject([
+    { id: account.userId },
+  ]);
+}
+
 async function expectEmailVerifiedOn(account: Account) {
   expect(await UserEmail.query().findById(EMAIL)).toMatchObject({
     userId: account.userId,
@@ -253,7 +269,7 @@ describe("getOrCreateUserAccountFromSaml", () => {
     "creates an account rather than link the user holding the email unverified",
     async ({ teamAccount, userAccount }) => {
       invariant(userAccount.userId, "user account has no user");
-      await addEmail({ account: userAccount, verified: false });
+      await setUnverifiedPrimaryEmail(userAccount);
 
       const { account, creation } = await logInWithSaml({ teamAccount });
 
@@ -270,6 +286,7 @@ describe("getOrCreateUserAccountFromSaml", () => {
         userId: account.userId,
         verified: false,
       });
+      await expectPrimaryEmailOnlyOn(account);
     },
   );
 
@@ -328,13 +345,14 @@ describe.each([
   withAccounts(
     "creates an account rather than link the user holding the email unverified",
     async ({ userAccount }) => {
-      await addEmail({ account: userAccount, verified: false });
+      await setUnverifiedPrimaryEmail(userAccount);
 
       const { account, creation } = await signIn();
 
       expect(creation).toBe(true);
       expect(account.id).not.toBe(userAccount.id);
       await expectEmailVerifiedOn(account);
+      await expectPrimaryEmailOnlyOn(account);
     },
   );
 });
@@ -359,6 +377,31 @@ describe("getOrCreateUserAccountFromGhAccount", () => {
         }),
       ).toMatchObject({ account: { id: userAccount.id }, creation: false });
       await expectEmailVerifiedOn(userAccount);
+    },
+  );
+
+  withAccounts(
+    "leaves the email to the user holding it verified when it links another by GitHub account",
+    async ({ userAccount }) => {
+      invariant(userAccount.userId, "user account has no user");
+      invariant(userAccount.githubAccountId, "user account has no GitHub");
+      await User.query().findById(userAccount.userId).patch({ email: null });
+      const holder = await factory.UserAccount.create();
+      invariant(holder.userId, "holder account has no user");
+      await addEmail({ account: holder, verified: true });
+      await User.query().findById(holder.userId).patch({ email: EMAIL });
+      const ghAccount = await GithubAccount.query().patchAndFetchById(
+        userAccount.githubAccountId,
+        { email: EMAIL, emails: [EMAIL] },
+      );
+
+      expect(
+        await getOrCreateUserAccountFromGhAccount({
+          ghAccount,
+          attachToAccount: null,
+        }),
+      ).toMatchObject({ account: { id: userAccount.id }, creation: false });
+      await expectPrimaryEmailOnlyOn(holder);
     },
   );
 });
