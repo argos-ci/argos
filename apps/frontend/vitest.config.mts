@@ -54,6 +54,7 @@ export default mergeConfig(
             }),
             argosVitestPlugin({
               uploadToArgos: env.CI === "true",
+              balancing: true,
             }),
           ],
           test: {
