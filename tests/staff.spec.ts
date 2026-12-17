@@ -1577,25 +1577,20 @@ staffTest("staff enterprise", async ({ page, user }, testInfo) => {
     screenshotCount: 45_000,
     storybookScreenshotCount: 0,
   });
-  // An owner, so the drafted email has someone to go to.
+  // An owner, so the drafted offer has someone to go to.
   const owner = await createUserAccount({
     email: `${prefix}-jane@example.com`,
     slug: `${prefix}-jane`,
     name: "Jane Cooper",
   });
-  // And one for the yearly contract, which gets the renewal email.
-  const oscorpOwner = await createUserAccount({
-    email: `${prefix}-ola@example.com`,
-    slug: `${prefix}-ola`,
-    name: "Ola Nordmann",
-  });
   if (!acme.teamId || !oscorp?.teamId) {
     throw new Error("team account has no team");
   }
-  await TeamUser.query().insert([
-    { teamId: acme.teamId, userId: owner.user.id, userLevel: "owner" },
-    { teamId: oscorp.teamId, userId: oscorpOwner.user.id, userLevel: "owner" },
-  ]);
+  await TeamUser.query().insert({
+    teamId: acme.teamId,
+    userId: owner.user.id,
+    userLevel: "owner",
+  });
   // Already written to about this renewal.
   const oscorpSubscription = await Subscription.query()
     .findOne({ accountId: oscorp.id })
@@ -1615,24 +1610,19 @@ staffTest("staff enterprise", async ({ page, user }, testInfo) => {
   await expect(page.getByRole("row", { name: /Acme/ })).toBeVisible();
   await expect(page.getByText("Initech")).toBeHidden();
 
-  await expect(page.getByRole("row", { name: /Gekko/ })).toContainText(
-    "45K of 300K",
-  );
+  const gekkoRow = page.getByRole("row", { name: /Gekko/ });
+  await expect(gekkoRow).toContainText("300Kper month");
+  await expect(gekkoRow).toContainText("15%45K");
   const wonkaRow = page.getByRole("row", { name: /Wonka/ });
-  await expect(wonkaRow).toContainText("$900 / month");
-  await expect(wonkaRow).toContainText("21K of 35K");
+  await expect(wonkaRow).toContainText("$900per month");
+  await expect(wonkaRow).toContainText("60%21K");
   const oscorpRow = page.getByRole("row", { name: /Oscorp/ });
-  await expect(oscorpRow).toContainText("$10,800 / year");
-  await expect(oscorpRow).toContainText("14K of 35K");
-  await expect(oscorpRow).toContainText("Emailed");
-  await expect(
-    oscorpRow.getByRole("link", { name: "Draft renewal email" }),
-  ).toHaveAttribute(
-    "href",
-    new RegExp(
-      `^mailto:${prefix}-ola@example.com\\?subject=Your%20Argos%20plan%20renews%20on%20`,
-    ),
-  );
+  await expect(oscorpRow).toContainText("$10,800per year");
+  await expect(oscorpRow).toContainText("40%14K");
+  const oscorpSwitch = oscorpRow.getByRole("switch", {
+    name: "Renewal email sent",
+  });
+  await expect(oscorpSwitch).toBeChecked();
 
   const acmeRow = page.getByRole("row", { name: /Acme/ });
   await expect(acmeRow).toContainText("$1,500");
@@ -1653,7 +1643,9 @@ staffTest("staff enterprise", async ({ page, user }, testInfo) => {
 
   await screenshot(page, "staff-enterprise");
 
-  // The mark is kept on the server, not on the page.
+  // The marks are kept on the server, not on the page.
+  await oscorpSwitch.click();
+  await expect(oscorpSwitch).not.toBeChecked();
   const acmeSwitch = acmeRow.getByRole("switch", {
     name: "Enterprise offer email sent",
   });
@@ -1667,6 +1659,7 @@ staffTest("staff enterprise", async ({ page, user }, testInfo) => {
       .getByRole("row", { name: /Acme/ })
       .getByRole("switch", { name: "Enterprise offer email sent" }),
   ).toBeChecked();
+  await expect(oscorpSwitch).not.toBeChecked();
 });
 
 loggedTest("staff pages are refused to regular users", async ({ page }) => {

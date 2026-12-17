@@ -19,8 +19,6 @@ import {
 import { PageLoader } from "@/ui/PageLoader";
 import { SectionHeader } from "@/ui/SectionHeader";
 import { TextInput, TextInputGroup, TextInputIcon } from "@/ui/TextInput";
-import { toast } from "@/ui/Toaster";
-import { getErrorMessage } from "@/util/error";
 
 import {
   AnnualContractsTable,
@@ -104,24 +102,20 @@ const EnterpriseQuery = graphql(`
           avatar {
             ...AccountAvatarFragment
           }
-          staff {
-            owners {
-              id
-              name
-              email
-            }
-          }
         }
       }
     }
   }
 `);
 
-const LogRenewalEmailMutation = graphql(`
-  mutation StaffEnterprise_logStaffEnterpriseRenewalEmail(
+const SetStaffEnterpriseRenewalContactMutation = graphql(`
+  mutation StaffEnterprise_setStaffEnterpriseRenewalContact(
     $subscriptionId: ID!
+    $contacted: Boolean!
   ) {
-    logStaffEnterpriseRenewalEmail(input: { subscriptionId: $subscriptionId }) {
+    setStaffEnterpriseRenewalContact(
+      input: { subscriptionId: $subscriptionId, contacted: $contacted }
+    ) {
       id
       renewalEmailedAt
     }
@@ -183,11 +177,9 @@ function StaffEnterpriseList() {
 
   const { candidates, trials, monthly, annual } = useMemo(() => {
     const enterprise = data?.staffEnterprise;
-    const contracts = (enterprise?.contracts ?? [])
-      .filter(checkHasStaffData)
-      .filter((contract) =>
-        checkMatchesSearch(contract.team, normalizedSearch),
-      );
+    const contracts = (enterprise?.contracts ?? []).filter((contract) =>
+      checkMatchesSearch(contract.team, normalizedSearch),
+    );
     return {
       candidates: (enterprise?.candidates ?? [])
         .filter(checkHasStaffData)
@@ -214,17 +206,11 @@ function StaffEnterpriseList() {
       variables: { subscriptionId: candidate.id, contacted },
     });
 
-  const logRenewalEmail = (contract: Contract) => {
-    // Caught so a failed record never breaks the draft that just opened.
-    client
-      .mutate({
-        mutation: LogRenewalEmailMutation,
-        variables: { subscriptionId: contract.id },
-      })
-      .catch((error: unknown) => {
-        toast.error(getErrorMessage(error));
-      });
-  };
+  const setRenewalContact = (contract: Contract, contacted: boolean) =>
+    client.mutate({
+      mutation: SetStaffEnterpriseRenewalContactMutation,
+      variables: { subscriptionId: contract.id, contacted },
+    });
 
   if (error) {
     const isForbidden =
@@ -286,7 +272,7 @@ function StaffEnterpriseList() {
             <section>
               <SectionHeader
                 title="Enterprise trials"
-                description="Teams granted the Enterprise trial plan. The bar is this month's quota used, the mark how far into the month they are."
+                description="Teams granted the Enterprise trial plan. The forecast is the share of the quota used by the end of the month if usage carries on at this rate."
               />
               <TrialsTable trials={trials} />
             </section>
@@ -295,7 +281,7 @@ function StaffEnterpriseList() {
             <section>
               <SectionHeader
                 title="Monthly contracts"
-                description="The bar is this month's quota used, the mark how far into the month they are."
+                description="The forecast is the share of the quota used by the end of the month if usage carries on at this rate."
               />
               <MonthlyContractsTable contracts={monthly} />
             </section>
@@ -304,11 +290,11 @@ function StaffEnterpriseList() {
             <section>
               <SectionHeader
                 title="Annual contracts"
-                description="Next renewal first. The bar is the yearly commitment used, the mark how far into the term they are."
+                description="Next renewal first. The forecast is the share of the quota used by the renewal date if usage carries on at this rate."
               />
               <AnnualContractsTable
                 contracts={annual}
-                onRenewalEmail={logRenewalEmail}
+                onRenewalContactChange={setRenewalContact}
               />
             </section>
           ) : null}

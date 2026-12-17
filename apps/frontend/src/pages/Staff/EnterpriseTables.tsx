@@ -8,16 +8,14 @@ import {
   type StaffEnterprise_StaffEnterpriseQuery,
 } from "@/gql/graphql";
 import { LinkButton } from "@/ui/Button";
-import { Progress } from "@/ui/Progress";
 import { SortHeader, type SortDirection } from "@/ui/SortHeader";
 import { Switch } from "@/ui/Switch";
 import { Time } from "@/ui/Time";
 import { toast } from "@/ui/Toaster";
 import { Tooltip } from "@/ui/Tooltip";
 import { getErrorMessage } from "@/util/error";
-import { compactNumberFormatter } from "@/util/intl";
 
-import { getEnterpriseOfferEmail, getRenewalEmail } from "./Enterprise.email";
+import { getEnterpriseOfferEmail } from "./Enterprise.email";
 import { StaffTeamCell } from "./StaffTeamCell";
 import { getMailtoUrl } from "./Trials.email";
 
@@ -34,7 +32,7 @@ type WithStaff<T extends { team: { staff: unknown } }> = T & {
 };
 
 export type Candidate = WithStaff<EnterpriseData["candidates"][number]>;
-export type Contract = WithStaff<EnterpriseData["contracts"][number]>;
+export type Contract = EnterpriseData["contracts"][number];
 export type Trial = EnterpriseData["trials"][number];
 
 export function checkHasStaffData<T extends { team: { staff: unknown } }>(
@@ -59,6 +57,15 @@ const PRICE_FORMATS: Record<Currency, Intl.NumberFormat> = {
     maximumFractionDigits: 0,
   }),
 };
+
+/**
+ * Three digits, so a forecast close to its quota does not round to it. In the
+ * locale of the amounts it sits next to.
+ */
+const screenshotsFormatter = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
 
 /** A yearly contract renewing within this many days is shown as close. */
 const RENEWAL_SOON_DAYS = 90;
@@ -158,6 +165,25 @@ function sortCandidates(
   });
 }
 
+function useContactChange(
+  onContactChange: (contacted: boolean) => Promise<unknown>,
+) {
+  const [pending, setPending] = useState(false);
+
+  const markContacted = (contacted: boolean) => {
+    setPending(true);
+    // Toasted so a failed mark cannot pass for a switch that simply refused
+    // to move.
+    onContactChange(contacted)
+      .catch((error: unknown) => {
+        toast.error(getErrorMessage(error));
+      })
+      .finally(() => setPending(false));
+  };
+
+  return { pending, markContacted };
+}
+
 /**
  * Opens the drafted offer in the staff member's own mail client, and records
  * that the team was written to: the cancellations page's control, kept on the
@@ -172,7 +198,9 @@ function ContactCell(props: {
   ) => Promise<unknown>;
 }) {
   const { candidate, onContactChange } = props;
-  const [pending, setPending] = useState(false);
+  const { pending, markContacted } = useContactChange((contacted) =>
+    onContactChange(candidate, contacted),
+  );
   const { owners } = candidate.team.staff;
   const { subject, body } = getEnterpriseOfferEmail({
     owners,
@@ -180,17 +208,6 @@ function ContactCell(props: {
   });
   const mailtoUrl = getMailtoUrl({ owners, subject, body });
   const contactedAt = candidate.staffContactedAt;
-
-  const markContacted = (contacted: boolean) => {
-    setPending(true);
-    // Caught so a failed mark never breaks the draft that just opened, and
-    // toasted so it cannot pass for a switch that simply refused to move.
-    onContactChange(candidate, contacted)
-      .catch((error: unknown) => {
-        toast.error(getErrorMessage(error));
-      })
-      .finally(() => setPending(false));
-  };
 
   return (
     <div className="flex items-center justify-center gap-1">
@@ -351,85 +368,120 @@ export function CandidatesTable(props: {
   );
 }
 
-/**
- * The screenshots a running period has used against its quota, with a mark at
- * how far into the period it is: a bar ahead of the mark is on course to go
- * over, one behind it to fall short.
- *
- * Everything that moves with the calendar (the mark, the projection) is hidden
- * from Argos captures, like a `Time`: the length of a month would change them
- * from one run to the next.
- */
-function QuotaCell(props: {
-  usage: {
-    includedScreenshots: number | null;
-    periodScreenshots: number | null;
-    periodStart: string | null;
-    periodEnd: string | null;
-  };
+type Usage = {
+  includedScreenshots: number | null;
+  periodScreenshots: number | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+};
+
+function NoValue() {
+  return <span className="text-low">-</span>;
+}
+
+function IncludedCell(props: { usage: Usage; per: "month" | "year" }) {
+  const { includedScreenshots } = props.usage;
+
+  if (!includedScreenshots) {
+    return <NoValue />;
+  }
+
+  return (
+    <div>
+      <div className="font-medium">
+        {screenshotsFormatter.format(includedScreenshots)}
+      </div>
+      <div className="text-low text-xs">per {props.per}</div>
+    </div>
+  );
+}
+
+/** A share of the quota, over the screenshots it stands for. */
+function QuotaShare(props: {
+  screenshots: number;
+  includedScreenshots: number;
+  className?: string;
 }) {
+  return (
+    <div>
+      <div className={clsx("font-medium", props.className)}>
+        {Math.round((props.screenshots / props.includedScreenshots) * 100)}%
+      </div>
+      <div className="text-low text-xs">
+        {screenshotsFormatter.format(props.screenshots)}
+      </div>
+    </div>
+  );
+}
+
+function UsedCell(props: { usage: Usage }) {
+  const { includedScreenshots, periodScreenshots } = props.usage;
+
+  if (periodScreenshots === null) {
+    return <NoValue />;
+  }
+
+  if (!includedScreenshots) {
+    return (
+      <span className="font-medium">
+        {screenshotsFormatter.format(periodScreenshots)}
+      </span>
+    );
+  }
+
+  return (
+    <QuotaShare
+      screenshots={periodScreenshots}
+      includedScreenshots={includedScreenshots}
+    />
+  );
+}
+
+/**
+ * What the usage comes to by the end of the period if it carries on at this
+ * rate.
+ *
+ * Hidden from Argos captures, like a `Time`: it moves with the calendar, and
+ * the length of a month would change it from one run to the next.
+ */
+function ForecastCell(props: { usage: Usage }) {
   const { includedScreenshots, periodScreenshots, periodStart, periodEnd } =
     props.usage;
 
-  if (periodScreenshots === null) {
-    return <span className="text-low">-</span>;
-  }
-
-  const used = compactNumberFormatter.format(periodScreenshots);
-
-  if (!includedScreenshots || !periodStart || !periodEnd) {
-    return <span className="font-medium">{used}</span>;
+  if (
+    !includedScreenshots ||
+    periodScreenshots === null ||
+    !periodStart ||
+    !periodEnd
+  ) {
+    return <NoValue />;
   }
 
   const start = new Date(periodStart).getTime();
   const end = new Date(periodEnd).getTime();
-  const elapsed = Math.min(
-    1,
-    Math.max(0, (Date.now() - start) / (end - start)),
-  );
-  const projectedShare =
-    elapsed >= MIN_ELAPSED_FOR_PROJECTION
-      ? periodScreenshots / elapsed / includedScreenshots
-      : null;
+  const elapsed = Math.min(1, (Date.now() - start) / (end - start));
+
+  if (elapsed < MIN_ELAPSED_FOR_PROJECTION) {
+    return (
+      <span data-visual-test="transparent" className="text-low text-xs">
+        Too early to tell
+      </span>
+    );
+  }
+
+  const screenshots = periodScreenshots / elapsed;
+  const share = screenshots / includedScreenshots;
 
   return (
-    <div>
-      <div className="mb-1.5 flex justify-between gap-2 text-sm">
-        <span className="font-medium">
-          {used} of {compactNumberFormatter.format(includedScreenshots)}
-        </span>
-        {projectedShare === null ? null : (
-          <Tooltip content="What it comes to by the end of the period if usage carries on at this rate.">
-            <span
-              data-visual-test="transparent"
-              className={clsx(
-                "font-medium",
-                projectedShare < 0.7
-                  ? "text-warning-low"
-                  : projectedShare > 1
-                    ? "text-primary-low"
-                    : "text-success-low",
-              )}
-            >
-              On course for {Math.round(projectedShare * 100)}%
-            </span>
-          </Tooltip>
+    <div data-visual-test="transparent">
+      <QuotaShare
+        screenshots={screenshots}
+        includedScreenshots={includedScreenshots}
+        className={clsx(
+          share < 0.7 && "text-warning-low",
+          share > 1 && "text-primary-low",
         )}
-      </div>
-      <div className="relative">
-        <Progress
-          value={periodScreenshots}
-          max={includedScreenshots}
-          min={0}
-          className="w-full"
-        />
-        <div
-          data-visual-test="transparent"
-          className="absolute -top-1 -bottom-1 w-0.5 bg-(--text-color-default)"
-          style={{ left: `${elapsed * 100}%` }}
-          aria-hidden
-        />
-      </div>
+      />
     </div>
   );
 }
@@ -450,26 +502,15 @@ function DaysLeft(props: { date: string; className?: string }) {
   );
 }
 
-/**
- * When the contract renews, with a drafted email to the owners to open the
- * renegotiation before the term ends. Opening the draft records the email, so
- * the cell says when the team was last written to about this renewal.
- *
- * A contract set to end does not renew: the cell says when it ends instead,
- * and offers no renewal email, whose draft would say it renews.
- */
-function RenewalCell(props: {
-  contract: Contract;
-  onRenewalEmail: (contract: Contract) => void;
-}) {
-  const { contract, onRenewalEmail } = props;
-  const { endDate, periodEnd, renewalEmailedAt, team } = contract;
+/** When the contract renews, or ends when it is set not to renew. */
+function RenewalCell(props: { contract: Contract }) {
+  const { endDate, periodEnd } = props.contract;
 
   if (endDate) {
     return (
       <div>
         <div className="text-danger-low font-medium">
-          Ends <Time date={endDate} format="longDate" />
+          Ends <Time date={endDate} format="date" />
         </div>
         <DaysLeft date={endDate} className="text-danger-low" />
       </div>
@@ -477,47 +518,61 @@ function RenewalCell(props: {
   }
 
   if (!periodEnd) {
-    return <span className="text-low">-</span>;
+    return <NoValue />;
   }
 
-  const { owners } = team.staff;
-  const { subject, body } = getRenewalEmail({
-    owners,
-    teamName: team.name || team.slug,
-    renewsOn: new Date(periodEnd),
-  });
-  const mailtoUrl = getMailtoUrl({ owners, subject, body });
-
   return (
-    <div className="flex items-center justify-between gap-2">
-      <div className="min-w-0">
-        <div className="font-medium">
-          <Time date={periodEnd} format="longDate" />
-        </div>
-        <DaysLeft date={periodEnd} />
-        {renewalEmailedAt ? (
-          <div className="text-low text-xs">
-            Emailed <Time date={renewalEmailedAt} format="monthDay" />
-          </div>
-        ) : null}
+    <div>
+      <div className="font-medium">
+        <Time date={periodEnd} format="date" />
       </div>
-      <LinkButton
-        href={mailtoUrl ?? undefined}
-        disabled={!mailtoUrl}
-        title={mailtoUrl ? undefined : NO_OWNER_EMAIL}
-        variant="secondary"
-        size="small"
-        iconOnly
-        aria-label="Draft renewal email"
-        onClick={() => onRenewalEmail(contract)}
-      >
-        <MailIcon />
-      </LinkButton>
+      <DaysLeft date={periodEnd} />
     </div>
   );
 }
 
-function ContractAmount(props: { contract: Contract; per: string }) {
+/**
+ * Whether the team was written to about the renewal, and when. A contract set
+ * to end has no renewal to write about.
+ */
+function RenewalEmailCell(props: {
+  contract: Contract;
+  onRenewalContactChange: (
+    contract: Contract,
+    contacted: boolean,
+  ) => Promise<unknown>;
+}) {
+  const { contract, onRenewalContactChange } = props;
+  const { pending, markContacted } = useContactChange((contacted) =>
+    onRenewalContactChange(contract, contacted),
+  );
+  const { endDate, periodEnd, renewalEmailedAt } = contract;
+
+  if (endDate || !periodEnd) {
+    return <NoValue />;
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <Switch
+        size="sm"
+        aria-label="Renewal email sent"
+        checked={Boolean(renewalEmailedAt)}
+        disabled={pending}
+        onCheckedChange={markContacted}
+      />
+      {renewalEmailedAt ? (
+        <Time
+          date={renewalEmailedAt}
+          format="date"
+          className="whitespace-nowrap"
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ContractAmount(props: { contract: Contract; per: "month" | "year" }) {
   const { contract } = props;
   return (
     <div>
@@ -527,13 +582,7 @@ function ContractAmount(props: { contract: Contract; per: string }) {
         tooltip="The contract's price per billing period, before tax, as Stripe states it."
       />
       {contract.amount !== null ? (
-        <span className="text-low"> / {props.per}</span>
-      ) : null}
-      {contract.includedScreenshots ? (
-        <div className="text-low text-xs">
-          {compactNumberFormatter.format(contract.includedScreenshots)}{" "}
-          screenshots included
-        </div>
+        <div className="text-low text-xs">per {props.per}</div>
       ) : null}
     </div>
   );
@@ -547,8 +596,10 @@ export function TrialsTable(props: { trials: Trial[] }) {
           <tr className="text-low border-b text-left text-xs font-semibold">
             <th className="w-[30%] p-2">Team</th>
             <th className="w-[16%] p-2">Created</th>
-            <th className="w-[28%] p-2">Quota used this month</th>
-            <th className="w-[26%] p-2">Last activity</th>
+            <th className="w-[12%] p-2 text-right">Included</th>
+            <th className="w-[12%] p-2 text-right">Used</th>
+            <th className="w-[14%] p-2 text-right">Forecast</th>
+            <th className="w-[16%] p-2 pl-6">Last build</th>
           </tr>
         </thead>
         <tbody>
@@ -566,10 +617,16 @@ export function TrialsTable(props: { trials: Trial[] }) {
               <td className="truncate p-2 text-sm">
                 <Time date={trial.team.createdAt} />
               </td>
-              <td className="p-2">
-                <QuotaCell usage={trial} />
+              <td className="p-2 text-right text-sm tabular-nums">
+                <IncludedCell usage={trial} per="month" />
               </td>
-              <td className="truncate p-2 text-sm">
+              <td className="p-2 text-right text-sm tabular-nums">
+                <UsedCell usage={trial} />
+              </td>
+              <td className="p-2 text-right text-sm tabular-nums">
+                <ForecastCell usage={trial} />
+              </td>
+              <td className="truncate p-2 pl-6 text-sm">
                 {trial.team.lastBuildDate && (
                   <Time date={trial.team.lastBuildDate} />
                 )}
@@ -588,11 +645,13 @@ export function MonthlyContractsTable(props: { contracts: Contract[] }) {
       <table className="w-full min-w-240 table-fixed border-collapse">
         <thead>
           <tr className="text-low border-b text-left text-xs font-semibold">
-            <th className="w-[30%] p-2">Team</th>
-            <th className="w-[16%] p-2">Contract</th>
-            <th className="w-[28%] p-2">Quota used this month</th>
+            <th className="w-[27%] p-2">Team</th>
+            <th className="w-[12%] p-2 text-right">Contract</th>
+            <th className="w-[11%] p-2 text-right">Included</th>
+            <th className="w-[11%] p-2 text-right">Used</th>
+            <th className="w-[12%] p-2 text-right">Forecast</th>
             <th className="w-[13%] p-2 text-right">Last month</th>
-            <th className="w-[13%] p-2">Last activity</th>
+            <th className="w-[14%] p-2 pl-6">Last build</th>
           </tr>
         </thead>
         <tbody>
@@ -607,11 +666,17 @@ export function MonthlyContractsTable(props: { contracts: Contract[] }) {
               <td className="p-2 text-sm">
                 <StaffTeamCell team={contract.team} />
               </td>
-              <td className="p-2 text-sm">
+              <td className="p-2 text-right text-sm tabular-nums">
                 <ContractAmount contract={contract} per="month" />
               </td>
-              <td className="p-2">
-                <QuotaCell usage={contract} />
+              <td className="p-2 text-right text-sm tabular-nums">
+                <IncludedCell usage={contract} per="month" />
+              </td>
+              <td className="p-2 text-right text-sm tabular-nums">
+                <UsedCell usage={contract} />
+              </td>
+              <td className="p-2 text-right text-sm tabular-nums">
+                <ForecastCell usage={contract} />
               </td>
               <td className="p-2 text-right text-sm tabular-nums">
                 <Amount
@@ -620,7 +685,7 @@ export function MonthlyContractsTable(props: { contracts: Contract[] }) {
                   tooltip="Its invoice before tax, or an estimate when Argos does not hold the invoice."
                 />
               </td>
-              <td className="truncate p-2 text-sm">
+              <td className="truncate p-2 pl-6 text-sm">
                 {contract.team.lastBuildDate && (
                   <Time date={contract.team.lastBuildDate} />
                 )}
@@ -635,18 +700,23 @@ export function MonthlyContractsTable(props: { contracts: Contract[] }) {
 
 export function AnnualContractsTable(props: {
   contracts: Contract[];
-  onRenewalEmail: (contract: Contract) => void;
+  onRenewalContactChange: (
+    contract: Contract,
+    contacted: boolean,
+  ) => Promise<unknown>;
 }) {
   return (
     <div className="relative overflow-x-auto rounded-sm border">
       <table className="w-full min-w-240 table-fixed border-collapse">
         <thead>
           <tr className="text-low border-b text-left text-xs font-semibold">
-            <th className="w-[30%] p-2">Team</th>
-            <th className="w-[16%] p-2">Contract</th>
-            <th className="w-[28%] p-2">Commitment used</th>
-            <th className="w-[16%] p-2">Renewal</th>
-            <th className="w-[10%] p-2">Last activity</th>
+            <th className="w-[24%] p-2">Team</th>
+            <th className="w-[11%] p-2 text-right">Contract</th>
+            <th className="w-[10%] p-2 text-right">Included</th>
+            <th className="w-[10%] p-2 text-right">Used</th>
+            <th className="w-[12%] p-2 text-right">Forecast</th>
+            <th className="w-[17%] p-2 pl-6">Renewal</th>
+            <th className="w-[16%] p-2">Email sent</th>
           </tr>
         </thead>
         <tbody>
@@ -661,22 +731,26 @@ export function AnnualContractsTable(props: {
               <td className="p-2 text-sm">
                 <StaffTeamCell team={contract.team} />
               </td>
-              <td className="p-2 text-sm">
+              <td className="p-2 text-right text-sm tabular-nums">
                 <ContractAmount contract={contract} per="year" />
               </td>
-              <td className="p-2">
-                <QuotaCell usage={contract} />
+              <td className="p-2 text-right text-sm tabular-nums">
+                <IncludedCell usage={contract} per="year" />
+              </td>
+              <td className="p-2 text-right text-sm tabular-nums">
+                <UsedCell usage={contract} />
+              </td>
+              <td className="p-2 text-right text-sm tabular-nums">
+                <ForecastCell usage={contract} />
+              </td>
+              <td className="p-2 pl-6 text-sm">
+                <RenewalCell contract={contract} />
               </td>
               <td className="p-2 text-sm">
-                <RenewalCell
+                <RenewalEmailCell
                   contract={contract}
-                  onRenewalEmail={props.onRenewalEmail}
+                  onRenewalContactChange={props.onRenewalContactChange}
                 />
-              </td>
-              <td className="truncate p-2 text-sm">
-                {contract.team.lastBuildDate && (
-                  <Time date={contract.team.lastBuildDate} />
-                )}
               </td>
             </tr>
           ))}

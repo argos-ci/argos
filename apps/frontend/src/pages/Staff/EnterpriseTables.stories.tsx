@@ -140,7 +140,6 @@ function contract(
     name: string;
     color: string;
     interval: PlanInterval;
-    owners?: (typeof owner | typeof ownerWithoutEmail)[];
   } & Partial<
     Pick<
       Contract,
@@ -156,7 +155,7 @@ function contract(
     >
   >,
 ): Contract {
-  const { createdAt: _createdAt, ...contractTeam } = team(input);
+  const { createdAt: _createdAt, staff: _staff, ...contractTeam } = team(input);
   return {
     __typename: "StaffEnterpriseContract",
     id: input.id,
@@ -249,7 +248,7 @@ const annualContracts = [
     endDate: daysFromNow(60),
     periodScreenshots: 900_000,
   }),
-  // No owner with an email: the renewal email cannot be drafted.
+  // On course for its whole quota.
   contract({
     id: "13",
     name: "Stark",
@@ -258,7 +257,19 @@ const annualContracts = [
     periodStart: daysFromNow(-200),
     periodEnd: daysFromNow(165),
     periodScreenshots: 2_000_000,
-    owners: [ownerWithoutEmail],
+  }),
+  // Too early in the term to forecast anything, billed in euros.
+  contract({
+    id: "14",
+    name: "Soylent",
+    color: "#6d28d9",
+    ...year,
+    currency: Currency.Eur,
+    amount: 4200,
+    includedScreenshots: 1_200_000,
+    periodStart: daysFromNow(-20),
+    periodEnd: daysFromNow(345),
+    periodScreenshots: 150_000,
   }),
 ];
 
@@ -270,7 +281,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 async function setContact() {}
-function logRenewalEmail() {}
 
 export const Candidates: Story = {
   render: () => (
@@ -290,7 +300,7 @@ export const AnnualContracts: Story = {
   render: () => (
     <AnnualContractsTable
       contracts={annualContracts}
-      onRenewalEmail={logRenewalEmail}
+      onRenewalContactChange={setContact}
     />
   ),
 };

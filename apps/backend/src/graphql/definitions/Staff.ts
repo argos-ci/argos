@@ -706,8 +706,9 @@ export const typeDefs = gql`
     contacted: Boolean!
   }
 
-  input LogStaffEnterpriseRenewalEmailInput {
+  input SetStaffEnterpriseRenewalContactInput {
     subscriptionId: ID!
+    contacted: Boolean!
   }
 
   input StartStaffTrialInput {
@@ -1093,11 +1094,11 @@ export const typeDefs = gql`
       input: SetStaffEnterpriseOfferContactInput!
     ): StaffEnterpriseOffer!
     """
-    Record that a staff member emailed a team on an Enterprise plan about
-    renewing its contract (staff only)
+    Record or clear that a staff member emailed a team on a yearly Enterprise
+    contract about its renewal, during the running term (staff only)
     """
-    logStaffEnterpriseRenewalEmail(
-      input: LogStaffEnterpriseRenewalEmailInput!
+    setStaffEnterpriseRenewalContact(
+      input: SetStaffEnterpriseRenewalContactInput!
     ): StaffEnterpriseContract!
     """
     Put a team that holds no subscription back on a trial of the Pro plan, in
@@ -1655,7 +1656,7 @@ export const resolvers: IResolvers = {
       ctx.loaders.EnterpriseOfferBySubscriptionId.clear(subscription.id);
       return subscription;
     },
-    logStaffEnterpriseRenewalEmail: async (_root, args, ctx) => {
+    setStaffEnterpriseRenewalContact: async (_root, args, ctx) => {
       assertStaff(ctx);
 
       const subscription = await Subscription.query()
@@ -1673,17 +1674,25 @@ export const resolvers: IResolvers = {
         throw badUserInput("Only a yearly Enterprise contract renews.");
       }
 
-      await logTeamOutreach({
-        teamId: subscription.account.teamId,
-        userId: ctx.auth.user.id,
-        subscriptionId: subscription.id,
-        type: "enterprise_renewal",
-      });
-
-      ctx.loaders.LastRenewalEmailBySubscriptionId.clear(subscription.id);
       const billing = await ctx.loaders.AccountBillingByAccountId.load(
         subscription.accountId,
       );
+      const action = {
+        teamId: subscription.account.teamId,
+        subscriptionId: subscription.id,
+        type: "enterprise_renewal" as const,
+      };
+      if (args.input.contacted) {
+        await logTeamOutreach({ ...action, userId: ctx.auth.user.id });
+      } else {
+        // The emails about the previous terms' renewals stay on record.
+        await unmarkTeamOutreach({
+          ...action,
+          since: getRunningPeriod(billing)?.from,
+        });
+      }
+
+      ctx.loaders.LastRenewalEmailBySubscriptionId.clear(subscription.id);
       return { subscription, billing };
     },
     startStaffTrial: async (_root, args, ctx) => {
