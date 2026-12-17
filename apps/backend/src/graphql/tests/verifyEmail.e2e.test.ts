@@ -2,7 +2,7 @@ import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { describe, expect, test } from "vitest";
 
-import { type Account, type User, UserEmail } from "@/database/models";
+import { type Account, User, UserEmail } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { getRedisClient } from "@/util/redis/client";
 import { setupRedis } from "@/util/redis/testing";
@@ -92,6 +92,19 @@ describe("verifyEmail", () => {
       expect(await UserEmail.query().findById(EMAIL)).toMatchObject({
         userId: jane.user.id,
         verified: true,
+      });
+    },
+  );
+
+  withUsers(
+    "clears the email from the user who had it as primary without verifying it",
+    async ({ jane, mallory }) => {
+      await mallory.user.$query().patch({ email: EMAIL });
+      await addUserEmail(jane);
+
+      expect(await verifyEmail(await getSentToken())).toBe(true);
+      expect(await User.query().findById(mallory.user.id)).toMatchObject({
+        email: null,
       });
     },
   );
