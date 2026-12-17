@@ -7,6 +7,8 @@ import { chunk } from "@/util/chunk";
 
 import type { CtrfReport } from "./ctrf";
 import {
+  clampDurationMs,
+  getFileOutcome,
   normalizeTestReport,
   type TestCaseExecutionInput,
   type TestCaseOutcome,
@@ -111,8 +113,19 @@ async function addTestCasesToSuite(input: {
   );
 }
 
+/** A row of `test_case_executions`. */
+type ExecutionRow = Pick<
+  TestCaseExecutionInput,
+  "repeatIndex" | "outcome" | "attempts" | "durationMs"
+> & {
+  createdAt: Date;
+  testRunShardId: string;
+  testCaseId: string;
+};
+
 type DailyStats = Record<TestCaseOutcome, number> & {
   testCaseId: string;
+  date: string;
   durationSumMs: number;
   durationCount: number;
   durationMaxMs: number;
@@ -124,15 +137,20 @@ const SUMMED_STATS = [
   "durationCount",
 ] as const satisfies (keyof DailyStats)[];
 
-function aggregateDailyStats(
-  executions: { testCaseId: string; execution: TestCaseExecutionInput }[],
-): DailyStats[] {
-  const byTestCase = new Map<string, DailyStats>();
-  for (const { testCaseId, execution } of executions) {
-    let stats = byTestCase.get(testCaseId);
+/** An execution to add to the stats of its day, or to take back from them. */
+type StatsChange = { execution: ExecutionRow; sign: 1 | -1 };
+
+function aggregateDailyStats(changes: StatsChange[]): DailyStats[] {
+  const byTestCaseDay = new Map<string, DailyStats>();
+  for (const { execution, sign } of changes) {
+    const { testCaseId } = execution;
+    const date = getStatsDay(execution.createdAt);
+    const key = `${testCaseId}:${date}`;
+    let stats = byTestCaseDay.get(key);
     if (!stats) {
       stats = {
         testCaseId,
+        date,
         passed: 0,
         failed: 0,
         flaky: 0,
@@ -141,29 +159,32 @@ function aggregateDailyStats(
         durationCount: 0,
         durationMaxMs: 0,
       };
-      byTestCase.set(testCaseId, stats);
+      byTestCaseDay.set(key, stats);
     }
-    stats[execution.outcome] += 1;
+    stats[execution.outcome] += sign;
     if (execution.outcome === "passed" && execution.attempts === 1) {
-      stats.durationSumMs += execution.durationMs;
-      stats.durationCount += 1;
-      stats.durationMaxMs = Math.max(stats.durationMaxMs, execution.durationMs);
+      stats.durationSumMs += sign * execution.durationMs;
+      stats.durationCount += sign;
+      stats.durationMaxMs = Math.max(
+        stats.durationMaxMs,
+        sign * execution.durationMs,
+      );
     }
   }
   // In id order, for the same reason as the test cases.
-  return Array.from(byTestCase.values()).sort((a, b) =>
-    compareIds(a.testCaseId, b.testCaseId),
+  return Array.from(byTestCaseDay.values()).sort(
+    (a, b) =>
+      compareIds(a.testCaseId, b.testCaseId) || (a.date < b.date ? -1 : 1),
   );
 }
 
 async function addDailyStats(
   trx: TransactionOrKnex,
-  date: string,
-  stats: DailyStats[],
+  changes: StatsChange[],
 ): Promise<void> {
-  for (const batch of chunk(stats, BATCH_SIZE)) {
+  for (const batch of chunk(aggregateDailyStats(changes), BATCH_SIZE)) {
     await trx("test_case_daily_stats")
-      .insert(batch.map((row) => ({ ...row, date })))
+      .insert(batch)
       .onConflict(["testCaseId", "date"])
       .merge({
         ...Object.fromEntries(
@@ -179,16 +200,98 @@ async function addDailyStats(
   }
 }
 
+async function addTestExecutions(
+  trx: TransactionOrKnex,
+  rows: ExecutionRow[],
+): Promise<void> {
+  for (const batch of chunk(rows, BATCH_SIZE)) {
+    await trx("test_case_executions").insert(batch);
+  }
+  await addDailyStats(
+    trx,
+    rows.map((execution) => ({ execution, sign: 1 })),
+  );
+}
+
 /**
- * Complete the run when this was its last shard. The row lock orders the
- * shards of a run: the count of ingested shards, a statement later, sees every
- * shard that took the lock before.
+ * Store the files of a shard, each once per run: shards can split the tests of
+ * a file, and its duration is what they all took. The part of a file another
+ * shard reported first gets this one's added, in its row and in its day's
+ * stats.
+ *
+ * Needs the lock of the run, for shards reporting at once to see each other.
+ */
+async function addFileExecutions(
+  trx: TransactionOrKnex,
+  testRun: { id: string; shardTotal: number },
+  rows: ExecutionRow[],
+): Promise<void> {
+  const reported = new Map<string, ExecutionRow>();
+  if (testRun.shardTotal > 1) {
+    for (const batch of chunk(rows, BATCH_SIZE)) {
+      const parts: ExecutionRow[] = await trx(
+        "test_case_executions as executions",
+      )
+        .join(
+          "test_run_shards as shards",
+          "shards.id",
+          "executions.testRunShardId",
+        )
+        .where("shards.testRunId", testRun.id)
+        .whereIn(
+          "executions.testCaseId",
+          batch.map((row) => row.testCaseId),
+        )
+        .select("executions.*");
+      for (const part of parts) {
+        reported.set(part.testCaseId, part);
+      }
+    }
+  }
+
+  const changes: StatsChange[] = [];
+  const merged = rows.map((row) => {
+    const part = reported.get(row.testCaseId);
+    if (!part) {
+      changes.push({ execution: row, sign: 1 });
+      return row;
+    }
+    const whole = {
+      ...part,
+      outcome: getFileOutcome([part.outcome, row.outcome]),
+      durationMs: clampDurationMs(part.durationMs + row.durationMs),
+    };
+    changes.push({ execution: part, sign: -1 }, { execution: whole, sign: 1 });
+    return whole;
+  });
+  for (const batch of chunk(merged, BATCH_SIZE)) {
+    await trx("test_case_executions")
+      .insert(batch)
+      .onConflict(["testRunShardId", "testCaseId", "repeatIndex", "createdAt"])
+      .merge(["outcome", "durationMs"]);
+  }
+  await addDailyStats(trx, changes);
+}
+
+/**
+ * Order the shards of a run until the transaction ends: the statements after
+ * this one see what every shard that took the lock before wrote.
+ */
+async function lockTestRun(
+  trx: TransactionOrKnex,
+  testRunId: string,
+): Promise<void> {
+  await trx("test_runs").where("id", testRunId).forUpdate().select("id");
+}
+
+/**
+ * Complete the run when this was its last shard. Needs the lock of the run, to
+ * count the shards that reported at once.
  */
 async function completeRunIfLastShard(
   trx: TransactionOrKnex,
   testRun: { id: string; shardTotal: number },
 ): Promise<void> {
-  await trx("test_runs").where("id", testRun.id).forUpdate().select("id");
   const ingested = await trx("test_run_shards")
     .where("testRunId", testRun.id)
     .whereNotNull("ingestedAt")
@@ -218,7 +321,6 @@ export async function ingestTestReport(
   // Executions are dated by the shard, so a retry lands in the same partition
   // and the same day.
   const createdAt = new Date(shard.createdAt);
-  const date = getStatsDay(createdAt);
   const counts = Object.fromEntries(
     OUTCOMES.map((outcome) => [
       `${outcome}Count`,
@@ -239,11 +341,22 @@ export async function ingestTestReport(
     suite: testRun.name,
     testCaseIds: Array.from(testCaseIds.values()),
   });
-  const rows = executions.map((execution) => {
-    const testCaseId = testCaseIds.get(execution.key);
-    invariant(testCaseId, "Every test case was just upserted");
-    return { testCaseId, execution };
-  });
+  const getRows = (kind: TestCaseExecutionInput["kind"]): ExecutionRow[] =>
+    executions
+      .filter((execution) => execution.kind === kind)
+      .map((execution) => {
+        const testCaseId = testCaseIds.get(execution.key);
+        invariant(testCaseId, "Every test case was just upserted");
+        return {
+          createdAt,
+          testRunShardId: shard.id,
+          testCaseId,
+          repeatIndex: execution.repeatIndex,
+          outcome: execution.outcome,
+          attempts: execution.attempts,
+          durationMs: execution.durationMs,
+        };
+      });
 
   await transaction(async (trx) => {
     const claimed = await trx("test_run_shards")
@@ -259,21 +372,11 @@ export async function ingestTestReport(
       return;
     }
 
-    for (const batch of chunk(rows, BATCH_SIZE)) {
-      await trx("test_case_executions").insert(
-        batch.map(({ testCaseId, execution }) => ({
-          createdAt: createdAt.toISOString(),
-          testRunShardId: shard.id,
-          testCaseId,
-          repeatIndex: execution.repeatIndex,
-          outcome: execution.outcome,
-          attempts: execution.attempts,
-          durationMs: execution.durationMs,
-        })),
-      );
-    }
-
-    await addDailyStats(trx, date, aggregateDailyStats(rows));
+    // Locked after the tests, the bulk of a report, for the other shards of the
+    // run to wait less.
+    await addTestExecutions(trx, getRows("test"));
+    await lockTestRun(trx, testRun.id);
+    await addFileExecutions(trx, testRun, getRows("file"));
     await completeRunIfLastShard(trx, testRun);
   });
 }

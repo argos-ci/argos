@@ -58,7 +58,7 @@ export const typeDefs = gql`
     edges: [TestCaseExecution!]!
   }
 
-  "A test or a test file, whose duration includes its setup, as test reports name it. Unrelated to Test, a snapshot followed across builds."
+  "A test or a test file, as test reports name it. The duration of a file includes its setup, and adds up the shards of the run that split its tests. Unrelated to Test, a snapshot followed across builds."
   type TestCase implements Node {
     id: ID!
     "Relative to the root of the repository"
