@@ -23,13 +23,18 @@ export type XMcpExtension = {
   /** Override the tool description (defaults to summary + description). */
   description?: string;
   /**
-   * Mark a non-`DELETE` tool as destructive (`DELETE` always is). Set it when
-   * the operation revokes access, cancels something, or sends something that
-   * cannot be recalled. Updates and toggles are not destructive. The Claude
+   * Mark a `POST` tool as destructive (`PATCH`, `PUT` and `DELETE` are by
+   * default). Set it when the operation overwrites something, revokes access,
+   * cancels something, or sends something that cannot be recalled. The Claude
    * and ChatGPT directories check every tool's annotations against what it
    * does.
    */
   destructive?: boolean;
+  /**
+   * Mark a tool that reaches outside Argos: an email or webhook address the
+   * caller picks, a pull request, a public link.
+   */
+  openWorld?: boolean;
 };
 
 type EligibilityFields = {

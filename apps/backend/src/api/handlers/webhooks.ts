@@ -312,6 +312,7 @@ export const createAccountWebhookOperation = {
     "Create a webhook: Argos posts the selected events of the account's projects to its URL, signed with the secret returned once in the response. Requires administrator access to the account.",
   tags: ["Webhooks"],
   security,
+  "x-mcp": { openWorld: true },
   requestParams: { path: AccountPathSchema },
   requestBody: {
     required: true,
@@ -484,7 +485,7 @@ export const resendWebhookDeliveryOperation = {
     "Send a delivery's event to its webhook again, as a new delivery. It keeps the event's `webhook-id`, so an endpoint that already processed the event can skip it. While the event is still being sent to the webhook, returns that delivery instead of sending it twice. Requires administrator access to the account.",
   tags: ["Webhooks"],
   security,
-  "x-mcp": { destructive: true },
+  "x-mcp": { destructive: true, openWorld: true },
   requestParams: { path: DeliveryPathSchema },
   responses: {
     "200": {

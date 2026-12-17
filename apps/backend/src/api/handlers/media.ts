@@ -145,6 +145,7 @@ export const createMediaOperation = {
   ].join("\n"),
   tags: ["Media"],
   security: anyTokenOrOAuthAuth(["media:write"]),
+  "x-mcp": { openWorld: true },
   requestBody: {
     content: {
       "application/json": {
@@ -226,6 +227,7 @@ export const finalizeMediaOperation = {
     "Confirm that a media version's bytes have been uploaded. Argos reads the object back to check the file is what it claims to be, records an image's dimensions, bills it to the screenshot meter, and updates the managed pull request comment. There is no processing step: the media is usable the moment this returns.",
   tags: ["Media"],
   security: anyTokenOrOAuthAuth(["media:write"]),
+  "x-mcp": { openWorld: true },
   requestParams: {
     path: z.object({
       mediaId: z.string().meta({ description: "The media ID" }),
