@@ -16,7 +16,7 @@ env:
   SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
 # The organization's plan runs 20 jobs at once, across every repository, and a
-# run takes 11. A pull request pushed again cancels its previous run instead of
+# run takes 13. A pull request pushed again cancels its previous run instead of
 # queueing behind it. Pushes to `main` each get a group of their own: every
 # commit there needs its Argos builds, the baselines of later pull requests.
 concurrency:
@@ -56,6 +56,40 @@ jobs:
   storybook:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      ARGOS_TOKEN: ${{ secrets.ARGOS_STORYBOOK_TOKEN }}
+      NODE_ENV: test
+      TZ: UTC
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js & install dependencies
+        uses: ./.github/actions/setup-deps
+
+      # Codegen and the workspace packages: stories run from the frontend's
+      # sources.
+      - name: Setup
+        run: pnpm exec -- turbo run build --filter=@argos/frontend^...
+
+      # Headless Chromium runs the headless shell, so the full browser is not
+      # needed.
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Run Storybook tests
+        run: pnpm --dir apps/frontend run test-storybook --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # Apart from the tests: its build keeps every core busy, and would slow down
+  # the shard it shares a machine with.
+  storybook-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       ARGOS_TOKEN: ${{ secrets.ARGOS_STORYBOOK_TOKEN }}
 
@@ -66,50 +100,14 @@ jobs:
       - name: Setup Node.js & install dependencies
         uses: ./.github/actions/setup-deps
 
-      # Codegen and the workspace packages: Storybook builds the frontend from
-      # its sources.
       - name: Setup
-        id: setup
         run: pnpm exec -- turbo run build --filter=@argos/frontend^...
 
-      # In the background: the build keeps the CPU busy while the browser
-      # install below waits on the network, and publishing waits on the network
-      # while the stories run. Published even when a story fails, so it can be
-      # looked at in the deployed Storybook.
-      - name: Build and publish Storybook
-        run: |
-          (
-            set +e
-            pnpm --dir apps/frontend run build-storybook &&
-              pnpm --dir apps/frontend run deploy-storybook
-            echo $? > "$RUNNER_TEMP/storybook-exit"
-          ) > "$RUNNER_TEMP/storybook.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/storybook-pid"
+      - name: Build Storybook
+        run: pnpm --dir apps/frontend run build-storybook
 
-      # Headless Chromium runs the headless shell, so the full browser is not
-      # needed.
-      - name: Install Playwright browser
-        run: pnpm exec playwright install --with-deps --only-shell chromium
-
-      - name: Run Storybook tests
-        run: pnpm --dir apps/frontend run test-storybook
-        # Not job-wide: `storybook build` defaults NODE_ENV to production only
-        # when it is unset.
-        env:
-          NODE_ENV: test
-          TZ: UTC
-
-      - name: Wait for Storybook to publish
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: |
-          pid=$(cat "$RUNNER_TEMP/storybook-pid")
-          while kill -0 "$pid" 2> /dev/null; do sleep 1; done
-          cat "$RUNNER_TEMP/storybook.log"
-          if [ ! -f "$RUNNER_TEMP/storybook-exit" ]; then
-            echo "Storybook build was interrupted." >&2
-            exit 1
-          fi
-          exit "$(cat "$RUNNER_TEMP/storybook-exit")"
+      - name: Publish Storybook
+        run: pnpm --dir apps/frontend run deploy-storybook
 
   integration-test:
     runs-on: ubuntu-latest
@@ -263,6 +261,7 @@ jobs:
       [
         static-analysis-and-unit-test,
         storybook,
+        storybook-publish,
         integration-test,
         e2e-test,
         docker-image,
@@ -270,13 +269,12 @@ jobs:
     if: ${{ always() }}
 
     steps:
+      # Reads `needs`, so a job added there gates the merge too.
       - name: Fail if any test job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          if [ "${{ needs.static-analysis-and-unit-test.result }}" != "success" ] || \
-             [ "${{ needs.storybook.result }}" != "success" ] || \
-             [ "${{ needs.integration-test.result }}" != "success" ] || \
-             [ "${{ needs.e2e-test.result }}" != "success" ] || \
-             [ "${{ needs.docker-image.result }}" != "success" ]; then
+          if ! jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"; then
             echo "At least one test job did not succeed"
             exit 1
           fi
