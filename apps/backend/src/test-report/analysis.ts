@@ -458,9 +458,13 @@ export const REPRESENTATIVE_RUN_SQL = `(
   AND coalesce("unrunTestCount", 0) = 0
 )`;
 
-/** The duration of a run's fastest shard: its `durationMs` is its slowest's. */
-export function getFastestShardSql(testRunId: string) {
-  return `(SELECT min("durationMs") FROM test_run_shards WHERE "testRunId" = ${testRunId})`;
+/**
+ * The duration of a run's fastest shard: its `durationMs` is its slowest's.
+ * Takes the column holding the run's id, written into the SQL as is: a literal
+ * type, so a value can't reach it.
+ */
+export function getFastestShardSql(idColumn: "runs.id" | "test_runs.id") {
+  return `(SELECT min("durationMs") FROM test_run_shards WHERE "testRunId" = ${idColumn})`;
 }
 
 /**

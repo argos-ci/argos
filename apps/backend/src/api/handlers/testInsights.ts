@@ -81,11 +81,12 @@ const TestSuiteInsightsSchema = z
         description: `Median duration of its runs. ${DURATION_DESCRIPTION} ${MEASURED_RUNS_DESCRIPTION} Null when no run could be measured.`,
       }),
     balanced: z.boolean().meta({
-      description: "Whether some of its runs balanced their shards.",
+      description:
+        "Whether some of its runs balanced their shards, every shard or only some.",
     }),
     balancedSince: z.iso.datetime().nullable().meta({
       description:
-        "When one of its runs first balanced its shards, which can be before the 30 days.",
+        "When one of its runs first balanced its shards, every shard or only some, which can be before the 30 days.",
     }),
     balancedRuns: RunsSchema.extend({
       durationWithoutBalancingMs: z.int().meta({
@@ -96,7 +97,7 @@ const TestSuiteInsightsSchema = z
       .nullable()
       .meta({
         description:
-          "The runs that balanced their shards and could be estimated without balancing. Null when none did.",
+          "The runs that balanced every shard and could be estimated without balancing. Null when none did: a run where only some shards balanced has no estimate.",
       }),
     runsBeforeBalancing: RunsSchema.nullable().meta({
       description:
@@ -128,7 +129,7 @@ const TestInsightsSchema = z
   .object({
     suites: z.array(TestSuiteInsightsSchema).meta({
       description:
-        "Every suite that ran in the last 30 days, the one with the most runs first.",
+        "Every suite that ran in the last 30 days, the one with the most runs first. Empty when `suite` names none of them.",
     }),
   })
   .meta({ id: "TestInsights" });
@@ -137,7 +138,7 @@ export const getTestInsightsOperation = {
   operationId: "getTestInsights",
   summary: "Get a project's test insights",
   description:
-    "Find how long each Playwright or Vitest suite of a project takes in CI, and whether balancing its shards pays off: what it saved this month, or what it would save a suite that doesn't balance. The figures of the Test insights page, over the last 30 days.",
+    "Find how long each Playwright or Vitest suite of a project takes in CI, and whether balancing its shards pays off: what it saved this month, or what it would save a suite that doesn't balance. The figures at the top of the Test insights page, over the last 30 days.",
   tags: ["Test insights"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
@@ -206,7 +207,7 @@ const TestRunSchema = z
     }),
     balancingSavingMs: z.int().nullable().meta({
       description:
-        "Estimate of the time balancing saved the run, or would have saved it when `balancing` is `off`, at best, in milliseconds. Negative when it cost time. Null for a run of one shard, a `mixed` one, one whose shards left out tests or ran some twice, or a runner Argos doesn't balance.",
+        "Estimate of the time balancing saved the run, or would have saved it when `balancing` is `off`, at best, in milliseconds. Negative when it cost time. Add it to the `durationMs` of an `on` run for its duration without balancing, subtract it from that of an `off` run for its duration balanced. Null for a run of one shard, a `mixed` one, one whose shards left out tests or ran some twice, or a runner Argos doesn't balance.",
     }),
     duplicateTestCount: z.int().nullable().meta({
       description:
@@ -260,32 +261,34 @@ export const getTestInsightsHandler: CreateAPIHandler = ({ get }) => {
       req.ctx.params,
       VIEW_PROJECT_ACCESS,
     );
-    const suites = await getTestInsights({ projectId: project.id, timeZone });
+    const suites = await getTestInsights({
+      projectId: project.id,
+      suite,
+      timeZone,
+    });
     res.send({
-      suites: suites
-        .filter((insights) => suite === undefined || insights.name === suite)
-        .map((insights) => ({
-          name: insights.name,
-          framework: insights.framework,
-          runCount: insights.runCount,
-          testCount: insights.testCount,
-          flakyTestCount: insights.flakyTestCount,
-          medianDurationMs: insights.medianDurationMs,
-          balanced: insights.balanced,
-          balancedSince: insights.balancedSince?.toISOString() ?? null,
-          balancedRuns: insights.balancedRuns,
-          runsBeforeBalancing: insights.runsBeforeBalancing,
-          savedThisMonthMs: insights.savedThisMonthMs,
-          potentialSavingMs: insights.potentialSavingMs,
-          potentialSavingRunCount: insights.potentialSavingRunCount,
-          days: insights.days.map((day) => ({
-            date: day.date.toISOString(),
-            runCount: day.runCount,
-            durationMs: day.durationMs,
-            durationWithoutBalancingMs: day.durationWithoutBalancingMs,
-            durationWithBalancingMs: day.durationWithBalancingMs,
-          })),
+      suites: suites.map((insights) => ({
+        name: insights.name,
+        framework: insights.framework,
+        runCount: insights.runCount,
+        testCount: insights.testCount,
+        flakyTestCount: insights.flakyTestCount,
+        medianDurationMs: insights.medianDurationMs,
+        balanced: insights.balanced,
+        balancedSince: insights.balancedSince?.toISOString() ?? null,
+        balancedRuns: insights.balancedRuns,
+        runsBeforeBalancing: insights.runsBeforeBalancing,
+        savedThisMonthMs: insights.savedThisMonthMs,
+        potentialSavingMs: insights.potentialSavingMs,
+        potentialSavingRunCount: insights.potentialSavingRunCount,
+        days: insights.days.map((day) => ({
+          date: day.date.toISOString(),
+          runCount: day.runCount,
+          durationMs: day.durationMs,
+          durationWithoutBalancingMs: day.durationWithoutBalancingMs,
+          durationWithBalancingMs: day.durationWithBalancingMs,
         })),
+      })),
     });
   });
 };

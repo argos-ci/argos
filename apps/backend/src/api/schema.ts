@@ -327,7 +327,7 @@ export const zodSchema = {
     {
       name: "Test insights",
       description:
-        "Find how long your Playwright and Vitest suites take in CI, which runs were slow, and what balancing their shards saves: the figures of the Test insights page.",
+        "Find how long your Playwright and Vitest suites take in CI, which runs were slow, and what balancing their shards saves.",
       "x-page-icon": "chart-line",
     },
     {
