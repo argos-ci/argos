@@ -66,7 +66,7 @@ describe("media metering", () => {
       planId: usageBasedPlan.id,
       includedScreenshots: 100,
       currency: "usd",
-      additionalScreenshotPrice: 0.004,
+      additionalScreenshotPrice: 0.003,
       provider: "stripe",
       stripeSubscriptionId: "sub_media_metering",
       subscriberId: user.id,
@@ -257,7 +257,7 @@ describe("media metering", () => {
       expect(
         usages.get(account.id)?.periodUsage?.billingPeriods[0]
           ?.additionalScreenshotCost,
-      ).toBeCloseTo(25 * 0.004, 5);
+      ).toBeCloseTo(25 * 0.003, 5);
     });
 
     it("does not multiply media by the number of projects", async () => {
