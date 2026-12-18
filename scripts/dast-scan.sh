@@ -42,7 +42,9 @@ out="$(cd "$out" && pwd)"
 chmod 777 "$out"
 
 stack_migrate "$image"
-trap 'docker rm -f "$prefix-tls" "$prefix-zap" >/dev/null 2>&1; stack_cleanup' EXIT
+# Into the reports, not the log: the web process logs every request ZAP made.
+trap 'docker logs "$prefix-web" >"$out/web-process.log" 2>&1
+  docker rm -f "$prefix-tls" "$prefix-zap" >/dev/null 2>&1; stack_cleanup' EXIT
 # The rate limits would answer most of the scan with 429.
 stack_web "$image" -e APP_RATE_LIMIT=1000000 -e API_RATE_LIMIT=1000000
 stack_worker "$image"
@@ -194,13 +196,32 @@ zap graphql 120 app.argos-ci.com Cookie "argos_session=$session" \
   zap-api-scan.py -t https://app.argos-ci.com/graphql -f graphql --schema /zap/wrk/schema.gql
 
 seed rest
+# ZAP reads OpenAPI up to 3.1, and drops the servers of a 3.2 document. The
+# server URL comes from the image's config, not from the host scanned here.
 curl -fsS -H "Host: api.argos-ci.com" -H "X-Forwarded-Proto: https" \
-  "$web/openapi.yaml" >"$out/openapi.yaml"
+  "$web/v2/openapi.yaml" |
+  sed -e 's/^openapi: 3\.2\.0$/openapi: 3.1.0/' \
+    -e 's|^  - url: https://.*/v2$|  - url: https://api.argos-ci.com/v2|' \
+    >"$out/openapi.yaml"
+grep -qx "openapi: 3.1.0" "$out/openapi.yaml" &&
+  grep -qx "  - url: https://api.argos-ci.com/v2" "$out/openapi.yaml" ||
+  fail "openapi.yaml changed shape: update its rewrite"
+# The OpenAPI import fills path parameters from ZAP's form handler, or with
+# placeholders ("owner", "project") the API answers 401 and 404 before any of
+# its code runs. These name what `seed rest` created; build 6 has changes.
+i=0
+for field in owner=dast-rest-team accountSlug=dast-rest-team \
+  project=dast-project buildNumber=6; do
+  zap_options+=(
+    -config "formhandler.fields.field($i).fieldId=${field%%=*}"
+    -config "formhandler.fields.field($i).value=${field#*=}"
+    -config "formhandler.fields.field($i).enabled=true"
+  )
+  i=$((i + 1))
+done
 zap rest 60 api.argos-ci.com Authorization "Bearer $api_key" \
   zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi
 
-# Into the reports, not the log: the web process logs every request ZAP made.
-docker logs "$prefix-web" >"$out/web-process.log" 2>&1
 running web || fail "web exited during the scan, see web-process.log"
 
 # Out of scope: the third-party pages the AJAX spider reached.
