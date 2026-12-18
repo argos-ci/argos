@@ -50,16 +50,11 @@ describe("checkIsAttachedAriaSnapshot", () => {
   const aria = {
     name: "chromium/home.aria.yml",
     parentName: "chromium/home.png",
-    contentType: "text/yaml",
+    isImage: false,
   };
 
   it.each([
     ["an ARIA snapshot attached to its screenshot", aria, true],
-    [
-      "an ARIA snapshot of another YAML type",
-      { ...aria, contentType: "application/yaml" },
-      true,
-    ],
     ["a standalone ARIA snapshot", { ...aria, parentName: null }, false],
     [
       "an ARIA snapshot whose screenshot is not in the bucket",
@@ -84,16 +79,7 @@ describe("checkIsAttachedAriaSnapshot", () => {
       },
       false,
     ],
-    [
-      "an image named like an ARIA snapshot",
-      { ...aria, contentType: "image/png" },
-      false,
-    ],
-    [
-      "a file recorded without a content type",
-      { ...aria, contentType: null },
-      false,
-    ],
+    ["an image named like an ARIA snapshot", { ...aria, isImage: true }, false],
   ])("%s", (_label, snapshot, expected) => {
     expect(checkIsAttachedAriaSnapshot(snapshot, bucket)).toBe(expected);
   });

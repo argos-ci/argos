@@ -292,16 +292,14 @@ describe("updateBuild", () => {
 
   describe("ARIA snapshots", () => {
     const ariaSnapshot = (name: string, parentName?: string) => ({
-      key: key("d"),
-      name,
-      parentName,
+      ...screenshot(name, "d"),
       contentType: "text/yaml",
+      parentName,
     });
 
     const getCounts = async (bucket: ScreenshotBucket) => {
-      const { uploadedScreenshotCount, screenshotCount } = await bucket
-        .$query()
-        .throwIfNotFound();
+      const { uploadedScreenshotCount, screenshotCount } =
+        await bucket.$query();
       return { uploaded: uploadedScreenshotCount, billed: screenshotCount };
     };
 
@@ -322,27 +320,14 @@ describe("updateBuild", () => {
       });
     });
 
-    test("a standalone ARIA snapshot counts", async ({
-      build,
-      compareScreenshotBucket,
-    }) => {
-      await put(build.id, {
-        screenshots: [ariaSnapshot("home.aria.yml")],
-      }).expect(200);
-
-      expect(await getCounts(compareScreenshotBucket)).toEqual({
-        uploaded: 1,
-        billed: 1,
-      });
-    });
-
-    test("snapshots passing as attached ARIA snapshots count", async ({
+    test("standalone ARIA snapshots and ones passing as attached count", async ({
       build,
       compareScreenshotBucket,
     }) => {
       await put(build.id, {
         screenshots: [
           screenshot("home.png", "a"),
+          ariaSnapshot("standalone.aria.yml"),
           // Not named after the screenshot.
           ariaSnapshot("other.aria.yml", "home.png"),
           // An image.
@@ -353,8 +338,8 @@ describe("updateBuild", () => {
       }).expect(200);
 
       expect(await getCounts(compareScreenshotBucket)).toEqual({
-        uploaded: 4,
-        billed: 4,
+        uploaded: 5,
+        billed: 5,
       });
     });
 

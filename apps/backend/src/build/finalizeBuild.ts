@@ -97,11 +97,11 @@ async function countBucketScreenshots(params: {
   screenshotBucketId: string;
   trx: TransactionOrKnex | undefined;
 }): Promise<{ all: number; storybook: number }> {
-  const { screenshotBucketId } = params;
-  const result = await Screenshot.query(params.trx)
+  const { screenshotBucketId, trx } = params;
+  const result = await Screenshot.query(trx)
     .where("screenshotBucketId", screenshotBucketId)
     .whereRaw(
-      `not coalesce(
+      `(
         case
           when screenshots."parentName" like ?
             and screenshots.name = left(screenshots."parentName", ?) || ?
@@ -115,9 +115,8 @@ async function countBucketScreenshots(params: {
               from files
               where files.id = screenshots."fileId"
             )
-        end,
-        false
-      )`,
+        end
+      ) is not true`,
       [
         `%${ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION}`,
         -ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION.length,

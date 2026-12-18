@@ -152,29 +152,22 @@ type InsertScreenshotsParams = {
 
 /**
  * Insert screenshots, whose files {@link insertScreenshotFiles} has recorded.
- *
- * @returns The number of screenshots inserted
  */
 export async function insertScreenshots(
   params: InsertScreenshotsParams,
-): Promise<{
-  all: number;
-  storybook: number;
-}> {
+): Promise<void> {
   const screenshots = params.screenshots;
 
   if (screenshots.length === 0) {
-    return { all: 0, storybook: 0 };
+    return;
   }
 
-  return await transaction(params.trx, async (trx) => {
+  await transaction(params.trx, async (trx) => {
     const screenshotNames = params.screenshots.map(
       (screenshot) => screenshot.name,
     );
-    const parentNames = new Set(
-      params.screenshots.flatMap((screenshot) =>
-        screenshot.parentName ? [screenshot.parentName] : [],
-      ),
+    const parentNames = screenshots.flatMap((screenshot) =>
+      screenshot.parentName ? [screenshot.parentName] : [],
     );
 
     const [files, existing] = await Promise.all([
@@ -202,7 +195,7 @@ export async function insertScreenshots(
             );
           }
           // Parents uploaded by an earlier request free their ARIA snapshots.
-          qb.orWhereIn("name", [...parentNames]);
+          qb.orWhereIn("name", parentNames);
         }),
     ]);
 
@@ -216,8 +209,9 @@ export async function insertScreenshots(
     const existingKeyByName = new Map(
       existing.map((screenshot) => [screenshot.name, screenshot.s3Id]),
     );
+    const fileByKey = new Map(files.map((file) => [file.key, file]));
     const screenshotsToInsert = params.screenshots.reduce<
-      (ScreenshotInput & { resolvedName: string })[]
+      (ScreenshotInput & { resolvedName: string; file: File })[]
     >((acc, screenshot) => {
       let index = 0;
       let name = screenshot.name;
@@ -237,12 +231,14 @@ export async function insertScreenshots(
       // Reserve the resolved name so other screenshots in the same batch don't
       // reuse it.
       existingKeyByName.set(name, screenshot.key);
-      acc.push({ ...screenshot, resolvedName: name });
+      const file = fileByKey.get(screenshot.key);
+      invariant(file, `File not found for key ${screenshot.key}`);
+      acc.push({ ...screenshot, resolvedName: name, file });
       return acc;
     }, []);
 
     if (screenshotsToInsert.length === 0) {
-      return { all: 0, storybook: 0 };
+      return;
     }
 
     const tests = await getOrCreateTests({
@@ -257,9 +253,6 @@ export async function insertScreenshots(
     // Insert screenshots
     await Screenshot.query(trx).insert(
       screenshotsToInsert.map((screenshot): PartialModelRow<Screenshot> => {
-        const file = files.find((f) => f.key === screenshot.key);
-        invariant(file, `File not found for key ${screenshot.key}`);
-
         const test = tests.find((t) => t.name === screenshot.resolvedName);
         invariant(
           test,
@@ -268,9 +261,7 @@ export async function insertScreenshots(
 
         const pwTraceFile = (() => {
           if (screenshot.pwTraceKey) {
-            const pwTraceFile = files.find(
-              (f) => f.key === screenshot.pwTraceKey,
-            );
+            const pwTraceFile = fileByKey.get(screenshot.pwTraceKey);
             invariant(
               pwTraceFile,
               `File not found for key ${screenshot.pwTraceKey}`,
@@ -288,7 +279,7 @@ export async function insertScreenshots(
           screenshotBucketId: params.build.compareScreenshotBucketId,
           name: screenshot.resolvedName,
           s3Id: screenshot.key,
-          fileId: file.id,
+          fileId: screenshot.file.id,
           testId: test.id,
           metadata: screenshot.metadata ?? null,
           playwrightTraceFileId: pwTraceFile?.id ?? null,
@@ -303,45 +294,35 @@ export async function insertScreenshots(
       }),
     );
 
-    // An ARIA snapshot uploaded before its parent counts until the build is
-    // finalized, which counts the bucket again.
-    const bucketSnapshotNames = new Set([
-      ...existing.map((screenshot) => screenshot.name),
-      ...screenshotsToInsert.map((screenshot) => screenshot.resolvedName),
-    ]);
-    const billed = screenshotsToInsert.filter((screenshot) => {
-      const file = files.find((f) => f.key === screenshot.key);
-      invariant(file, `File not found for key ${screenshot.key}`);
-      return !checkIsAttachedAriaSnapshot(
-        {
-          name: screenshot.resolvedName,
-          parentName: screenshot.parentName ?? null,
-          contentType: file.contentType,
-        },
-        bucketSnapshotNames,
-      );
-    });
-    const inserted = {
-      all: billed.length,
-      storybook: billed.filter((screenshot) =>
-        checkIsStorybookScreenshot(screenshot.metadata),
-      ).length,
-    };
+    // `existingKeyByName` now holds every name in the bucket. An ARIA snapshot
+    // uploaded before its parent counts until the build is finalized, which
+    // counts the bucket again.
+    const billed = screenshotsToInsert.filter(
+      (screenshot) =>
+        !checkIsAttachedAriaSnapshot(
+          {
+            name: screenshot.resolvedName,
+            parentName: screenshot.parentName ?? null,
+            isImage: screenshot.file.isImage(),
+          },
+          existingKeyByName,
+        ),
+    );
 
     await ScreenshotBucket.query(trx)
       .findById(params.build.compareScreenshotBucketId)
       .patch({
         uploadedScreenshotCount: raw("?? + ?", [
           "uploadedScreenshotCount",
-          inserted.all,
+          billed.length,
         ]),
         uploadedStorybookScreenshotCount: raw("?? + ?", [
           "uploadedStorybookScreenshotCount",
-          inserted.storybook,
+          billed.filter((screenshot) =>
+            checkIsStorybookScreenshot(screenshot.metadata),
+          ).length,
         ]),
         lastUploadAt: new Date().toISOString(),
       });
-
-    return inserted;
   });
 }

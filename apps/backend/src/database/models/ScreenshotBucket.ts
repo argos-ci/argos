@@ -97,8 +97,8 @@ export class ScreenshotBucket extends Model {
   /**
    * Screenshots stored so far, Storybook ones included and attached ARIA
    * snapshots left out, and when the last ones arrived. Billing reads
-   * `screenshotCount`, set when the build is finalized;
-   * the plan and spend limits also read these while the bucket is open, see
+   * `screenshotCount`, set when the build is finalized; the plan and spend
+   * limits also read these while the bucket is open, see
    * `Account.$getOpenUploadCountSince`.
    */
   uploadedScreenshotCount!: number;

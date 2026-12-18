@@ -1,4 +1,3 @@
-import { isImageContentType } from "@argos/schemas/content-type";
 import type { ScreenshotMetadata } from "@argos/schemas/screenshot-metadata";
 
 /**
@@ -42,43 +41,36 @@ export function checkIsStorybookScreenshot(
 }
 
 /**
- * Extension of the screenshots an ARIA snapshot can be attached to, and of
- * the ARIA snapshot itself: `@argos-ci/playwright` (`ariaSnapshot: true`, also
- * behind the Vitest and Storybook SDKs) names it after its screenshot,
- * `home.png` giving `home.aria.yml`, with `parentName` set to `home.png`.
+ * `@argos-ci/playwright` (`ariaSnapshot: true`, also behind the Vitest and
+ * Storybook SDKs) names an ARIA snapshot after its screenshot, `home.png`
+ * giving `home.aria.yml`, and sets its `parentName` to `home.png`.
  */
 export const ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION = ".png";
 export const ATTACHED_ARIA_SNAPSHOT_EXTENSION = ".aria.yml";
 
 /**
- * Check if a snapshot is an ARIA snapshot attached to a screenshot, which is
- * not billed. Every condition stops a billed snapshot from passing as one:
- * - its parent is in the same bucket,
- * - it is named after its parent as the SDK names it, so a screenshot frees
- *   one snapshot at most and an ARIA snapshot frees none,
- * - its file is not an image, so a PNG named like an ARIA snapshot is billed.
+ * Check if a snapshot is an ARIA snapshot attached to a screenshot of its
+ * bucket, which is not billed. Stricter than the `parentName` that groups a
+ * snapshot under its screenshot elsewhere, since clients set it:
+ * - named as the SDK names it, a screenshot frees one snapshot at most and an
+ *   ARIA snapshot frees none,
+ * - an image named like an ARIA snapshot is billed.
  *
  * Mirrored in SQL by the bucket count of `finalizeBuild`, the one snapshots are
  * billed from.
  */
 export function checkIsAttachedAriaSnapshot(
-  snapshot: {
-    name: string;
-    parentName: string | null;
-    contentType: string | null;
-  },
-  bucketSnapshotNames: ReadonlySet<string>,
+  snapshot: { name: string; parentName: string | null; isImage: boolean },
+  bucketSnapshotNames: Pick<ReadonlySet<string>, "has">,
 ): boolean {
-  const { name, parentName, contentType } = snapshot;
+  const { name, parentName, isImage } = snapshot;
   return (
     parentName !== null &&
     parentName.endsWith(ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION) &&
     name ===
       parentName.slice(0, -ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION.length) +
         ATTACHED_ARIA_SNAPSHOT_EXTENSION &&
-    // A file recorded before content types were has none: it is a PNG.
-    contentType !== null &&
-    !isImageContentType(contentType) &&
+    !isImage &&
     bucketSnapshotNames.has(parentName)
   );
 }
