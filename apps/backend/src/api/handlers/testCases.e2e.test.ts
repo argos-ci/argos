@@ -1,14 +1,19 @@
-import { invariant } from "@argos/util/invariant";
 import request from "supertest";
 import { test as base, beforeAll, describe, expect } from "vitest";
 import z from "zod";
 
 import config from "@/config";
-import { TestCase, type Project, type TestRun } from "@/database/models";
+import type { Project, TestRun } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import type { CtrfTest } from "@/test-report/ctrf";
 import { getStatsDay } from "@/test-report/partition";
-import { createIngestedTestRun } from "@/test-report/testing";
+import {
+  createIngestedTestRun,
+  failed,
+  findIngestedTestCase,
+  flaky,
+  passed,
+} from "@/test-report/testing";
 
 import { createTestHandlerApp } from "../test-util";
 import {
@@ -45,28 +50,6 @@ const test = base.extend<{ project: Project; token: string }>({
 /** Stats count by UTC day: runs at the start of today share one. */
 const TODAY = getStatsDay(new Date());
 
-function passed(name: string, duration: number, variant?: string): CtrfTest {
-  return {
-    name,
-    filePath: `${name}.spec.ts`,
-    status: "passed",
-    duration,
-    ...(variant ? { extra: { argos: { variant } } } : {}),
-  };
-}
-
-function failed(name: string): CtrfTest {
-  return { ...passed(name, 100), status: "failed" };
-}
-
-function flaky(name: string, variant?: string): CtrfTest {
-  return {
-    ...passed(name, 100, variant),
-    retries: 1,
-    retryAttempts: [{ status: "failed", duration: 100 }],
-  };
-}
-
 /** Runs of the project, at the given minutes past midnight today. */
 async function ingestRuns(
   project: Project,
@@ -84,14 +67,11 @@ async function ingestRuns(
   }
 }
 
-async function findTestCase(project: Project, name: string) {
-  const testCase = await TestCase.query().findOne({
-    projectId: project.id,
-    kind: "test",
-    file: `${name}.spec.ts`,
-  });
-  invariant(testCase, "The test was not ingested");
-  return testCase;
+/** A request for a path of the project acme/web, as `token`. */
+function get(path: string, token: string) {
+  return request(app)
+    .get(`/projects/acme/web${path}`)
+    .set("Authorization", `Bearer ${token}`);
 }
 
 beforeAll(() => {
@@ -123,12 +103,9 @@ describe("listTestCases", () => {
         tests: [passed("parse", 10, "node"), failed("broken")],
       },
     ]);
-    const login = await findTestCase(project, "login");
+    const login = await findIngestedTestCase(project, "login");
     const list = (query: string) =>
-      request(app)
-        .get(`/projects/acme/web/test-cases?${query}`)
-        .set("Authorization", `Bearer ${token}`)
-        .expect(200);
+      get(`/test-cases?${query}`, token).expect(200);
 
     const slowest = await list("ranking=slowest-tests");
     expect(slowest.body.totalCount).toBe(2);
@@ -168,23 +145,17 @@ describe("listTestCases", () => {
     const unit = await list("ranking=slowest-tests&suite=unit&variant=node");
     expect(unit.body.testCases).toMatchObject([{ titlePath: ["parse"] }]);
 
-    const variants = await request(app)
-      .get("/projects/acme/web/test-case-variants")
-      .set("Authorization", `Bearer ${token}`)
-      .expect(200);
+    const variants = await get("/test-case-variants", token).expect(200);
     expect(variants.body).toEqual({ variants: ["chromium", "node"] });
-    const unitVariants = await request(app)
-      .get("/projects/acme/web/test-case-variants?suite=unit")
-      .set("Authorization", `Bearer ${token}`)
-      .expect(200);
+    const unitVariants = await get(
+      "/test-case-variants?suite=unit",
+      token,
+    ).expect(200);
     expect(unitVariants.body).toEqual({ variants: ["node"] });
   });
 
   test("400s without a ranking", async ({ token }) => {
-    await request(app)
-      .get("/projects/acme/web/test-cases")
-      .set("Authorization", `Bearer ${token}`)
-      .expect(400);
+    await get("/test-cases", token).expect(400);
   });
 
   test("403s for a project API key without Read projects", async ({
@@ -194,10 +165,7 @@ describe("listTestCases", () => {
       projects: [project],
       permissions: ["builds:write"],
     });
-    await request(app)
-      .get("/projects/acme/web/test-cases?ranking=flaky")
-      .set("Authorization", `Bearer ${token}`)
-      .expect(403);
+    await get("/test-cases?ranking=flaky", token).expect(403);
   });
 });
 
@@ -209,12 +177,9 @@ describe("getTestCase", () => {
       { minute: 3, values: { name: "nightly" }, tests: [failed("login")] },
       { minute: 4, values: { name: "nightly" }, tests: [flaky("login")] },
     ]);
-    const login = await findTestCase(project, "login");
+    const login = await findIngestedTestCase(project, "login");
 
-    const res = await request(app)
-      .get(`/projects/acme/web/test-cases/${login.id}`)
-      .set("Authorization", `Bearer ${token}`)
-      .expect(200);
+    const res = await get(`/test-cases/${login.id}`, token).expect(200);
 
     expect(res.body).toMatchObject({
       id: login.id,
@@ -247,17 +212,11 @@ describe("getTestCase", () => {
       accountId: project.accountId,
     });
     await ingestRuns(other, [{ minute: 1, tests: [passed("login", 1)] }]);
-    const login = await findTestCase(other, "login");
+    const login = await findIngestedTestCase(other, "login");
 
     for (const testCaseId of [login.id, "login", "99999999"]) {
-      await request(app)
-        .get(`/projects/acme/web/test-cases/${testCaseId}`)
-        .set("Authorization", `Bearer ${token}`)
-        .expect(404);
-      await request(app)
-        .get(`/projects/acme/web/test-cases/${testCaseId}/runs`)
-        .set("Authorization", `Bearer ${token}`)
-        .expect(404);
+      await get(`/test-cases/${testCaseId}`, token).expect(404);
+      await get(`/test-cases/${testCaseId}/runs`, token).expect(404);
     }
   });
 });
@@ -282,12 +241,9 @@ describe("listTestCaseRuns", () => {
       { minute: 2, values: { name: "nightly" }, tests: [flaky("login")] },
       { minute: 3, values: { name: "e2e" }, tests: [passed("login", 300)] },
     ]);
-    const login = await findTestCase(project, "login");
+    const login = await findIngestedTestCase(project, "login");
     const list = (query: string) =>
-      request(app)
-        .get(`/projects/acme/web/test-cases/${login.id}/runs?${query}`)
-        .set("Authorization", `Bearer ${token}`)
-        .expect(200);
+      get(`/test-cases/${login.id}/runs?${query}`, token).expect(200);
 
     const firstPage = await list("perPage=2");
     expect(firstPage.body.pageInfo).toEqual({ total: 3, page: 1, perPage: 2 });

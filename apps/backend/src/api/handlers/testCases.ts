@@ -23,19 +23,15 @@ import { boom } from "@/util/error";
 import { getProjectForAuth, VIEW_PROJECT_ACCESS } from "../auth/project";
 import { GitBranchSchema, GitCommitShaSchema } from "../schema/primitives/git";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
-import { AccountSlug, ProjectName } from "../schema/primitives/project";
+import { ProjectPathSchema } from "../schema/primitives/project";
 import {
+  CiRunFields,
   SuiteNameSchema,
   SuiteParamSchema,
-} from "../schema/primitives/test-suite";
+} from "../schema/primitives/test-run";
 import { accessErrorResponses } from "../schema/util/error";
 import { anyTokenOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
-
-const ProjectPathSchema = z.object({
-  owner: AccountSlug,
-  project: ProjectName,
-});
 
 const TestCasePathSchema = ProjectPathSchema.extend({
   testCaseId: z.string().meta({
@@ -50,15 +46,32 @@ const RANKING_PARAMS = [
   "failing",
 ] as const;
 
-const RANKINGS: Record<(typeof RANKING_PARAMS)[number], TestCaseRankingName> = {
+const RANKING_BY_PARAM: Record<
+  (typeof RANKING_PARAMS)[number],
+  TestCaseRankingName
+> = {
   "slowest-tests": "slowestTests",
   "slowest-files": "slowestFiles",
   flaky: "flakyTests",
   failing: "failingTests",
 };
 
-const MEAN_DURATION_DESCRIPTION =
-  "Mean duration of its runs that passed on their first attempt, in milliseconds. Null when none did.";
+const PassedCountSchema = z.int().meta({
+  description: "The runs that passed on their first attempt.",
+});
+
+const FailedCountSchema = z.int().meta({
+  description: "The runs that failed on every attempt.",
+});
+
+const FlakyCountSchema = z.int().meta({
+  description: "The runs that passed on a retry.",
+});
+
+const MeanDurationSchema = z.int().nullable().meta({
+  description:
+    "Mean duration of its runs that passed on their first attempt, in milliseconds. Null when none did.",
+});
 
 const TestCaseSchema = z
   .object({
@@ -92,21 +105,15 @@ const RankedTestCaseSchema = TestCaseSchema.extend({
   runCount: z.int().meta({
     description: `Its runs in the last ${PERIOD_DAYS} days. Skipped runs don't count.`,
   }),
-  failedCount: z.int().meta({
-    description: "The runs that failed on every attempt.",
-  }),
+  failedCount: FailedCountSchema,
   failureRate: z.number().meta({
     description: "`failedCount` over `runCount`, from 0 to 1.",
   }),
-  flakyCount: z.int().meta({
-    description: "The runs that passed on a retry.",
-  }),
+  flakyCount: FlakyCountSchema,
   flakyRate: z.number().meta({
     description: "`flakyCount` over `runCount`, from 0 to 1.",
   }),
-  meanDurationMs: z.int().nullable().meta({
-    description: MEAN_DURATION_DESCRIPTION,
-  }),
+  meanDurationMs: MeanDurationSchema,
   durationChange: z
     .number()
     .nullable()
@@ -200,40 +207,28 @@ export const listTestCaseVariantsOperation = {
 const TestCaseDaySchema = z.object({
   date: z.iso.date().meta({ description: "UTC day." }),
   runCount: z.int().meta({ description: "Skipped runs don't count." }),
-  passedCount: z.int().meta({
-    description: "The runs that passed on their first attempt.",
-  }),
-  failedCount: z.int(),
-  flakyCount: z.int(),
-  meanDurationMs: z.int().nullable().meta({
-    description: MEAN_DURATION_DESCRIPTION,
-  }),
+  passedCount: PassedCountSchema,
+  failedCount: FailedCountSchema,
+  flakyCount: FlakyCountSchema,
+  meanDurationMs: MeanDurationSchema,
 });
 
 const TestCaseDetailsSchema = TestCaseSchema.extend({
   runCount: z.int().meta({
     description: `Its runs in the last ${RUN_RETENTION_DAYS} days. Skipped runs don't count.`,
   }),
-  passedCount: z.int().meta({
-    description: "The runs that passed on their first attempt.",
-  }),
-  failedCount: z.int().meta({
-    description: "The runs that failed on every attempt.",
-  }),
+  passedCount: PassedCountSchema,
+  failedCount: FailedCountSchema,
   failureRate: z.number().nullable().meta({
     description:
       "`failedCount` over `runCount`, from 0 to 1. Null without runs.",
   }),
-  flakyCount: z.int().meta({
-    description: "The runs that passed on a retry.",
-  }),
+  flakyCount: FlakyCountSchema,
   flakyRate: z.number().nullable().meta({
     description:
       "`flakyCount` over `runCount`, from 0 to 1. Null without runs.",
   }),
-  meanDurationMs: z.int().nullable().meta({
-    description: MEAN_DURATION_DESCRIPTION,
-  }),
+  meanDurationMs: MeanDurationSchema,
   days: z.array(TestCaseDaySchema).meta({
     description: `One entry per day of the last ${RUN_RETENTION_DAYS}, the oldest first, days without runs included.`,
   }),
@@ -282,15 +277,7 @@ const TestCaseRunSchema = z
     suite: SuiteNameSchema,
     branch: GitBranchSchema,
     commit: GitCommitShaSchema,
-    ciProvider: z.string().nullable().meta({
-      description: "The CI provider, such as `github-actions`.",
-    }),
-    runId: z.string().nullable().meta({
-      description: "The ID of the CI run.",
-    }),
-    runAttempt: z.int().nullable().meta({
-      description: "The attempt number of the CI run.",
-    }),
+    ...CiRunFields,
   })
   .meta({
     id: "TestCaseRun",
@@ -343,11 +330,6 @@ async function createTestCaseSerializer(
   });
 }
 
-/** A share of runs, null without runs. */
-function getRate(count: number, runCount: number) {
-  return runCount > 0 ? count / runCount : null;
-}
-
 async function getTestCaseForAuth(
   authPromise: Parameters<typeof getProjectForAuth>[0],
   params: z.output<typeof TestCasePathSchema>,
@@ -373,7 +355,7 @@ export const listTestCasesHandler: CreateAPIHandler = ({ get }) => {
     );
     const { totalCount, items } = await getTestCaseRanking({
       projectId: project.id,
-      ranking: RANKINGS[ranking],
+      ranking: RANKING_BY_PARAM[ranking],
       suite: suite ?? null,
       variant: variant ?? null,
     });
@@ -425,16 +407,14 @@ export const getTestCaseHandler: CreateAPIHandler = ({ get }) => {
         req.ctx.auth(),
         req.ctx.params,
       );
-      const [serialize, days] = await Promise.all([
+      const [serialize, totals, days] = await Promise.all([
         createTestCaseSerializer(project, [testCase]),
+        getTestCaseTotals(testCase.id),
         getTestCaseDays(testCase.id),
       ]);
-      const totals = getTestCaseTotals(days);
       res.send({
         ...serialize(testCase),
         ...totals,
-        failureRate: getRate(totals.failedCount, totals.runCount),
-        flakyRate: getRate(totals.flakyCount, totals.runCount),
         days: days.map((day) => ({
           ...day,
           date: getStatsDay(day.date),

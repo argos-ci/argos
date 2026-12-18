@@ -8,19 +8,15 @@ import { listTestRuns } from "@/test-report/runs";
 import { getProjectForAuth, VIEW_PROJECT_ACCESS } from "../auth/project";
 import { GitBranchSchema, GitCommitShaSchema } from "../schema/primitives/git";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
-import { AccountSlug, ProjectName } from "../schema/primitives/project";
+import { ProjectPathSchema } from "../schema/primitives/project";
 import {
+  CiRunFields,
   SuiteNameSchema,
   SuiteParamSchema,
-} from "../schema/primitives/test-suite";
+} from "../schema/primitives/test-run";
 import { accessErrorResponses } from "../schema/util/error";
 import { anyTokenOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
-
-const ProjectPathSchema = z.object({
-  owner: AccountSlug,
-  project: ProjectName,
-});
 
 const FrameworkSchema = z.string().meta({
   description: "The test runner, such as `playwright` or `vitest`.",
@@ -175,15 +171,7 @@ const TestRunSchema = z
     prNumber: z.int().nullable().meta({
       description: "The pull request it ran for.",
     }),
-    ciProvider: z.string().nullable().meta({
-      description: "The CI provider, such as `github-actions`.",
-    }),
-    runId: z.string().nullable().meta({
-      description: "The ID of the CI run.",
-    }),
-    runAttempt: z.int().nullable().meta({
-      description: "The attempt number of the CI run.",
-    }),
+    ...CiRunFields,
     shardCount: z.int().meta({
       description: "How many shards the run has.",
     }),

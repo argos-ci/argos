@@ -1,7 +1,6 @@
-import { invariant } from "@argos/util/invariant";
 import { test as base, describe, expect } from "vitest";
 
-import { TestCase, type Project, type TestRun } from "@/database/models";
+import type { Project, TestRun } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import type { CtrfTest } from "./ctrf";
@@ -11,7 +10,13 @@ import {
   getTestCaseRankings,
   getTestCaseVariants,
 } from "./test-case-insights";
-import { createIngestedTestRun } from "./testing";
+import {
+  createIngestedTestRun,
+  failed,
+  findIngestedTestCase,
+  flaky,
+  passed,
+} from "./testing";
 
 const NOW = new Date("2026-12-17T12:00:00.000Z");
 
@@ -24,28 +29,6 @@ const test = base.extend<{ project: Project }>({
     { auto: true },
   ],
 });
-
-function passed(name: string, duration: number, variant?: string): CtrfTest {
-  return {
-    name,
-    filePath: `${name}.spec.ts`,
-    status: "passed",
-    duration,
-    ...(variant ? { extra: { argos: { variant } } } : {}),
-  };
-}
-
-function failed(name: string): CtrfTest {
-  return { ...passed(name, 100), status: "failed" };
-}
-
-function flaky(name: string): CtrfTest {
-  return {
-    ...passed(name, 100),
-    retries: 1,
-    retryAttempts: [{ status: "failed", duration: 100 }],
-  };
-}
 
 /** Runs of the project, each at noon of its day. */
 async function ingestRuns(
@@ -77,16 +60,6 @@ async function getRankings(
       ({ testCase }) => testCase.titlePath.at(-1) ?? testCase.file,
     );
   return { ...rankings, getNames };
-}
-
-async function getTestCase(project: Project, name: string) {
-  const testCase = await TestCase.query().findOne({
-    projectId: project.id,
-    kind: "test",
-    file: `${name}.spec.ts`,
-  });
-  invariant(testCase, "The test was not ingested");
-  return testCase;
 }
 
 describe("getTestCaseRankings", () => {
@@ -217,7 +190,7 @@ describe("the history of a test", () => {
       { day: "2026-12-17", tests: [passed("login", 300)] },
       { day: "2026-12-17", tests: [failed("login")] },
     ]);
-    const testCase = await getTestCase(project, "login");
+    const testCase = await findIngestedTestCase(project, "login");
     const days = await getTestCaseDays(testCase.id, NOW);
     expect(days).toHaveLength(90);
     expect(days[0]).toEqual({
@@ -245,7 +218,7 @@ describe("the history of a test", () => {
       { day: "2026-12-16", tests: [flaky("login")], values: { name: "e2e" } },
       { day: "2026-12-17", tests: [passed("login", 300)] },
     ]);
-    const testCase = await getTestCase(project, "login");
+    const testCase = await findIngestedTestCase(project, "login");
     const getExecutions = (
       input: Partial<Parameters<typeof getTestCaseExecutions>[0]> = {},
     ) =>

@@ -1,7 +1,8 @@
 import { addDays } from "@argos/util/date";
+import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
-import { TestCase } from "@/database/models";
+import { TestCase, type TestCaseKind } from "@/database/models";
 
 import { PERIOD_DAYS } from "./insights";
 import type { TestCaseOutcome } from "./normalize";
@@ -41,37 +42,44 @@ type RankingRow = Omit<RankedTestCase, "testCase"> & {
   totalCount: number;
 };
 
-/**
- * Flaky and failing tests are ranked by count rather than by rate: the tests of
- * a suite run about as often, and a test that ran once doesn't come first.
- */
-const RANKINGS = {
-  slowestFiles: {
-    filter: `kind = 'file' AND "meanDurationMs" IS NOT NULL`,
-    order: `"meanDurationMs" DESC`,
-  },
-  slowestTests: {
-    filter: `kind = 'test' AND "meanDurationMs" IS NOT NULL`,
-    order: `"meanDurationMs" DESC`,
-  },
-  flakyTests: {
-    filter: `kind = 'test' AND "flakyCount" > 0`,
-    order: `"flakyCount" DESC, "runCount"`,
-  },
-  failingTests: {
-    filter: `kind = 'test' AND "failedCount" > 0`,
-    order: `"failedCount" DESC, "runCount"`,
-  },
-};
-
-export type TestCaseRankingName = keyof typeof RANKINGS;
-
 const RANKING_NAMES = [
   "slowestFiles",
   "slowestTests",
   "flakyTests",
   "failingTests",
-] as const satisfies TestCaseRankingName[];
+] as const;
+
+export type TestCaseRankingName = (typeof RANKING_NAMES)[number];
+
+/**
+ * Flaky and failing tests are ranked by count rather than by rate: the tests of
+ * a suite run about as often, and a test that ran once doesn't come first.
+ */
+const RANKINGS: Record<
+  TestCaseRankingName,
+  { kind: TestCaseKind; filter: string; order: string }
+> = {
+  slowestFiles: {
+    kind: "file",
+    filter: `"meanDurationMs" IS NOT NULL`,
+    order: `"meanDurationMs" DESC`,
+  },
+  slowestTests: {
+    kind: "test",
+    filter: `"meanDurationMs" IS NOT NULL`,
+    order: `"meanDurationMs" DESC`,
+  },
+  flakyTests: {
+    kind: "test",
+    filter: `"flakyCount" > 0`,
+    order: `"flakyCount" DESC, "runCount"`,
+  },
+  failingTests: {
+    kind: "test",
+    filter: `"failedCount" > 0`,
+    order: `"failedCount" DESC, "runCount"`,
+  },
+};
 
 type RankingInput = {
   projectId: string;
@@ -108,6 +116,7 @@ async function queryRankings(
   input: RankingInput,
 ): Promise<(name: TestCaseRankingName) => Ranking> {
   const { projectId, suite, variant, now = new Date() } = input;
+  const kinds = Array.from(new Set(names.map((name) => RANKINGS[name].kind)));
   const recent = "date >= :recentFrom::date";
   const getStatsSql = (testCaseId: string) => `
     FROM test_case_daily_stats
@@ -115,8 +124,9 @@ async function queryRankings(
       AND date >= :from::date
       AND date <= :to::date`;
   // Lateral, to read the stats of this project only: joined, Postgres scans
-  // those of every project. The stats that don't rank tests are read last, for
-  // the few that are returned.
+  // those of every project. Only for the kinds ranked: there are far fewer
+  // files than tests. The stats that don't rank tests are read last, for the
+  // few that are returned.
   const { rows } = await knex.raw<{ rows: RankingRow[] }>(
     `
     WITH stats AS MATERIALIZED (
@@ -132,11 +142,12 @@ async function queryRankings(
         HAVING sum(passed + failed + flaky) > 0
       ) totals
       WHERE ${getTestCasesSql(suite)}
+        AND test_cases.kind IN (${kinds.map((kind) => `'${kind}'`).join(", ")})
         ${variant === null ? "" : "AND test_cases.variant = :variant"}
     ), ranked AS (
       ${names
         .map((name) => {
-          const { filter, order } = RANKINGS[name];
+          const { kind, filter, order } = RANKINGS[name];
           return `(
             SELECT
               '${name}' AS ranking,
@@ -144,7 +155,7 @@ async function queryRankings(
               (count(*) OVER ())::int AS "totalCount",
               stats.*
             FROM stats
-            WHERE ${filter}
+            WHERE kind = '${kind}' AND ${filter}
             ORDER BY rank
             LIMIT ${RANKING_LIMIT}
           )`;
@@ -221,6 +232,9 @@ export async function getTestCaseRanking(
 export async function getTestCaseSuites(
   testCaseIds: readonly string[],
 ): Promise<Map<string, string[]>> {
+  if (testCaseIds.length === 0) {
+    return new Map();
+  }
   const rows: { testCaseId: string; suite: string }[] = await knex(
     "test_case_suites",
   )
@@ -305,26 +319,43 @@ export async function getTestCaseDays(
   return rows;
 }
 
-/**
- * What a test did over its days. The test page adds them up the same way
- * (`getTotals` in `TestCaseDetails`), so both show the same figures.
- */
-export function getTestCaseTotals(days: TestCaseDay[]) {
-  const totals = { runCount: 0, passedCount: 0, failedCount: 0, flakyCount: 0 };
-  let durationSumMs = 0;
-  for (const day of days) {
-    totals.runCount += day.runCount;
-    totals.passedCount += day.passedCount;
-    totals.failedCount += day.failedCount;
-    totals.flakyCount += day.flakyCount;
-    durationSumMs += (day.meanDurationMs ?? 0) * day.passedCount;
-  }
+type TestCaseTotals = {
+  runCount: number;
+  passedCount: number;
+  failedCount: number;
+  flakyCount: number;
+  meanDurationMs: number | null;
+};
+
+/** What a test did over the last 90 days: the days of {@link getTestCaseDays}, added up. */
+export async function getTestCaseTotals(testCaseId: string, now = new Date()) {
+  const { rows } = await knex.raw<{ rows: TestCaseTotals[] }>(
+    `
+    SELECT
+      coalesce(sum(passed + failed + flaky), 0)::int AS "runCount",
+      coalesce(sum(passed), 0)::int AS "passedCount",
+      coalesce(sum(failed), 0)::int AS "failedCount",
+      coalesce(sum(flaky), 0)::int AS "flakyCount",
+      round(${getMeanDurationSql()})::int AS "meanDurationMs"
+    FROM test_case_daily_stats
+    WHERE "testCaseId" = :testCaseId
+      AND date >= :from::date
+      AND date <= :to::date
+    `,
+    {
+      testCaseId,
+      from: getFirstDay(now, RUN_RETENTION_DAYS),
+      to: getStatsDay(now),
+    },
+  );
+  const [totals] = rows;
+  invariant(totals, "An aggregate query returned no row");
+  const getRate = (count: number) =>
+    totals.runCount > 0 ? count / totals.runCount : null;
   return {
     ...totals,
-    meanDurationMs:
-      totals.passedCount > 0
-        ? Math.round(durationSumMs / totals.passedCount)
-        : null,
+    failureRate: getRate(totals.failedCount),
+    flakyRate: getRate(totals.flakyCount),
   };
 }
 

@@ -5,6 +5,7 @@ import {
   getTestCaseDays,
   getTestCaseExecutions,
   getTestCaseRankings,
+  getTestCaseTotals,
   getTestCaseVariants,
 } from "@/test-report/test-case-insights";
 
@@ -30,6 +31,22 @@ export const typeDefs = gql`
     passedCount: Int!
     failedCount: Int!
     flakyCount: Int!
+    "Mean duration of its runs that passed on their first attempt, null without one"
+    meanDurationMs: Int
+  }
+
+  "What a test did over the last 90 days"
+  type TestCaseTotals {
+    "Skipped runs don't count"
+    runCount: Int!
+    passedCount: Int!
+    failedCount: Int!
+    "The runs that passed on a retry"
+    flakyCount: Int!
+    "failedCount over runCount, null without runs"
+    failureRate: Float
+    "flakyCount over runCount, null without runs"
+    flakyRate: Float
     "Mean duration of its runs that passed on their first attempt, null without one"
     meanDurationMs: Int
   }
@@ -71,6 +88,7 @@ export const typeDefs = gql`
     suites: [String!]!
     "One entry per day of the last 90 days, the oldest first"
     days: [TestCaseDay!]!
+    totals: TestCaseTotals!
     "Its runs over the last 90 days, the latest first"
     executions(
       first: Int = 30
@@ -149,6 +167,7 @@ export const resolvers: IResolvers = {
     suites: (testCase, _args, ctx) =>
       ctx.loaders.TestCaseSuites.load(testCase.id),
     days: (testCase) => getTestCaseDays(testCase.id),
+    totals: (testCase) => getTestCaseTotals(testCase.id),
     executions: async (testCase, { first, after, outcome }) => {
       const result = await getTestCaseExecutions({
         testCaseId: testCase.id,

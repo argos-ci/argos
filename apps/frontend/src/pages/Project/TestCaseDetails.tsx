@@ -63,6 +63,14 @@ const _TestCaseFragment = graphql(`
       flakyCount
       meanDurationMs
     }
+    totals {
+      runCount
+      failedCount
+      flakyCount
+      failureRate
+      flakyRate
+      meanDurationMs
+    }
     executions(first: $first, after: $after, outcome: $outcome) {
       pageInfo {
         hasNextPage
@@ -142,8 +150,7 @@ export function TestCaseDetails(props: {
     isUpdating,
     onLoadMore,
   } = props;
-  const { executions } = testCase;
-  const totals = getTotals(testCase.days);
+  const { executions, totals } = testCase;
   return (
     <>
       <Link
@@ -160,7 +167,7 @@ export function TestCaseDetails(props: {
         </PageHeaderContent>
       </PageHeader>
       <div className="flex flex-col gap-4">
-        {totals.runs > 0 ? (
+        {totals.runCount > 0 ? (
           <>
             <Figures totals={totals} />
             <Charts days={testCase.days} />
@@ -231,36 +238,22 @@ function NoChart(props: { children: ReactNode }) {
   return <p className="text-low text-sm">{props.children}</p>;
 }
 
-/** What the test did over the days of its history. */
-function getTotals(days: TestCase["days"]) {
-  const totals = { runs: 0, passed: 0, failed: 0, flaky: 0, durationMs: 0 };
-  for (const day of days) {
-    totals.runs += day.runCount;
-    totals.passed += day.passedCount;
-    totals.failed += day.failedCount;
-    totals.flaky += day.flakyCount;
-    totals.durationMs += (day.meanDurationMs ?? 0) * day.passedCount;
-  }
-  return totals;
-}
-
-function Figures(props: { totals: ReturnType<typeof getTotals> }) {
+function Figures(props: { totals: TestCase["totals"] }) {
   const { totals } = props;
-  const { runs } = totals;
   return (
     <StatTileGroup className="sm:grid-cols-2 lg:grid-cols-4">
       <StatTile
         icon={PlayIcon}
         color="primary"
         label="Runs"
-        value={runs}
+        value={totals.runCount}
         hint="In the last 90 days"
       />
       <StatTile
         icon={TimerIcon}
         color="storybook"
         label="Mean duration"
-        value={totals.passed > 0 ? totals.durationMs / totals.passed : null}
+        value={totals.meanDurationMs}
         format="duration"
         hint="When it passes on its first attempt"
       />
@@ -268,19 +261,19 @@ function Figures(props: { totals: ReturnType<typeof getTotals> }) {
         icon={RefreshCwIcon}
         color="warning"
         label="Flaky rate"
-        value={totals.flaky / runs}
+        value={totals.flakyRate}
         format="percent"
         significantDigits={2}
-        hint={`${formatCount(totals.flaky, "run")} passed on a retry`}
+        hint={`${formatCount(totals.flakyCount, "run")} passed on a retry`}
       />
       <StatTile
         icon={XIcon}
         color="danger"
         label="Failure rate"
-        value={totals.failed / runs}
+        value={totals.failureRate}
         format="percent"
         significantDigits={2}
-        hint={`${formatCount(totals.failed, "run")} failed`}
+        hint={`${formatCount(totals.failedCount, "run")} failed`}
       />
     </StatTileGroup>
   );

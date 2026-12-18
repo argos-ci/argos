@@ -7,6 +7,11 @@ import { ORIGIN_CONTENTS_READ_SCOPE } from "@/origin/url";
 export const AccountSlug = z.string().min(1);
 export const ProjectName = z.string().min(1);
 
+export const ProjectPathSchema = z.object({
+  owner: AccountSlug,
+  project: ProjectName,
+});
+
 /**
  * The project a project token acts on, for the endpoints not addressed by
  * project. See `resolveAuthProject`.
