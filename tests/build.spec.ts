@@ -19,7 +19,7 @@ import {
 } from "../apps/backend/src/database/seeds";
 import { invariant } from "../packages/util/src/invariant";
 import { loggedTest } from "./logged-test";
-import { ensureTeamOwner, screenshot } from "./util";
+import { ensureTeamOwner, screenshot, waitForDiffListToSettle } from "./util";
 
 const buildExamples: {
   name: string;
@@ -812,6 +812,7 @@ loggedTest(
     ).toBeVisible();
     await expect(sidebar.getByText("This one is expected.")).toBeHidden();
     await expect(sidebar.getByText("Ship it once CI is green.")).toBeHidden();
+    await waitForDiffListToSettle(page);
     await screenshot(page, "build-snapshot-activity");
 
     // A comment written there is about the snapshot: the count of the others
