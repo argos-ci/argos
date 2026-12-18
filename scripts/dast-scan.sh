@@ -89,6 +89,17 @@ signed_in() {
 zap_options=(
   -config scanner.threadPerHost=4
   -config scanner.maxScanDurationInMins=90
+  # ZAP's session database keeps every request and response. Its recovery
+  # log doubles what it writes, and the disk fills before the scan ends.
+  -config database.recoverylog=false
+  # By default ZAP sends the schema as one query per leaf field, nested up to
+  # ten levels, each twice: inline and with variables. On our schema that is
+  # hours of requests before the attack starts, and gigabytes of responses.
+  # One query per root field still gives every argument to the attack.
+  -config graphql.querySplitType=ROOT_FIELD
+  -config graphql.argsType=INLINE
+  -config graphql.maxQueryDepth=3
+  -config graphql.maxAdditionalQueryDepth=2
   # The header the app sends with every GraphQL request, which the API
   # requires on a cookie-authenticated one (middlewares/csrf.ts). Without it,
   # every request ZAP writes itself is a 403.
