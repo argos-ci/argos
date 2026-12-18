@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { checkIsStorybookScreenshot } from "./argos-sdk";
+import {
+  checkIsAttachedAriaSnapshot,
+  checkIsStorybookScreenshot,
+} from "./argos-sdk";
 
 function metadata(sdkName: string, automationLibraryName: string) {
   return {
@@ -39,5 +42,45 @@ describe("checkIsStorybookScreenshot", () => {
       ),
     ).toBe(false);
     expect(checkIsStorybookScreenshot(null)).toBe(false);
+  });
+});
+
+describe("checkIsAttachedAriaSnapshot", () => {
+  const bucket = new Set(["chromium/home.png", "chromium/home.aria.yml"]);
+  const aria = {
+    name: "chromium/home.aria.yml",
+    parentName: "chromium/home.png",
+    isImage: false,
+  };
+
+  it.each([
+    ["an ARIA snapshot attached to its screenshot", aria, true],
+    ["a standalone ARIA snapshot", { ...aria, parentName: null }, false],
+    [
+      "an ARIA snapshot whose screenshot is not in the bucket",
+      {
+        ...aria,
+        name: "chromium/about.aria.yml",
+        parentName: "chromium/about.png",
+      },
+      false,
+    ],
+    [
+      "a snapshot not named after its parent",
+      { ...aria, name: "chromium/other.aria.yml" },
+      false,
+    ],
+    [
+      "a snapshot attached to an ARIA snapshot",
+      {
+        ...aria,
+        name: "chromium/home.aria.aria.yml",
+        parentName: "chromium/home.aria.yml",
+      },
+      false,
+    ],
+    ["an image named like an ARIA snapshot", { ...aria, isImage: true }, false],
+  ])("%s", (_label, snapshot, expected) => {
+    expect(checkIsAttachedAriaSnapshot(snapshot, bucket)).toBe(expected);
   });
 });
