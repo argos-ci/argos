@@ -14,6 +14,9 @@ takes one image, is named after its file, and writes over it in a docs checkout.
   login.
 - `stories.shots.ts`: components alone, from the Storybook deployed from `main`
   (`STORYBOOK_URL` for another).
+- `test-insights.shots.ts`: Test insights, its rankings and a test's history,
+  from a month of Playwright and Vitest reports `test-insights.runs.ts`
+  simulates. Tune the durations there, without the database.
 
 ## Take them
 
