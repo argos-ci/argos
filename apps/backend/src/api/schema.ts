@@ -155,6 +155,12 @@ import {
   removeTeamDomainOperation,
 } from "./handlers/teamDomains";
 import {
+  getTestCaseOperation,
+  listTestCaseRunsOperation,
+  listTestCasesOperation,
+  listTestCaseVariantsOperation,
+} from "./handlers/testCases";
+import {
   getTestInsightsOperation,
   listTestRunsOperation,
 } from "./handlers/testInsights";
@@ -327,7 +333,7 @@ export const zodSchema = {
     {
       name: "Test insights",
       description:
-        "Find how long your Playwright and Vitest suites take in CI, which runs were slow, and what balancing their shards saves.",
+        "Find how long your Playwright and Vitest suites take in CI, which runs were slow, and what balancing their shards saves. Then find the slowest, flaky and failing tests, and follow a test's history after a fix.",
       "x-page-icon": "chart-line",
     },
     {
@@ -620,6 +626,18 @@ export const zodSchema = {
     },
     "/projects/{owner}/{project}/test-runs": {
       get: listTestRunsOperation,
+    },
+    "/projects/{owner}/{project}/test-cases": {
+      get: listTestCasesOperation,
+    },
+    "/projects/{owner}/{project}/test-case-variants": {
+      get: listTestCaseVariantsOperation,
+    },
+    "/projects/{owner}/{project}/test-cases/{testCaseId}": {
+      get: getTestCaseOperation,
+    },
+    "/projects/{owner}/{project}/test-cases/{testCaseId}/runs": {
+      get: listTestCaseRunsOperation,
     },
     "/projects/{owner}/{project}/deployments": {
       get: listProjectDeploymentsOperation,

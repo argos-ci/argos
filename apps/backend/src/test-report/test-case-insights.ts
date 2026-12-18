@@ -9,9 +9,9 @@ import { getStatsDay } from "./partition";
 import { RUN_RETENTION_DAYS } from "./retention";
 
 /** The last days, whose durations are compared with those of the days before. */
-const TREND_DAYS = 7;
+export const TREND_DAYS = 7;
 
-const RANKING_LIMIT = 50;
+export const RANKING_LIMIT = 50;
 
 /** The first of the last days, today included. Days are UTC, as stats are. */
 function getFirstDay(now: Date, dayCount: number): string {
@@ -36,7 +36,7 @@ type Ranking = {
 };
 
 type RankingRow = Omit<RankedTestCase, "testCase"> & {
-  ranking: RankingName;
+  ranking: TestCaseRankingName;
   testCaseId: string;
   totalCount: number;
 };
@@ -64,7 +64,21 @@ const RANKINGS = {
   },
 };
 
-type RankingName = keyof typeof RANKINGS;
+export type TestCaseRankingName = keyof typeof RANKINGS;
+
+const RANKING_NAMES = [
+  "slowestFiles",
+  "slowestTests",
+  "flakyTests",
+  "failingTests",
+] as const satisfies TestCaseRankingName[];
+
+type RankingInput = {
+  projectId: string;
+  suite: string | null;
+  variant: string | null;
+  now?: Date;
+};
 
 /** The mean duration of the runs that passed on their first attempt. */
 function getMeanDurationSql(filter = "true") {
@@ -86,15 +100,13 @@ function getTestCasesSql(suite: string | null) {
 }
 
 /**
- * The slowest, flaky and failing tests of a project over the last 30 days. One
- * query for all of them: what costs is reading the stats of every test.
+ * Rank the tests of the last 30 days the ways asked, in one query: what costs
+ * is reading the stats of every test.
  */
-export async function getTestCaseRankings(input: {
-  projectId: string;
-  suite: string | null;
-  variant: string | null;
-  now?: Date;
-}): Promise<Record<RankingName, Ranking>> {
+async function queryRankings(
+  names: readonly TestCaseRankingName[],
+  input: RankingInput,
+): Promise<(name: TestCaseRankingName) => Ranking> {
   const { projectId, suite, variant, now = new Date() } = input;
   const recent = "date >= :recentFrom::date";
   const getStatsSql = (testCaseId: string) => `
@@ -122,9 +134,10 @@ export async function getTestCaseRankings(input: {
       WHERE ${getTestCasesSql(suite)}
         ${variant === null ? "" : "AND test_cases.variant = :variant"}
     ), ranked AS (
-      ${Object.entries(RANKINGS)
-        .map(
-          ([name, { filter, order }]) => `(
+      ${names
+        .map((name) => {
+          const { filter, order } = RANKINGS[name];
+          return `(
             SELECT
               '${name}' AS ranking,
               row_number() OVER (ORDER BY ${order}, "testCaseId") AS rank,
@@ -134,8 +147,8 @@ export async function getTestCaseRankings(input: {
             WHERE ${filter}
             ORDER BY rank
             LIMIT ${RANKING_LIMIT}
-          )`,
-        )
+          )`;
+        })
         .join(" UNION ALL ")}
     )
     SELECT *
@@ -170,7 +183,7 @@ export async function getTestCaseRankings(input: {
       )
     ).map((testCase) => [testCase.id, testCase]),
   );
-  const getRanking = (name: RankingName): Ranking => {
+  return (name) => {
     const ranked = rows.filter((row) => row.ranking === name);
     return {
       totalCount: ranked[0]?.totalCount ?? 0,
@@ -181,12 +194,45 @@ export async function getTestCaseRankings(input: {
       }),
     };
   };
+}
+
+/** The slowest, flaky and failing tests of a project over the last 30 days. */
+export async function getTestCaseRankings(
+  input: RankingInput,
+): Promise<Record<TestCaseRankingName, Ranking>> {
+  const getRanking = await queryRankings(RANKING_NAMES, input);
   return {
     slowestFiles: getRanking("slowestFiles"),
     slowestTests: getRanking("slowestTests"),
     flakyTests: getRanking("flakyTests"),
     failingTests: getRanking("failingTests"),
   };
+}
+
+/** One of {@link getTestCaseRankings}, without computing the others. */
+export async function getTestCaseRanking(
+  input: RankingInput & { ranking: TestCaseRankingName },
+): Promise<Ranking> {
+  const getRanking = await queryRankings([input.ranking], input);
+  return getRanking(input.ranking);
+}
+
+/** The names of the suites that ran each test, by test, those of none left out. */
+export async function getTestCaseSuites(
+  testCaseIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const rows: { testCaseId: string; suite: string }[] = await knex(
+    "test_case_suites",
+  )
+    .select("testCaseId", "suite")
+    .whereIn("testCaseId", testCaseIds)
+    .orderBy("suite");
+  return new Map(
+    Array.from(
+      Map.groupBy(rows, ({ testCaseId }) => testCaseId),
+      ([testCaseId, suites]) => [testCaseId, suites.map(({ suite }) => suite)],
+    ),
+  );
 }
 
 /**
@@ -257,6 +303,29 @@ export async function getTestCaseDays(
     },
   );
   return rows;
+}
+
+/**
+ * What a test did over its days. The test page adds them up the same way
+ * (`getTotals` in `TestCaseDetails`), so both show the same figures.
+ */
+export function getTestCaseTotals(days: TestCaseDay[]) {
+  const totals = { runCount: 0, passedCount: 0, failedCount: 0, flakyCount: 0 };
+  let durationSumMs = 0;
+  for (const day of days) {
+    totals.runCount += day.runCount;
+    totals.passedCount += day.passedCount;
+    totals.failedCount += day.failedCount;
+    totals.flakyCount += day.flakyCount;
+    durationSumMs += (day.meanDurationMs ?? 0) * day.passedCount;
+  }
+  return {
+    ...totals,
+    meanDurationMs:
+      totals.passedCount > 0
+        ? Math.round(durationSumMs / totals.passedCount)
+        : null,
+  };
 }
 
 type TestCaseExecution = {

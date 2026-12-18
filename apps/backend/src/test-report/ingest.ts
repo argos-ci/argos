@@ -10,19 +10,13 @@ import {
   clampDurationMs,
   getFileOutcome,
   normalizeTestReport,
+  TEST_CASE_OUTCOMES,
   type TestCaseExecutionInput,
   type TestCaseOutcome,
 } from "./normalize";
 import { ensureTestReportPartitions, getStatsDay } from "./partition";
 
 const BATCH_SIZE = 1000;
-
-const OUTCOMES: readonly TestCaseOutcome[] = [
-  "passed",
-  "failed",
-  "flaky",
-  "skipped",
-];
 
 /** Compare bigint ids without parsing them: a longer id is a larger one. */
 function compareIds(a: string, b: string): number {
@@ -132,7 +126,7 @@ type DailyStats = Record<TestCaseOutcome, number> & {
 };
 
 const SUMMED_STATS = [
-  ...OUTCOMES,
+  ...TEST_CASE_OUTCOMES,
   "durationSumMs",
   "durationCount",
 ] as const satisfies (keyof DailyStats)[];
@@ -322,7 +316,7 @@ export async function ingestTestReport(
   // and the same day.
   const createdAt = new Date(shard.createdAt);
   const counts = Object.fromEntries(
-    OUTCOMES.map((outcome) => [
+    TEST_CASE_OUTCOMES.map((outcome) => [
       `${outcome}Count`,
       executions.filter(
         (execution) =>

@@ -9,6 +9,10 @@ import { getProjectForAuth, VIEW_PROJECT_ACCESS } from "../auth/project";
 import { GitBranchSchema, GitCommitShaSchema } from "../schema/primitives/git";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
+import {
+  SuiteNameSchema,
+  SuiteParamSchema,
+} from "../schema/primitives/test-suite";
 import { accessErrorResponses } from "../schema/util/error";
 import { anyTokenOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
@@ -18,16 +22,8 @@ const ProjectPathSchema = z.object({
   project: ProjectName,
 });
 
-const SuiteNameSchema = z.string().meta({
-  description: "The suite, as its test reports name it.",
-});
-
 const FrameworkSchema = z.string().meta({
   description: "The test runner, such as `playwright` or `vitest`.",
-});
-
-const SuiteParamSchema = z.string().optional().meta({
-  description: "Restrict to one suite, by the name its test reports give it.",
 });
 
 const DURATION_DESCRIPTION =
@@ -138,7 +134,7 @@ export const getTestInsightsOperation = {
   operationId: "getTestInsights",
   summary: "Get a project's test insights",
   description:
-    "Find how long each Playwright or Vitest suite of a project takes in CI, and whether balancing its shards pays off: what it saved this month, or what it would save a suite that doesn't balance. The figures at the top of the Test insights page, over the last 30 days.",
+    "Find how long each Playwright or Vitest suite of a project takes in CI, and whether balancing its shards pays off: what it saved this month, or what it would save a suite that doesn't balance. The figures at the top of the Test insights page, over the last 30 days. Its slowest, flaky and failing tests are in `listTestCases`.",
   tags: ["Test insights"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {

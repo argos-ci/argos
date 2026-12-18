@@ -113,6 +113,12 @@ import {
   removeTeamDomainHandler,
 } from "./handlers/teamDomains";
 import {
+  getTestCaseHandler,
+  listTestCaseRunsHandler,
+  listTestCasesHandler,
+  listTestCaseVariantsHandler,
+} from "./handlers/testCases";
+import {
   getTestInsightsHandler,
   listTestRunsHandler,
 } from "./handlers/testInsights";
@@ -219,6 +225,10 @@ registerHandler(router, transferProject);
 registerHandler(router, listTests);
 registerHandler(router, getTestInsightsHandler);
 registerHandler(router, listTestRunsHandler);
+registerHandler(router, listTestCasesHandler);
+registerHandler(router, listTestCaseVariantsHandler);
+registerHandler(router, getTestCaseHandler);
+registerHandler(router, listTestCaseRunsHandler);
 registerHandler(router, listIgnoredChanges);
 registerHandler(router, listBuildReviewers);
 registerHandler(router, addBuildReviewers);
