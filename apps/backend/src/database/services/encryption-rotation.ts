@@ -9,7 +9,7 @@ import { chunk } from "@/util/chunk";
 
 import { knex } from "../knex";
 import * as models from "../models";
-import { EncryptedModel } from "../util/encrypted-model";
+import { checkIsEncryptedModel } from "../util/encrypted-model";
 import { tryDecrypt } from "./encrypt";
 
 const BATCH_SIZE = 1000;
@@ -20,12 +20,6 @@ interface EncryptedColumn {
   /** Names a row in the report, alone or with others for a composite key. */
   idColumn: string;
   encrypt: (plaintext: string) => string;
-}
-
-function checkIsEncryptedModel(value: unknown): value is typeof EncryptedModel {
-  return (
-    typeof value === "function" && value.prototype instanceof EncryptedModel
-  );
 }
 
 /** Every encrypted column, as the models declare them. */

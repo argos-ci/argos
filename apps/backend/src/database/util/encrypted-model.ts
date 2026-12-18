@@ -1,3 +1,5 @@
+import { invariant } from "@argos/util/invariant";
+import { captureException } from "@sentry/node";
 import { Model } from "objection";
 import type { DatabaseJsonOptions, Pojo } from "objection";
 
@@ -40,8 +42,9 @@ export class EncryptedModel extends Model {
 
   override $formatDatabaseJson(json: Pojo): Pojo {
     json = super.$formatDatabaseJson(json);
-    const modelClass = this.constructor as typeof EncryptedModel;
-    for (const { attr, encrypt } of modelClass.getEncryptedAttributes()) {
+    for (const { attr, encrypt } of getModelClass(
+      this,
+    ).getEncryptedAttributes()) {
       if (typeof json[attr] === "string") {
         json[attr] = encrypt(json[attr]);
       }
@@ -50,12 +53,48 @@ export class EncryptedModel extends Model {
   }
 
   override $parseDatabaseJson(json: Pojo, options?: DatabaseJsonOptions): Pojo {
-    const modelClass = this.constructor as typeof EncryptedModel;
+    const modelClass = getModelClass(this);
     for (const { attr } of modelClass.getEncryptedAttributes()) {
       if (typeof json[attr] === "string") {
-        json[attr] = decrypt(json[attr]);
+        json[attr] = decryptLoadedValue(
+          json[attr],
+          `${modelClass.tableName}.${attr}`,
+        );
       }
     }
     return super.$parseDatabaseJson(json, options);
+  }
+}
+
+export function checkIsEncryptedModel(
+  value: unknown,
+): value is typeof EncryptedModel {
+  return (
+    typeof value === "function" &&
+    (value === EncryptedModel || value.prototype instanceof EncryptedModel)
+  );
+}
+
+function getModelClass(model: EncryptedModel): typeof EncryptedModel {
+  const modelClass = model.constructor;
+  invariant(
+    checkIsEncryptedModel(modelClass),
+    "An encrypted model was built by a class that is not an EncryptedModel",
+  );
+  return modelClass;
+}
+
+/**
+ * Until `scripts/rotate-encryption-key.sh check` passes in production, a value
+ * no key decrypts is reported and kept as it is, as before key rotation:
+ * throwing would fail every query that loads its row. Call `decrypt` directly
+ * once the check passes (ARG-586).
+ */
+function decryptLoadedValue(value: string, column: string): string {
+  try {
+    return decrypt(value);
+  } catch (error) {
+    captureException(error, { extra: { column } });
+    return value;
   }
 }

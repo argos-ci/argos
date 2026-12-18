@@ -73,13 +73,15 @@ deploy() {
 # Not `aws ecs wait services-stable`: it gives up after 10 minutes, less than
 # the worker takes, and succeeds when the deployment was rolled back.
 wait_for_deployment() {
-  local id state count
+  local deployment id state count
   echo "Deploying $1, up to 30 min..."
   while true; do
-    read -r id state count <<<"$(aws ecs describe-services \
-      --cluster "${CLUSTER}" --services "$1" \
+    # Assigned first: a failing call in a here-string would not stop the script.
+    deployment=$(aws ecs describe-services --cluster "${CLUSTER}" \
+      --services "$1" \
       --query "services[0].[deployments[?status=='PRIMARY'] | [0].id, deployments[?status=='PRIMARY'] | [0].rolloutState, length(deployments)]" \
-      --output text)"
+      --output text)
+    read -r id state count <<<"${deployment}"
     if [ "${id}" != "$2" ] || [ "${state}" = FAILED ]; then
       fail "the deployment of $1 was rolled back, or replaced by a release. See \"If a step fails\" in docs/encryption-key.md."
     fi
@@ -91,16 +93,17 @@ wait_for_deployment() {
   done
 }
 
-# run_task [--check]: run the rotation command of the backend in production,
-# and print its report. Fails unless every secret uses the first key.
+# run_task <message> [--check]: run the rotation command of the backend in
+# production and print its report. Fails with the message unless every secret
+# uses the first key.
 run_task() {
-  local network command arn exit_code reason
+  local network command arn task status exit_code reason
   network=$(aws ecs describe-services --cluster "${CLUSTER}" \
     --services argos-app --query 'services[0].networkConfiguration' \
     --output json)
   command='"node","apps/backend/dist/database/bin/rotate-encryption-key.js"'
-  if [ -n "${1:-}" ]; then
-    command="${command},\"$1\""
+  if [ -n "${2:-}" ]; then
+    command="${command},\"$2\""
   fi
   arn=$(aws ecs run-task --cluster "${CLUSTER}" --task-definition "${TASK}" \
     --launch-type FARGATE --network-configuration "${network}" \
@@ -108,16 +111,21 @@ run_task() {
     --query 'tasks[0].taskArn' --output text)
   [[ "${arn}" = arn:* ]] || fail "ECS did not start the task."
   echo "Running ${arn##*/}..."
-  aws ecs wait tasks-stopped --cluster "${CLUSTER}" --tasks "${arn}"
-  read -r exit_code reason <<<"$(aws ecs describe-tasks --cluster "${CLUSTER}" \
-    --tasks "${arn}" --query 'tasks[0].[containers[0].exitCode, stoppedReason]' \
-    --output text)"
+  # Not `aws ecs wait tasks-stopped`: it gives up after 10 minutes.
+  while true; do
+    task=$(aws ecs describe-tasks --cluster "${CLUSTER}" --tasks "${arn}" \
+      --query 'tasks[0].[lastStatus, containers[0].exitCode, stoppedReason]' \
+      --output text)
+    read -r status exit_code reason <<<"${task}"
+    [ "${status}" != STOPPED ] || break
+    sleep "${POLL_SECONDS}"
+  done
   # No exit code, and no logs, when the container never started.
   [ "${exit_code}" != None ] || fail "the task stopped before the command ran: ${reason}"
   aws logs get-log-events --log-group-name "/ecs/${TASK}" \
     --log-stream-name "ecs/${TASK}/${arn##*/}" --start-from-head \
     --query 'events[].[message]' --output text
-  [ "${exit_code}" = 0 ]
+  [ "${exit_code}" = 0 ] || fail "$1"
 }
 
 usage() {
@@ -135,7 +143,7 @@ esac
 
 case "$1" in
   check)
-    run_task --check || fail "some secrets do not use the first key."
+    run_task "some secrets do not use the first key." --check
     ;;
   add)
     read_keys 1 1
@@ -155,7 +163,7 @@ case "$1" in
     echo "Next: scripts/rotate-encryption-key.sh reencrypt"
     ;;
   reencrypt)
-    run_task || fail "some secrets do not use the first key. Do not retire the old one."
+    run_task "some secrets do not use the first key. Do not retire the old one."
     echo "Next: scripts/rotate-encryption-key.sh retire"
     ;;
   retire)
@@ -165,7 +173,7 @@ case "$1" in
     [ "${KEYS[0]}" != "${old_key}" ] ||
       fail "the old key is still first. Run promote, then reencrypt."
     # A secret still encrypted with the old key is lost once it is refused.
-    run_task --check || fail "some secrets do not use the first key. Run reencrypt, then retry."
+    run_task "some secrets do not use the first key. Run reencrypt, then retry." --check
     write_keys "${KEYS[0]}"
     deploy
     echo "Rotated. Record it as docs/encryption-key.md says."

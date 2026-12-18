@@ -44,8 +44,11 @@ Users notice nothing: sessions, integrations and invite links keep working.
 - **`reencrypt` or `check` reports another key.** Run `reencrypt`. Running it
   again is safe: it only writes what still uses another key.
 - **`check` reports unreadable secrets.** No key in the list encrypted them.
-  Look for the key in the parameter's history and add it at the end of the list.
-  If it is lost, clear the values: their owners have to connect again.
+  Look for the key in the parameter's history, add it at the end of the list,
+  then run `deploy` and `reencrypt`. During a rotation, `retire` drops it with
+  the old key. Before `add`, which needs a single key, set the parameter back to
+  the first key alone once `check` passes, and run `deploy`. If the key is lost,
+  clear the values: their owners have to connect again.
 
 ## Record the rotation
 
@@ -69,7 +72,7 @@ them for 14 days. The parameter's history keeps the key, so there is nothing to
 save elsewhere. Don't delete the parameter: its history goes with it.
 
 To restore one of these backups, add the old key at the end of the list, run
-`deploy`, then `reencrypt`.
+`deploy`, then `reencrypt`, then `retire`.
 
 ## After an incident
 
