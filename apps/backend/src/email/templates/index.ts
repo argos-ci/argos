@@ -6,6 +6,7 @@ import * as automation_email_confirmation from "./automation_email_confirmation"
 import * as automation_summary_email from "./automation_summary_email";
 import * as email_verification from "./email_verification";
 import * as monthly_report from "./monthly_report";
+import * as pricing_change from "./pricing_change";
 import * as signin_attempt from "./signin_attempt";
 import * as signin_verification from "./signin_verification";
 import * as signup_signin_verification from "./signup_signin_verification";
@@ -25,6 +26,7 @@ export const emailTemplates = [
   signup_verification.handler,
   team_invite.handler,
   monthly_report.handler,
+  pricing_change.handler,
 ] satisfies EmailTemplate[];
 
 type AnyTemplate = (typeof emailTemplates)[number];

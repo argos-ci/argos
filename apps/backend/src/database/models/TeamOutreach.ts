@@ -15,6 +15,8 @@ const TEAM_OUTREACH_TYPES = [
   "enterprise_offer",
   /** A staff member wrote about renewing an annual contract. Every term. */
   "enterprise_renewal",
+  /** The email announcing the December 2026 price cut. Once per team. */
+  "pricing_change",
 ] as const;
 
 export type TeamOutreachType = (typeof TEAM_OUTREACH_TYPES)[number];

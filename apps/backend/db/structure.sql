@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FuGEc5jMpNiAeuwIjkJCabVnERQ6sIP8iWXo4rSpaeORDapf2Bl9OpSZ6bbHgN3
+\restrict XWjwWUZNLkID413XdicyGKlezfd8UspbuVRMU4z85VJYMhMbSX7jdm2C1addQ56
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3139,7 +3139,7 @@ CREATE TABLE public.team_outreach (
     note text,
     CONSTRAINT team_outreach_cancellation_subscription CHECK (((type <> 'cancellation'::text) OR ("subscriptionId" IS NOT NULL))),
     CONSTRAINT team_outreach_enterprise_subscription CHECK (((type <> ALL (ARRAY['enterprise_offer'::text, 'enterprise_renewal'::text])) OR ("subscriptionId" IS NOT NULL))),
-    CONSTRAINT team_outreach_type_check CHECK ((type = ANY (ARRAY['trial'::text, 'cancellation'::text, 'enterprise_offer'::text, 'enterprise_renewal'::text])))
+    CONSTRAINT team_outreach_type_check CHECK ((type = ANY (ARRAY['trial'::text, 'cancellation'::text, 'enterprise_offer'::text, 'enterprise_renewal'::text, 'pricing_change'::text])))
 );
 
 
@@ -7219,6 +7219,13 @@ CREATE UNIQUE INDEX team_outreach_enterprise_offer_unique ON public.team_outreac
 
 
 --
+-- Name: team_outreach_pricing_change_unique; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE UNIQUE INDEX team_outreach_pricing_change_unique ON public.team_outreach USING btree ("teamId") WHERE (type = 'pricing_change'::text);
+
+
+--
 -- Name: team_outreach_teamid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8814,7 +8821,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FuGEc5jMpNiAeuwIjkJCabVnERQ6sIP8iWXo4rSpaeORDapf2Bl9OpSZ6bbHgN3
+\unrestrict XWjwWUZNLkID413XdicyGKlezfd8UspbuVRMU4z85VJYMhMbSX7jdm2C1addQ56
 
 -- Knex migrations
 
@@ -9160,3 +9167,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217170000_test-case-suites.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217170001_test-case-suites-backfill.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217230000_merge-split-file-executions.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261218180000_team-outreach-pricing-change.js', 1, NOW());
