@@ -6,6 +6,7 @@ import z from "zod";
 import type { Build, Project, ScreenshotBucket } from "@/database/models";
 import { BuildNotification, BuildShard, Screenshot } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import { EMPTY_FILE_KEY } from "@/util/argos-sdk";
 
 import { createTestHandlerApp } from "../test-util";
 import { updateBuild } from "./updateBuild";
@@ -340,6 +341,33 @@ describe("updateBuild", () => {
       expect(await getCounts(compareScreenshotBucket)).toEqual({
         uploaded: 5,
         billed: 5,
+      });
+    });
+
+    test("an empty ARIA snapshot is free though its file was recorded as an image", async ({
+      build,
+      compareScreenshotBucket,
+    }) => {
+      await factory.File.create({
+        key: EMPTY_FILE_KEY,
+        type: "screenshotDiff",
+        contentType: "image/png",
+      });
+      await put(build.id, {
+        screenshots: [
+          screenshot("home.png", "a"),
+          {
+            key: EMPTY_FILE_KEY,
+            name: "home.aria.yml",
+            contentType: "text/yaml",
+            parentName: "home.png",
+          },
+        ],
+      }).expect(200);
+
+      expect(await getCounts(compareScreenshotBucket)).toEqual({
+        uploaded: 1,
+        billed: 1,
       });
     });
 

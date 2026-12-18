@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkIsAttachedAriaSnapshot,
   checkIsStorybookScreenshot,
+  EMPTY_FILE_KEY,
 } from "./argos-sdk";
 
 function metadata(sdkName: string, automationLibraryName: string) {
@@ -50,6 +51,7 @@ describe("checkIsAttachedAriaSnapshot", () => {
   const aria = {
     name: "chromium/home.aria.yml",
     parentName: "chromium/home.png",
+    key: "a".repeat(64),
     isImage: false,
   };
 
@@ -80,6 +82,11 @@ describe("checkIsAttachedAriaSnapshot", () => {
       false,
     ],
     ["an image named like an ARIA snapshot", { ...aria, isImage: true }, false],
+    [
+      "an empty ARIA snapshot whose file was recorded as an image",
+      { ...aria, key: EMPTY_FILE_KEY, isImage: true },
+      true,
+    ],
   ])("%s", (_label, snapshot, expected) => {
     expect(checkIsAttachedAriaSnapshot(snapshot, bucket)).toBe(expected);
   });

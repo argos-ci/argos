@@ -303,6 +303,7 @@ export async function insertScreenshots(
           {
             name: screenshot.resolvedName,
             parentName: screenshot.parentName ?? null,
+            key: screenshot.key,
             isImage: screenshot.file.isImage(),
           },
           existingKeyByName,
