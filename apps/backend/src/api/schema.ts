@@ -155,6 +155,10 @@ import {
   removeTeamDomainOperation,
 } from "./handlers/teamDomains";
 import {
+  getTestInsightsOperation,
+  listTestRunsOperation,
+} from "./handlers/testInsights";
+import {
   createTestReportOperation,
   finalizeTestReportOperation,
   getTestDurationsOperation,
@@ -319,6 +323,12 @@ export const zodSchema = {
       description:
         "Upload the report of each test run from CI, in CTRF format: how long each test took, and whether it passed, failed or passed on a retry. Argos then gives back how long each test takes, to split shards by duration.",
       "x-page-icon": "stopwatch",
+    },
+    {
+      name: "Test insights",
+      description:
+        "Find how long your Playwright and Vitest suites take in CI, which runs were slow, and what balancing their shards saves.",
+      "x-page-icon": "chart-line",
     },
     {
       name: "Media",
@@ -604,6 +614,12 @@ export const zodSchema = {
       },
     "/projects/{owner}/{project}/tests": {
       get: listTestsOperation,
+    },
+    "/projects/{owner}/{project}/test-insights": {
+      get: getTestInsightsOperation,
+    },
+    "/projects/{owner}/{project}/test-runs": {
+      get: listTestRunsOperation,
     },
     "/projects/{owner}/{project}/deployments": {
       get: listProjectDeploymentsOperation,

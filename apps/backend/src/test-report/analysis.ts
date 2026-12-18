@@ -459,6 +459,15 @@ export const REPRESENTATIVE_RUN_SQL = `(
 )`;
 
 /**
+ * The duration of a run's fastest shard: its `durationMs` is its slowest's.
+ * Takes the column holding the run's id, written into the SQL as is: a literal
+ * type, so a value can't reach it.
+ */
+export function getFastestShardSql(idColumn: "runs.id" | "test_runs.id") {
+  return `(SELECT min("durationMs") FROM test_run_shards WHERE "testRunId" = ${idColumn})`;
+}
+
+/**
  * Check that the shards of a complete run ran each test once, and estimate the
  * time balancing saved it, or would have. No estimate for a run whose tests
  * didn't each run once: its durations are not those of the suite.

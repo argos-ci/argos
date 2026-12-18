@@ -28,3 +28,12 @@ export const serviceUnavailable = createErrorResponse("Service unavailable");
 export const conflict = createErrorResponse("Conflict");
 export const notFound = createErrorResponse("Not found");
 export const forbidden = createErrorResponse("Forbidden");
+
+/** The errors of an endpoint that checks the caller's access to what it reads or changes. */
+export const accessErrorResponses = {
+  "400": invalidParameters,
+  "401": unauthorized,
+  "403": forbidden,
+  "404": notFound,
+  "500": serverError,
+};

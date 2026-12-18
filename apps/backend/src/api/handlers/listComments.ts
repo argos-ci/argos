@@ -12,7 +12,6 @@ import {
 } from "../auth/comment";
 import { BuildNumber } from "../schema/primitives/build";
 import {
-  commentErrorResponses,
   CommentSchema,
   serializeComments,
   type CommentPayload,
@@ -20,6 +19,7 @@ import {
 import { MediaId } from "../schema/primitives/media";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
 import { TestId } from "../schema/primitives/test";
+import { accessErrorResponses } from "../schema/util/error";
 import { patOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
 
@@ -33,7 +33,7 @@ const responses = {
       },
     },
   },
-  ...commentErrorResponses,
+  ...accessErrorResponses,
 };
 
 export const listBuildCommentsOperation = {

@@ -3,7 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { knex } from "@/database";
 import { queryInTimeZone } from "@/metrics/time-zone";
 
-import { REPRESENTATIVE_RUN_SQL } from "./analysis";
+import { getFastestShardSql, REPRESENTATIVE_RUN_SQL } from "./analysis";
 
 /** The days the insights cover, today included. */
 export const PERIOD_DAYS = 30;
@@ -13,6 +13,8 @@ const SHARDED_RUN_LIMIT = 30;
 
 type TestInsightsInput = {
   projectId: string;
+  /** The suite to keep, all of them when undefined. */
+  suite?: string | undefined;
   /** IANA time zone days and months are cut in. */
   timeZone: string;
   now?: Date;
@@ -78,6 +80,7 @@ type OfSuite<T> = T & { suite: string };
 const FIRST_DAY_SQL = `(date_trunc('day', :now::timestamptz AT TIME ZONE :timeZone) - interval '${PERIOD_DAYS - 1} days')`;
 const PERIOD_START_SQL = `(${FIRST_DAY_SQL} AT TIME ZONE :timeZone)`;
 const MONTH_START_SQL = `(date_trunc('month', :now::timestamptz AT TIME ZONE :timeZone) AT TIME ZONE :timeZone)`;
+const SUITE_SQL = `(:suite::text IS NULL OR test_runs.name = :suite)`;
 
 /**
  * The saving is null for a run balancing can't change, such as one of a single
@@ -105,6 +108,7 @@ function getRunsSql(filter: string, figures: Record<string, string>) {
 
 type Bindings = {
   projectId: string;
+  suite: string | null;
   timeZone: string;
   now: string;
 };
@@ -124,7 +128,9 @@ function querySuites(bindings: Bindings) {
     WITH first_balanced_runs AS (
       SELECT name, min("createdAt") AS "balancedSince"
       FROM test_runs
-      WHERE "projectId" = :projectId AND balancing IN ('on', 'mixed')
+      WHERE "projectId" = :projectId
+        AND ${SUITE_SQL}
+        AND balancing IN ('on', 'mixed')
       GROUP BY name
     ), runs AS (
       SELECT
@@ -135,6 +141,7 @@ function querySuites(bindings: Bindings) {
       FROM test_runs
       LEFT JOIN first_balanced_runs USING (name)
       WHERE "projectId" = :projectId
+        AND ${SUITE_SQL}
         AND "createdAt" >= least(${PERIOD_START_SQL}, ${MONTH_START_SQL})
     )
     SELECT
@@ -193,6 +200,7 @@ function queryTestCounts(bindings: Bindings) {
       WHERE "testRunId" = test_runs.id
     ) shards
     WHERE test_runs."projectId" = :projectId
+      AND ${SUITE_SQL}
       AND test_runs."createdAt" >= ${PERIOD_START_SQL}
     GROUP BY test_runs.name
     `,
@@ -213,7 +221,9 @@ function queryDays(bindings: Bindings) {
         ${getMedianSql(getEstimateSql("on"))} AS "durationWithoutBalancingMs",
         ${getMedianSql(getEstimateSql("off"))} AS "durationWithBalancingMs"
       FROM test_runs
-      WHERE "projectId" = :projectId AND "createdAt" >= ${PERIOD_START_SQL}
+      WHERE "projectId" = :projectId
+        AND ${SUITE_SQL}
+        AND "createdAt" >= ${PERIOD_START_SQL}
       GROUP BY name, day
     )
     SELECT
@@ -247,7 +257,7 @@ function queryShardedRuns(bindings: Bindings) {
       runs.branch,
       runs.commit,
       runs.balancing = 'on' AS balanced,
-      shards."fastestShardMs",
+      ${getFastestShardSql("runs.id")} AS "fastestShardMs",
       runs."durationMs" AS "slowestShardMs",
       ${getEstimateSql("on")} AS "durationWithoutBalancingMs"
     FROM (
@@ -257,15 +267,11 @@ function queryShardedRuns(bindings: Bindings) {
           AS rank
       FROM test_runs
       WHERE "projectId" = :projectId
+        AND ${SUITE_SQL}
         AND "createdAt" >= ${PERIOD_START_SQL}
         AND "shardTotal" > 1
         AND ${REPRESENTATIVE_RUN_SQL}
     ) runs
-    CROSS JOIN LATERAL (
-      SELECT min("durationMs") AS "fastestShardMs"
-      FROM test_run_shards
-      WHERE "testRunId" = runs.id
-    ) shards
     WHERE runs.rank <= ${SHARDED_RUN_LIMIT}
     ORDER BY runs."createdAt", runs.id
     `,
@@ -281,8 +287,13 @@ function queryShardedRuns(bindings: Bindings) {
 export async function getTestInsights(
   input: TestInsightsInput,
 ): Promise<SuiteInsights[]> {
-  const { projectId, timeZone, now = new Date() } = input;
-  const bindings = { projectId, timeZone, now: now.toISOString() };
+  const { projectId, suite, timeZone, now = new Date() } = input;
+  const bindings = {
+    projectId,
+    suite: suite ?? null,
+    timeZone,
+    now: now.toISOString(),
+  };
   return queryInTimeZone(timeZone, async () => {
     const [suites, testCounts, days, shardedRuns] = await Promise.all([
       querySuites(bindings),
