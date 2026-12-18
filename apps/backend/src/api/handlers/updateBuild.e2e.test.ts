@@ -33,6 +33,11 @@ const test = base.extend<{
         type: "screenshot" as const,
       })),
     );
+    await factory.File.create({
+      key: key("d"),
+      type: "screenshot",
+      contentType: "text/yaml",
+    });
     const plan = await factory.Plan.create({
       name: "pro",
       usageBased: false,
@@ -282,6 +287,113 @@ describe("updateBuild", () => {
       }).expect(200);
 
       await put(build.id, { screenshots: [screenshot("a", "a")] }).expect(200);
+    });
+  });
+
+  describe("ARIA snapshots", () => {
+    const ariaSnapshot = (name: string, parentName?: string) => ({
+      key: key("d"),
+      name,
+      parentName,
+      contentType: "text/yaml",
+    });
+
+    const getCounts = async (bucket: ScreenshotBucket) => {
+      const { uploadedScreenshotCount, screenshotCount } = await bucket
+        .$query()
+        .throwIfNotFound();
+      return { uploaded: uploadedScreenshotCount, billed: screenshotCount };
+    };
+
+    test("an ARIA snapshot attached to a screenshot is free", async ({
+      build,
+      compareScreenshotBucket,
+    }) => {
+      await put(build.id, {
+        screenshots: [
+          screenshot("home.png", "a"),
+          ariaSnapshot("home.aria.yml", "home.png"),
+        ],
+      }).expect(200);
+
+      expect(await getCounts(compareScreenshotBucket)).toEqual({
+        uploaded: 1,
+        billed: 1,
+      });
+    });
+
+    test("a standalone ARIA snapshot counts", async ({
+      build,
+      compareScreenshotBucket,
+    }) => {
+      await put(build.id, {
+        screenshots: [ariaSnapshot("home.aria.yml")],
+      }).expect(200);
+
+      expect(await getCounts(compareScreenshotBucket)).toEqual({
+        uploaded: 1,
+        billed: 1,
+      });
+    });
+
+    test("snapshots passing as attached ARIA snapshots count", async ({
+      build,
+      compareScreenshotBucket,
+    }) => {
+      await put(build.id, {
+        screenshots: [
+          screenshot("home.png", "a"),
+          // Not named after the screenshot.
+          ariaSnapshot("other.aria.yml", "home.png"),
+          // An image.
+          { ...screenshot("home.aria.yml", "b"), parentName: "home.png" },
+          // Its screenshot is not in the build.
+          ariaSnapshot("about.aria.yml", "about.png"),
+        ],
+      }).expect(200);
+
+      expect(await getCounts(compareScreenshotBucket)).toEqual({
+        uploaded: 4,
+        billed: 4,
+      });
+    });
+
+    test("an ARIA snapshot uploaded after its screenshot is free", async ({
+      build,
+      compareScreenshotBucket,
+    }) => {
+      await put(build.id, {
+        screenshots: [screenshot("home.png", "a")],
+        final: false,
+      }).expect(200);
+      await put(build.id, {
+        screenshots: [ariaSnapshot("home.aria.yml", "home.png")],
+        final: true,
+      }).expect(200);
+
+      expect(await getCounts(compareScreenshotBucket)).toEqual({
+        uploaded: 1,
+        billed: 1,
+      });
+    });
+
+    test("an ARIA snapshot uploaded before its screenshot is free once the build is finalized", async ({
+      build,
+      compareScreenshotBucket,
+    }) => {
+      await put(build.id, {
+        screenshots: [ariaSnapshot("home.aria.yml", "home.png")],
+        final: false,
+      }).expect(200);
+      await put(build.id, {
+        screenshots: [screenshot("home.png", "a")],
+        final: true,
+      }).expect(200);
+
+      expect(await getCounts(compareScreenshotBucket)).toEqual({
+        uploaded: 2,
+        billed: 1,
+      });
     });
   });
 

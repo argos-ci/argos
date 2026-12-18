@@ -123,7 +123,7 @@ export const SnapshotDiffSchema = z
       description: "Grouping key for the snapshot diff",
     }),
     parentName: z.string().nullable().meta({
-      description: "Parent name of the snapshot (usually the story id)",
+      description: "Name of the screenshot the snapshot is attached to",
     }),
     url: z.url().nullable().meta({
       description: "URL of the diff image",

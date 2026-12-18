@@ -6,6 +6,8 @@ import { raw, transaction } from "@/database";
 import { Build, BuildShard, Screenshot } from "@/database/models";
 import {
   ARGOS_STORYBOOK_SDK_NAME,
+  ATTACHED_ARIA_SNAPSHOT_EXTENSION,
+  ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION,
   STORYBOOK_AUTOMATION_LIBRARIES,
 } from "@/util/argos-sdk";
 
@@ -73,8 +75,9 @@ function aggregateMetadata(allMetatada: (BuildMetadata | null)[]) {
 }
 
 /**
- * Count the screenshots of a bucket, split between all of them and the
- * Storybook ones: the SQL counterpart of `checkIsStorybookScreenshot`.
+ * Count the billed screenshots of a bucket, split between all of them and the
+ * Storybook ones: the SQL counterpart of `checkIsStorybookScreenshot`, leaving
+ * out what `checkIsAttachedAriaSnapshot` matches.
  *
  * Both numbers come out of a single aggregate on purpose. Counting them with
  * two queries gives them two `READ COMMITTED` snapshots, so a screenshot
@@ -83,13 +86,45 @@ function aggregateMetadata(allMetatada: (BuildMetadata | null)[]) {
  * then stores more Storybook screenshots than screenshots, and the neutral
  * count derived from them (`screenshotCount - storybookScreenshotCount`) goes
  * negative.
+ *
+ * The bucket is new to the planner's statistics, which take it for an average
+ * one: joined to its parents, it gets nested loops through the screenshots of
+ * that name in every build. So the parents are looked up in a hash of the
+ * bucket's names, built once, and `case` keeps the `files` lookup to ARIA
+ * snapshots (`and` goes on past a null `parentName`).
  */
 async function countBucketScreenshots(params: {
   screenshotBucketId: string;
   trx: TransactionOrKnex | undefined;
 }): Promise<{ all: number; storybook: number }> {
+  const { screenshotBucketId } = params;
   const result = await Screenshot.query(params.trx)
-    .where("screenshotBucketId", params.screenshotBucketId)
+    .where("screenshotBucketId", screenshotBucketId)
+    .whereRaw(
+      `not coalesce(
+        case
+          when screenshots."parentName" like ?
+            and screenshots.name = left(screenshots."parentName", ?) || ?
+          then screenshots."parentName" in (
+              select parent.name
+              from screenshots parent
+              where parent."screenshotBucketId" = ?
+            )
+            and (
+              select files."contentType" not like 'image/%'
+              from files
+              where files.id = screenshots."fileId"
+            )
+        end,
+        false
+      )`,
+      [
+        `%${ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION}`,
+        -ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION.length,
+        ATTACHED_ARIA_SNAPSHOT_EXTENSION,
+        screenshotBucketId,
+      ],
+    )
     .select(
       raw(`count(*)::int as "all"`),
       raw(

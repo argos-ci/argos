@@ -15,7 +15,10 @@ import {
 } from "@/database/models";
 import { findMissingKey } from "@/storage/checkIfExists";
 import { getS3Client } from "@/storage/s3";
-import { checkIsStorybookScreenshot } from "@/util/argos-sdk";
+import {
+  checkIsAttachedAriaSnapshot,
+  checkIsStorybookScreenshot,
+} from "@/util/argos-sdk";
 import { boom } from "@/util/error";
 
 import { getUnknownFileKeys } from "./file";
@@ -168,10 +171,15 @@ export async function insertScreenshots(
     const screenshotNames = params.screenshots.map(
       (screenshot) => screenshot.name,
     );
+    const parentNames = new Set(
+      params.screenshots.flatMap((screenshot) =>
+        screenshot.parentName ? [screenshot.parentName] : [],
+      ),
+    );
 
     const [files, existing] = await Promise.all([
       File.query(trx)
-        .select("id", "key", "type")
+        .select("id", "key", "type", "contentType")
         .whereIn(
           "key",
           screenshots.flatMap((screenshot) =>
@@ -193,6 +201,8 @@ export async function insertScreenshots(
               `${escapeLikePattern(name)}-%`,
             );
           }
+          // Parents uploaded by an earlier request free their ARIA snapshots.
+          qb.orWhereIn("name", [...parentNames]);
         }),
     ]);
 
@@ -293,9 +303,27 @@ export async function insertScreenshots(
       }),
     );
 
+    // An ARIA snapshot uploaded before its parent counts until the build is
+    // finalized, which counts the bucket again.
+    const bucketSnapshotNames = new Set([
+      ...existing.map((screenshot) => screenshot.name),
+      ...screenshotsToInsert.map((screenshot) => screenshot.resolvedName),
+    ]);
+    const billed = screenshotsToInsert.filter((screenshot) => {
+      const file = files.find((f) => f.key === screenshot.key);
+      invariant(file, `File not found for key ${screenshot.key}`);
+      return !checkIsAttachedAriaSnapshot(
+        {
+          name: screenshot.resolvedName,
+          parentName: screenshot.parentName ?? null,
+          contentType: file.contentType,
+        },
+        bucketSnapshotNames,
+      );
+    });
     const inserted = {
-      all: screenshotsToInsert.length,
-      storybook: screenshotsToInsert.filter((screenshot) =>
+      all: billed.length,
+      storybook: billed.filter((screenshot) =>
         checkIsStorybookScreenshot(screenshot.metadata),
       ).length,
     };

@@ -66,7 +66,10 @@ export class ScreenshotBucket extends Model {
   projectId!: string;
 
   /**
-   * The number of screenshots in the bucket (including Storybook screenshots).
+   * The number of screenshots in the bucket (including Storybook screenshots),
+   * leaving out the ARIA snapshots attached to one: those are free, see
+   * `checkIsAttachedAriaSnapshot`. Buckets completed before they were free
+   * count them.
    */
   screenshotCount!: number;
 
@@ -92,8 +95,9 @@ export class ScreenshotBucket extends Model {
   completedAt!: string | null;
 
   /**
-   * Screenshots stored so far, Storybook ones included, and when the last ones
-   * arrived. Billing reads `screenshotCount`, set when the build is finalized;
+   * Screenshots stored so far, Storybook ones included and attached ARIA
+   * snapshots left out, and when the last ones arrived. Billing reads
+   * `screenshotCount`, set when the build is finalized;
    * the plan and spend limits also read these while the bucket is open, see
    * `Account.$getOpenUploadCountSince`.
    */
