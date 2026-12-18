@@ -1322,7 +1322,9 @@ export const resolvers: IResolvers = {
       }
 
       const team = await findTeamByInviteSecret(args.secret);
-      invariant(team, "Invalid invite secret");
+      if (!team) {
+        throw notFound("Invitation not found");
+      }
 
       const teamUser = await TeamUser.query().findOne({
         teamId: team.id,
@@ -1350,7 +1352,8 @@ export const resolvers: IResolvers = {
                 .select("email")
                 .where("userId", auth.user.id)
                 .where("verified", true),
-            ),
+            )
+            .delete(),
         ]);
         await recordMembersJoined({
           trx,
