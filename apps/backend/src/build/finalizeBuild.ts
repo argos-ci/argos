@@ -8,6 +8,7 @@ import {
   ARGOS_STORYBOOK_SDK_NAME,
   ATTACHED_ARIA_SNAPSHOT_EXTENSION,
   ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION,
+  EMPTY_FILE_KEY,
   STORYBOOK_AUTOMATION_LIBRARIES,
 } from "@/util/argos-sdk";
 
@@ -111,7 +112,7 @@ async function countBucketScreenshots(params: {
               where parent."screenshotBucketId" = ?
             )
             and (
-              select files."contentType" not like 'image/%'
+              select files."contentType" not like 'image/%' or files.key = ?
               from files
               where files.id = screenshots."fileId"
             )
@@ -122,6 +123,7 @@ async function countBucketScreenshots(params: {
         -ATTACHED_ARIA_SNAPSHOT_PARENT_EXTENSION.length,
         ATTACHED_ARIA_SNAPSHOT_EXTENSION,
         screenshotBucketId,
+        EMPTY_FILE_KEY,
       ],
     )
     .select(
