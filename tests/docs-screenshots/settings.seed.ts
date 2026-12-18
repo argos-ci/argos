@@ -168,7 +168,7 @@ async function subscribe(args: {
     status: trial ? "trialing" : "active",
     includedScreenshots: plan.includedScreenshots,
     flatPrice: 100,
-    additionalScreenshotPrice: 0.004,
+    additionalScreenshotPrice: 0.003,
     additionalStorybookScreenshotPrice: 0.0015,
     currency: "usd",
     createdAt: startDate,

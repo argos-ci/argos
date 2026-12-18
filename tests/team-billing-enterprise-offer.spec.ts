@@ -10,7 +10,7 @@ import { loggedTest } from "./logged-test";
 import { ensureTeamOwner, screenshot } from "./util";
 
 const INCLUDED_SCREENSHOTS = 35_000;
-const ADDITIONAL_SCREENSHOT_PRICE = 0.004;
+const ADDITIONAL_SCREENSHOT_PRICE = 0.003;
 const FLAT_PRICE = 100;
 
 loggedTest(
@@ -60,7 +60,7 @@ loggedTest(
       valid: true,
       screenshotCount:
         INCLUDED_SCREENSHOTS +
-        (1500 - FLAT_PRICE) / ADDITIONAL_SCREENSHOT_PRICE,
+        Math.ceil((1500 - FLAT_PRICE) / ADDITIONAL_SCREENSHOT_PRICE),
       storybookScreenshotCount: 0,
     });
 

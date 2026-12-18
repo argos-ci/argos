@@ -36,7 +36,7 @@ function getThreshold(currency: Subscription["currency"]): number {
  * a subscription billed below either one is read as negotiated.
  */
 const PRO_LIST_PRICES = {
-  screenshot: 0.004,
+  screenshot: 0.003,
   storybookScreenshot: 0.0015,
 };
 
