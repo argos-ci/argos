@@ -17,7 +17,7 @@ const TEST_RUN_STATUSES = [
 
 type TestRunStatus = (typeof TEST_RUN_STATUSES)[number];
 
-const TEST_RUN_BALANCINGS = [
+export const TEST_RUN_BALANCINGS = [
   /** Every shard ran the tests Argos durations gave it. */
   "on",
   /** The runner sharded the tests itself. */

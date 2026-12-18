@@ -1,19 +1,15 @@
 import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
+import { TEST_RUN_BALANCINGS } from "@/database/models";
 import { getTestInsights } from "@/test-report/insights";
 import { listTestRuns } from "@/test-report/runs";
 
 import { getProjectForAuth, VIEW_PROJECT_ACCESS } from "../auth/project";
+import { GitBranchSchema, GitCommitShaSchema } from "../schema/primitives/git";
 import { PageParamsSchema, paginated } from "../schema/primitives/pagination";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
-import {
-  forbidden,
-  invalidParameters,
-  notFound,
-  serverError,
-  unauthorized,
-} from "../schema/util/error";
+import { accessErrorResponses } from "../schema/util/error";
 import { anyTokenOrOAuthAuth } from "../security";
 import { CreateAPIHandler } from "../util";
 
@@ -22,17 +18,17 @@ const ProjectPathSchema = z.object({
   project: ProjectName,
 });
 
+const SuiteNameSchema = z.string().meta({
+  description: "The suite, as its test reports name it.",
+});
+
+const FrameworkSchema = z.string().meta({
+  description: "The test runner, such as `playwright` or `vitest`.",
+});
+
 const SuiteParamSchema = z.string().optional().meta({
   description: "Restrict to one suite, by the name its test reports give it.",
 });
-
-const errorResponses = {
-  "400": invalidParameters,
-  "401": unauthorized,
-  "403": forbidden,
-  "404": notFound,
-  "500": serverError,
-};
 
 const DURATION_DESCRIPTION =
   "From the start of a run's slowest shard to its end, in milliseconds.";
@@ -61,14 +57,15 @@ const TestDayInsightsSchema = z.object({
   }),
 });
 
+const RunsSchema = z.object({
+  count: z.int(),
+  durationMs: z.int().meta({ description: "Median duration of the runs." }),
+});
+
 const TestSuiteInsightsSchema = z
   .object({
-    name: z.string().meta({
-      description: "The suite, as its test reports name it.",
-    }),
-    framework: z.string().meta({
-      description: "The test runner, such as `playwright` or `vitest`.",
-    }),
+    name: SuiteNameSchema,
+    framework: FrameworkSchema,
     runCount: z.int(),
     testCount: z.int().meta({
       description:
@@ -90,34 +87,21 @@ const TestSuiteInsightsSchema = z
       description:
         "When one of its runs first balanced its shards, which can be before the 30 days.",
     }),
-    balancedRuns: z
-      .object({
-        count: z.int(),
-        durationMs: z.int().meta({
-          description: "Median duration of the runs.",
-        }),
-        durationWithoutBalancingMs: z.int().meta({
-          description:
-            "Estimate of the median duration of the same runs, had they not balanced their shards.",
-        }),
-      })
+    balancedRuns: RunsSchema.extend({
+      durationWithoutBalancingMs: z.int().meta({
+        description:
+          "Estimate of the median duration of the same runs, had they not balanced their shards.",
+      }),
+    })
       .nullable()
       .meta({
         description:
           "The runs that balanced their shards and could be estimated without balancing. Null when none did.",
       }),
-    runsBeforeBalancing: z
-      .object({
-        count: z.int(),
-        durationMs: z.int().meta({
-          description: "Median duration of the runs.",
-        }),
-      })
-      .nullable()
-      .meta({
-        description:
-          "The runs measured before `balancedSince`, to check the estimate against. Null when there is none in the 30 days.",
-      }),
+    runsBeforeBalancing: RunsSchema.nullable().meta({
+      description:
+        "The runs measured before `balancedSince`, to check the estimate against. Null when there is none in the 30 days.",
+    }),
     savedThisMonthMs: z.int().meta({
       description:
         "Estimate of the time balancing saved since the first of the month, in `timeZone`, in milliseconds. Negative when it cost time.",
@@ -160,7 +144,7 @@ export const getTestInsightsOperation = {
     path: ProjectPathSchema,
     query: z.object({
       suite: SuiteParamSchema,
-      timeZone: z.string().optional().meta({
+      timeZone: z.string().default("UTC").meta({
         description:
           "IANA time zone that days and months start in, such as `Europe/Paris`. Defaults to UTC.",
       }),
@@ -175,7 +159,7 @@ export const getTestInsightsOperation = {
         },
       },
     },
-    ...errorResponses,
+    ...accessErrorResponses,
   },
 } satisfies ZodOpenApiOperationObject;
 
@@ -187,14 +171,10 @@ const TestRunSchema = z
     createdAt: z.iso.datetime().meta({
       description: "When the first of its shards reported.",
     }),
-    suite: z.string().meta({
-      description: "The suite, as its test reports name it.",
-    }),
-    framework: z.string().meta({
-      description: "The test runner, such as `playwright` or `vitest`.",
-    }),
-    commit: z.string(),
-    branch: z.string(),
+    suite: SuiteNameSchema,
+    framework: FrameworkSchema,
+    commit: GitCommitShaSchema,
+    branch: GitBranchSchema,
     prNumber: z.int().nullable().meta({
       description: "The pull request it ran for.",
     }),
@@ -220,7 +200,7 @@ const TestRunSchema = z
       description:
         "Duration of its fastest shard, in milliseconds: far below `durationMs` when the shards are unbalanced. Null when `durationMs` is.",
     }),
-    balancing: z.enum(["on", "off", "mixed"]).nullable().meta({
+    balancing: z.enum(TEST_RUN_BALANCINGS).nullable().meta({
       description:
         "`on` when every shard ran the tests Argos gave it, `off` when the runner split the tests itself, `mixed` when only some shards balanced. Null until Argos read every shard's report.",
     }),
@@ -268,13 +248,13 @@ export const listTestRunsOperation = {
         },
       },
     },
-    ...errorResponses,
+    ...accessErrorResponses,
   },
 } satisfies ZodOpenApiOperationObject;
 
 export const getTestInsightsHandler: CreateAPIHandler = ({ get }) => {
   get("/projects/{owner}/{project}/test-insights", async (req, res) => {
-    const { suite, timeZone = "UTC" } = req.ctx.query;
+    const { suite, timeZone } = req.ctx.query;
     const project = await getProjectForAuth(
       req.ctx.auth(),
       req.ctx.params,
@@ -320,30 +300,15 @@ export const listTestRunsHandler: CreateAPIHandler = ({ get }) => {
     );
     const runs = await listTestRuns({
       projectId: project.id,
-      suite: suite ?? null,
-      branch: branch ?? null,
+      suite,
+      branch,
       after: (page - 1) * perPage,
       first: perPage,
     });
     res.send({
       results: runs.results.map((run) => ({
-        id: run.id,
+        ...run,
         createdAt: run.createdAt.toISOString(),
-        suite: run.suite,
-        framework: run.framework,
-        commit: run.commit,
-        branch: run.branch,
-        prNumber: run.prNumber,
-        ciProvider: run.ciProvider,
-        runId: run.runId,
-        runAttempt: run.runAttempt,
-        shardCount: run.shardTotal,
-        durationMs: run.durationMs,
-        fastestShardMs: run.fastestShardMs,
-        balancing: run.balancing,
-        balancingSavingMs: run.balancingSavingMs,
-        duplicateTestCount: run.duplicateTestCount,
-        unrunTestCount: run.unrunTestCount,
       })),
       pageInfo: { total: runs.total, page, perPage },
     });

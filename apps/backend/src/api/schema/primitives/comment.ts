@@ -5,13 +5,7 @@ import { groupCommentReactions } from "@/comment/reactions";
 import { schema as proseMirrorSchema } from "@/comment/schema";
 import { BuildReview, Comment, CommentReaction } from "@/database/models";
 
-import {
-  forbidden,
-  invalidParameters,
-  notFound,
-  serverError,
-  unauthorized,
-} from "../util/error";
+import { accessErrorResponses } from "../util/error";
 import { AgentSchema, serializeAgent } from "./agent";
 import { getUserAccountsByUserId, serializeUser, UserSchema } from "./user";
 
@@ -173,15 +167,6 @@ export const ThreadCommentId = z.string().meta({
   id: "ThreadCommentId",
 });
 
-/** The errors every comment endpoint can answer with. */
-export const commentErrorResponses = {
-  "400": invalidParameters,
-  "401": unauthorized,
-  "403": forbidden,
-  "404": notFound,
-  "500": serverError,
-};
-
 /**
  * The responses of a comment endpoint that answers `200` with the comment it
  * acted on. Only the wording differs between them, so it is all the caller
@@ -197,7 +182,7 @@ export function commentResponses(description: string) {
         },
       },
     },
-    ...commentErrorResponses,
+    ...accessErrorResponses,
   };
 }
 

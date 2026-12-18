@@ -458,6 +458,11 @@ export const REPRESENTATIVE_RUN_SQL = `(
   AND coalesce("unrunTestCount", 0) = 0
 )`;
 
+/** The duration of a run's fastest shard: its `durationMs` is its slowest's. */
+export function getFastestShardSql(testRunId: string) {
+  return `(SELECT min("durationMs") FROM test_run_shards WHERE "testRunId" = ${testRunId})`;
+}
+
 /**
  * Check that the shards of a complete run ran each test once, and estimate the
  * time balancing saved it, or would have. No estimate for a run whose tests

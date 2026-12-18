@@ -2,8 +2,9 @@ import request from "supertest";
 import { test as base, beforeAll, describe, expect } from "vitest";
 import z from "zod";
 
-import type { Project, TestRun } from "@/database/models";
+import type { Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import { createAnalyzedTestRun } from "@/test-report/testing";
 
 import { createTestHandlerApp } from "../test-util";
 import { getTestInsightsHandler, listTestRunsHandler } from "./testInsights";
@@ -29,32 +30,6 @@ const test = base.extend<{ project: Project; token: string }>({
   },
 });
 
-/** An analyzed run of two shards: the slowest one, and one of `fastestShardMs`. */
-async function createRun(
-  values: Partial<TestRun> & {
-    projectId: string;
-    durationMs: number;
-    fastestShardMs: number;
-  },
-) {
-  const { fastestShardMs, ...runValues } = values;
-  const testRun = await factory.TestRun.create({
-    createdAt: new Date().toISOString(),
-    status: "complete",
-    shardTotal: 2,
-    balancing: "off",
-    balancingSavingMs: 0,
-    duplicateTestCount: 0,
-    unrunTestCount: 0,
-    ...runValues,
-  });
-  await factory.TestRunShard.createMany(2, [
-    { testRunId: testRun.id, index: 1, durationMs: values.durationMs },
-    { testRunId: testRun.id, index: 2, durationMs: fastestShardMs },
-  ]);
-  return testRun;
-}
-
 function minutesAgo(minutes: number) {
   return new Date(Date.now() - minutes * MINUTE).toISOString();
 }
@@ -65,7 +40,7 @@ beforeAll(() => {
 
 describe("getTestInsights", () => {
   test("reads the figures of each suite", async ({ project, token }) => {
-    await createRun({
+    await createAnalyzedTestRun({
       projectId: project.id,
       name: "e2e",
       framework: "playwright",
@@ -74,7 +49,7 @@ describe("getTestInsights", () => {
       fastestShardMs: 3 * MINUTE,
       balancingSavingMs: 2 * MINUTE,
     });
-    await createRun({
+    await createAnalyzedTestRun({
       projectId: project.id,
       name: "unit",
       durationMs: 10 * MINUTE,
@@ -166,7 +141,7 @@ describe("getTestInsights", () => {
 
 describe("listTestRuns", () => {
   test("lists every run, newest first", async ({ project, token }) => {
-    const balanced = await createRun({
+    const balanced = await createAnalyzedTestRun({
       projectId: project.id,
       createdAt: minutesAgo(30),
       balancing: "on",
@@ -179,7 +154,7 @@ describe("listTestRuns", () => {
       runAttempt: 2,
     });
     // Left out of the medians, not of the list.
-    const mixed = await createRun({
+    const mixed = await createAnalyzedTestRun({
       projectId: project.id,
       createdAt: minutesAgo(20),
       balancing: "mixed",
@@ -245,18 +220,16 @@ describe("listTestRuns", () => {
     token,
   }) => {
     const run = { projectId: project.id, durationMs: MINUTE };
-    const first = await createRun({
+    const first = await createAnalyzedTestRun({
       ...run,
       createdAt: minutesAgo(3),
-      fastestShardMs: 1,
     });
-    const second = await createRun({
+    const second = await createAnalyzedTestRun({
       ...run,
       createdAt: minutesAgo(2),
-      fastestShardMs: 2,
     });
-    await createRun({ ...run, name: "e2e", fastestShardMs: 3 });
-    await createRun({ ...run, branch: "fix", fastestShardMs: 4 });
+    await createAnalyzedTestRun({ ...run, name: "e2e" });
+    await createAnalyzedTestRun({ ...run, branch: "fix" });
 
     const res = await request(app)
       .get("/projects/acme/web/test-runs?suite=vitest&branch=main&perPage=1")

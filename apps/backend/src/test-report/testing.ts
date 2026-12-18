@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 
-import type { TestRun } from "@/database/models";
+import type { TestRun, TestRunShard } from "@/database/models";
 import { factory } from "@/database/testing";
 import { uploadFileWithPostUrl } from "@/storage/testing";
 
@@ -51,6 +51,40 @@ export async function createIngestedTestRun(input: {
     createCtrfReport(input.tests),
   );
   return { testRun, shard };
+}
+
+/**
+ * An analyzed run of two shards: the slowest one, and one of `fastestShardMs`,
+ * as long as the slowest unless told otherwise.
+ */
+export async function createAnalyzedTestRun(
+  values: Partial<TestRun> & {
+    projectId: string;
+    durationMs: number;
+    fastestShardMs?: number;
+    counts?: Partial<TestRunShard>;
+  },
+) {
+  const { fastestShardMs = values.durationMs, counts, ...runValues } = values;
+  const testRun = await factory.TestRun.create({
+    status: "complete",
+    shardTotal: 2,
+    balancing: "off",
+    balancingSavingMs: 0,
+    duplicateTestCount: 0,
+    unrunTestCount: 0,
+    ...runValues,
+  });
+  await factory.TestRunShard.createMany(2, [
+    {
+      testRunId: testRun.id,
+      index: 1,
+      durationMs: values.durationMs,
+      ...counts,
+    },
+    { testRunId: testRun.id, index: 2, durationMs: fastestShardMs },
+  ]);
+  return testRun;
 }
 
 /** A report as it is uploaded. */

@@ -3,7 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import { knex } from "@/database";
 import { queryInTimeZone } from "@/metrics/time-zone";
 
-import { REPRESENTATIVE_RUN_SQL } from "./analysis";
+import { getFastestShardSql, REPRESENTATIVE_RUN_SQL } from "./analysis";
 
 /** The days the insights cover, today included. */
 export const PERIOD_DAYS = 30;
@@ -247,7 +247,7 @@ function queryShardedRuns(bindings: Bindings) {
       runs.branch,
       runs.commit,
       runs.balancing = 'on' AS balanced,
-      shards."fastestShardMs",
+      ${getFastestShardSql("runs.id")} AS "fastestShardMs",
       runs."durationMs" AS "slowestShardMs",
       ${getEstimateSql("on")} AS "durationWithoutBalancingMs"
     FROM (
@@ -261,11 +261,6 @@ function queryShardedRuns(bindings: Bindings) {
         AND "shardTotal" > 1
         AND ${REPRESENTATIVE_RUN_SQL}
     ) runs
-    CROSS JOIN LATERAL (
-      SELECT min("durationMs") AS "fastestShardMs"
-      FROM test_run_shards
-      WHERE "testRunId" = runs.id
-    ) shards
     WHERE runs.rank <= ${SHARDED_RUN_LIMIT}
     ORDER BY runs."createdAt", runs.id
     `,

@@ -1,10 +1,11 @@
 import { invariant } from "@argos/util/invariant";
 import { test as base, describe, expect } from "vitest";
 
-import type { Project, TestRun, TestRunShard } from "@/database/models";
+import type { Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { getTestInsights } from "./insights";
+import { createAnalyzedTestRun } from "./testing";
 
 const MINUTE = 60_000;
 
@@ -18,38 +19,11 @@ const test = base.extend<{ project: Project }>({
   },
 });
 
-/** An analyzed run of two shards: the slowest one, and one of `fastestShardMs`. */
-async function createRun(
-  values: Partial<TestRun> & {
-    projectId: string;
-    durationMs: number;
-    fastestShardMs?: number;
-    counts?: Partial<TestRunShard>;
-  },
-) {
-  const { fastestShardMs, counts, ...runValues } = values;
-  const testRun = await factory.TestRun.create({
+function createRun(values: Parameters<typeof createAnalyzedTestRun>[0]) {
+  return createAnalyzedTestRun({
     createdAt: "2026-10-30T10:00:00.000Z",
-    status: "complete",
-    shardTotal: 2,
-    balancing: "off",
-    balancingSavingMs: 0,
-    duplicateTestCount: 0,
-    unrunTestCount: 0,
-    ...runValues,
+    ...values,
   });
-  await factory.TestRunShard.create({
-    testRunId: testRun.id,
-    index: 1,
-    durationMs: values.durationMs,
-    ...counts,
-  });
-  await factory.TestRunShard.create({
-    testRunId: testRun.id,
-    index: 2,
-    durationMs: fastestShardMs ?? values.durationMs,
-  });
-  return testRun;
 }
 
 function getSuites(project: Project, timeZone = "UTC") {
