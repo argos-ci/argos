@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import config from "@/config";
+import logger from "@/logger";
 
 import { invalidateDeploymentCache } from "./invalidate";
 
@@ -43,11 +44,35 @@ describe("invalidateDeploymentCache", () => {
     );
   });
 
-  it("resolves when Cloudflare rejects the purge", async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 401 });
+  it("retries a purge Cloudflare rejects", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ success: true }));
 
-    await expect(
-      invalidateDeploymentCache("marketing.dev.argos-ci.live"),
-    ).resolves.toBeUndefined();
+    await invalidateDeploymentCache("marketing.dev.argos-ci.live");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports Cloudflare's reason when it keeps rejecting the purge", async () => {
+    const logError = vi.spyOn(logger, "error").mockReturnValue(undefined);
+    fetchMock.mockImplementation(async () =>
+      Response.json(
+        { errors: [{ code: 10000, message: "Authentication error" }] },
+        { status: 401 },
+      ),
+    );
+
+    await invalidateDeploymentCache("marketing.dev.argos-ci.live");
+
+    expect(logError).toHaveBeenCalledExactlyOnceWith(
+      {
+        alias: "marketing.dev.argos-ci.live",
+        error: expect.objectContaining({
+          message: expect.stringContaining("Authentication error"),
+        }),
+      },
+      "Failed to purge the deployment cache",
+    );
   });
 });

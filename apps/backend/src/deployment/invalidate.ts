@@ -1,3 +1,4 @@
+import pRetry from "p-retry";
 import { z } from "zod";
 
 import config from "@/config";
@@ -59,7 +60,14 @@ async function getProductionDeploymentAlias(
  * thrown.
  */
 export async function invalidateDeploymentCache(alias: string): Promise<void> {
-  await purgeDeploymentCache(alias).catch((error: unknown) => {
+  // Callers wait for the purge: the deadline covers all the attempts.
+  const signal = AbortSignal.timeout(5_000);
+  await pRetry(() => purgeDeploymentCache(alias, signal), {
+    // Any failure, 401 included: Cloudflare has rejected a working token before.
+    retries: 2,
+    minTimeout: 250,
+    signal,
+  }).catch((error: unknown) => {
     logger.error({ error, alias }, "Failed to purge the deployment cache");
   });
 }
@@ -68,7 +76,10 @@ export async function invalidateDeploymentCache(alias: string): Promise<void> {
  * No-ops when Cloudflare credentials are not configured, which keeps local
  * development and unconfigured environments working.
  */
-async function purgeDeploymentCache(alias: string): Promise<void> {
+async function purgeDeploymentCache(
+  alias: string,
+  signal: AbortSignal,
+): Promise<void> {
   const zoneId = config.get("deployments.cloudflare.zoneId");
   const apiToken = config.get("deployments.cloudflare.apiToken");
 
@@ -87,19 +98,14 @@ async function purgeDeploymentCache(alias: string): Promise<void> {
       body: JSON.stringify({
         files: getResolveDeploymentDomainUrls(alias),
       }),
+      signal,
     },
   );
 
-  if (!response.ok) {
+  const result: unknown = await response.json().catch(() => null);
+  if (!CloudflarePurgeResponseSchema.safeParse(result).success) {
     throw new Error(
-      `Cloudflare purge failed with status ${response.status} for alias "${alias}"`,
-    );
-  }
-
-  const parsed = CloudflarePurgeResponseSchema.safeParse(await response.json());
-  if (!parsed.success) {
-    throw new Error(
-      `Cloudflare purge returned an invalid response for alias "${alias}"`,
+      `Cloudflare purge failed with status ${response.status} for alias "${alias}": ${JSON.stringify(result)}`,
     );
   }
 }
