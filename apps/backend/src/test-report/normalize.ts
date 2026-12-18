@@ -5,7 +5,14 @@ import { PG_INTEGER_MAX } from "@/database/util/biginteger";
 
 import type { ArgosFile, CtrfReport, CtrfTest } from "./ctrf";
 
-export type TestCaseOutcome = "passed" | "failed" | "flaky" | "skipped";
+export const TEST_CASE_OUTCOMES = [
+  "passed",
+  "failed",
+  "flaky",
+  "skipped",
+] as const;
+
+export type TestCaseOutcome = (typeof TEST_CASE_OUTCOMES)[number];
 
 /**
  * What one test, or one file, did in a report. `test_case_executions` stores

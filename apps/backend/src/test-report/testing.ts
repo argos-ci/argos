@@ -1,13 +1,59 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
+import { invariant } from "@argos/util/invariant";
 
-import type { TestRun, TestRunShard } from "@/database/models";
+import {
+  TestCase,
+  type Project,
+  type TestRun,
+  type TestRunShard,
+} from "@/database/models";
 import { factory } from "@/database/testing";
 import { uploadFileWithPostUrl } from "@/storage/testing";
 
 import { CtrfReportSchema, type CtrfReport, type CtrfTest } from "./ctrf";
 import { ingestTestReport } from "./ingest";
 import { signReportUpload } from "./storage";
+
+/** A test of its own file, `<name>.spec.ts`, that passed on its first attempt. */
+export function passed(
+  name: string,
+  duration: number,
+  variant?: string,
+): CtrfTest {
+  return {
+    name,
+    filePath: `${name}.spec.ts`,
+    status: "passed",
+    duration,
+    ...(variant ? { extra: { argos: { variant } } } : {}),
+  };
+}
+
+/** A test that failed on every attempt. */
+export function failed(name: string): CtrfTest {
+  return { ...passed(name, 100), status: "failed" };
+}
+
+/** A test that passed on a retry, in 200 ms. */
+export function flaky(name: string, variant?: string): CtrfTest {
+  return {
+    ...passed(name, 100, variant),
+    retries: 1,
+    retryAttempts: [{ status: "failed", duration: 100 }],
+  };
+}
+
+/** The test case ingested for a test built by {@link passed} and the others. */
+export async function findIngestedTestCase(project: Project, name: string) {
+  const testCase = await TestCase.query().findOne({
+    projectId: project.id,
+    kind: "test",
+    file: `${name}.spec.ts`,
+  });
+  invariant(testCase, "The test was not ingested");
+  return testCase;
+}
 
 /** A CTRF report of these tests, as a reporter would upload it. */
 export function createCtrfReport(

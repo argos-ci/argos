@@ -106,6 +106,7 @@ import { MAX_PULL_REQUEST_MEDIAS, queryProjectMedia } from "@/media/query";
 import { getLatestMediaVersions } from "@/media/version";
 import { getTestAllMetrics } from "@/metrics/test";
 import { getProjectMemberIds } from "@/project/members";
+import { getTestCaseSuites } from "@/test-report/test-case-insights";
 import {
   getProjectsByWebhookId,
   WEBHOOK_DELIVERY_LIST_COLUMNS,
@@ -2166,16 +2167,8 @@ function createChangeOccurrencesSinceLoader() {
 /** The names of the suites that ran a test. */
 function createTestCaseSuitesLoader() {
   return new DataLoader<string, string[]>(async (testCaseIds) => {
-    const rows: { testCaseId: string; suite: string }[] = await knex(
-      "test_case_suites",
-    )
-      .select("testCaseId", "suite")
-      .whereIn("testCaseId", testCaseIds)
-      .orderBy("suite");
-    const byTestCase = Map.groupBy(rows, ({ testCaseId }) => testCaseId);
-    return testCaseIds.map(
-      (id) => byTestCase.get(id)?.map(({ suite }) => suite) ?? [],
-    );
+    const suites = await getTestCaseSuites(testCaseIds);
+    return testCaseIds.map((id) => suites.get(id) ?? []);
   });
 }
 

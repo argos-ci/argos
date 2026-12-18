@@ -56,6 +56,32 @@ function buildDays(durationMs: number, ranFrom = 0): TestCase["days"] {
   });
 }
 
+/** The totals the server adds up from these days. */
+function getTotals(days: TestCase["days"]): TestCase["totals"] {
+  const sum = (pick: (day: TestCase["days"][number]) => number) =>
+    days.reduce((total, day) => total + pick(day), 0);
+  const runCount = sum((day) => day.runCount);
+  const passedCount = sum((day) => day.passedCount);
+  const failedCount = sum((day) => day.failedCount);
+  const flakyCount = sum((day) => day.flakyCount);
+  const getRate = (count: number) => (runCount > 0 ? count / runCount : null);
+  return {
+    __typename: "TestCaseTotals",
+    runCount,
+    failedCount,
+    flakyCount,
+    failureRate: getRate(failedCount),
+    flakyRate: getRate(flakyCount),
+    meanDurationMs:
+      passedCount > 0
+        ? Math.round(
+            sum((day) => (day.meanDurationMs ?? 0) * day.passedCount) /
+              passedCount,
+          )
+        : null,
+  };
+}
+
 const OUTCOMES = [
   TestCaseOutcome.Passed,
   TestCaseOutcome.Passed,
@@ -110,7 +136,7 @@ function buildTestCase(input: {
 }): TestCase {
   const { durationMs, values } = input;
   const suites = values?.suites ?? ["e2e"];
-  return {
+  const testCase: Omit<TestCase, "totals"> = {
     __typename: "TestCase",
     id: "1",
     file: "tests/checkout.spec.ts",
@@ -125,6 +151,7 @@ function buildTestCase(input: {
     },
     ...values,
   };
+  return { ...testCase, totals: getTotals(testCase.days) };
 }
 
 const noExecutions: TestCase["executions"] = {
