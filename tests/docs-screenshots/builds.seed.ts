@@ -332,7 +332,7 @@ function getCommit(n: number): string {
   return createHash("sha1").update(`acme ${n}`).digest("hex");
 }
 
-async function seedTeam() {
+export async function seedTeam() {
   const plan = await Plan.query().insertAndFetch({
     name: "pro",
     includedScreenshots: 35_000,
