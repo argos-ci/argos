@@ -23,6 +23,7 @@ import {
   ArgosPublicFilesStackPropsSchema,
 } from "../lib/public-files-stack.ts";
 import { ArgosReplicaStack } from "../lib/replica-stack.ts";
+import { ArgosSecurityScansStack } from "../lib/security-scans-stack.ts";
 import { ArgosTestReportsStack } from "../lib/test-reports-stack.ts";
 
 const app = new cdk.App();
@@ -217,6 +218,17 @@ if (databaseTunnelConfig) {
     env: {
       account: process.env["CDK_DEFAULT_ACCOUNT"],
       // Where the database is.
+      region: "us-east-1",
+    },
+  });
+}
+
+// Only production is scanned (`.github/workflows/dast.yml`).
+if (props.stage === "production") {
+  new ArgosSecurityScansStack(app, `argos-security-scans-${props.stage}`, {
+    stage: props.stage,
+    env: {
+      account: process.env["CDK_DEFAULT_ACCOUNT"],
       region: "us-east-1",
     },
   });
