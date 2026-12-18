@@ -111,6 +111,11 @@
                   "@aws-sdk/s3-presigned-post"
                 ],
                 "message": "Use \"@/storage/presign\": it keeps a signed URL or POST from expiring early with the credentials that signed it."
+              },
+              {
+                "group": ["**/services/encrypt", "./encrypt"],
+                "importNames": ["encryptDeterministic"],
+                "message": "Look a value up with whereIn and getDeterministicCiphertexts: during a key rotation, rows hold the ciphertext of either key."
               }
             ]
           }

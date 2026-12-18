@@ -145,6 +145,49 @@ describe("acceptInvite signed in", () => {
   );
 });
 
+describe("acceptTeamInvite", () => {
+  withInvite(
+    "deletes the pending invites of the user joining through the team link",
+    async ({ teamAccount, invite, viewer }) => {
+      invariant(teamAccount.teamId, "team account has no team");
+      const inviteSecret = Team.generateInviteSecret();
+      await Promise.all([
+        Team.query().findById(teamAccount.teamId).patch({ inviteSecret }),
+        factory.UserEmail.create({
+          userId: viewer.user.id,
+          email: EMAIL,
+          verified: true,
+        }),
+      ]);
+
+      const app = await createApolloServerApp(
+        apolloServer,
+        createApolloMiddleware,
+        viewer,
+      );
+      const res = await request(app)
+        .post("/graphql")
+        .send({
+          query: `
+            mutation AcceptTeamInvite($secret: String!) {
+              acceptTeamInvite(secret: $secret) {
+                id
+              }
+            }
+          `,
+          variables: { secret: inviteSecret },
+        });
+      expectNoGraphQLError(res);
+
+      const teamUsers = await TeamUser.query().where({ teamId: invite.teamId });
+      expect(teamUsers.map((teamUser) => teamUser.userId)).toEqual([
+        viewer.user.id,
+      ]);
+      expect(await TeamInvite.query()).toHaveLength(0);
+    },
+  );
+});
+
 describe("invite secrets", () => {
   withInvite(
     "refuses the encrypted secrets as stored in the database",

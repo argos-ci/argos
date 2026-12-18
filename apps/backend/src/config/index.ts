@@ -7,6 +7,11 @@ import {
 } from "../util/paths";
 import { assertSafeDataTarget } from "./data-target";
 import { loadDatabaseConfigFromURL } from "./database-url";
+import {
+  DEVELOPMENT_ENCRYPTION_KEY,
+  hasDevelopmentEncryptionKey,
+  parseEncryptionKeys,
+} from "./encryption-keys";
 
 const rootDotEnvPath = resolveFromRepositoryRoot(".env");
 
@@ -49,6 +54,15 @@ convict.addFormat({
     }
   },
   coerce: toStringArray,
+});
+
+convict.addFormat({
+  name: "encryption-keys",
+  validate: (value: string) => {
+    parseEncryptionKeys(value);
+  },
+  // `.env.example` lists the variable without a value.
+  coerce: (value: string) => value || DEVELOPMENT_ENCRYPTION_KEY,
 });
 
 /**
@@ -154,11 +168,12 @@ export function createConfig() {
     },
     encryption: {
       key: {
-        doc: "32-byte (64 hex characters) key used to encrypt sensitive columns at rest. Must be overridden in production.",
-        format: String,
-        default:
-          "0000000000000000000000000000000000000000000000000000000000000000",
+        doc: "32-byte (64 hex characters) keys used to encrypt sensitive columns at rest, separated by commas. The first one encrypts, all of them decrypt: see docs/encryption-key.md to rotate them. Must be overridden in production.",
+        format: "encryption-keys",
+        default: DEVELOPMENT_ENCRYPTION_KEY,
         env: "ENCRYPTION_KEY",
+        // Keeps the value out of the error of an invalid one.
+        sensitive: true,
       },
     },
     assets: {
@@ -808,15 +823,15 @@ export function createConfig() {
 
   config.validate();
 
-  // The default key is in this file, so secrets encrypted with it are as good
-  // as plaintext. And `decrypt` returns what it cannot decrypt instead of
-  // throwing, so without this check a missing key would only show up later, as
-  // integrations sending ciphertext in place of their tokens.
+  // The development key is public, so secrets encrypted with it are as good as
+  // plaintext, and accepting it to decrypt lets anyone forge a stored value.
   if (
     config.get("env") === "production" &&
-    config.get("encryption.key") === config.default("encryption.key")
+    hasDevelopmentEncryptionKey(config.get("encryption.key"))
   ) {
-    throw new Error("ENCRYPTION_KEY must be set in production.");
+    throw new Error(
+      "ENCRYPTION_KEY must be set in production, without the development key.",
+    );
   }
 
   // Credentials that write *outside* Postgres, so the read-only role cannot

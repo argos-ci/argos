@@ -14,7 +14,7 @@ import config from "@/config";
 import { boom } from "@/util/error";
 
 import { AutomationEmailSubscription, Project } from "../models";
-import { encryptDeterministic } from "./encrypt";
+import { getDeterministicCiphertexts } from "./encrypt";
 import { assertProjectAdmin, loadProjectById } from "./project";
 
 /**
@@ -182,9 +182,11 @@ export async function findAutomationEmailSubscription(secret: string) {
     .select("automation_email_subscriptions.*")
     .joinRelated("project")
     .whereNull("project.deletedAt")
-    .findOne({
-      "automation_email_subscriptions.secret": encryptDeterministic(secret),
-    });
+    .whereIn(
+      "automation_email_subscriptions.secret",
+      getDeterministicCiphertexts(secret),
+    )
+    .first();
   return subscription ?? null;
 }
 

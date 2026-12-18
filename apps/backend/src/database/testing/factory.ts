@@ -135,6 +135,41 @@ export const GitlabProject = defineFactory(models.GitlabProject, () => ({
   baseUrl: "https://gitlab.com",
 }));
 
+export const GitlabUser = defineFactory(models.GitlabUser, () => ({
+  name: "Jane",
+  username: FactoryGirl.sequence("gitlabUser.username", (n) => `user-${n}`),
+  email: FactoryGirl.sequence(
+    "gitlabUser.email",
+    (n) => `gitlab-user-${n}@example.com`,
+  ),
+  gitlabId: FactoryGirl.sequence("gitlabUser.gitlabId", (n) => n),
+  baseUrl: "https://gitlab.com",
+  accessToken: "glpat-access",
+  accessTokenExpiresAt: addDays(new Date(), 1).toISOString(),
+  refreshToken: "glrt-refresh",
+  lastLoggedAt: null,
+}));
+
+export const OriginInstallation = defineFactory(
+  models.OriginInstallation,
+  () => ({
+    originId: FactoryGirl.sequence(
+      "originInstallation.originId",
+      (n) => `i_${n}`,
+    ),
+    targetSlug: FactoryGirl.sequence(
+      "originInstallation.targetSlug",
+      (n) => `namespace-${n}`,
+    ),
+    targetId: FactoryGirl.sequence(
+      "originInstallation.targetId",
+      (n) => `ns_${n}`,
+    ),
+    token: null,
+    tokenExpiresAt: null,
+  }),
+);
+
 export const UserAccount = defineFactory(models.Account, () => ({
   userId: User.associate("id") as unknown as string,
   name: FactoryGirl.sequence("account.slug", (n) => `Account ${n}`),
@@ -324,6 +359,14 @@ export const TeamUser = defineFactory(models.TeamUser, () => ({
 export const TeamDomain = defineFactory(models.TeamDomain, () => ({
   teamId: Team.associate("id") as unknown as string,
   domain: FactoryGirl.sequence("teamDomain.domain", (n) => `domain-${n}.com`),
+}));
+
+export const TeamSamlConfig = defineFactory(models.TeamSamlConfig, () => ({
+  accountId: TeamAccount.associate("id") as unknown as string,
+  idpEntityId: "https://idp.example.com",
+  ssoUrl: "https://idp.example.com/sso",
+  signingCertificate: "certificate",
+  enabled: true,
 }));
 
 export const TeamInvite = defineFactory(models.TeamInvite, () => ({

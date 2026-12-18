@@ -161,6 +161,12 @@ Data rules:
   existence check: two requests pass the check and race. An empty
   `.returning(...)` means the conflict was left alone (skip the notification,
   for example); Objection then hands back the input, without an id.
+- A column holding a secret is encrypted by listing it in its model's
+  `encryptedAttributes`, or `deterministicEncryptedAttributes` to look rows up
+  by it, with `whereIn` and `getDeterministicCiphertexts`. The model extends
+  `EncryptedModel`, as our base `Model` does. Key rotation
+  (`docs/encryption-key.md`) re-encrypts the columns the models declare: one
+  encrypted any other way is lost with the old key.
 - Index a foreign key column whose target rows get deleted (builds, projects):
   Postgres looks up the rows pointing at each deleted row, a scan of the whole
   table without an index. Make it partial (`WHERE ... IS NOT NULL`) when the
