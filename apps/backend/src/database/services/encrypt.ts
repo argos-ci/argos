@@ -14,15 +14,8 @@ const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 const IV_DERIVATION_INFO = "argos-iv-derivation";
 
-let parsed: { source: string; keys: Buffer[] } | null = null;
-
-/** The configured keys: the first one encrypts, all of them decrypt. */
 function getKeys(): Buffer[] {
-  const source = config.get("encryption.key");
-  if (parsed?.source !== source) {
-    parsed = { source, keys: parseEncryptionKeys(source) };
-  }
-  return parsed.keys;
+  return parseEncryptionKeys(config.get("encryption.key"));
 }
 
 function getCurrentKey(): Buffer {
@@ -82,26 +75,6 @@ export function getDeterministicCiphertexts(plaintext: string): string[] {
   return getKeys().map((key) => encryptDeterministicWithKey(key, plaintext));
 }
 
-function decryptWithKey(key: Buffer, value: Buffer): string | null {
-  // Too short to contain an IV, an auth tag and at least an empty ciphertext.
-  if (value.length < IV_LENGTH + AUTH_TAG_LENGTH) {
-    return null;
-  }
-  const iv = value.subarray(0, IV_LENGTH);
-  const authTag = value.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
-  const ciphertext = value.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
-  try {
-    const decipher = createDecipheriv(ALGORITHM, key, iv);
-    decipher.setAuthTag(authTag);
-    return Buffer.concat([
-      decipher.update(ciphertext),
-      decipher.final(),
-    ]).toString("utf8");
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Decrypt a value with the first key that reads it, or return null when none
  * does.
@@ -110,10 +83,24 @@ export function tryDecrypt(
   value: string,
 ): { plaintext: string; isCurrentKey: boolean } | null {
   const buffer = Buffer.from(value, "base64");
+  // Too short to contain an IV, an auth tag and at least an empty ciphertext.
+  if (buffer.length < IV_LENGTH + AUTH_TAG_LENGTH) {
+    return null;
+  }
+  const iv = buffer.subarray(0, IV_LENGTH);
+  const authTag = buffer.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
+  const ciphertext = buffer.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
   for (const [index, key] of getKeys().entries()) {
-    const plaintext = decryptWithKey(key, buffer);
-    if (plaintext !== null) {
+    try {
+      const decipher = createDecipheriv(ALGORITHM, key, iv);
+      decipher.setAuthTag(authTag);
+      const plaintext = Buffer.concat([
+        decipher.update(ciphertext),
+        decipher.final(),
+      ]).toString("utf8");
       return { plaintext, isCurrentKey: index === 0 };
+    } catch {
+      // Encrypted with another key of the list, or with none of them.
     }
   }
   return null;

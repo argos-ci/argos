@@ -1,22 +1,14 @@
 import { TeamUserLevelSchema } from "@argos/schemas/team-user-level";
-import {
-  Model,
-  type DatabaseJsonOptions,
-  type JSONSchema,
-  type Pojo,
-  type RelationMappings,
-} from "objection";
+import { Model, type JSONSchema, type RelationMappings } from "objection";
 import { z } from "zod";
 
 import { generateRandomString } from "../services/crypto";
-import {
-  decryptAttributes,
-  encryptAttributes,
-} from "../util/encrypted-attributes";
+import { EncryptedModel } from "../util/encrypted-model";
 import { Team } from "./Team";
 import { User } from "./User";
 
-export class TeamInvite extends Model {
+// Not our base `Model`: it sets `updatedAt`, which this table doesn't have.
+export class TeamInvite extends EncryptedModel {
   static override tableName = "team_invites";
 
   static override get idColumn() {
@@ -52,21 +44,7 @@ export class TeamInvite extends Model {
   userLevel!: z.infer<typeof TeamUserLevelSchema>;
   invitedById!: string;
 
-  // This model extends Objection's Model directly (no `id`, no `updatedAt`),
-  // so the encryption hooks of our base Model do not apply.
-  static encryptedAttributes = [];
-  static deterministicEncryptedAttributes = ["secret"];
-
-  override $formatDatabaseJson(json: Pojo): Pojo {
-    json = super.$formatDatabaseJson(json);
-    encryptAttributes(TeamInvite, json);
-    return json;
-  }
-
-  override $parseDatabaseJson(json: Pojo, options?: DatabaseJsonOptions): Pojo {
-    decryptAttributes(TeamInvite, json);
-    return super.$parseDatabaseJson(json, options);
-  }
+  static override deterministicEncryptedAttributes = ["secret"];
 
   static override get relationMappings(): RelationMappings {
     return {

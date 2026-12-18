@@ -25,7 +25,6 @@ export function parseEncryptionKeys(value: string): Buffer[] {
   });
 }
 
-/** Whether the keys include the public one, alone or among others. */
 export function hasDevelopmentEncryptionKey(value: string): boolean {
   const developmentKey = Buffer.from(DEVELOPMENT_ENCRYPTION_KEY, "hex");
   return parseEncryptionKeys(value).some((key) => key.equals(developmentKey));

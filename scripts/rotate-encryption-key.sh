@@ -21,6 +21,9 @@ CLUSTER=argos-production
 SERVICES=(argos-app argos-worker)
 TASK=argos-migrate
 POLL_SECONDS="${POLL_SECONDS:-15}"
+# Labels the version `add` started from: with two keys, only it tells which one
+# is new.
+START_LABEL=rotation-start
 
 fail() {
   echo "rotate-encryption-key: $1" >&2
@@ -36,6 +39,11 @@ read_keys() {
   if [ "${#KEYS[@]}" -lt "$1" ] || [ "${#KEYS[@]}" -gt "$2" ]; then
     fail "${PARAMETER} holds ${#KEYS[@]} key(s), so this is not the next step. See docs/encryption-key.md."
   fi
+}
+
+read_old_key() {
+  aws ssm get-parameter --name "${PARAMETER}:${START_LABEL}" --with-decryption \
+    --query Parameter.Value --output text
 }
 
 # Through stdin: an argument shows in the list of processes.
@@ -86,7 +94,7 @@ wait_for_deployment() {
 # run_task [--check]: run the rotation command of the backend in production,
 # and print its report. Fails unless every secret uses the first key.
 run_task() {
-  local network command arn exit_code
+  local network command arn exit_code reason
   network=$(aws ecs describe-services --cluster "${CLUSTER}" \
     --services argos-app --query 'services[0].networkConfiguration' \
     --output json)
@@ -101,11 +109,14 @@ run_task() {
   [[ "${arn}" = arn:* ]] || fail "ECS did not start the task."
   echo "Running ${arn##*/}..."
   aws ecs wait tasks-stopped --cluster "${CLUSTER}" --tasks "${arn}"
+  read -r exit_code reason <<<"$(aws ecs describe-tasks --cluster "${CLUSTER}" \
+    --tasks "${arn}" --query 'tasks[0].[containers[0].exitCode, stoppedReason]' \
+    --output text)"
+  # No exit code, and no logs, when the container never started.
+  [ "${exit_code}" != None ] || fail "the task stopped before the command ran: ${reason}"
   aws logs get-log-events --log-group-name "/ecs/${TASK}" \
     --log-stream-name "ecs/${TASK}/${arn##*/}" --start-from-head \
     --query 'events[].[message]' --output text
-  exit_code=$(aws ecs describe-tasks --cluster "${CLUSTER}" --tasks "${arn}" \
-    --query 'tasks[0].containers[0].exitCode' --output text)
   [ "${exit_code}" = 0 ]
 }
 
@@ -128,12 +139,17 @@ case "$1" in
     ;;
   add)
     read_keys 1 1
+    aws ssm label-parameter-version --name "${PARAMETER}" \
+      --labels "${START_LABEL}" >/dev/null
     write_keys "${KEYS[0]},$(openssl rand -hex 32)"
     deploy
     echo "Next: scripts/rotate-encryption-key.sh promote"
     ;;
   promote)
     read_keys 2 2
+    old_key=$(read_old_key)
+    [ "${KEYS[0]}" = "${old_key}" ] ||
+      fail "the new key is already first. If its deployment did not finish, run deploy."
     write_keys "${KEYS[1]},${KEYS[0]}"
     deploy
     echo "Next: scripts/rotate-encryption-key.sh reencrypt"
@@ -145,6 +161,9 @@ case "$1" in
   retire)
     # More than two when a lost key was added back.
     read_keys 2 9
+    old_key=$(read_old_key)
+    [ "${KEYS[0]}" != "${old_key}" ] ||
+      fail "the old key is still first. Run promote, then reencrypt."
     # A secret still encrypted with the old key is lost once it is refused.
     run_task --check || fail "some secrets do not use the first key. Run reencrypt, then retry."
     write_keys "${KEYS[0]}"

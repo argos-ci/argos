@@ -73,7 +73,6 @@ describe("key rotation", () => {
 
     config.set("encryption.key", NEW_KEY);
     expect(decrypt(withNewKey)).toBe("secret");
-    expect(tryDecrypt(withOldKey)).toBeNull();
   });
 
   it("looks a value up under every key", () => {

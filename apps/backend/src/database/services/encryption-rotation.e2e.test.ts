@@ -132,29 +132,29 @@ test("a rotation moves every secret to the new key", async () => {
     ).toBe(subscription.id);
   }
 
+  // Each column holds one value, encrypted with the first key or another.
+  async function expectEveryColumn(counts: {
+    current: number;
+    previous: number;
+  }) {
+    expect(await inspectEncryptedColumns()).toEqual(
+      getEncryptedColumns().map(({ table, column }) => ({
+        name: `${table}.${column}`,
+        ...counts,
+        unreadableIds: [],
+      })),
+    );
+  }
+
   // Servers write with the new key, rows still use the old one.
   config.set("encryption.key", `${NEW_KEY},${OLD_KEY}`);
   await expectLinksToResolve();
-  for (const report of await inspectEncryptedColumns()) {
-    expect(report).toEqual({
-      name: report.name,
-      current: 0,
-      previous: 1,
-      unreadableIds: [],
-    });
-  }
+  await expectEveryColumn({ current: 0, previous: 1 });
 
   await reencryptColumns();
 
   config.set("encryption.key", NEW_KEY);
-  for (const report of await inspectEncryptedColumns()) {
-    expect(report).toEqual({
-      name: report.name,
-      current: 1,
-      previous: 0,
-      unreadableIds: [],
-    });
-  }
+  await expectEveryColumn({ current: 1, previous: 0 });
   await expectLinksToResolve();
   const [readSlack, readGithubAccount, readWebhook] = await Promise.all([
     SlackInstallation.query().findById(slack.id),

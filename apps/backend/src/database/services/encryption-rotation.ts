@@ -4,14 +4,13 @@
  */
 
 import { invariant } from "@argos/util/invariant";
-import { Model } from "objection";
 
 import { chunk } from "@/util/chunk";
 
 import { knex } from "../knex";
 import * as models from "../models";
-import type { EncryptedAttributes } from "../util/encrypted-attributes";
-import { encrypt, encryptDeterministic, tryDecrypt } from "./encrypt";
+import { EncryptedModel } from "../util/encrypted-model";
+import { tryDecrypt } from "./encrypt";
 
 const BATCH_SIZE = 1000;
 
@@ -23,36 +22,24 @@ interface EncryptedColumn {
   encrypt: (plaintext: string) => string;
 }
 
-function checkHasEncryptedAttributes(
-  value: unknown,
-): value is typeof Model & EncryptedAttributes {
+function checkIsEncryptedModel(value: unknown): value is typeof EncryptedModel {
   return (
-    typeof value === "function" &&
-    value.prototype instanceof Model &&
-    "encryptedAttributes" in value &&
-    "deterministicEncryptedAttributes" in value
+    typeof value === "function" && value.prototype instanceof EncryptedModel
   );
 }
 
 /** Every encrypted column, as the models declare them. */
 export function getEncryptedColumns(): EncryptedColumn[] {
   const exported: unknown[] = Object.values(models);
-  return exported.filter(checkHasEncryptedAttributes).flatMap((model) => {
+  return exported.filter(checkIsEncryptedModel).flatMap((model) => {
     const [idColumn] = [model.idColumn].flat();
     invariant(idColumn, `${model.tableName} has no id column`);
-    const base = { table: model.tableName, idColumn };
-    return [
-      ...model.encryptedAttributes.map((column) => ({
-        ...base,
-        column,
-        encrypt,
-      })),
-      ...model.deterministicEncryptedAttributes.map((column) => ({
-        ...base,
-        column,
-        encrypt: encryptDeterministic,
-      })),
-    ];
+    return model.getEncryptedAttributes().map(({ attr, encrypt }) => ({
+      table: model.tableName,
+      column: attr,
+      idColumn,
+      encrypt,
+    }));
   });
 }
 
