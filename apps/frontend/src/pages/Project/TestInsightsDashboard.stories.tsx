@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { getWave } from "./storyWave";
 import { TestInsightsDashboard } from "./TestInsightsDashboard";
 import type { TestSuite } from "./TestInsightsSuites";
 
@@ -9,11 +10,6 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const DAY_COUNT = 30;
 const LAST_DAY = new Date(2026, 11, 16).getTime();
-
-/** A wave in place of randomness, so every run of the story draws the same. */
-function getWave(index: number) {
-  return Math.sin(index * 1.7) * 0.6 + Math.sin(index * 0.6) * 0.4;
-}
 
 type SuiteInput = {
   name: string;
@@ -176,6 +172,8 @@ const meta = {
     suites: [buildSuite(e2e)],
     selectedSuite: null,
     onSelectedSuiteChange: () => {},
+    // They have stories of their own.
+    rankings: null,
   },
   parameters: {
     layout: "fullscreen",

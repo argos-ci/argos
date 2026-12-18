@@ -5,13 +5,14 @@ import { clsx } from "clsx";
 
 import { Card } from "./Card";
 
-type StatTileColor = "primary" | "storybook" | "warning" | "success";
+type StatTileColor = "primary" | "storybook" | "warning" | "success" | "danger";
 
 const StatTileChipStyles: Record<StatTileColor, string> = {
   primary: "bg-primary-ui text-primary-low",
   storybook: "bg-storybook-ui text-storybook-low",
   warning: "bg-warning-ui text-warning-low",
   success: "bg-success-ui text-success-low",
+  danger: "bg-danger-ui text-danger-low",
 };
 
 type StatTileProps = ComponentPropsWithRef<"div"> & {

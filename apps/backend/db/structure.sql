@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict SpYRw7yTrBgOxwog1Z7gxmodPiNkah895WBeXTuhBkXfN44aRCcHchHkCTiqeBt
+\restrict FuGEc5jMpNiAeuwIjkJCabVnERQ6sIP8iWXo4rSpaeORDapf2Bl9OpSZ6bbHgN3
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3411,6 +3411,19 @@ PARTITION BY RANGE ("createdAt");
 ALTER TABLE public.test_case_executions OWNER TO postgres;
 
 --
+-- Name: test_case_suites; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_case_suites (
+    "projectId" bigint NOT NULL,
+    suite character varying(255) NOT NULL,
+    "testCaseId" bigint NOT NULL
+);
+
+
+ALTER TABLE public.test_case_suites OWNER TO postgres;
+
+--
 -- Name: test_cases; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -5789,6 +5802,14 @@ ALTER TABLE ONLY public.test_case_executions
 
 
 --
+-- Name: test_case_suites test_case_suites_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_case_suites
+    ADD CONSTRAINT test_case_suites_pkey PRIMARY KEY ("projectId", suite, "testCaseId");
+
+
+--
 -- Name: test_cases test_cases_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7254,6 +7275,13 @@ CREATE INDEX test_case_executions_testcaseid_createdat_index ON ONLY public.test
 
 
 --
+-- Name: test_case_suites_testcaseid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_case_suites_testcaseid_index ON public.test_case_suites USING btree ("testCaseId");
+
+
+--
 -- Name: test_cases_projectid_file_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8543,6 +8571,14 @@ ALTER TABLE public.test_case_executions
 
 
 --
+-- Name: test_case_suites test_case_suites_testcaseid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_case_suites
+    ADD CONSTRAINT test_case_suites_testcaseid_foreign FOREIGN KEY ("testCaseId") REFERENCES public.test_cases(id) ON DELETE CASCADE;
+
+
+--
 -- Name: test_cases test_cases_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8778,7 +8814,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict SpYRw7yTrBgOxwog1Z7gxmodPiNkah895WBeXTuhBkXfN44aRCcHchHkCTiqeBt
+\unrestrict FuGEc5jMpNiAeuwIjkJCabVnERQ6sIP8iWXo4rSpaeORDapf2Bl9OpSZ6bbHgN3
 
 -- Knex migrations
 
@@ -9121,3 +9157,6 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216180001_test-duration-pins-backfill.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261216220000_test-runs-project-date-index.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217110000_users-unique-constraints.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217170000_test-case-suites.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217170001_test-case-suites-backfill.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217230000_merge-split-file-executions.js', 1, NOW());

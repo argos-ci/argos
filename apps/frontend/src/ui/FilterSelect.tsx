@@ -12,7 +12,11 @@ export type FilterOption<T extends string> = {
 /** No option's value, even when they are names people choose. */
 const ALL = "";
 
-/** A select whose first option lifts the filter. */
+/**
+ * A select whose first option lifts the filter. A value that is no longer an
+ * option, such as a suite that stopped running, stays listed while it is
+ * filtered on.
+ */
 export function FilterSelect<T extends string>(props: {
   "aria-label": string;
   allLabel: string;
@@ -20,7 +24,11 @@ export function FilterSelect<T extends string>(props: {
   value: T | null;
   onChange: (value: T | null) => void;
 }) {
-  const { options, allLabel, value, onChange } = props;
+  const { allLabel, value, onChange } = props;
+  const options =
+    value === null || props.options.some((option) => option.value === value)
+      ? props.options
+      : [...props.options, { value, label: value }];
   const items: Record<string, ReactNode> = { [ALL]: allLabel };
   for (const option of options) {
     items[option.value] = option.icon ? (

@@ -1,14 +1,30 @@
-import { useSuspenseQuery } from "@apollo/client/react";
+import { Suspense, useDeferredValue } from "react";
+import {
+  useBackgroundQuery,
+  useReadQuery,
+  useSuspenseQuery,
+  type QueryRef,
+} from "@apollo/client/react";
 import { invariant } from "@argos/util/invariant";
-import { parseAsString, useQueryState } from "nuqs";
+import {
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryState,
+  useQueryStates,
+} from "nuqs";
 
-import { graphql } from "@/gql";
+import { graphql, type DocumentType } from "@/gql";
 import { Page, PageContainer } from "@/ui/Layout";
 
 import { NotFound } from "../NotFound";
 import { useProjectParams, type ProjectParams } from "./ProjectParams";
 import { ProjectTitle } from "./ProjectTitle";
 import { TestInsightsDashboard } from "./TestInsightsDashboard";
+import {
+  RANKING_NAMES,
+  TestInsightsRankings,
+  TestInsightsRankingsFallback,
+} from "./TestInsightsRankings";
 
 const ProjectQuery = graphql(`
   query ProjectTestInsights_project(
@@ -61,9 +77,78 @@ const ProjectQuery = graphql(`
   }
 `);
 
+/**
+ * Apart from the rest of the page, which doesn't wait for it: it reads the
+ * stats of every test, which takes a second on the largest projects.
+ */
+const RankingsQuery = graphql(`
+  query ProjectTestInsights_rankings(
+    $accountSlug: String!
+    $projectName: String!
+    $suite: String
+    $variant: String
+  ) {
+    project(accountSlug: $accountSlug, projectName: $projectName) {
+      id
+      testCaseVariants(suite: $suite)
+      testCaseRankings(suite: $suite, variant: $variant) {
+        slowestFiles {
+          ...TestInsightsRankings_TestCaseRanking
+        }
+        slowestTests {
+          ...TestInsightsRankings_TestCaseRanking
+        }
+        flakyTests {
+          ...TestInsightsRankings_TestCaseRanking
+        }
+        failingTests {
+          ...TestInsightsRankings_TestCaseRanking
+        }
+      }
+    }
+  }
+`);
+
+type RankingsQueryRef = QueryRef<DocumentType<typeof RankingsQuery>>;
+
+const filtersSchema = { suite: parseAsString, variant: parseAsString };
+
+function Rankings(props: { queryRef: RankingsQueryRef; isUpdating: boolean }) {
+  const [{ variant }, setFilters] = useQueryStates(filtersSchema);
+  // Apart from the filters, for the rest of the page not to render with it.
+  const [ranking, setRanking] = useQueryState(
+    "ranking",
+    parseAsStringLiteral(RANKING_NAMES).withDefault("slowestFiles"),
+  );
+  const {
+    data: { project },
+  } = useReadQuery(props.queryRef);
+  invariant(project, "The page renders rankings once it has the project");
+  return (
+    <TestInsightsRankings
+      rankings={project.testCaseRankings}
+      selectedRanking={ranking}
+      onSelectedRankingChange={setRanking}
+      variants={project.testCaseVariants}
+      selectedVariant={variant}
+      onSelectedVariantChange={(variant) => void setFilters({ variant })}
+      isUpdating={props.isUpdating}
+    />
+  );
+}
+
 function PageContent(props: { params: ProjectParams }) {
   const { params } = props;
-  const [suite, setSuite] = useQueryState("suite", parseAsString);
+  const [filters, setFilters] = useQueryStates(filtersSchema);
+  const deferredFilters = useDeferredValue(filters);
+  // Started here, not to wait for the query below.
+  const [rankingsQueryRef] = useBackgroundQuery(RankingsQuery, {
+    variables: {
+      accountSlug: params.accountSlug,
+      projectName: params.projectName,
+      ...deferredFilters,
+    },
+  });
   const {
     data: { project },
   } = useSuspenseQuery(ProjectQuery, {
@@ -79,8 +164,19 @@ function PageContent(props: { params: ProjectParams }) {
   return (
     <TestInsightsDashboard
       suites={project.testInsights}
-      selectedSuite={suite}
-      onSelectedSuiteChange={setSuite}
+      selectedSuite={filters.suite}
+      // Another suite has variants of its own.
+      onSelectedSuiteChange={(suite) =>
+        void setFilters({ suite, variant: null })
+      }
+      rankings={
+        <Suspense fallback={<TestInsightsRankingsFallback />}>
+          <Rankings
+            queryRef={rankingsQueryRef}
+            isUpdating={filters !== deferredFilters}
+          />
+        </Suspense>
+      }
     />
   );
 }

@@ -625,7 +625,7 @@ function DetailsSheet(props: {
       value={props.tab}
       onValueChange={(value) => {
         if (value) {
-          props.onTabChange(value as DetailsTab);
+          props.onTabChange(value);
         }
       }}
       className="flex min-h-0 flex-1 flex-col"

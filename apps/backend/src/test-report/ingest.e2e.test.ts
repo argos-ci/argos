@@ -181,6 +181,60 @@ describe("ingestTestReport", () => {
     });
   });
 
+  test("counts a file once per run when shards split its tests", async ({
+    project,
+  }) => {
+    const testRun = await factory.TestRun.create({
+      projectId: project.id,
+      externalId: "nonce",
+      shardTotal: 5,
+    });
+    const getPart = (index: number): CtrfTest[] => [
+      {
+        name: `test ${index}`,
+        filePath: "a.spec.ts",
+        status: index === 5 ? "failed" : "passed",
+        duration: index * 1000,
+      },
+    ];
+    const getFileExecutions = () =>
+      knex("test_case_executions as executions")
+        .join("test_cases", "test_cases.id", "executions.testCaseId")
+        .where({ projectId: project.id, kind: "file" })
+        .select("outcome", "attempts", "durationMs");
+
+    // At once, as the shards of a run report.
+    await Promise.all(
+      [1, 2, 3, 4].map((index) => ingestShard(testRun, index, getPart(index))),
+    );
+
+    await expect(getFileExecutions()).resolves.toEqual([
+      { outcome: "passed", attempts: 1, durationMs: 10_000 },
+    ]);
+    const [fileStats, ...testStats] = await getDailyStats(project);
+    expect(fileStats).toMatchObject({
+      kind: "file",
+      passed: 1,
+      durationSumMs: "10000",
+      durationCount: 1,
+    });
+    expect(testStats.map((row) => row.passed)).toEqual([1, 1, 1, 1]);
+
+    await ingestShard(testRun, 5, getPart(5));
+
+    await expect(getFileExecutions()).resolves.toEqual([
+      { outcome: "failed", attempts: 1, durationMs: 15_000 },
+    ]);
+    const [failedFileStats] = await getDailyStats(project);
+    expect(failedFileStats).toMatchObject({
+      kind: "file",
+      passed: 0,
+      failed: 1,
+      durationSumMs: "0",
+      durationCount: 0,
+    });
+  });
+
   test("counts a report once when the job runs again", async ({ project }) => {
     const { shard } = await createIngestedTestRun({
       projectId: project.id,

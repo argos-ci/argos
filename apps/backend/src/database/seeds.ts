@@ -3,6 +3,8 @@ import type { ScreenshotMetadata } from "@argos/schemas/screenshot-metadata";
 import { invariant } from "@argos/util/invariant";
 
 import { concludeBuild } from "@/build/concludeBuild";
+import { CtrfReportSchema, type CtrfTest } from "@/test-report/ctrf";
+import { ingestTestReport } from "@/test-report/ingest";
 import { decodeFingerprint } from "@/util/fingerprint";
 import { startOfUTCMonth } from "@/util/utc-month";
 
@@ -2693,6 +2695,97 @@ export async function createTestRunScenario(input: { projectId: string }) {
         })),
       ),
     );
+  }
+}
+
+/**
+ * The tests of two suites, `e2e` in two browsers and `unit`, as their reports
+ * on the last three commits tell: one is flaky, and one failed.
+ */
+export async function createTestCaseScenario(input: { projectId: string }) {
+  const inBrowser = (variant: string) => ({ extra: { argos: { variant } } });
+  const getE2ETests = (runIndex: number): CtrfTest[] => [
+    ...["chromium", "firefox"].map((browser, index) => ({
+      name: "completes a purchase",
+      suite: ["Checkout"],
+      filePath: "tests/checkout.spec.ts",
+      status: "passed" as const,
+      duration: 12_000 + index * 8000,
+      ...inBrowser(browser),
+    })),
+    {
+      name: "applies a discount code",
+      suite: ["Checkout"],
+      filePath: "tests/checkout.spec.ts",
+      status: "passed",
+      duration: 3000,
+      ...(runIndex < 2
+        ? {
+            retries: 1,
+            retryAttempts: [{ status: "failed" as const, duration: 3000 }],
+          }
+        : {}),
+      ...inBrowser("chromium"),
+    },
+    {
+      name: "redirects to the page asked for",
+      suite: ["Login"],
+      filePath: "tests/login.spec.ts",
+      status: runIndex === 0 ? "failed" : "passed",
+      duration: 5000,
+      ...inBrowser("chromium"),
+    },
+  ];
+  const suites = [
+    { name: "e2e", framework: "playwright", getTests: getE2ETests },
+    {
+      name: "unit",
+      framework: "vitest",
+      getTests: (): CtrfTest[] => [
+        {
+          name: "rounds to the cent",
+          filePath: "src/discount.test.ts",
+          status: "passed",
+          duration: 40,
+        },
+      ],
+    },
+  ];
+  for (const suite of suites) {
+    for (const [runIndex, digit] of ["a", "b", "c"].entries()) {
+      const commit = digit.repeat(40);
+      const testRun = await TestRun.query().insertAndFetch({
+        projectId: input.projectId,
+        name: suite.name,
+        framework: suite.framework,
+        externalId: `${suite.name}-${commit}`,
+        shardTotal: 1,
+        commit,
+        branch: "main",
+        authSource: "project-token",
+        status: "pending",
+        balancing: "off",
+      });
+      const shard = await TestRunShard.query().insertAndFetch({
+        testRunId: testRun.id,
+        index: 1,
+        sha256: "e".repeat(64),
+        jobStatus: "complete",
+      });
+      const tests = suite.getTests(runIndex);
+      await ingestTestReport(
+        await shard.$fetchGraph("testRun"),
+        CtrfReportSchema.parse({
+          reportFormat: "CTRF",
+          specVersion: "0.3.0",
+          results: {
+            tool: { name: suite.framework },
+            summary: { start: 0, stop: 60_000 },
+            tests,
+          },
+        }),
+      );
+    }
   }
 }
 

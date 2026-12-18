@@ -1,6 +1,7 @@
 import { formatDate } from "@argos/util/date-format";
 
 import type { ProjectTestInsights_ProjectQuery } from "@/gql/graphql";
+import { formatList } from "@/util/intl";
 
 export type TestSuite = NonNullable<
   ProjectTestInsights_ProjectQuery["project"]
@@ -30,6 +31,15 @@ export function getDayCount(suites: TestSuite[]) {
   );
 }
 
-export function formatDay(date: Date) {
-  return formatDate(date, "monthDay", { locale: navigator.language });
+/** "e2e suite", "e2e and unit suites". */
+export function formatSuites(names: string[]) {
+  return `${formatList(names)} ${names.length === 1 ? "suite" : "suites"}`;
+}
+
+/** In the time zone of the browser, unless the day was cut in another one. */
+export function formatDay(date: Date, timeZone?: string) {
+  return formatDate(date, "monthDay", {
+    locale: navigator.language,
+    timeZone,
+  });
 }

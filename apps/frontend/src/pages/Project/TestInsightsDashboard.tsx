@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 import { startOfMonth } from "@argos/util/date";
 import { formatDuration } from "@argos/util/date-format";
 import {
@@ -35,6 +35,7 @@ import { TestInsightsEmptyState } from "./TestInsightsEmptyState";
 import { BalancingGain } from "./TestInsightsGain";
 import {
   formatDay,
+  formatSuites,
   getDayCount,
   MIN_SAVING_PER_RUN_MS,
   type ChartSuite,
@@ -92,8 +93,10 @@ export function TestInsightsDashboard(props: {
   /** The name of the suite filtered on, null for all of them. */
   selectedSuite: string | null;
   onSelectedSuiteChange: (suite: string | null) => void;
+  /** The tests of the selected suite, which load on their own. */
+  rankings: React.ReactNode;
 }) {
-  const { suites, selectedSuite, onSelectedSuiteChange } = props;
+  const { suites, selectedSuite, onSelectedSuiteChange, rankings } = props;
 
   if (suites.length === 0) {
     return <TestInsightsEmptyState />;
@@ -109,8 +112,8 @@ export function TestInsightsDashboard(props: {
         <PageHeaderContent>
           <Heading>Test insights</Heading>
           <PageHeaderHeadline>
-            How long your test suites take in CI over the last 30 days, and the
-            time balancing saves.
+            How long your test suites take in CI over the last 30 days, the time
+            balancing saves, and the tests that slow them down or fail.
           </PageHeaderHeadline>
         </PageHeaderContent>
         {suites.length > 1 ? (
@@ -132,7 +135,10 @@ export function TestInsightsDashboard(props: {
         ) : null}
       </PageHeader>
       {shownSuites.length > 0 ? (
-        <Insights suites={shownSuites} />
+        <>
+          <Insights suites={shownSuites} />
+          {rankings}
+        </>
       ) : (
         <NoRunOfSuite onReset={() => onSelectedSuiteChange(null)} />
       )}
@@ -246,13 +252,11 @@ function Charts(props: {
           comparison,
         })}
       >
-        <Suspense fallback={<ChartFallback />}>
-          <RunDurationChart
-            suites={drawnSuites}
-            // With an estimate per suite, the lines would cross out of reading.
-            comparison={suites.length === 1 ? comparison : null}
-          />
-        </Suspense>
+        <RunDurationChart
+          suites={drawnSuites}
+          // With an estimate per suite, the lines would cross out of reading.
+          comparison={suites.length === 1 ? comparison : null}
+        />
       </ChartCard>
       <ChartCard
         title="Recent runs"
@@ -263,9 +267,7 @@ function Charts(props: {
         }
       >
         {drawnSuites.some((suite) => suite.shardedRuns.length > 0) ? (
-          <Suspense fallback={<ChartFallback />}>
-            <RecentRunsChart suites={drawnSuites} />
-          </Suspense>
+          <RecentRunsChart suites={drawnSuites} />
         ) : (
           <p className="text-low max-w-60 text-center text-sm text-balance">
             No sharded runs. Runs split with{" "}
@@ -275,11 +277,6 @@ function Charts(props: {
       </ChartCard>
     </div>
   );
-}
-
-/** Empty: the card holds the space of the chart. */
-function ChartFallback() {
-  return <div aria-busy />;
 }
 
 function getDurationDescription(input: {
@@ -446,10 +443,7 @@ function BalancingCard(props: {
             {namesSuites ? (
               <>
                 {" "}
-                of the {formatList(
-                  savings.suites.map((suite) => suite.name),
-                )}{" "}
-                {savings.suites.length === 1 ? "suite" : "suites"}
+                of the {formatSuites(savings.suites.map((suite) => suite.name))}
               </>
             ) : null}
             .

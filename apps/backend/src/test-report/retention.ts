@@ -8,7 +8,7 @@ import { DAILY_STATS_TABLE, EXECUTIONS_TABLE } from "./partition";
 import { deleteTestCases, deleteTestRunRows } from "./purge";
 
 /** Runs and their executions are kept at least this long. */
-const RUN_RETENTION_DAYS = 90;
+export const RUN_RETENTION_DAYS = 90;
 
 /** Daily stats keep a year of trends, and the month before to compare it. */
 const DAILY_STATS_RETENTION_DAYS = 395;

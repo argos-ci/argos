@@ -61,6 +61,11 @@ function clampInt(value: number, max: number): number {
   return Math.min(Math.round(value), max);
 }
 
+/** A duration its column holds. */
+export function clampDurationMs(value: number): number {
+  return clampInt(value, PG_INTEGER_MAX);
+}
+
 /**
  * The outcome of a test. A test runs again only after an unexpected result, so
  * an expected final result with earlier attempts is flaky. CTRF's `other` is
@@ -116,7 +121,7 @@ function getTestExecution(test: CtrfTest): TestCaseExecutionInput {
       Math.max(earlierAttempts.length, test.retries ?? 0) + 1,
       MAX_SMALLINT,
     ),
-    durationMs: clampInt(durationMs, PG_INTEGER_MAX),
+    durationMs: clampDurationMs(durationMs),
     startMs: getStartMs((earlierAttempts[0] ?? test).start),
   };
 }
@@ -125,7 +130,7 @@ function getTestExecution(test: CtrfTest): TestCaseExecutionInput {
  * The outcome of a file from the outcomes of its tests: failed if one failed,
  * flaky if one was, skipped if all were.
  */
-function getFileOutcome(outcomes: TestCaseOutcome[]): TestCaseOutcome {
+export function getFileOutcome(outcomes: TestCaseOutcome[]): TestCaseOutcome {
   if (outcomes.includes("failed")) {
     return "failed";
   }
@@ -204,9 +209,8 @@ function getFileExecutions(
     repeatIndex: 0,
     outcome: getFileOutcome(entry.outcomes),
     attempts: 1,
-    durationMs: clampInt(
+    durationMs: clampDurationMs(
       entry.measuredDurationMs ?? entry.testsDurationMs,
-      PG_INTEGER_MAX,
     ),
     startMs: null,
   }));
@@ -263,7 +267,7 @@ export function normalizeTestReport(report: CtrfReport): {
     startedAt: startMs === null ? null : new Date(startMs).toISOString(),
     durationMs:
       startMs !== null && stop >= startMs
-        ? clampInt(stop - startMs, PG_INTEGER_MAX)
+        ? clampDurationMs(stop - startMs)
         : null,
     frameworkVersion: report.results.tool.version ?? null,
     balanced: argos?.balanced ?? false,
