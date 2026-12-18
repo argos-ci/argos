@@ -42,7 +42,7 @@ out="$(cd "$out" && pwd)"
 chmod 777 "$out"
 
 stack_migrate "$image"
-trap 'docker rm -f "$prefix-tls" >/dev/null 2>&1; stack_cleanup' EXIT
+trap 'docker rm -f "$prefix-tls" "$prefix-zap" >/dev/null 2>&1; stack_cleanup' EXIT
 # The rate limits would answer most of the scan with 429.
 stack_web "$image" -e APP_RATE_LIMIT=1000000 -e API_RATE_LIMIT=1000000
 stack_worker "$image"
@@ -86,7 +86,6 @@ signed_in() {
     jq -e '.data.me.id != null' >/dev/null 2>&1 && echo yes || echo no
 }
 
-
 zap_options=(
   -config scanner.threadPerHost=4
   -config scanner.maxScanDurationInMins=90
@@ -101,25 +100,66 @@ zap_options=(
   -config "replacer.full_list(0).replacement=1"
 )
 
-# zap <name> <host> <auth header> <auth value> <script> <args...>
+# unhealthy: why the scan cannot go on, or nothing. A full disk crashes
+# Postgres into a loop of recoveries, and ZAP then waits on a dead app until
+# the job times out.
+unhealthy() {
+  local free
+  free=$(docker exec "$prefix-postgres" df -Pk / | awk 'NR == 2 { print $4 }')
+  if ((free < 2 * 1024 * 1024)); then
+    echo "less than 2 GB of disk left"
+  elif ! running web; then
+    echo "the web process exited"
+  elif ! docker exec "$prefix-postgres" pg_isready -h 127.0.0.1 >/dev/null; then
+    echo "Postgres stopped accepting connections"
+  elif ! curl -fsS -m 30 -o /dev/null "$web/health"; then
+    echo "the web process stopped answering"
+  fi
+}
+
+# zap <name> <minutes> <host> <auth header> <auth value> <script> <args...>
 # ZAP sends the credentials to <host> alone: the AJAX spider follows the
 # sign-in links to GitHub, GitLab and Google.
+# `scanner.maxScanDurationInMins` caps the active scan only, not the requests
+# ZAP sends before it (the whole GraphQL schema), hence <minutes> for the run.
 # Exit codes 0 to 2 are a finished scan (pass, fail, warn), 3 is ZAP failing.
 zap() {
-  local name="$1" host="$2" header="$3" value="$4"
-  shift 4
+  local name="$1" minutes="$2" host="$3" header="$4" value="$5"
+  shift 5
   echo "ZAP $name"
-  local status=0
   # The DOM XSS rule runs a browser per scan thread: with a thread per core
   # and Docker's 64 MB of shared memory, they take ZAP down.
-  docker run --rm --network "$prefix" -v "$out:/zap/wrk:rw" --shm-size=2g \
+  docker run -d --name "$prefix-zap" --network "$prefix" \
+    -v "$out:/zap/wrk:rw" --shm-size=2g \
     -e ZAP_AUTH_HEADER="$header" -e ZAP_AUTH_HEADER_VALUE="$value" \
-    -e ZAP_AUTH_HEADER_SITE="$host" \
+    -e ZAP_AUTH_HEADER_SITE="$host" -e PYTHONUNBUFFERED=1 \
     "$ZAP" "$@" -I \
     -r "$name.html" -J "$name.json" -w "$name.md" \
     --hook=/zap/wrk/hooks.py \
-    -z "${zap_options[*]}" \
-    >"$out/$name.log" 2>&1 || status=$?
+    -z "${zap_options[*]}" >/dev/null
+  local deadline=$((SECONDS + minutes * 60)) problem="" strikes=0
+  while running zap; do
+    if ((SECONDS > deadline)); then
+      problem="still running after $minutes minutes"
+      break
+    fi
+    # Three checks in a row: a busy web process can miss one.
+    problem=$(unhealthy)
+    if [ -z "$problem" ]; then
+      strikes=0
+    elif ((++strikes == 3)); then
+      break
+    fi
+    sleep 30
+  done
+  docker logs "$prefix-zap" >"$out/$name.log" 2>&1
+  if running zap; then
+    docker rm -f "$prefix-zap" >/dev/null
+    fail "ZAP $name stopped: $problem, see $name.log"
+  fi
+  local status
+  status=$(docker inspect -f '{{.State.ExitCode}}' "$prefix-zap")
+  docker rm "$prefix-zap" >/dev/null
   ((status <= 2)) || fail "ZAP $name failed (exit $status), see $name.log"
   echo "$name: signed in at the end: $(signed_in)" >>"$out/summary.txt"
 }
@@ -132,20 +172,20 @@ cp "$root/scripts/dast-hooks.py" "$out/hooks.py"
 } >"$out/summary.txt"
 
 seed web
-zap web app.argos-ci.com Cookie "argos_session=$session; argos_logged_in=1" \
+zap web 30 app.argos-ci.com Cookie "argos_session=$session; argos_logged_in=1" \
   zap-full-scan.py -t https://app.argos-ci.com/ -j -m 10
 
 seed graphql
 # Production turns introspection off.
 docker run --rm "${app[@]}" -w /app/apps/backend "$image" \
   node dist/graphql/bin/print-schema.js >"$out/schema.gql"
-zap graphql app.argos-ci.com Cookie "argos_session=$session" \
+zap graphql 120 app.argos-ci.com Cookie "argos_session=$session" \
   zap-api-scan.py -t https://app.argos-ci.com/graphql -f graphql --schema /zap/wrk/schema.gql
 
 seed rest
 curl -fsS -H "Host: api.argos-ci.com" -H "X-Forwarded-Proto: https" \
   "$web/openapi.yaml" >"$out/openapi.yaml"
-zap rest api.argos-ci.com Authorization "Bearer $api_key" \
+zap rest 60 api.argos-ci.com Authorization "Bearer $api_key" \
   zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi
 
 # Into the reports, not the log: the web process logs every request ZAP made.
