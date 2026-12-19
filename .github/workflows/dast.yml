@@ -1,0 +1,86 @@
+name: DAST
+
+permissions: {}
+
+# A monthly OWASP ZAP scan of the production image (scripts/dast-scan.sh).
+#
+# The repository is public, and so are this workflow's logs and artifacts:
+# nothing about the findings may reach either. The reports go to a private
+# bucket (infra/lib/security-scans-stack.ts), and the uploader role trusts
+# `main` alone, so a run from any other branch fails at the upload.
+on:
+  schedule:
+    - cron: "0 4 1 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  BUCKET: argos-security-scans-production
+
+jobs:
+  scan:
+    if: github.repository == 'argos-ci/argos'
+    # The architecture of the ECS tasks.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # In the background, so they download while the image builds.
+      - name: Pull the services, Caddy and ZAP
+        run: scripts/dast-scan.sh --pull > /dev/null 2>&1 &
+
+      # No ASSETS_BASE_URL, unlike the release: the asset CDN only holds
+      # released builds, so the app serves this build's own assets for the
+      # AJAX spider to run it.
+      - name: Build image
+        run: >-
+          docker buildx build --target runtime
+          --output type=image,name=argos:dast,unpack=true,compression=uncompressed
+          .
+
+      - name: Scan
+        run: scripts/dast-scan.sh argos:dast dast-report
+
+      # Also when a scan failed: the reports of the others are there.
+      - name: Configure AWS credentials
+        if: ${{ !cancelled() && hashFiles('dast-report/**') != '' }}
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DAST_AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload the reports
+        if: ${{ !cancelled() && hashFiles('dast-report/**') != '' }}
+        id: upload
+        run: |
+          prefix="dast/$(date -u +%Y-%m-%d)-$GITHUB_RUN_ID"
+          aws s3 cp --recursive --only-show-errors dast-report "s3://$BUCKET/$prefix/"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+
+      - name: Notify
+        uses: ./.github/actions/notify-discord
+        continue-on-error: true
+        with:
+          webhook-url: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+          title: "DAST scan finished"
+          description: "Reports in `s3://${{ env.BUCKET }}/${{ steps.upload.outputs.prefix }}/`"
+
+      - name: Notify failure
+        if: failure()
+        uses: ./.github/actions/notify-discord
+        continue-on-error: true
+        with:
+          webhook-url: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+          title: "DAST scan failed"
+          description: "[GitHub Actions logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+          color: "15548997"

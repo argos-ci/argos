@@ -200,9 +200,10 @@ export function createConfig() {
           default: 1 * 60 * 1000, // 1 minute
         },
         limit: {
-          doc: "Maximum number of requests",
+          doc: "Maximum number of requests. Raised by the DAST scan (`scripts/dast-scan.sh`), which sends thousands a minute from one address.",
           format: "int",
           default: 1000,
+          env: "APP_RATE_LIMIT",
         },
       },
     },
@@ -228,9 +229,10 @@ export function createConfig() {
           default: 5 * 60 * 1000, // 5 minutes
         },
         limit: {
-          doc: "Maximum number of requests",
+          doc: "Maximum number of requests. Raised by the DAST scan (`scripts/dast-scan.sh`), which sends thousands a minute from one address.",
           format: "int",
           default: 500,
+          env: "API_RATE_LIMIT",
         },
         ciLimit: {
           doc: "Maximum number of requests to the endpoints the SDK calls from CI to upload builds and deployments, counted apart from `limit`",
