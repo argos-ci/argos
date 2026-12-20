@@ -63,7 +63,18 @@ aws ssm get-parameter-history --region us-east-1 \
   --output table
 ```
 
-Then create the issue of the next yearly rotation, due a year later.
+## Review the rotation
+
+Someone other than whoever rotated the key reviews it before the issue is
+closed:
+
+- The comment matches the parameter's history: three changes, on that date, by
+  that person.
+- `scripts/rotate-encryption-key.sh check` passes.
+- The parameter holds a single key.
+
+They say so on the issue, then create the issue of the next yearly rotation,
+due a year later.
 
 ## The old key
 
