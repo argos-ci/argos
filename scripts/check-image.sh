@@ -22,7 +22,13 @@ fi
 
 image="${1:?usage: scripts/check-image.sh <image> | --pull}"
 
-stack_migrate "$image"
+stack_start "$image"
+
+# Runs once a year, so nothing else would notice it broke.
+echo "Encryption key rotation"
+report=$(docker run --rm "${app[@]}" "$image" \
+  node apps/backend/dist/database/bin/rotate-encryption-key.js) ||
+  fail "rotate-encryption-key.js failed: ${report}"
 
 stack_web "$image"
 for path in / /robots.txt; do
