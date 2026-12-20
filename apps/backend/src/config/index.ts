@@ -203,6 +203,7 @@ export function createConfig() {
           doc: "Maximum number of requests",
           format: "int",
           default: 1000,
+          env: "APP_RATE_LIMIT",
         },
       },
     },
@@ -231,6 +232,7 @@ export function createConfig() {
           doc: "Maximum number of requests",
           format: "int",
           default: 500,
+          env: "API_RATE_LIMIT",
         },
         ciLimit: {
           doc: "Maximum number of requests to the endpoints the SDK calls from CI to upload builds and deployments, counted apart from `limit`",

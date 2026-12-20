@@ -10,6 +10,7 @@
 | `argos-public-files-<stage>`          | `us-east-1` | Uploads and public files — `public.argos-ci.com`. S3 + CloudFront.          |
 | `argos-files-<stage>`                 | `us-east-1` | Screenshots, diffs and media — `files.argos-ci.com`. CloudFront + Lambda.   |
 | `argos-test-reports-<stage>`          | `us-east-1` | Test reports uploaded from CI. S3 only, served to nobody.                   |
+| `argos-security-scans-production`     | `us-east-1` | ZAP reports from `dast.yml`, and the role that uploads them. S3 only.       |
 | `argos-database-tunnel-production`    | `us-east-1` | Engineers' way to the production database. One EC2 instance.                |
 
 The two domains are unrelated and easy to confuse. `argos-ci.live` is a Route 53

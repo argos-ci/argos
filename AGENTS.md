@@ -36,6 +36,10 @@ hit), judged from their side of the screen, not by how much code moved.
 Everything else is `chore`: refactors, tests, tooling, docs, dependency bumps,
 internal fixes no user can observe. No `style`: the formatter owns formatting.
 
+A pull request is squashed into one commit named after its title, so a `feat`
+or `fix` found while working on a `chore` gets its own pull request: inside
+the `chore`, the changelog never sees it.
+
 ## Comments
 
 A comment says what the code cannot: a constraint from elsewhere in the
