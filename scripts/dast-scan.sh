@@ -94,7 +94,6 @@ signed_in() {
 
 zap_options=(
   -config scanner.threadPerHost=4
-  -config scanner.maxScanDurationInMins=90
   # ZAP's session database keeps every request and response. Its recovery
   # log doubles what it writes, and the disk fills before the scan ends.
   -config database.recoverylog=false
@@ -117,15 +116,17 @@ zap_options=(
   -config "replacer.full_list(0).replacement=1"
 )
 
-# zap <name> <minutes> <host> <auth header> <auth value> <script> <args...>
+# zap <name> <attack minutes> <minutes> <host> <auth header> <auth value>
+#     <script> <args...>
 # ZAP sends the credentials to <host> alone: the AJAX spider follows the
 # sign-in links to GitHub, GitLab and Google.
-# `scanner.maxScanDurationInMins` caps the active scan only, not the requests
-# ZAP sends before it (the whole GraphQL schema), hence <minutes> for the run.
+# ZAP stops its attack after <attack minutes> and still writes its reports.
+# That cap leaves out what ZAP does before (the spiders, the GraphQL schema),
+# so <minutes> stops a run stuck there, with no report: keep it the larger.
 # Exit codes 0 to 2 are a finished scan (pass, fail, warn), 3 is ZAP failing.
 zap() {
-  local name="$1" minutes="$2" host="$3" header="$4" value="$5"
-  shift 5
+  local name="$1" attack="$2" minutes="$3" host="$4" header="$5" value="$6"
+  shift 6
   echo "ZAP $name"
   # The DOM XSS rule runs a browser per scan thread: with a thread per core
   # and Docker's 64 MB of shared memory, they take ZAP down.
@@ -137,7 +138,7 @@ zap() {
     "$ZAP" "$@" -I \
     -r "$name.html" -J "$name.json" -w "$name.md" \
     --hook=/zap/hooks.py \
-    -z "${zap_options[*]}" >/dev/null
+    -z "${zap_options[*]} -config scanner.maxScanDurationInMins=$attack" >/dev/null
   local deadline=$((SECONDS + minutes * 60))
   while running zap && ((SECONDS < deadline)); do sleep 30; done
   docker logs "$prefix-zap" >"$out/$name.log" 2>&1
@@ -159,14 +160,14 @@ zap() {
 } >"$out/summary.txt"
 
 seed web
-zap web 30 app.argos-ci.com Cookie "argos_session=$session; argos_logged_in=1" \
+zap web 15 30 app.argos-ci.com Cookie "argos_session=$session; argos_logged_in=1" \
   zap-full-scan.py -t https://app.argos-ci.com/ -j -m 10
 
 seed graphql
 # Production turns introspection off.
 docker run --rm "${app[@]}" -w /app/apps/backend "$image" \
   node dist/graphql/bin/print-schema.js >"$out/schema.gql"
-zap graphql 120 app.argos-ci.com Cookie "argos_session=$session" \
+zap graphql 90 120 app.argos-ci.com Cookie "argos_session=$session" \
   zap-api-scan.py -t https://app.argos-ci.com/graphql -f graphql --schema /zap/wrk/schema.gql
 
 seed rest
@@ -189,7 +190,7 @@ for field in owner=dast-rest-team accountSlug=dast-rest-team \
   )
   i=$((i + 1))
 done
-zap rest 60 api.argos-ci.com Authorization "Bearer $api_key" \
+zap rest 45 60 api.argos-ci.com Authorization "Bearer $api_key" \
   zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi
 
 running web || fail "web exited during the scan, see web-process.log"
