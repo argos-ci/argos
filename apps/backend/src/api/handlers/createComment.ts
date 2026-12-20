@@ -83,7 +83,7 @@ export const createBuildCommentOperation = {
   operationId: "createBuildComment",
   summary: "Post a comment (or reply) on a build",
   description:
-    "Post a comment on a build. Start a new thread, reply to an existing one with `threadId`, optionally anchor the comment to a screenshot diff (and to a point, an area or a line range on it with `anchor`), or attach it to your pending review with `addToReview`.",
+    "Post a comment on a build. Start a new thread, reply to an existing one with `threadId`, or attach it to your pending review with `addToReview`. To comment on one of the build's screenshots, pass the `id` of its diff from `listBuildDiffs` as `screenshotDiffId`, and pin it to a point, an area or a line range with `anchor`.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {
@@ -218,7 +218,7 @@ export const createMediaCommentOperation = {
   operationId: "createMediaComment",
   summary: "Post a comment (or reply) on a media",
   description:
-    "Post a comment on an uploaded media. Start a new thread, or reply to an existing one with `threadId`. Pass an `anchor` to pin the comment to a point or an area of the image (normalized coordinates, so it survives any scaling). This is how a reviewer marks up a screenshot.",
+    "Post a comment on a media uploaded with `createMedia`. Start a new thread, or reply to an existing one with `threadId`. Pass an `anchor` to pin the comment to a point or an area of the image (normalized coordinates, so it survives any scaling). For a screenshot of a build, use `createBuildComment` instead.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:write"]),
   requestParams: {
