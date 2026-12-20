@@ -30,11 +30,15 @@ export class ArgosSecurityScansStack extends cdk.Stack {
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
+      // Reports are audit evidence, and a rerun of a job writes to the keys
+      // of its first attempt.
+      versioned: true,
       lifecycleRules: [
         {
-          // Reports are audit evidence: three years covers a customer asking
-          // about any scan of their contract.
+          // Three years covers a customer asking about any scan of their
+          // contract.
           expiration: cdk.Duration.days(3 * 365),
+          noncurrentVersionExpiration: cdk.Duration.days(3 * 365),
           abortIncompleteMultipartUploadAfter: cdk.Duration.days(1),
         },
       ],

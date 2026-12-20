@@ -62,8 +62,9 @@ app=(
   -e RESEND_API_KEY=re_placeholder
 )
 
-# stack_migrate <image>
-stack_migrate() {
+# stack_start <image>: starts Postgres, Redis and RabbitMQ, runs the
+# migrations, and removes everything on exit.
+stack_start() {
   trap stack_cleanup EXIT
   docker network create "$prefix" >/dev/null
   docker run -d --name "$prefix-postgres" --network "$prefix" \

@@ -200,7 +200,7 @@ export function createConfig() {
           default: 1 * 60 * 1000, // 1 minute
         },
         limit: {
-          doc: "Maximum number of requests. Raised by the DAST scan (`scripts/dast-scan.sh`), which sends thousands a minute from one address.",
+          doc: "Maximum number of requests",
           format: "int",
           default: 1000,
           env: "APP_RATE_LIMIT",
@@ -229,7 +229,7 @@ export function createConfig() {
           default: 5 * 60 * 1000, // 5 minutes
         },
         limit: {
-          doc: "Maximum number of requests. Raised by the DAST scan (`scripts/dast-scan.sh`), which sends thousands a minute from one address.",
+          doc: "Maximum number of requests",
           format: "int",
           default: 500,
           env: "API_RATE_LIMIT",

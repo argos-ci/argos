@@ -10,17 +10,19 @@
 # are the logs of its workflows. ZAP's own output goes to <output-dir> with the
 # reports.
 #
-# Caddy stands in for the load balancer: it answers as app.argos-ci.com and
-# api.argos-ci.com on the private network, terminates TLS with a certificate
-# of its own and sets `X-Forwarded-Proto`. Over plain HTTP the app redirects
+# Caddy stands in for the load balancer (scripts/dast-Caddyfile): it answers
+# as app.argos-ci.com and api.argos-ci.com on the private network, terminates
+# TLS with a certificate of its own and sets `X-Forwarded-Proto`. Over plain HTTP the app redirects
 # every request, and its CSP has the browser upgrade every asset to https.
 #
 # `--pull` only downloads the images, so CI can fetch them while the image
 # builds.
 set -euo pipefail
 
-ZAP=ghcr.io/zaproxy/zaproxy:stable
-CADDY=caddy:2-alpine
+# Pinned, like the workflow's actions, and so that two months' results
+# compare. Update both to the latest release now and then.
+ZAP=ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+CADDY=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 prefix="argos-dast-$$"
@@ -41,22 +43,22 @@ out="$(cd "$out" && pwd)"
 # ZAP runs as its own user, which owns nothing on the host.
 chmod 777 "$out"
 
-stack_migrate "$image"
+stack_start "$image"
 # Into the reports, not the log: the web process logs every request ZAP made.
 trap 'docker logs "$prefix-web" >"$out/web-process.log" 2>&1
   docker rm -f "$prefix-tls" "$prefix-zap" >/dev/null 2>&1; stack_cleanup' EXIT
-# The rate limits would answer most of the scan with 429.
-stack_web "$image" -e APP_RATE_LIMIT=1000000 -e API_RATE_LIMIT=1000000
+# The rate limits would answer most of the scan with 429. `API_BASE_URL` is
+# the server the OpenAPI specification names.
+stack_web "$image" --network-alias web \
+  -e APP_RATE_LIMIT=1000000 -e API_RATE_LIMIT=1000000 \
+  -e API_BASE_URL=https://api.argos-ci.com
 stack_worker "$image"
 
 docker run -d --name "$prefix-tls" --network "$prefix" \
   --network-alias app.argos-ci.com --network-alias api.argos-ci.com \
-  -e UPSTREAM="$prefix-web:4001" "$CADDY" sh -c '
-    printf "app.argos-ci.com, api.argos-ci.com {\n tls internal\n reverse_proxy {\$UPSTREAM}\n}\n" \
-      >/etc/caddy/Caddyfile
-    exec caddy run --config /etc/caddy/Caddyfile' >/dev/null
+  -v "$root/scripts/dast-Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY" >/dev/null
 tls_ready() {
-  docker run --rm --network "$prefix" "$CADDY" \
+  docker exec "$prefix-tls" \
     wget -q --no-check-certificate -O /dev/null https://app.argos-ci.com/
 }
 wait_for 60 tls_ready || fail "Caddy did not proxy to the web process" tls
@@ -71,21 +73,23 @@ seed() {
   [ -n "$credentials" ] || fail "seed-dast.js printed no credentials"
   session=$(jq -r .sessionToken <<<"$credentials")
   api_key=$(jq -r .apiKey <<<"$credentials")
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    echo "::add-mask::$session"
-    echo "::add-mask::$api_key"
-  fi
 }
 
-# signed_in: whether the session still answers `me`, to tell a scan that
-# stayed signed in from one that lost its session halfway (to a logout, or a
-# deleted user).
+# signed_in <scan>: whether the credentials of <scan> still work, to tell a
+# scan that stayed signed in from one that lost them halfway (to a logout, a
+# revoked API key or a deleted user).
 signed_in() {
-  curl -fsS -H "Host: app.argos-ci.com" -H "X-Forwarded-Proto: https" \
-    -H "Cookie: argos_session=$session" -H "X-Argos-CSRF: 1" \
-    -H "Content-Type: application/json" -H "apollo-require-preflight: true" \
-    --data '{"query":"{ me { id } }"}' "$web/graphql" |
-    jq -e '.data.me.id != null' >/dev/null 2>&1 && echo yes || echo no
+  if [ "$1" = rest ]; then
+    curl -fsS -o /dev/null -H "Host: api.argos-ci.com" \
+      -H "X-Forwarded-Proto: https" -H "Authorization: Bearer $api_key" \
+      "$web/v2/accounts/dast-rest-team"
+  else
+    curl -fsS -H "Host: app.argos-ci.com" -H "X-Forwarded-Proto: https" \
+      -H "Cookie: argos_session=$session" -H "X-Argos-CSRF: 1" \
+      -H "Content-Type: application/json" -H "apollo-require-preflight: true" \
+      --data '{"query":"{ me { id } }"}' "$web/graphql" |
+      jq -e '.data.me.id != null'
+  fi >/dev/null 2>&1 && echo yes || echo no
 }
 
 zap_options=(
@@ -113,23 +117,6 @@ zap_options=(
   -config "replacer.full_list(0).replacement=1"
 )
 
-# unhealthy: why the scan cannot go on, or nothing. A full disk crashes
-# Postgres into a loop of recoveries, and ZAP then waits on a dead app until
-# the job times out.
-unhealthy() {
-  local free
-  free=$(docker exec "$prefix-postgres" df -Pk / | awk 'NR == 2 { print $4 }')
-  if ((free < 2 * 1024 * 1024)); then
-    echo "less than 2 GB of disk left"
-  elif ! running web; then
-    echo "the web process exited"
-  elif ! docker exec "$prefix-postgres" pg_isready -h 127.0.0.1 >/dev/null; then
-    echo "Postgres stopped accepting connections"
-  elif ! curl -fsS -m 30 -o /dev/null "$web/health"; then
-    echo "the web process stopped answering"
-  fi
-}
-
 # zap <name> <minutes> <host> <auth header> <auth value> <script> <args...>
 # ZAP sends the credentials to <host> alone: the AJAX spider follows the
 # sign-in links to GitHub, GitLab and Google.
@@ -144,40 +131,27 @@ zap() {
   # and Docker's 64 MB of shared memory, they take ZAP down.
   docker run -d --name "$prefix-zap" --network "$prefix" \
     -v "$out:/zap/wrk:rw" --shm-size=2g \
+    -v "$root/scripts/dast-hooks.py:/zap/hooks.py:ro" \
     -e ZAP_AUTH_HEADER="$header" -e ZAP_AUTH_HEADER_VALUE="$value" \
     -e ZAP_AUTH_HEADER_SITE="$host" -e PYTHONUNBUFFERED=1 \
     "$ZAP" "$@" -I \
     -r "$name.html" -J "$name.json" -w "$name.md" \
-    --hook=/zap/wrk/hooks.py \
+    --hook=/zap/hooks.py \
     -z "${zap_options[*]}" >/dev/null
-  local deadline=$((SECONDS + minutes * 60)) problem="" strikes=0
-  while running zap; do
-    if ((SECONDS > deadline)); then
-      problem="still running after $minutes minutes"
-      break
-    fi
-    # Three checks in a row: a busy web process can miss one.
-    problem=$(unhealthy)
-    if [ -z "$problem" ]; then
-      strikes=0
-    elif ((++strikes == 3)); then
-      break
-    fi
-    sleep 30
-  done
+  local deadline=$((SECONDS + minutes * 60))
+  while running zap && ((SECONDS < deadline)); do sleep 30; done
   docker logs "$prefix-zap" >"$out/$name.log" 2>&1
   if running zap; then
     docker rm -f "$prefix-zap" >/dev/null
-    fail "ZAP $name stopped: $problem, see $name.log"
+    fail "ZAP $name stopped: still running after $minutes minutes, see $name.log"
   fi
   local status
   status=$(docker inspect -f '{{.State.ExitCode}}' "$prefix-zap")
   docker rm "$prefix-zap" >/dev/null
   ((status <= 2)) || fail "ZAP $name failed (exit $status), see $name.log"
-  echo "$name: signed in at the end: $(signed_in)" >>"$out/summary.txt"
+  echo "$name: signed in at the end: $(signed_in "$name")" >>"$out/summary.txt"
 }
 
-cp "$root/scripts/dast-hooks.py" "$out/hooks.py"
 {
   echo "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "Image: $image"
@@ -196,16 +170,12 @@ zap graphql 120 app.argos-ci.com Cookie "argos_session=$session" \
   zap-api-scan.py -t https://app.argos-ci.com/graphql -f graphql --schema /zap/wrk/schema.gql
 
 seed rest
-# ZAP reads OpenAPI up to 3.1, and drops the servers of a 3.2 document. The
-# server URL comes from the image's config, not from the host scanned here.
+# ZAP reads OpenAPI up to 3.1, and drops the servers of a 3.2 document.
 curl -fsS -H "Host: api.argos-ci.com" -H "X-Forwarded-Proto: https" \
   "$web/v2/openapi.yaml" |
-  sed -e 's/^openapi: 3\.2\.0$/openapi: 3.1.0/' \
-    -e 's|^  - url: https://.*/v2$|  - url: https://api.argos-ci.com/v2|' \
-    >"$out/openapi.yaml"
-grep -qx "openapi: 3.1.0" "$out/openapi.yaml" &&
-  grep -qx "  - url: https://api.argos-ci.com/v2" "$out/openapi.yaml" ||
-  fail "openapi.yaml changed shape: update its rewrite"
+  sed 's/^openapi: 3\.2\.0$/openapi: 3.1.0/' >"$out/openapi.yaml"
+grep -qx "openapi: 3.1.0" "$out/openapi.yaml" ||
+  fail "openapi.yaml changed version: update its rewrite"
 # The OpenAPI import fills path parameters from ZAP's form handler, or with
 # placeholders ("owner", "project") the API answers 401 and 404 before any of
 # its code runs. These name what `seed rest` created; build 6 has changes.
@@ -230,5 +200,4 @@ jq -rs '[.[].site[] | select(.["@host"] | endswith(".argos-ci.com")) | .alerts[]
   | group_by(.riskdesc | split(" ")[0])
   | map("  \(.[0].riskdesc | split(" ")[0]): \(length)") | .[]' \
   "$out"/{web,graphql,rest}.json >>"$out/summary.txt"
-rm -r "$out/hooks.py" "$out/__pycache__"
 echo "dast-scan: reports in $out"

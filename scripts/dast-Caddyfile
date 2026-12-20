@@ -1,0 +1,4 @@
+app.argos-ci.com, api.argos-ci.com {
+	tls internal
+	reverse_proxy web:4001
+}
