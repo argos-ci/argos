@@ -195,10 +195,13 @@ zap rest 45 60 api.argos-ci.com Authorization "Bearer $api_key" \
 
 running web || fail "web exited during the scan, see web-process.log"
 
-# Out of scope: the third-party pages the AJAX spider reached.
+# Out of scope: the third-party pages the AJAX spider reached. A false
+# positive (scripts/dast-hooks.py) keeps its risk and gets "False Positive" as
+# its confidence: counted apart.
 echo "Alerts on app.argos-ci.com and api.argos-ci.com, by risk:" >>"$out/summary.txt"
-jq -rs '[.[].site[] | select(.["@host"] | endswith(".argos-ci.com")) | .alerts[]]
-  | group_by(.riskdesc | split(" ")[0])
-  | map("  \(.[0].riskdesc | split(" ")[0]): \(length)") | .[]' \
+jq -rs '[.[].site[] | select(.["@host"] | endswith(".argos-ci.com")) | .alerts[]
+    | if .riskdesc | endswith("(False Positive)") then "False positive"
+      else .riskdesc | split(" ")[0] end]
+  | group_by(.) | map("  \(.[0]): \(length)") | .[]' \
   "$out"/{web,graphql,rest}.json >>"$out/summary.txt"
 echo "dast-scan: reports in $out"
