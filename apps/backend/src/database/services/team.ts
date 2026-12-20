@@ -2,9 +2,6 @@ import { assertNever } from "@argos/util/assertNever";
 import { slugify } from "@argos/util/slug";
 import type { PartialModelRow } from "objection";
 
-import { boom } from "@/util/error";
-import { redisLock } from "@/util/redis";
-
 import { Account } from "../models/Account";
 import { Team } from "../models/Team";
 import { TeamUser } from "../models/TeamUser";
@@ -57,42 +54,6 @@ export const createTeamAccount = async (props: {
     return Account.query(trx).insertAndFetch(accountData);
   });
 };
-
-/** Teams a user can create a day from the app. */
-const MAX_TEAMS_CREATED_PER_DAY = 10;
-
-/**
- * Create a team for the user creating it from the app, at most
- * `MAX_TEAMS_CREATED_PER_DAY` a day: every query listing a user's teams grows
- * with each one, so a script creating them in a loop slows down its own
- * account and the database.
- */
-export async function createTeamAccountForUser(props: {
-  name: string;
-  ownerId: string;
-}) {
-  // Counted and created under one lock: concurrent creations would all pass
-  // the count otherwise.
-  return redisLock.acquire(["create-team", props.ownerId], async () => {
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const count = await Team.query()
-      .whereIn(
-        "id",
-        TeamUser.query()
-          .select("teamId")
-          .where({ userId: props.ownerId, userLevel: "owner" }),
-      )
-      .where("createdAt", ">", since)
-      .resultSize();
-    if (count >= MAX_TEAMS_CREATED_PER_DAY) {
-      throw boom(
-        429,
-        `You can create up to ${MAX_TEAMS_CREATED_PER_DAY} teams a day. Try again tomorrow.`,
-      );
-    }
-    return createTeamAccount(props);
-  });
-}
 
 /**
  * Get the label for a given team user level.

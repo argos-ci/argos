@@ -60,7 +60,7 @@ import {
 } from "@/database/services/add-ons";
 import { getIsEnterpriseOfferShown } from "@/database/services/enterprise-offer";
 import { setMonthlyReportSubscription } from "@/database/services/monthly-report";
-import { createTeamAccountForUser } from "@/database/services/team";
+import { createTeamAccount } from "@/database/services/team";
 import {
   addTeamDomain,
   enableTeamDomainAutoJoin,
@@ -1120,7 +1120,7 @@ export const resolvers: IResolvers = {
 
       let teamAccount;
       try {
-        teamAccount = await createTeamAccountForUser({
+        teamAccount = await createTeamAccount({
           name: parseTeamName(args.input.name),
           ownerId: auth.user.id,
         });
