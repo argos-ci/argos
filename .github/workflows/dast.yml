@@ -73,7 +73,13 @@ jobs:
         with:
           webhook-url: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
           title: "DAST scan finished"
-          description: "Reports in `s3://${{ env.BUCKET }}/${{ steps.upload.outputs.prefix }}/`"
+          # Not the findings: the inputs of this step show in the public log.
+          description: |
+            [Open the reports in the S3 console](https://${{ env.AWS_REGION }}.console.aws.amazon.com/s3/buckets/${{ env.BUCKET }}?region=${{ env.AWS_REGION }}&prefix=${{ steps.upload.outputs.prefix }}/), or download them:
+            ```
+            aws s3 cp --recursive s3://${{ env.BUCKET }}/${{ steps.upload.outputs.prefix }}/ /tmp/${{ steps.upload.outputs.prefix }}/
+            ```
+            Start with `summary.txt` (alerts by risk), then open `web.html`, `graphql.html` and `rest.html` in a browser.
 
       - name: Notify failure
         if: failure()
