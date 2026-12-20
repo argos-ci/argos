@@ -49,5 +49,20 @@ describe("app origin", () => {
       expect(res.headers["x-content-type-options"]).toBe("nosniff");
       expect(res.headers["strict-transport-security"]).toMatch(/max-age=\d+/);
     });
+
+    it("are sent on the OAuth login redirects", async () => {
+      const res = await get("/auth/github/login").expect(302);
+      expect(res.headers["strict-transport-security"]).toMatch(/max-age=\d+/);
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    });
+
+    it("are sent by the API", async () => {
+      const res = await request(app)
+        .get("/status")
+        .set("Host", "api.argos-ci.dev")
+        .expect(200);
+      expect(res.headers["strict-transport-security"]).toMatch(/max-age=\d+/);
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    });
   });
 });

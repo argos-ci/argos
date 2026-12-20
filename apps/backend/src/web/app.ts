@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import express from "express";
+import { strictTransportSecurity, xContentTypeOptions } from "helmet";
 import { pinoHttp } from "pino-http";
 
 import config from "@/config";
@@ -69,6 +70,11 @@ export const createApp = async (): Promise<express.Express> => {
   if (config.get("server.secure") && config.get("server.httpsRedirect")) {
     app.use(redirectToHttps);
   }
+
+  // On every response of every host, ahead of the routers: the app's own
+  // headers come after its auth routes, so the OAuth redirects went without
+  // them, and the API had none at all.
+  app.use(strictTransportSecurity(), xContentTypeOptions());
 
   await installAppRouter(app);
   installApiRouter(app);
