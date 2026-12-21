@@ -1,6 +1,6 @@
 import { ADD_ONS } from "@argos/schemas/add-ons";
 import { checkHasSubscriptionStatus } from "@argos/schemas/subscription-status";
-import { addDays } from "@argos/util/date";
+import { addDays, diffInCalendarDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { captureException } from "@sentry/node";
 import gqlTag from "graphql-tag";
@@ -44,7 +44,6 @@ import {
   MAX_MONTHS,
   MirrorCoverageError,
 } from "@/stripe/revenue";
-import { getStatsDay } from "@/test-report/partition";
 import { getAccountTestResultUsage } from "@/test-report/usage";
 
 import {
@@ -1600,18 +1599,14 @@ export const resolvers: IResolvers = {
     staffTestUsage: async (_root, args, ctx) => {
       assertStaff(ctx);
 
-      // Both are UTC midnights.
-      const days = (args.to.getTime() - args.from.getTime()) / 86_400_000;
+      const days = diffInCalendarDays(args.to, args.from);
       if (days < 1 || days > MAX_TEST_USAGE_DAYS) {
         throw badUserInput(
           `\`to\` must be 1 to ${MAX_TEST_USAGE_DAYS} days after \`from\`.`,
         );
       }
 
-      return getAccountTestResultUsage({
-        from: getStatsDay(args.from),
-        to: getStatsDay(args.to),
-      });
+      return getAccountTestResultUsage(args);
     },
     staffEnterprise: async (_root, _args, ctx) => {
       assertStaff(ctx);

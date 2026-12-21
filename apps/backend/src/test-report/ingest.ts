@@ -15,7 +15,7 @@ import {
   type TestCaseOutcome,
 } from "./normalize";
 import { ensureTestReportPartitions, getStatsDay } from "./partition";
-import { addTestResultUsage, isTestResult } from "./usage";
+import { addTestResultUsage, getTestResultTotals } from "./usage";
 
 const BATCH_SIZE = 1000;
 
@@ -325,10 +325,7 @@ export async function ingestTestReport(
       ).length,
     ]),
   );
-  const testResults = executions.filter(isTestResult);
-  const testDurationMs = clampDurationMs(
-    testResults.reduce((total, execution) => total + execution.durationMs, 0),
-  );
+  const testResults = getTestResultTotals(executions);
 
   await ensureTestReportPartitions(createdAt);
   const testCaseIds = await upsertTestCases({
@@ -366,7 +363,7 @@ export async function ingestTestReport(
         updatedAt: new Date().toISOString(),
         ...shardValues,
         ...counts,
-        testDurationMs,
+        testDurationMs: testResults.testDurationMs,
       });
     if (claimed === 0) {
       return;
@@ -384,8 +381,7 @@ export async function ingestTestReport(
       projectId: testRun.projectId,
       date: getStatsDay(createdAt),
       framework: testRun.framework,
-      testResultCount: testResults.length,
-      testDurationMs,
+      ...testResults,
     });
   });
 }

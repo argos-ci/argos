@@ -22,8 +22,8 @@ export type AccountTestUsage =
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
 
 /** Test time in whole minutes, the unit a price per test-minute would use. */
-function formatMinutes(ms: number) {
-  return NUMBER_FORMAT.format(Math.round(ms / 60_000));
+function toMinutes(ms: number) {
+  return Math.round(ms / 60_000);
 }
 
 function getMedian(values: number[]): number | null {
@@ -63,7 +63,7 @@ export function TestUsageSummary(props: { usages: AccountTestUsage[] }) {
         icon={TimerIcon}
         color="primary"
         label="Test minutes"
-        value={Math.round(sum("testDurationMs") / 60_000)}
+        value={toMinutes(sum("testDurationMs"))}
         hint="What the test results took, retries included"
       />
       <StatTile
@@ -178,7 +178,9 @@ export function TestUsageTable(props: { usages: AccountTestUsage[] }) {
               <NumberCell className="font-medium">
                 {NUMBER_FORMAT.format(usage.testResultCount)}
               </NumberCell>
-              <NumberCell>{formatMinutes(usage.testDurationMs)}</NumberCell>
+              <NumberCell>
+                {NUMBER_FORMAT.format(toMinutes(usage.testDurationMs))}
+              </NumberCell>
               <NumberCell>
                 {formatDuration(usage.testDurationMs / usage.testResultCount)}
               </NumberCell>

@@ -66,8 +66,8 @@ export class TestRunShard extends Model {
   /** The tests it set out to run. Null when the report doesn't say. */
   plannedTestCount!: number | null;
   /**
-   * What its test results took, retries included: see `isTestResult`. Null
-   * until ingested, and on shards ingested before it was counted.
+   * What its test results took, retries included: see `getTestResultTotals`.
+   * Null until ingested, and on shards ingested before it was counted.
    */
   testDurationMs!: number | null;
 

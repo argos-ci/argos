@@ -1,9 +1,11 @@
 import { CombinedGraphQLErrors } from "@apollo/client";
 import { useQuery } from "@apollo/client/react";
-import { parseAsString, useQueryState } from "nuqs";
+import { formatDate } from "@argos/util/date-format";
+import { invariant } from "@argos/util/invariant";
 import { Helmet } from "react-helmet";
 
 import { AuthGuard } from "@/containers/AuthGuard";
+import { PeriodSelect, usePeriodState } from "@/containers/PeriodSelect";
 import { graphql } from "@/gql";
 import { Heading } from "@/ui/Heading";
 import {
@@ -14,9 +16,7 @@ import {
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
-import { ListBox, ListBoxItem, ListBoxItemLabel } from "@/ui/ListBox";
 import { PageLoader } from "@/ui/PageLoader";
-import { Select, SelectButton } from "@/ui/Select";
 
 import { StaffAccessRestricted } from "./StaffAccessRestricted";
 import { TestUsageSummary, TestUsageTable } from "./TestUsageTables";
@@ -51,95 +51,53 @@ const TestUsageQuery = graphql(`
 /** Test results are counted from the month the Test insights beta started. */
 const FIRST_MONTH = Date.UTC(2026, 11, 1);
 
-const DEFAULT_PERIOD = "last30Days";
-
-type Period = {
-  key: string;
-  label: string;
-  /** UTC days, `to` excluded. */
-  from: string;
-  to: string;
-};
-
-function formatDay(time: number) {
-  return new Date(time).toISOString().slice(0, 10);
-}
-
-const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
 const DAY_MS = 86_400_000;
 
-/** The last 30 days, today included. */
-function getLast30Days(now: Date): Period {
+/** UTC days, `to` excluded. */
+type Period = { label: string; from: Date; to: Date };
+
+/** The last 30 days, today included, then each month, the running one first. */
+function getPeriods(now: Date): Record<string, Period> {
   const today = Date.UTC(
     now.getUTCFullYear(),
     now.getUTCMonth(),
     now.getUTCDate(),
   );
-  return {
-    key: DEFAULT_PERIOD,
-    label: "Last 30 days",
-    from: formatDay(today - 29 * DAY_MS),
-    to: formatDay(today + DAY_MS),
+  const periods: Record<string, Period> = {
+    last30Days: {
+      label: "Last 30 days",
+      from: new Date(today - 29 * DAY_MS),
+      to: new Date(today + DAY_MS),
+    },
   };
-}
-
-/** Each month since the first, the running one first. */
-function getMonths(now: Date): Period[] {
-  const months: Period[] = [];
   // `Date.UTC` carries a month below 0 into the year before.
   const getMonth = (index: number) =>
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1);
-  for (let index = 0; getMonth(index) >= FIRST_MONTH; index++) {
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1));
+  for (let index = 0; getMonth(index).getTime() >= FIRST_MONTH; index++) {
     const from = getMonth(index);
-    months.push({
-      key: formatDay(from).slice(0, 7),
-      label: MONTH_FORMAT.format(from),
-      from: formatDay(from),
-      to: formatDay(getMonth(index - 1)),
-    });
+    periods[formatDay(from).slice(0, 7)] = {
+      label: formatDate(from, "monthYear", { timeZone: "UTC" }),
+      from,
+      to: getMonth(index - 1),
+    };
   }
-  return months;
+  return periods;
 }
 
-function PeriodSelect(props: {
-  periods: Period[];
-  value: Period;
-  onChange: (key: string) => void;
-}) {
-  return (
-    <Select
-      aria-label="Period"
-      value={props.value.key}
-      onValueChange={(key) => props.onChange(String(key))}
-    >
-      <SelectButton className="text-sm">{props.value.label}</SelectButton>
-      <ListBox>
-        {props.periods.map((period) => (
-          <ListBoxItem key={period.key} value={period.key}>
-            <ListBoxItemLabel>{period.label}</ListBoxItemLabel>
-          </ListBoxItem>
-        ))}
-      </ListBox>
-    </Select>
-  );
+function formatDay(date: Date) {
+  return date.toISOString().slice(0, 10);
 }
 
 function StaffTestUsageReport() {
-  const [key, setKey] = useQueryState(
-    "period",
-    parseAsString.withDefault(DEFAULT_PERIOD),
-  );
-  const now = new Date();
-  const last30Days = getLast30Days(now);
-  const periods = [last30Days, ...getMonths(now)];
-  const period = periods.find((period) => period.key === key) ?? last30Days;
+  const periodState = usePeriodState({
+    defaultValue: "last30Days",
+    definition: getPeriods(new Date()),
+    paramName: "period",
+  });
+  const period = periodState.definition[periodState.value];
+  invariant(period, "The period selected is not defined");
   const { data, loading, error } = useQuery(TestUsageQuery, {
-    variables: { from: period.from, to: period.to },
+    variables: { from: formatDay(period.from), to: formatDay(period.to) },
   });
 
   if (error) {
@@ -166,7 +124,7 @@ function StaffTestUsageReport() {
           </PageHeaderHeadline>
         </PageHeaderContent>
         <PageHeaderActions className="items-center">
-          <PeriodSelect periods={periods} value={period} onChange={setKey} />
+          <PeriodSelect state={periodState} />
         </PageHeaderActions>
       </PageHeader>
       {loading && !data ? (
