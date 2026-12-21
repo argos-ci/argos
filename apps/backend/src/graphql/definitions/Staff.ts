@@ -472,7 +472,7 @@ export const typeDefs = gql`
   type StaffTestUsageFramework {
     "The test runner, such as \`playwright\` or \`vitest\`."
     framework: String!
-    testResultCount: Int!
+    testResultCount: Float!
     testDurationMs: Float!
   }
 
@@ -483,7 +483,7 @@ export const typeDefs = gql`
     Tests that ran, each repeat once with its retries. Skipped tests don't
     count.
     """
-    testResultCount: Int!
+    testResultCount: Float!
     "What those test results took, retries included, in milliseconds."
     testDurationMs: Float!
     "By framework, most test results first."

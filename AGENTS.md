@@ -231,7 +231,9 @@ A figure the app shows (a page of metrics, a chart, a count) is also readable
 through the REST API, so MCP, and the `argos` CLI: agents and scripts read
 Argos there, and a figure only on a page is invisible to them. The endpoint
 reads the service the page reads, so both give the same numbers. Ship it with
-the page, or plan it and the CLI command with the feature.
+the page, or plan it and the CLI command with the feature. Staff pages are
+exempt, since the API serves what an account sees: their figures get an
+endpoint once an account's own pages show them.
 
 A REST operation a personal API key or an OAuth token can call is also an
 MCP tool (`apps/backend/src/mcp/README.md`), and the docs list every tool in

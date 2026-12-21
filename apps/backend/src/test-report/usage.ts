@@ -101,9 +101,7 @@ async function getStoredTestResultTotals(shard: {
 
 /**
  * Count the test results of the shards ingested before the ingest counted
- * them, which left their `testDurationMs` null. Run it once the code counting
- * new shards is deployed: a shard is counted once, so running it again is
- * safe.
+ * them, which left their `testDurationMs` null. A shard is counted once.
  */
 export async function countUncountedTestResults(): Promise<number> {
   let counted = 0;
