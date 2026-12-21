@@ -1,0 +1,123 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+
+import {
+  TestUsageSummary,
+  TestUsageTable,
+  type AccountTestUsage,
+} from "./TestUsageTables";
+
+function framework(name: string, testResultCount: number, msPerTest: number) {
+  return {
+    __typename: "StaffTestUsageFramework" as const,
+    framework: name,
+    testResultCount,
+    testDurationMs: testResultCount * msPerTest,
+  };
+}
+
+function usage(input: {
+  id: string;
+  typename: "Team" | "User";
+  slug: string;
+  name: string | null;
+  plan: string | null;
+  frameworks: ReturnType<typeof framework>[];
+}): AccountTestUsage {
+  const sum = (key: "testResultCount" | "testDurationMs") =>
+    input.frameworks.reduce((total, framework) => total + framework[key], 0);
+  return {
+    __typename: "StaffTestUsage",
+    account: {
+      __typename: input.typename,
+      id: input.id,
+      slug: input.slug,
+      name: input.name,
+      stripeCustomerId: input.typename === "Team" ? `cus_${input.id}` : null,
+      avatar: {
+        __typename: "AccountAvatar",
+        url: null,
+        color: "#7c3aed",
+        initial: (input.name ?? input.slug).charAt(0).toUpperCase(),
+      },
+      plan: input.plan
+        ? { __typename: "Plan", id: input.plan, displayName: input.plan }
+        : null,
+    },
+    testResultCount: sum("testResultCount"),
+    testDurationMs: sum("testDurationMs"),
+    frameworks: input.frameworks,
+  };
+}
+
+const usages: AccountTestUsage[] = [
+  usage({
+    id: "1",
+    typename: "Team",
+    slug: "acme",
+    name: "Acme Corporation International Holdings",
+    plan: "Enterprise",
+    frameworks: [
+      framework("vitest", 1_284_310, 42),
+      framework("playwright", 96_540, 5_800),
+    ],
+  }),
+  usage({
+    id: "2",
+    typename: "Team",
+    slug: "globex",
+    name: "Globex",
+    plan: "Pro",
+    frameworks: [framework("playwright", 184_220, 3_100)],
+  }),
+  usage({
+    id: "3",
+    typename: "User",
+    slug: "jdoe",
+    name: null,
+    plan: "Hobby",
+    frameworks: [framework("vitest", 12_404, 18)],
+  }),
+  usage({
+    id: "4",
+    typename: "Team",
+    slug: "initech",
+    name: "Initech",
+    plan: null,
+    frameworks: [framework("playwright", 312, 9_400)],
+  }),
+];
+
+const meta = {
+  title: "Pages/Staff/TestUsageTables",
+} satisfies Meta;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Summary: Story = {
+  render: () => (
+    // As wide as the page lays the tiles out: they shrink to their content
+    // otherwise, narrower than the totals.
+    <div className="w-280">
+      <TestUsageSummary usages={usages} />
+    </div>
+  ),
+};
+
+export const Accounts: Story = {
+  render: () => <TestUsageTable usages={usages} />,
+};
+
+export const OneFramework: Story = {
+  render: () => <TestUsageTable usages={usages.slice(1, 2)} />,
+};
+
+export const NoTestResult: Story = {
+  render: () => (
+    <div className="flex flex-col gap-4">
+      <TestUsageSummary usages={[]} />
+      <TestUsageTable usages={[]} />
+    </div>
+  ),
+};

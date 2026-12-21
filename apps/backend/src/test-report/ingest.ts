@@ -15,6 +15,7 @@ import {
   type TestCaseOutcome,
 } from "./normalize";
 import { ensureTestReportPartitions, getStatsDay } from "./partition";
+import { addTestResultUsage, isTestResult } from "./usage";
 
 const BATCH_SIZE = 1000;
 
@@ -301,7 +302,7 @@ async function completeRunIfLastShard(
 
 /**
  * Store what a shard's report holds: its tests, their executions, the day's
- * stats, and the counts of the shard.
+ * stats, the counts of the shard and its project's test results.
  *
  * Idempotent: the transaction starts by setting `ingestedAt`, and does nothing
  * when it was set already, so a retried job never counts a report twice.
@@ -323,6 +324,10 @@ export async function ingestTestReport(
           execution.kind === "test" && execution.outcome === outcome,
       ).length,
     ]),
+  );
+  const testResults = executions.filter(isTestResult);
+  const testDurationMs = clampDurationMs(
+    testResults.reduce((total, execution) => total + execution.durationMs, 0),
   );
 
   await ensureTestReportPartitions(createdAt);
@@ -361,6 +366,7 @@ export async function ingestTestReport(
         updatedAt: new Date().toISOString(),
         ...shardValues,
         ...counts,
+        testDurationMs,
       });
     if (claimed === 0) {
       return;
@@ -372,5 +378,14 @@ export async function ingestTestReport(
     await lockTestRun(trx, testRun.id);
     await addFileExecutions(trx, testRun, getRows("file"));
     await completeRunIfLastShard(trx, testRun);
+    // Last, as every run of the project adds to this row: it stays locked
+    // until the commit.
+    await addTestResultUsage(trx, {
+      projectId: testRun.projectId,
+      date: getStatsDay(createdAt),
+      framework: testRun.framework,
+      testResultCount: testResults.length,
+      testDurationMs,
+    });
   });
 }

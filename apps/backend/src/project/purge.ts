@@ -56,8 +56,9 @@ const TEST_RUN_BATCH_SIZE = 10;
  * A deleted project loses its builds, screenshots, diffs, tests, comments,
  * media, deployments and test reports, with the files nothing else
  * references, in storage too. While its account lives, the project row stays with its screenshot
- * buckets, emptied of branches and commits, and its audit trail: they hold the
- * usage the account was billed for. A deleted account loses those too.
+ * buckets, emptied of branches and commits, its audit trail and its test result
+ * usage: they hold the usage the account was billed for. A deleted account
+ * loses those too.
  *
  * Works in short transactions until its time is up. Every step deletes what is
  * left, so the next run picks up where this one stopped.
@@ -196,8 +197,8 @@ async function purgeProject(
     }
     await transaction(async (trx) => {
       await AuditTrail.query(trx).where("projectId", projectId).delete();
-      // Takes the rows that cascade from it: events, and token and webhook
-      // links.
+      // Takes the rows that cascade from it: events, test result usage, and
+      // token and webhook links.
       await Project.query(trx).deleteById(projectId);
     });
   } else {
