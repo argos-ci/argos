@@ -249,8 +249,8 @@ export const NoTimeSaved: Story = {
   },
 };
 
-/** One suite that balancing doesn't speed up: nothing claims it does. */
-export const NoMeasurableGain: Story = {
+/** The runner's own split was even already: nothing claims a gain. */
+export const EvenAlready: Story = {
   args: { suites: [buildSuite({ ...e2e, savingMs: 9 * SECOND })] },
 };
 

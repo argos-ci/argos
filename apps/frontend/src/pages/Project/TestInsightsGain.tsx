@@ -76,9 +76,10 @@ function Gain(props: {
       </h2>
       {savingMs === 0 ? (
         <>
-          <p className="mt-1.5 text-2xl font-black">No measurable gain</p>
+          <p className="mt-1.5 text-2xl font-black">Shards in balance</p>
           <p className="text-low mt-1 text-sm">
-            This suite takes about as long without it.
+            They were nearly even already. Argos keeps them that way as your
+            tests change.
           </p>
         </>
       ) : (

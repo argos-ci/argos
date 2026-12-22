@@ -250,7 +250,7 @@ function getMonthHint(input: {
   }
   return changesDurations
     ? `Estimate since ${formatDay(startOfMonth(new Date()))}`
-    : "No measurable gain";
+    : "Shards were nearly even already";
 }
 
 function Charts(props: {
