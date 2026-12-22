@@ -129,7 +129,8 @@ change a column:
    `up` and `down`. Raw constraint changes use `knex.raw(...)`, with
    `export const config = { transaction: false }` when needed.
 2. `pnpm run --filter @argos/backend db:dump` migrates and regenerates
-   `db/structure.sql`. Commit both.
+   `db/structure.sql`. Commit both. In a worktree, run it as in
+   [Worktrees](#worktrees), or it migrates the main checkout's database.
 3. Update the model in `src/database/models/`: the `jsonSchema.properties`
    entry (nullable is `{ type: ["string", "null"] }`, dates are ISO strings)
    and the typed field. `createdAt` and `updatedAt` come from the base `Model`.
@@ -392,8 +393,9 @@ depends on.
   `*.test.ts`.
 - Not every fix needs a test: a flake, a rendering detail or an ordering tweak
   is fixed and left.
-- A guard test must fail without the fix. Revert the fix, rebuild and rerun
-  before trusting it.
+- A guard test must fail without the fix. Prove it (revert the fix, rebuild,
+  rerun) where a miss is costly: billing, permissions, migrations, queries that
+  run on every build.
 
 ## Vitest
 
@@ -473,3 +475,27 @@ rather than bending `createBuildScenario`, which many baselines depend on. Give
 Start backend processes through `bin/start.sh`, as `start-web` and
 `start-worker` do: it loads Sentry before the modules Sentry patches.
 `pnpm run dev` runs the watchers instead.
+
+## Worktrees
+
+The ports in `docker-compose.yml` are fixed, and the main checkout uses them.
+Start a worktree's own containers on other ports and pass those ports to every
+command: a port left out falls back to the main checkout's services.
+
+- The app, Knex migrations and the tests read `DATABASE_URL`, `REDIS_URL`,
+  `AMQP_URL` and `DYNAMODB_ENDPOINT`. They ignore `PGPORT`.
+- `db:create`, `db:load`, `db:drop` and `db:reset` read `PGPORT` and refuse to
+  run with `DATABASE_URL` set.
+- `db:dump` migrates through the first and dumps through the second, so it
+  needs both:
+
+  ```bash
+  DATABASE_URL=postgres://postgres@127.0.0.1:<port>/development PGPORT=<port> pnpm run --filter @argos/backend db:dump
+  ```
+
+- On a new Postgres, run `db:create` then `db:load`, with `NODE_ENV=test` for
+  Playwright's database. `db:reset` fails until the database exists.
+- Use `postgres:18.4-alpine`, the version `structure.sql` is dumped from. 18.7
+  adds about a thousand lines to the dump.
+- Run `pnpm build` once before `pnpm run static-checks`: knip loads config files
+  that import built code.
