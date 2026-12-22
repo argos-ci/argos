@@ -94,10 +94,10 @@ const PIN_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIN_CURSOR_SVG)
  * The mechanics are the same wherever an image takes comments — a build's
  * snapshot or an uploaded media — so this owns them once: what varies (which
  * threads, how a comment is created, what the thread card renders) is
- * injected. The click-capture layer, the areas and the draft indicator live
- * inside the `ZoomPane` overlay slot (so they track pan/zoom and clip to the
- * image); the markers and the popovers are portaled and fixed-positioned so
- * they escape the pane's overflow clipping while still following the image.
+ * injected. The click-capture layer and the areas live inside the `ZoomPane`
+ * overlay slot (so they track pan/zoom and clip to the image); the markers, the
+ * draft pin and the popovers are portaled and fixed-positioned so they escape
+ * the pane's overflow clipping while still following the image.
  */
 export function ImageCommentLayer<TComment extends LayerComment>(props: {
   paneSize: PaneSize | null;
@@ -497,11 +497,7 @@ export function ImageCommentLayer<TComment extends LayerComment>(props: {
             : null,
         )}
         {selection ? renderArea(selection) : null}
-        {/* The comment being drafted gets an immediate indicator at its spot. */}
         {draftShown && draft?.type === "area" ? renderArea(draft) : null}
-        {draftShown && draftPin ? (
-          <CommentPin point={draftPin} avatar={draftAvatar} />
-        ) : null}
       </div>
       {markers.map(({ thread, open, point }) => (
         <CommentMarker
@@ -536,12 +532,16 @@ export function ImageCommentLayer<TComment extends LayerComment>(props: {
           {renderThreadCard(openThread)}
         </CommentThreadPopover>
       ) : null}
+      {/* The comment being drafted gets an immediate indicator at its spot. */}
       {draftShown && draftPin ? (
-        <CommentDraftPopover
-          point={toViewport(draftPin)}
-          canAddToReview={canAddToReview}
-          onSubmit={handleCreate}
-        />
+        <>
+          <CommentPin point={toViewport(draftPin)} avatar={draftAvatar} />
+          <CommentDraftPopover
+            point={toViewport(draftPin)}
+            canAddToReview={canAddToReview}
+            onSubmit={handleCreate}
+          />
+        </>
       ) : null}
     </>
   );
