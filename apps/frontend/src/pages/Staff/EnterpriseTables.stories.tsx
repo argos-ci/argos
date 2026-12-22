@@ -8,6 +8,7 @@ import {
   MonthlyContractsTable,
   NoEnterpriseTeam,
   TrialsTable,
+  type AnnualContract,
   type Candidate,
   type Contract,
   type Trial,
@@ -140,6 +141,7 @@ function contract(
     name: string;
     color: string;
     interval: PlanInterval;
+    owners?: (typeof owner | typeof ownerWithoutEmail)[];
   } & Partial<
     Pick<
       Contract,
@@ -154,8 +156,8 @@ function contract(
       | "renewalEmailedAt"
     >
   >,
-): Contract {
-  const { createdAt: _createdAt, staff: _staff, ...contractTeam } = team(input);
+): AnnualContract {
+  const { createdAt: _createdAt, ...contractTeam } = team(input);
   return {
     __typename: "StaffEnterpriseContract",
     id: input.id,
@@ -248,11 +250,12 @@ const annualContracts = [
     endDate: daysFromNow(60),
     periodScreenshots: 900_000,
   }),
-  // On course for its whole quota.
+  // On course for its whole quota, with no owner to write to.
   contract({
     id: "13",
     name: "Stark",
     color: "#c2410c",
+    owners: [ownerWithoutEmail],
     ...year,
     periodStart: daysFromNow(-200),
     periodEnd: daysFromNow(165),

@@ -27,6 +27,7 @@ import {
   MonthlyContractsTable,
   NoEnterpriseTeam,
   TrialsTable,
+  type AnnualContract,
   type Candidate,
   type Contract,
 } from "./EnterpriseTables";
@@ -101,6 +102,13 @@ const EnterpriseQuery = graphql(`
           lastBuildDate
           avatar {
             ...AccountAvatarFragment
+          }
+          staff {
+            owners {
+              id
+              name
+              email
+            }
           }
         }
       }
@@ -196,6 +204,7 @@ function StaffEnterpriseList() {
         .sort(compareAmounts),
       annual: contracts
         .filter((contract) => contract.plan.interval === PlanInterval.Year)
+        .filter(checkHasStaffData)
         .sort(compareRenewals),
     };
   }, [data?.staffEnterprise, normalizedSearch]);
@@ -206,7 +215,7 @@ function StaffEnterpriseList() {
       variables: { subscriptionId: candidate.id, contacted },
     });
 
-  const setRenewalContact = (contract: Contract, contacted: boolean) =>
+  const setRenewalContact = (contract: AnnualContract, contacted: boolean) =>
     client.mutate({
       mutation: SetStaffEnterpriseRenewalContactMutation,
       variables: { subscriptionId: contract.id, contacted },

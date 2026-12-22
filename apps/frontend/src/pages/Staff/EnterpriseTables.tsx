@@ -15,9 +15,9 @@ import { toast } from "@/ui/Toaster";
 import { Tooltip } from "@/ui/Tooltip";
 import { getErrorMessage } from "@/util/error";
 
-import { getEnterpriseOfferEmail } from "./Enterprise.email";
+import { getEnterpriseOfferEmail, getRenewalEmail } from "./Enterprise.email";
 import { StaffTeamCell } from "./StaffTeamCell";
-import { getMailtoUrl } from "./Trials.email";
+import { getMailtoUrl, type Owner } from "./Trials.email";
 
 type EnterpriseData = StaffEnterprise_StaffEnterpriseQuery["staffEnterprise"];
 
@@ -33,6 +33,7 @@ type WithStaff<T extends { team: { staff: unknown } }> = T & {
 
 export type Candidate = WithStaff<EnterpriseData["candidates"][number]>;
 export type Contract = EnterpriseData["contracts"][number];
+export type AnnualContract = WithStaff<Contract>;
 export type Trial = EnterpriseData["trials"][number];
 
 export function checkHasStaffData<T extends { team: { staff: unknown } }>(
@@ -165,15 +166,27 @@ function sortCandidates(
   });
 }
 
-function useContactChange(
-  onContactChange: (contacted: boolean) => Promise<unknown>,
-) {
+/**
+ * Opens a drafted email in the staff member's own mail client, and records
+ * that the team was written to: the cancellations page's control. Without an
+ * owner email there is no draft to open, so nothing is recorded either.
+ */
+function ContactControls(props: {
+  owners: Owner[];
+  email: { subject: string; body: string };
+  contactedAt: string | null;
+  draftLabel: string;
+  sentLabel: string;
+  onContactChange: (contacted: boolean) => Promise<unknown>;
+}) {
+  const { owners, email, contactedAt, onContactChange } = props;
   const [pending, setPending] = useState(false);
+  const mailtoUrl = getMailtoUrl({ owners, ...email });
 
   const markContacted = (contacted: boolean) => {
     setPending(true);
-    // Toasted so a failed mark cannot pass for a switch that simply refused
-    // to move.
+    // Caught so a failed mark never breaks the draft that just opened, and
+    // toasted so it cannot pass for a switch that simply refused to move.
     onContactChange(contacted)
       .catch((error: unknown) => {
         toast.error(getErrorMessage(error));
@@ -181,36 +194,8 @@ function useContactChange(
       .finally(() => setPending(false));
   };
 
-  return { pending, markContacted };
-}
-
-/**
- * Opens the drafted offer in the staff member's own mail client, and records
- * that the team was written to: the cancellations page's control, kept on the
- * Pro subscription the offer is made on. Without an owner email there is no
- * draft to open, so nothing is recorded either.
- */
-function ContactCell(props: {
-  candidate: Candidate;
-  onContactChange: (
-    candidate: Candidate,
-    contacted: boolean,
-  ) => Promise<unknown>;
-}) {
-  const { candidate, onContactChange } = props;
-  const { pending, markContacted } = useContactChange((contacted) =>
-    onContactChange(candidate, contacted),
-  );
-  const { owners } = candidate.team.staff;
-  const { subject, body } = getEnterpriseOfferEmail({
-    owners,
-    teamName: candidate.team.name || candidate.team.slug,
-  });
-  const mailtoUrl = getMailtoUrl({ owners, subject, body });
-  const contactedAt = candidate.staffContactedAt;
-
   return (
-    <div className="flex items-center justify-center gap-1">
+    <>
       <LinkButton
         href={mailtoUrl ?? undefined}
         disabled={!mailtoUrl}
@@ -218,7 +203,7 @@ function ContactCell(props: {
         variant="secondary"
         size="small"
         iconOnly
-        aria-label="Draft Enterprise offer email"
+        aria-label={props.draftLabel}
         onClick={() => {
           if (!contactedAt) {
             markContacted(true);
@@ -237,12 +222,40 @@ function ContactCell(props: {
       >
         <Switch
           size="sm"
-          aria-label="Enterprise offer email sent"
+          aria-label={props.sentLabel}
           checked={Boolean(contactedAt)}
           disabled={pending}
           onCheckedChange={markContacted}
         />
       </span>
+    </>
+  );
+}
+
+/** The Enterprise offer, kept on the Pro subscription it is made on. */
+function ContactCell(props: {
+  candidate: Candidate;
+  onContactChange: (
+    candidate: Candidate,
+    contacted: boolean,
+  ) => Promise<unknown>;
+}) {
+  const { candidate, onContactChange } = props;
+  const { owners } = candidate.team.staff;
+
+  return (
+    <div className="flex items-center justify-center gap-1">
+      <ContactControls
+        owners={owners}
+        email={getEnterpriseOfferEmail({
+          owners,
+          teamName: candidate.team.name || candidate.team.slug,
+        })}
+        contactedAt={candidate.staffContactedAt}
+        draftLabel="Draft Enterprise offer email"
+        sentLabel="Enterprise offer email sent"
+        onContactChange={(contacted) => onContactChange(candidate, contacted)}
+      />
     </div>
   );
 }
@@ -532,40 +545,46 @@ function RenewalCell(props: { contract: Contract }) {
 }
 
 /**
- * Whether the team was written to about the renewal, and when. A contract set
- * to end has no renewal to write about.
+ * The email about the renewal, and when it was sent. A contract set to end has
+ * no renewal to write about.
  */
 function RenewalEmailCell(props: {
-  contract: Contract;
+  contract: AnnualContract;
   onRenewalContactChange: (
-    contract: Contract,
+    contract: AnnualContract,
     contacted: boolean,
   ) => Promise<unknown>;
 }) {
   const { contract, onRenewalContactChange } = props;
-  const { pending, markContacted } = useContactChange((contacted) =>
-    onRenewalContactChange(contract, contacted),
-  );
-  const { endDate, periodEnd, renewalEmailedAt } = contract;
+  const { endDate, periodEnd, renewalEmailedAt, team } = contract;
 
   if (endDate || !periodEnd) {
     return <NoValue />;
   }
 
+  const { owners } = team.staff;
+
   return (
-    <div className="flex items-center gap-2">
-      <Switch
-        size="sm"
-        aria-label="Renewal email sent"
-        checked={Boolean(renewalEmailedAt)}
-        disabled={pending}
-        onCheckedChange={markContacted}
+    <div className="flex items-center gap-1">
+      <ContactControls
+        owners={owners}
+        email={getRenewalEmail({
+          owners,
+          teamName: team.name || team.slug,
+          renewsOn: new Date(periodEnd),
+        })}
+        contactedAt={renewalEmailedAt}
+        draftLabel="Draft renewal email"
+        sentLabel="Renewal email sent"
+        onContactChange={(contacted) =>
+          onRenewalContactChange(contract, contacted)
+        }
       />
       {renewalEmailedAt ? (
         <Time
           date={renewalEmailedAt}
           format="date"
-          className="whitespace-nowrap"
+          className="ml-1 whitespace-nowrap"
         />
       ) : null}
     </div>
@@ -699,9 +718,9 @@ export function MonthlyContractsTable(props: { contracts: Contract[] }) {
 }
 
 export function AnnualContractsTable(props: {
-  contracts: Contract[];
+  contracts: AnnualContract[];
   onRenewalContactChange: (
-    contract: Contract,
+    contract: AnnualContract,
     contacted: boolean,
   ) => Promise<unknown>;
 }) {
@@ -710,13 +729,13 @@ export function AnnualContractsTable(props: {
       <table className="w-full min-w-240 table-fixed border-collapse">
         <thead>
           <tr className="text-low border-b text-left text-xs font-semibold">
-            <th className="w-[24%] p-2">Team</th>
-            <th className="w-[11%] p-2 text-right">Contract</th>
+            <th className="w-[22%] p-2">Team</th>
+            <th className="w-[10%] p-2 text-right">Contract</th>
             <th className="w-[10%] p-2 text-right">Included</th>
             <th className="w-[10%] p-2 text-right">Used</th>
             <th className="w-[12%] p-2 text-right">Forecast</th>
             <th className="w-[17%] p-2 pl-6">Renewal</th>
-            <th className="w-[16%] p-2">Email sent</th>
+            <th className="w-[19%] p-2">Email sent</th>
           </tr>
         </thead>
         <tbody>
