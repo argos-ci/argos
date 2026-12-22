@@ -46,6 +46,12 @@ type BillingPeriodUsage = {
    */
   additionalScreenshotCost: number;
   /**
+   * What the overage comes to once the period closes if the account keeps
+   * uploading at the pace it has held since the period opened. Null on a closed
+   * period, and on one too young to read a pace off.
+   */
+  projectedAdditionalScreenshotCost: number | null;
+  /**
    * The invoice Stripe raised when the period closed, which bills its overage
    * along with the plan and the add-ons. Null while the period runs, and when
    * the mirror holds no such invoice: it is still a draft (Stripe finalizes an
@@ -180,6 +186,12 @@ type AccountPeriod = AccountWindow & {
   endsAt: Date;
 };
 
+/**
+ * How long a period has to have run before its pace says anything: over a few
+ * hours, a single build would be multiplied into a month of them.
+ */
+const MIN_PROJECTION_ELAPSED = 24 * 60 * 60 * 1000;
+
 /** Screenshots uploaded over one window, split by the way they are billed. */
 export type ScreenshotTotals = {
   all: number;
@@ -222,6 +234,54 @@ export function getAdditionalScreenshotCost(input: {
   return (
     additional.neutral * neutralPrice + additional.storybook * storybookPrice
   );
+}
+
+/**
+ * What the overage of a running period comes to at its close, at the pace held
+ * so far. Null when the period is too young to read a pace off.
+ *
+ * The screenshots are projected and then priced, rather than the cost scaled
+ * up: the included quota is spent once, so the overage grows faster than the
+ * usage does.
+ */
+export function getProjectedAdditionalScreenshotCost(input: {
+  subscription: Subscription;
+  totals: ScreenshotTotals;
+  included: number;
+  period: { from: Date; to: Date; endsAt: Date };
+  /** Overage past which the account's builds are paused, if any. */
+  blockingSpendLimit: number | null;
+}): number | null {
+  const { subscription, totals, included, period, blockingSpendLimit } = input;
+  const elapsed = period.to.getTime() - period.from.getTime();
+
+  if (elapsed < MIN_PROJECTION_ELAPSED) {
+    return null;
+  }
+
+  const duration = period.endsAt.getTime() - period.from.getTime();
+  // Never under 1: a period read moments past its end has not rolled over yet.
+  const ratio = Math.max(1, duration / elapsed);
+  const projectedCost = getAdditionalScreenshotCost({
+    subscription,
+    totals: {
+      all: Math.round(totals.all * ratio),
+      storybook: Math.round(totals.storybook * ratio),
+    },
+    included,
+  });
+
+  if (blockingSpendLimit === null) {
+    return projectedCost;
+  }
+
+  // Builds stop at the limit, but what is already over it stays due.
+  const currentCost = getAdditionalScreenshotCost({
+    subscription,
+    totals,
+    included,
+  });
+  return Math.max(currentCost, Math.min(projectedCost, blockingSpendLimit));
 }
 
 /**
@@ -682,6 +742,9 @@ export async function getAccountBillings(
   const subscriptionByAccountId = new Map(
     subscriptions.map((subscription) => [subscription.accountId, subscription]),
   );
+  const accountById = new Map(
+    subscribedAccounts.map((account) => [account.id, account]),
+  );
   const teamById = new Map(teams.map((team) => [team.id, team]));
   const teamByAccountId = new Map(
     subscribedAccounts.map((account) => [
@@ -765,8 +828,9 @@ export async function getAccountBillings(
     const subscription = subscriptionByAccountId.get(accountId);
     const plan = subscription?.plan;
     const totals = totalsByAccountId.get(accountId);
+    const account = accountById.get(accountId);
     invariant(
-      subscription && plan && totals,
+      subscription && plan && totals && account,
       "every account with periods has a usage-based subscription and totals",
     );
 
@@ -802,6 +866,18 @@ export async function getAccountBillings(
                 totals: periodTotals,
                 included: includedScreenshots,
               }),
+              projectedAdditionalScreenshotCost:
+                period.index === 0
+                  ? getProjectedAdditionalScreenshotCost({
+                      subscription,
+                      totals: periodTotals,
+                      included: includedScreenshots,
+                      period,
+                      blockingSpendLimit: account.blockWhenSpendLimitIsReached
+                        ? account.meteredSpendLimitByPeriod
+                        : null,
+                    })
+                  : null,
               invoice: invoiceByPeriod.get(period) ?? null,
             };
           }),

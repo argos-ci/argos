@@ -56,6 +56,7 @@ import {
   getPeriodAmount,
   getPeriodFlatPrice,
   PRO_PLAN_NAME,
+  type PricedPlan,
 } from "./pricing";
 import { StaffAccessRestricted } from "./StaffAccessRestricted";
 import { StaffTeamActionsMenu } from "./StaffTeamActionsMenu";
@@ -167,6 +168,7 @@ const StaffTeamQuery = graphql(`
               closed
               screenshotsCount
               additionalScreenshotsCost
+              projectedAdditionalScreenshotsCost
               invoicedAmount
             }
           }
@@ -619,6 +621,29 @@ function formatPeriod(period: BillingPeriod): string {
   return `${from} to ${to}`;
 }
 
+/** Where a period's amount comes from, or where a running one is heading. */
+function getAmountNote(
+  period: BillingPeriod,
+  staff: StaffTeam["staff"],
+  plan: PricedPlan,
+): string {
+  if (period.invoicedAmount !== null) {
+    return "Invoiced";
+  }
+  if (period.projectedAdditionalScreenshotsCost === null) {
+    return "Estimated";
+  }
+  const projectedAmount = getPeriodAmount(
+    {
+      invoicedAmount: null,
+      additionalScreenshotsCost: period.projectedAdditionalScreenshotsCost,
+    },
+    staff,
+    plan,
+  );
+  return `${formatPrice(projectedAmount)} projected`;
+}
+
 function BillingPeriodsSection(props: { team: StaffTeam }) {
   const { team } = props;
   const { staff } = team;
@@ -678,7 +703,7 @@ function BillingPeriodsSection(props: { team: StaffTeam }) {
                 {formatPrice(getPeriodAmount(period, staff, plan))}
               </div>
               <div className="text-low text-xs">
-                {period.invoicedAmount !== null ? "Invoiced" : "Estimated"}
+                {getAmountNote(period, staff, plan)}
               </div>
             </Td>
           </tr>

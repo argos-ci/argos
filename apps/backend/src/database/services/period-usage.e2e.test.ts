@@ -6,7 +6,11 @@ import type { Account, Plan, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import type { AccountBilling } from "./period-usage";
-import { getAccountBillings, getAccountStorybookTotals } from "./period-usage";
+import {
+  getAccountBillings,
+  getAccountStorybookTotals,
+  getProjectedAdditionalScreenshotCost,
+} from "./period-usage";
 
 /** Overage of the period still running, which is the first one returned. */
 function getRunningCost(billing: AccountBilling | undefined) {
@@ -280,6 +284,71 @@ describe("getAccountPeriodUsages", () => {
     });
     // Contiguous: each period ends where the next one opens.
     expect(closed?.to).toEqual(running?.from);
+  });
+
+  it("projects the running period only", async () => {
+    // Opened ten days ago, so the period is old enough to read a pace off
+    // whatever the day the test runs on.
+    const subscription = await createUsageBasedSubscription();
+    const startDate = new Date(now.getTime() - 10 * 86_400_000).toISOString();
+    await subscription.$query().patch({ startDate });
+    await factory.ScreenshotBucket.create({
+      projectId: project.id,
+      createdAt: new Date(now.getTime() - 86_400_000).toISOString(),
+      screenshotCount: 1200,
+      storybookScreenshotCount: 0,
+    });
+
+    const usage = await getAccountBillings([account]).then((usages) =>
+      usages.get(account.id),
+    );
+
+    const [running, closed] = usage?.periodUsage?.billingPeriods ?? [];
+    invariant(running, "a subscription has a running period");
+    expect(running.additionalScreenshotCost).toBe(100);
+    expect(running.projectedAdditionalScreenshotCost).toBeGreaterThan(100);
+    expect(closed?.projectedAdditionalScreenshotCost).toBeNull();
+  });
+
+  describe("getProjectedAdditionalScreenshotCost", () => {
+    const from = new Date("2026-12-01T00:00:00Z");
+    const endsAt = new Date("2026-12-31T00:00:00Z");
+
+    async function project10Days(input?: {
+      to?: Date;
+      blockingSpendLimit?: number;
+    }) {
+      return getProjectedAdditionalScreenshotCost({
+        subscription: await createUsageBasedSubscription(),
+        totals: { all: 1200, storybook: 200 },
+        included: 1000,
+        period: { from, to: input?.to ?? new Date("2026-12-11"), endsAt },
+        blockingSpendLimit: input?.blockingSpendLimit ?? null,
+      });
+    }
+
+    it("prices the usage the pace leads to, against a single quota", async () => {
+      // 3000 neutral and 600 Storybook at the close: the quota covers 1000
+      // neutral ones, which leaves 2000 at 0.5 and 600 at 0.1.
+      await expect(project10Days()).resolves.toBe(1060);
+    });
+
+    it("stops at the spend limit that pauses builds", async () => {
+      await expect(project10Days({ blockingSpendLimit: 500 })).resolves.toBe(
+        500,
+      );
+    });
+
+    it("never goes below what is already due", async () => {
+      // 200 Storybook screenshots over the quota at 0.1.
+      await expect(project10Days({ blockingSpendLimit: 5 })).resolves.toBe(20);
+    });
+
+    it("has no projection during the first day", async () => {
+      await expect(
+        project10Days({ to: new Date("2026-12-01T12:00:00Z") }),
+      ).resolves.toBeNull();
+    });
   });
 
   it("bills the add-ons the team enabled beyond what its plan includes", async () => {
