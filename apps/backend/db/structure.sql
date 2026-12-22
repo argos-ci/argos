@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FuGEc5jMpNiAeuwIjkJCabVnERQ6sIP8iWXo4rSpaeORDapf2Bl9OpSZ6bbHgN3
+\restrict 5PB4MIt00c8Rdj0v1MtbjRpiTs79P5z3aMc4bg8zCXtZQvByA95W1Cfk7m2LxUZ
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3548,6 +3548,21 @@ ALTER SEQUENCE public.test_resolutions_id_seq OWNED BY public.test_resolutions.i
 
 
 --
+-- Name: test_result_daily_usage; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.test_result_daily_usage (
+    "projectId" bigint NOT NULL,
+    date date NOT NULL,
+    framework character varying(255) NOT NULL,
+    "testResultCount" integer NOT NULL,
+    "testDurationMs" bigint NOT NULL
+);
+
+
+ALTER TABLE public.test_result_daily_usage OWNER TO postgres;
+
+--
 -- Name: test_run_shards; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -3569,7 +3584,8 @@ CREATE TABLE public.test_run_shards (
     "flakyCount" integer DEFAULT 0 NOT NULL,
     "skippedCount" integer DEFAULT 0 NOT NULL,
     balanced boolean DEFAULT false NOT NULL,
-    "plannedTestCount" integer
+    "plannedTestCount" integer,
+    "testDurationMs" integer
 );
 
 
@@ -5858,6 +5874,14 @@ ALTER TABLE ONLY public.test_resolutions
 
 
 --
+-- Name: test_result_daily_usage test_result_daily_usage_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_result_daily_usage
+    ADD CONSTRAINT test_result_daily_usage_pkey PRIMARY KEY ("projectId", date, framework);
+
+
+--
 -- Name: test_run_shards test_run_shards_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -7317,6 +7341,13 @@ CREATE INDEX test_resolutions_regressedbuildid_index ON public.test_resolutions 
 
 
 --
+-- Name: test_result_daily_usage_date_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX test_result_daily_usage_date_index ON public.test_result_daily_usage USING btree (date);
+
+
+--
 -- Name: test_run_shards_pending_finalizedat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8643,6 +8674,14 @@ ALTER TABLE ONLY public.test_resolutions
 
 
 --
+-- Name: test_result_daily_usage test_result_daily_usage_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.test_result_daily_usage
+    ADD CONSTRAINT test_result_daily_usage_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: test_run_shards test_run_shards_testrunid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8814,7 +8853,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FuGEc5jMpNiAeuwIjkJCabVnERQ6sIP8iWXo4rSpaeORDapf2Bl9OpSZ6bbHgN3
+\unrestrict 5PB4MIt00c8Rdj0v1MtbjRpiTs79P5z3aMc4bg8zCXtZQvByA95W1Cfk7m2LxUZ
 
 -- Knex migrations
 
@@ -9160,3 +9199,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217170000_test-case-suites.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217170001_test-case-suites-backfill.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217230000_merge-split-file-executions.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261221120000_test-result-usage.js', 1, NOW());

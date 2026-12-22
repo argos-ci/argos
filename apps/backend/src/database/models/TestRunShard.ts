@@ -37,6 +37,7 @@ export class TestRunShard extends Model {
           skippedCount: { type: "integer" },
           balanced: { type: "boolean" },
           plannedTestCount: { type: ["integer", "null"] },
+          testDurationMs: { type: ["integer", "null"], minimum: 0 },
         },
       },
     ],
@@ -64,6 +65,11 @@ export class TestRunShard extends Model {
   balanced!: boolean;
   /** The tests it set out to run. Null when the report doesn't say. */
   plannedTestCount!: number | null;
+  /**
+   * What its test results took, retries included: see `getTestResultTotals`.
+   * Null until ingested, and on shards ingested before it was counted.
+   */
+  testDurationMs!: number | null;
 
   static override get relationMappings(): RelationMappings {
     return {

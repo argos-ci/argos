@@ -1,6 +1,6 @@
 import { ADD_ONS } from "@argos/schemas/add-ons";
 import { checkHasSubscriptionStatus } from "@argos/schemas/subscription-status";
-import { addDays } from "@argos/util/date";
+import { addDays, diffInCalendarDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { captureException } from "@sentry/node";
 import gqlTag from "graphql-tag";
@@ -44,6 +44,7 @@ import {
   MAX_MONTHS,
   MirrorCoverageError,
 } from "@/stripe/revenue";
+import { getAccountTestResultUsage } from "@/test-report/usage";
 
 import {
   ICurrency,
@@ -109,6 +110,9 @@ const MAX_CANCELLATIONS_DAYS = 365;
 
 /** Upper bound on the acquisition window, which reads every signup in it. */
 const MAX_ACQUISITION_DAYS = 730;
+
+/** Upper bound on the test usage window: a year and its leap day. */
+const MAX_TEST_USAGE_DAYS = 366;
 
 /**
  * How far out staff may set a trial's end, counted from today whether the
@@ -463,6 +467,27 @@ export const typeDefs = gql`
     lastTouch: [StaffAcquisitionChannel!]!
     "Only the answers given by at least one signup."
     selfReported: [StaffAcquisitionSource!]!
+  }
+
+  type StaffTestUsageFramework {
+    "The test runner, such as \`playwright\` or \`vitest\`."
+    framework: String!
+    testResultCount: Float!
+    testDurationMs: Float!
+  }
+
+  "The test results an account ran, the unit Test insights is to be priced on."
+  type StaffTestUsage {
+    account: Account!
+    """
+    Tests that ran, each repeat once with its retries. Skipped tests don't
+    count.
+    """
+    testResultCount: Float!
+    "What those test results took, retries included, in milliseconds."
+    testDurationMs: Float!
+    "By framework, most test results first."
+    frameworks: [StaffTestUsageFramework!]!
   }
 
   """
@@ -1059,6 +1084,12 @@ export const typeDefs = gql`
     """
     staffAcquisition(days: Int! = 90): StaffAcquisition!
     """
+    The test results each account ran from \`from\` to \`to\`, UTC days with
+    \`to\` excluded, most first (staff only). Counted since the Test insights
+    beta started.
+    """
+    staffTestUsage(from: Date!, to: Date!): [StaffTestUsage!]!
+    """
     The teams on an Enterprise plan, and the Pro teams the Billing page offers
     one to, for staff to follow and email by hand (staff only).
     """
@@ -1564,6 +1595,18 @@ export const resolvers: IResolvers = {
       }
 
       return getStaffAcquisition(args.days);
+    },
+    staffTestUsage: async (_root, args, ctx) => {
+      assertStaff(ctx);
+
+      const days = diffInCalendarDays(args.to, args.from);
+      if (days < 1 || days > MAX_TEST_USAGE_DAYS) {
+        throw badUserInput(
+          `\`to\` must be 1 to ${MAX_TEST_USAGE_DAYS} days after \`from\`.`,
+        );
+      }
+
+      return getAccountTestResultUsage(args);
     },
     staffEnterprise: async (_root, _args, ctx) => {
       assertStaff(ctx);
