@@ -15,7 +15,9 @@ import { getBuildURL } from "./BuildParams";
  * How to drive the CLI is left out too. The `argos-cli` skill ships with the CLI
  * and already carries the token model, the `--json` contract and every command's
  * flags, and `argos <command> --help` covers an agent that lacks it. Spelling out
- * REST routes here would only add a copy to keep in sync with the API.
+ * REST routes here would only add a copy to keep in sync with the API. The
+ * exception is the key to use: `--help` says a project's works, and the API
+ * rejects it on comments.
  */
 export function createHandleCommentsPrompt(input: {
   accountSlug: string;
@@ -41,7 +43,7 @@ export function createHandleCommentsPrompt(input: {
     `- Argos build: ${buildUrl}`,
     ...(threadId ? [`- Thread to handle: \`${threadId}\``] : []),
     "",
-    "Drive Argos through its CLI. Load the `argos-cli` skill for the token model and the flags, or run `npx @argos-ci/cli comment --help`.",
+    "Drive Argos through its CLI. Load the `argos-cli` skill for the token model and the flags, or run `npx @argos-ci/cli comment --help`. Comment commands need `argos login` or a personal API key. A project API key in `ARGOS_TOKEN` is used first and is rejected, so unset it.",
     "",
     threadId
       ? `1. Read the thread: \`argos comment get ${buildUrl} ${threadId} --json\`, and its replies (the comments whose \`threadId\` is \`${threadId}\` in \`argos comment list ${buildUrl} --json\`). Leave the rest of the build alone.`
