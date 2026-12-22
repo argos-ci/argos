@@ -243,6 +243,7 @@ export type SimulatedRun = {
   durationMs: number;
   /** Saved by balancing when it balanced, what it would save otherwise. */
   balancingSavingMs: number;
+  shardSplits: { balancedMs: number; unbalancedMs: number }[];
 };
 
 /** A generator of numbers from a seed, for every seeding to draw the same. */
@@ -514,6 +515,10 @@ export function simulateRuns(now: number): SimulatedRun[] {
           balancingSavingMs: balanced
             ? otherMs - durationMs
             : durationMs - otherMs,
+          shardSplits: (balanced ? shards : other).map((shard, index) => ({
+            balancedMs: shard.durationMs,
+            unbalancedMs: (balanced ? other : shards)[index]?.durationMs ?? 0,
+          })),
         });
       }
     }

@@ -47,6 +47,19 @@ const ProjectQuery = graphql(`
           count
           durationMs
           durationWithoutBalancingMs
+          shards {
+            balancedMs
+            unbalancedMs
+          }
+        }
+        unbalancedRuns {
+          count
+          durationMs
+          durationWithBalancingMs
+          shards {
+            balancedMs
+            unbalancedMs
+          }
         }
         runsBeforeBalancing {
           count
@@ -54,7 +67,6 @@ const ProjectQuery = graphql(`
         }
         savedThisMonthMs
         potentialSavingMs
-        potentialSavingRunCount
         days {
           date
           runCount

@@ -97,6 +97,12 @@ describe("getTestInsights", () => {
     ).toMatchObject({
       balanced: false,
       balancedRuns: null,
+      unbalancedRuns: {
+        count: 1,
+        durationMs: 10 * MINUTE,
+        durationWithBalancingMs: 7 * MINUTE,
+        shards: [],
+      },
       potentialSavingMs: 3 * MINUTE,
       potentialSavingRunCount: 1,
     });

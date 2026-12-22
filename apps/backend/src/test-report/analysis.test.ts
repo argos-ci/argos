@@ -123,6 +123,10 @@ describe("analyzeTestRun", () => {
       balancingSavingMs: 90,
       duplicateTestCount: 0,
       unrunTestCount: 0,
+      shardSplits: [
+        { balancedMs: 110, unbalancedMs: 200 },
+        { balancedMs: 110, unbalancedMs: 20 },
+      ],
     });
   });
 
@@ -150,6 +154,10 @@ describe("analyzeTestRun", () => {
       balancingSavingMs: 100,
       duplicateTestCount: 0,
       unrunTestCount: 0,
+      shardSplits: [
+        { balancedMs: 110, unbalancedMs: 210 },
+        { balancedMs: 110, unbalancedMs: 10 },
+      ],
     });
   });
 
@@ -180,7 +188,14 @@ describe("analyzeTestRun", () => {
           }),
         }),
         // Two files each either way: the slow machine takes 30 for any two.
-      ).toMatchObject({ durationMs: 30, balancingSavingMs: 0 });
+      ).toMatchObject({
+        durationMs: 30,
+        balancingSavingMs: 0,
+        shardSplits: [
+          { balancedMs: 20, unbalancedMs: 20 },
+          { balancedMs: 20, unbalancedMs: 20 },
+        ],
+      });
     },
   );
 
@@ -394,6 +409,7 @@ describe("analyzeTestRun", () => {
       balancingSavingMs: null,
       duplicateTestCount: 1,
       unrunTestCount: 0,
+      shardSplits: null,
     });
   });
 

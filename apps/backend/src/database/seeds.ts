@@ -2650,6 +2650,10 @@ export async function createTestRunScenario(input: { projectId: string }) {
       balanced: true,
       shardDurationsMs: [6 * minute, 5.5 * minute],
       balancingSavingMs: 2.5 * minute,
+      shardSplits: [
+        { balancedMs: 6 * minute, unbalancedMs: 8.5 * minute },
+        { balancedMs: 5.5 * minute, unbalancedMs: 3 * minute },
+      ],
       flakyCount: 1,
     },
     {
@@ -2658,6 +2662,10 @@ export async function createTestRunScenario(input: { projectId: string }) {
       balanced: false,
       shardDurationsMs: [3 * minute, 1.5 * minute],
       balancingSavingMs: 0.75 * minute,
+      shardSplits: [
+        { balancedMs: 2.25 * minute, unbalancedMs: 3 * minute },
+        { balancedMs: 2.25 * minute, unbalancedMs: 1.5 * minute },
+      ],
       flakyCount: 0,
     },
   ];
@@ -2679,6 +2687,7 @@ export async function createTestRunScenario(input: { projectId: string }) {
         balancing: suite.balanced ? ("on" as const) : ("off" as const),
         durationMs: Math.max(...suite.shardDurationsMs),
         balancingSavingMs: suite.balancingSavingMs,
+        shardSplits: suite.shardSplits,
         duplicateTestCount: 0,
         unrunTestCount: 0,
       })),

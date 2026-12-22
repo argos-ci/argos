@@ -71,6 +71,10 @@ describe("testRunAnalysisJob", () => {
       // Playwright gives d to the second shard, whose machine takes 16 seconds
       // to run it, after the one it spends on the rest.
       balancingSavingMs: 7000,
+      shardSplits: [
+        { balancedMs: 16_000, unbalancedMs: 12_500 },
+        { balancedMs: 5000, unbalancedMs: 8500 },
+      ],
       duplicateTestCount: 0,
       unrunTestCount: 0,
     });

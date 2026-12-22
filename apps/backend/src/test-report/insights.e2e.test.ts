@@ -1,7 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 import { test as base, describe, expect } from "vitest";
 
-import type { Project } from "@/database/models";
+import type { Project, TestRun } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { getTestInsights } from "./insights";
@@ -216,6 +216,56 @@ describe("getTestInsights", () => {
     const suite = await getSuite(project);
     expect(suite.balancedRuns).toMatchObject(expected);
     expect(suite.days.at(-2)).toMatchObject(expected);
+  });
+
+  test("splits the tests of a median run between its shards", async ({
+    project,
+  }) => {
+    const createSplitRun = (
+      values: Pick<Partial<TestRun>, "balancing" | "shardTotal" | "createdAt">,
+      splits: [balancedMs: number, unbalancedMs: number][],
+    ) =>
+      createRun({
+        projectId: project.id,
+        durationMs: MINUTE,
+        ...values,
+        shardSplits: splits.map(([balancedMs, unbalancedMs]) => ({
+          balancedMs,
+          unbalancedMs,
+        })),
+      });
+    const balancing = "on" as const;
+    await createSplitRun({ balancing }, [
+      [50, 80],
+      [52, 22],
+    ]);
+    await createSplitRun({ balancing }, [
+      [54, 84],
+      [56, 26],
+    ]);
+    // Cut in three, before the suite went down to two shards.
+    await createSplitRun(
+      { balancing, shardTotal: 3, createdAt: "2026-10-29T10:00:00.000Z" },
+      [
+        [10, 10],
+        [10, 10],
+        [10, 10],
+      ],
+    );
+    await createSplitRun({}, [
+      [40, 70],
+      [40, 10],
+    ]);
+
+    const suite = await getSuite(project);
+    expect(suite.balancedRuns?.shards).toEqual([
+      { balancedMs: 52, unbalancedMs: 82 },
+      { balancedMs: 54, unbalancedMs: 24 },
+    ]);
+    expect(suite.unbalancedRuns?.shards).toEqual([
+      { balancedMs: 40, unbalancedMs: 70 },
+      { balancedMs: 40, unbalancedMs: 10 },
+    ]);
   });
 
   test("has no runs before when a suite balanced before the period", async ({

@@ -54,6 +54,22 @@ const RunsSchema = z.object({
   durationMs: z.int().meta({ description: "Median duration of the runs." }),
 });
 
+const ShardsSchema = z
+  .array(
+    z.object({
+      balancedMs: z.int().meta({
+        description: "With the tests Argos gives the shard.",
+      }),
+      unbalancedMs: z.int().meta({
+        description: "With the tests the runner gives it on its own.",
+      }),
+    }),
+  )
+  .meta({
+    description:
+      "How the tests split between the shards, the first shard first: the median time the tests of each take in milliseconds, on a machine of the usual speed. One of the two splits is an estimate. Covers the runs of as many shards as the latest one. Empty until Argos analyzes one of the runs for it.",
+  });
+
 const TestSuiteInsightsSchema = z
   .object({
     name: SuiteNameSchema,
@@ -85,11 +101,24 @@ const TestSuiteInsightsSchema = z
         description:
           "Estimate of the median duration of the same runs, had they not balanced their shards.",
       }),
+      shards: ShardsSchema,
     })
       .nullable()
       .meta({
         description:
           "The runs that balanced every shard and could be estimated without balancing. Null when none did: a run where only some shards balanced has no estimate.",
+      }),
+    unbalancedRuns: RunsSchema.extend({
+      durationWithBalancingMs: z.int().meta({
+        description:
+          "Estimate of the median duration of the same runs, had they balanced their shards.",
+      }),
+      shards: ShardsSchema,
+    })
+      .nullable()
+      .meta({
+        description:
+          "The runs of several shards that didn't balance and could be estimated with balancing. Null when there is none.",
       }),
     runsBeforeBalancing: RunsSchema.nullable().meta({
       description:
@@ -261,6 +290,7 @@ export const getTestInsightsHandler: CreateAPIHandler = ({ get }) => {
         balanced: insights.balanced,
         balancedSince: insights.balancedSince?.toISOString() ?? null,
         balancedRuns: insights.balancedRuns,
+        unbalancedRuns: insights.unbalancedRuns,
         runsBeforeBalancing: insights.runsBeforeBalancing,
         savedThisMonthMs: insights.savedThisMonthMs,
         potentialSavingMs: insights.potentialSavingMs,

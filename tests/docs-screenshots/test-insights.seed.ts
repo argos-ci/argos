@@ -88,6 +88,7 @@ async function insertRun(projectId: string, run: SimulatedRun) {
   await testRun.$query().patch({
     durationMs: run.durationMs,
     balancingSavingMs: run.balancingSavingMs,
+    shardSplits: run.shardSplits,
     duplicateTestCount: 0,
     unrunTestCount: 0,
   });

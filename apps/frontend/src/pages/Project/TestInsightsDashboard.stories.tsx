@@ -22,6 +22,7 @@ type SuiteInput = {
   balancedFrom: number;
   /** The day reports started, the first one by default. */
   ranFrom?: number;
+  shardCount?: number;
 };
 
 const NO_RUNS = {
@@ -75,10 +76,33 @@ function buildSuite(input: SuiteInput): TestSuite {
       .slice(Math.max(input.balancedFrom, 14))
       .reduce((sum, day) => sum + day.runCount * input.savingMs, 0),
     potentialSavingMs: isBalanced ? 0 : runCount * input.savingMs,
-    potentialSavingRunCount: isBalanced || !isSharded ? 0 : runCount,
+    unbalancedRuns:
+      isBalanced || !isSharded
+        ? null
+        : {
+            __typename: "UnbalancedTestRuns",
+            count: runCount,
+            durationMs: input.durationMs + input.savingMs,
+            durationWithBalancingMs: input.durationMs,
+            shards: buildShards(input),
+          },
     days,
     shardedRuns: isSharded ? buildShardedRuns(input) : [],
   };
+}
+
+/** Even when balanced, and as uneven without as balancing saves time. */
+function buildShards(input: SuiteInput) {
+  const { durationMs, savingMs, shardCount = 4 } = input;
+  const unevenness = Math.max(0, savingMs) / (durationMs + savingMs);
+  return Array.from({ length: shardCount }, (_, index) => ({
+    __typename: "TestShardSplit" as const,
+    balancedMs: Math.round(durationMs * (1 + getWave(index) * 0.01)),
+    unbalancedMs: Math.round(
+      // The second is the longest, and the others are left waiting for it.
+      durationMs * (index === 1 ? 1 : 1 - unevenness * (1 + getWave(index))),
+    ),
+  }));
 }
 
 /** The runs of a suite since it balances, and the ones before. */
@@ -102,6 +126,7 @@ function getBalancedFigures(input: SuiteInput, days: TestSuite["days"]) {
       count: countRuns(days.slice(balancedFrom)),
       durationMs,
       durationWithoutBalancingMs: durationMs + savingMs,
+      shards: buildShards(input),
     },
     runsBeforeBalancing:
       runCountBefore > 0
@@ -160,6 +185,7 @@ const unit = {
   balancedFrom: DAY_COUNT,
 };
 
+const balanced = buildSuite(e2e);
 const notBalanced = buildSuite({ ...e2e, balancedFrom: DAY_COUNT });
 
 const meta = {
@@ -169,7 +195,7 @@ const meta = {
   // story: the first one to draw charts would be captured without.
   loaders: [() => import("./TestInsightsCharts")],
   args: {
-    suites: [buildSuite(e2e)],
+    suites: [balanced],
     selectedSuite: null,
     onSelectedSuiteChange: () => {},
     // They have stories of their own.
@@ -206,7 +232,7 @@ export const Collecting: Story = {
         flakyTestCount: 1,
         medianDurationMs: null,
         potentialSavingMs: 0,
-        potentialSavingRunCount: 0,
+        unbalancedRuns: null,
         days: notBalanced.days.map((day, index) => ({
           ...day,
           ...NO_RUNS,
@@ -219,6 +245,26 @@ export const Collecting: Story = {
 };
 
 export const Balanced: Story = {};
+
+/** More shards than bars can be thick for. */
+export const ManyShards: Story = {
+  args: { suites: [buildSuite({ ...e2e, shardCount: 20 })] },
+};
+
+/** Its runs were analyzed before Argos kept how their tests split. */
+export const UnknownSplit: Story = {
+  args: {
+    suites: [
+      {
+        ...balanced,
+        balancedRuns: balanced.balancedRuns && {
+          ...balanced.balancedRuns,
+          shards: [],
+        },
+      },
+    ],
+  },
+};
 
 /** Balancing was turned on a few days ago. */
 export const RecentlyBalanced: Story = {
@@ -266,7 +312,10 @@ export const FirstDay: Story = {
         testCount: 1263,
         flakyTestCount: 0,
         potentialSavingMs: 3 * e2e.savingMs,
-        potentialSavingRunCount: 3,
+        unbalancedRuns: notBalanced.unbalancedRuns && {
+          ...notBalanced.unbalancedRuns,
+          count: 3,
+        },
         days: notBalanced.days.map((day, index) =>
           index === DAY_COUNT - 1
             ? { ...day, runCount: 3 }
