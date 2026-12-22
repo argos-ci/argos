@@ -618,6 +618,12 @@ export const typeDefs = gql`
     "Cost of the screenshots consumed beyond the included quota, this period."
     additionalScreenshotsCost: Float!
     """
+    What that cost comes to when the period closes if the team keeps its pace,
+    held at the spend limit when it pauses the team's builds. Null on a closed
+    period, and during the first day of a running one.
+    """
+    projectedAdditionalScreenshotsCost: Float
+    """
     What Stripe invoiced when the period closed, before tax and net of credit
     notes: the plan, the add-ons and the overage. Null while the period runs,
     and when no such invoice is mirrored.
@@ -1248,6 +1254,8 @@ export const resolvers: IResolvers = {
         closed: period.closed,
         screenshotsCount: period.screenshotsCount,
         additionalScreenshotsCost: period.additionalScreenshotCost,
+        projectedAdditionalScreenshotsCost:
+          period.projectedAdditionalScreenshotCost,
         invoicedAmount: getInvoicedAmount(period),
       }));
     },
