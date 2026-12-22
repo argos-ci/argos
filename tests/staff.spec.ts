@@ -1577,7 +1577,7 @@ staffTest("staff enterprise", async ({ page, user }, testInfo) => {
     screenshotCount: 45_000,
     storybookScreenshotCount: 0,
   });
-  // An owner, so the drafted offer has someone to go to.
+  // An owner, so the drafted emails have someone to go to.
   const owner = await createUserAccount({
     email: `${prefix}-jane@example.com`,
     slug: `${prefix}-jane`,
@@ -1586,11 +1586,13 @@ staffTest("staff enterprise", async ({ page, user }, testInfo) => {
   if (!acme.teamId || !oscorp?.teamId) {
     throw new Error("team account has no team");
   }
-  await TeamUser.query().insert({
-    teamId: acme.teamId,
-    userId: owner.user.id,
-    userLevel: "owner",
-  });
+  await TeamUser.query().insert(
+    [acme.teamId, oscorp.teamId].map((teamId) => ({
+      teamId,
+      userId: owner.user.id,
+      userLevel: "owner" as const,
+    })),
+  );
   // Already written to about this renewal.
   const oscorpSubscription = await Subscription.query()
     .findOne({ accountId: oscorp.id })
@@ -1623,6 +1625,14 @@ staffTest("staff enterprise", async ({ page, user }, testInfo) => {
     name: "Renewal email sent",
   });
   await expect(oscorpSwitch).toBeChecked();
+  await expect(
+    oscorpRow.getByRole("link", { name: "Draft renewal email" }),
+  ).toHaveAttribute(
+    "href",
+    new RegExp(
+      `^mailto:${prefix}-jane@example.com\\?subject=Your%20Argos%20plan%20renews%20on%20`,
+    ),
+  );
 
   const acmeRow = page.getByRole("row", { name: /Acme/ });
   await expect(acmeRow).toContainText("$1,500");
