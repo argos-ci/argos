@@ -5,7 +5,12 @@ import logger from "@/logger";
 import { setupRedis } from "@/util/redis/testing";
 
 import { testRunAnalysisJob } from "./analysis-job";
-import { createCtrfReport, createReportedShard } from "./testing";
+import {
+  createCtrfReport,
+  createIngestedTestRun,
+  createReportedShard,
+  passed,
+} from "./testing";
 
 setupRedis();
 
@@ -17,37 +22,44 @@ describe("testRunAnalysisJob", () => {
   });
 
   test("stores the coverage of a run and the time balancing saved", async () => {
+    const project = await factory.Project.create();
+    await createIngestedTestRun({
+      projectId: project.id,
+      tests: [
+        passed("a", 4000),
+        passed("b", 4000),
+        passed("c", 4500),
+        passed("d", 8000),
+        passed("e", 500),
+      ],
+    });
     const testRun = await factory.TestRun.create({
+      projectId: project.id,
       framework: "playwright",
       externalId: "nonce",
       shardTotal: 2,
     });
     // Each shard has two workers, and starts its longest file first.
     const shards = [
-      {
-        "e2e/a.spec.ts": { after: 0, duration: 4000 },
-        "e2e/b.spec.ts": { after: 4000, duration: 4000 },
-        "e2e/d.spec.ts": { after: 0, duration: 8000 },
-      },
-      {
-        "e2e/c.spec.ts": { after: 0, duration: 9000 },
-        "e2e/e.spec.ts": { after: 0, duration: 1000 },
-      },
+      [
+        { ...passed("a", 4000), start: STARTED_AT },
+        { ...passed("b", 4000), start: STARTED_AT + 4000 },
+        { ...passed("d", 8000), start: STARTED_AT },
+      ],
+      // On a machine half as fast: both take twice as long as in the other run.
+      [
+        { ...passed("c", 9000), start: STARTED_AT },
+        { ...passed("e", 1000), start: STARTED_AT },
+      ],
     ];
-    for (const [index, files] of shards.entries()) {
+    for (const [index, tests] of shards.entries()) {
       await createReportedShard({
         testRun,
         index: index + 1,
-        report: createCtrfReport(
-          Object.entries(files).map(([filePath, times]) => ({
-            name: "works",
-            filePath,
-            status: "passed",
-            duration: times.duration,
-            start: STARTED_AT + times.after,
-          })),
-          { balanced: true, plannedTests: Object.keys(files).length },
-        ),
+        report: createCtrfReport(tests, {
+          balanced: true,
+          plannedTests: tests.length,
+        }),
       });
     }
 
@@ -56,9 +68,9 @@ describe("testRunAnalysisJob", () => {
     await expect(testRun.$query()).resolves.toMatchObject({
       balancing: "on",
       durationMs: 10_000,
-      // Playwright gives a, b and c to the first shard, whose workers start c
-      // last: 13 seconds of tests, after the 2 it spends on the rest.
-      balancingSavingMs: 5000,
+      // Playwright gives d to the second shard, whose machine takes 16 seconds
+      // to run it, after the one it spends on the rest.
+      balancingSavingMs: 7000,
       duplicateTestCount: 0,
       unrunTestCount: 0,
     });

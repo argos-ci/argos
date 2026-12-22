@@ -76,9 +76,9 @@ function Gain(props: {
       </h2>
       {savingMs === 0 ? (
         <>
-          <p className="mt-1.5 text-3xl font-black">No change</p>
+          <p className="mt-1.5 text-2xl font-black">No measurable gain</p>
           <p className="text-low mt-1 text-sm">
-            This suite takes as long without it.
+            This suite takes about as long without it.
           </p>
         </>
       ) : (

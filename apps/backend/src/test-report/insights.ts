@@ -83,16 +83,29 @@ const MONTH_START_SQL = `(date_trunc('month', :now::timestamptz AT TIME ZONE :ti
 const SUITE_SQL = `(:suite::text IS NULL OR test_runs.name = :suite)`;
 
 /**
- * The saving is null for a run balancing can't change, such as one of a single
- * shard: it takes as long either way.
+ * What balancing changes to a run that did, or didn't. The saving is null for a
+ * run balancing can't change, such as one of a single shard, and for the first
+ * of a suite: they count as taking as long either way.
  */
-function getEstimateSql(balancing: "on" | "off") {
-  const sign = balancing === "on" ? "+" : "-";
-  return `("durationMs" ${sign} CASE WHEN balancing = '${balancing}' THEN coalesce("balancingSavingMs", 0) ELSE 0 END)`;
+function getSavingSql(balancing: "on" | "off") {
+  return `(CASE WHEN balancing = '${balancing}' THEN coalesce("balancingSavingMs", 0) ELSE 0 END)`;
 }
 
 function getMedianSql(value: string, filter = REPRESENTATIVE_RUN_SQL) {
   return `(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ${value}) FILTER (WHERE ${filter})))::int`;
+}
+
+/**
+ * The median duration had runs balanced, or not: the median saving away from the
+ * measured one. The median of the estimated durations is that of other runs, and
+ * can say balancing costs time when it saves most runs some.
+ */
+function getMedianEstimateSql(
+  balancing: "on" | "off",
+  filter = REPRESENTATIVE_RUN_SQL,
+) {
+  const sign = balancing === "on" ? "+" : "-";
+  return `(${getMedianSql(`"durationMs"`, filter)} ${sign} ${getMedianSql(getSavingSql(balancing), filter)})`;
 }
 
 /** Figures about some of the runs, null when there is none. */
@@ -154,10 +167,7 @@ function querySuites(bindings: Bindings) {
         AS balanced,
       ${getRunsSql(balancedRun, {
         durationMs: getMedianSql(`"durationMs"`, balancedRun),
-        durationWithoutBalancingMs: getMedianSql(
-          getEstimateSql("on"),
-          balancedRun,
-        ),
+        durationWithoutBalancingMs: getMedianEstimateSql("on", balancedRun),
       })} AS "balancedRuns",
       min("balancedSince") AS "balancedSince",
       ${getRunsSql(runBeforeBalancing, {
@@ -218,8 +228,8 @@ function queryDays(bindings: Bindings) {
         date_trunc('day', "createdAt" AT TIME ZONE :timeZone) AS day,
         count(*)::int AS "runCount",
         ${getMedianSql(`"durationMs"`)} AS "durationMs",
-        ${getMedianSql(getEstimateSql("on"))} AS "durationWithoutBalancingMs",
-        ${getMedianSql(getEstimateSql("off"))} AS "durationWithBalancingMs"
+        ${getMedianEstimateSql("on")} AS "durationWithoutBalancingMs",
+        ${getMedianEstimateSql("off")} AS "durationWithBalancingMs"
       FROM test_runs
       WHERE "projectId" = :projectId
         AND ${SUITE_SQL}
@@ -259,7 +269,7 @@ function queryShardedRuns(bindings: Bindings) {
       runs.balancing = 'on' AS balanced,
       ${getFastestShardSql("runs.id")} AS "fastestShardMs",
       runs."durationMs" AS "slowestShardMs",
-      ${getEstimateSql("on")} AS "durationWithoutBalancingMs"
+      "durationMs" + ${getSavingSql("on")} AS "durationWithoutBalancingMs"
     FROM (
       SELECT
         *,

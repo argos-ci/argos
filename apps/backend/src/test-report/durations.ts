@@ -1,7 +1,8 @@
 import { addDays } from "@argos/util/date";
+import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
-import type { TestCaseKind, TestRun } from "@/database/models";
+import type { TestCaseKind, TestRun, TestRunShard } from "@/database/models";
 import { redisCache } from "@/util/redis";
 
 import { getStatsDay } from "./partition";
@@ -109,4 +110,61 @@ export function getTestRunDurationsJson(input: {
   kind: TestCaseKind;
 }): Promise<string> {
   return durationsStore.get(input.testRun, input.kind);
+}
+
+/**
+ * What each file and test of a run takes in the other runs of the project, by
+ * the key of its test case: the mean a plan reads, without the run's own times,
+ * which are what it is compared with. Those that ran in no other are left out.
+ */
+export async function getUsualDurations(
+  shards: Pick<TestRunShard, "id" | "createdAt">[],
+): Promise<Map<string, number>> {
+  const dates = shards
+    .map((shard) => new Date(shard.createdAt))
+    .toSorted((a, b) => a.getTime() - b.getTime());
+  const first = dates.at(0);
+  const last = dates.at(-1);
+  invariant(first && last, "A run to compare has no shards");
+  // What `ingest.ts` adds to the stats of the day.
+  const measured = `FILTER (WHERE outcome = 'passed' AND attempts = 1)`;
+  const { rows } = await knex.raw<{
+    rows: { key: string; durationMs: number }[];
+  }>(
+    `
+    SELECT
+      test_cases.key,
+      ((usual."sumMs" - own."sumMs") / (usual.count - own.count))::float8
+        AS "durationMs"
+    FROM (
+      SELECT
+        "testCaseId",
+        coalesce(sum("durationMs") ${measured}, 0) AS "sumMs",
+        count(*) ${measured} AS count
+      FROM test_case_executions
+      WHERE "testRunShardId" = ANY (:shardIds::bigint[])
+        AND "createdAt" BETWEEN :first AND :last
+      GROUP BY "testCaseId"
+    ) own
+    CROSS JOIN LATERAL (
+      SELECT sum("durationSumMs") AS "sumMs", sum("durationCount") AS count
+      FROM test_case_daily_stats
+      WHERE "testCaseId" = own."testCaseId" AND date BETWEEN :from AND :to
+    ) usual
+    -- OFFSET 0, to look test cases up by id: joined, Postgres reads those of
+    -- every project.
+    CROSS JOIN LATERAL (
+      SELECT key FROM test_cases WHERE id = own."testCaseId" OFFSET 0
+    ) test_cases
+    WHERE usual.count > own.count
+    `,
+    {
+      shardIds: shards.map((shard) => shard.id),
+      first: first.toISOString(),
+      last: last.toISOString(),
+      from: getStatsDay(addDays(first, -PLANNING_DAYS)),
+      to: getStatsDay(last),
+    },
+  );
+  return new Map(rows.map((row) => [row.key, row.durationMs]));
 }

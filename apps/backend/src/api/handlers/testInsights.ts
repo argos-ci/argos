@@ -45,7 +45,7 @@ const TestDayInsightsSchema = z.object({
   }),
   durationWithBalancingMs: z.int().nullable().meta({
     description:
-      "Estimate of the same median, had every run balanced its shards, at best. Null when no run could be estimated.",
+      "Estimate of the same median, had every run balanced its shards. Null when no run could be estimated.",
   }),
 });
 
@@ -101,7 +101,7 @@ const TestSuiteInsightsSchema = z
     }),
     potentialSavingMs: z.int().meta({
       description:
-        "Estimate of the time balancing would have saved the runs of several shards that didn't balance, at best, in milliseconds. Negative when it would have cost time.",
+        "Estimate of the time balancing would have saved the runs of several shards that didn't balance, in milliseconds. Negative when it would have cost time.",
     }),
     potentialSavingRunCount: z.int().meta({
       description: "The runs `potentialSavingMs` covers.",
@@ -191,7 +191,7 @@ const TestRunSchema = z
     }),
     balancingSavingMs: z.int().nullable().meta({
       description:
-        "Estimate of the time balancing saved the run, or would have saved it when `balancing` is `off`, at best, in milliseconds. Negative when it cost time. Add it to the `durationMs` of an `on` run for its duration without balancing, subtract it from that of an `off` run for its duration balanced. Null for a run of one shard, a `mixed` one, one whose shards left out tests or ran some twice, or a runner Argos doesn't balance.",
+        "Estimate of the time balancing saved the run, or would have saved it when `balancing` is `off`, in milliseconds. Negative when it cost time. Add it to the `durationMs` of an `on` run for its duration without balancing, subtract it from that of an `off` run for its duration balanced. Null for a run of one shard, a `mixed` one, one whose shards left out tests or ran some twice, one whose tests ran in no other run, or a runner Argos doesn't balance.",
     }),
     duplicateTestCount: z.int().nullable().meta({
       description:

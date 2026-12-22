@@ -113,8 +113,9 @@ export class TestRun extends Model {
   durationMs!: number | null;
   /**
    * An estimate of the time balancing saved a run that balanced, or would have
-   * saved one that didn't, at best. Negative when it cost time. Null when the
-   * shards didn't run each test once, or the runner isn't one Argos balances.
+   * saved one that didn't. Negative when it cost time. Null when the shards
+   * didn't run each test once, when the tests ran in no other run, or when the
+   * runner isn't one Argos balances.
    */
   balancingSavingMs!: number | null;
   /** Tests several shards ran, leaving out setup projects, which all do. */

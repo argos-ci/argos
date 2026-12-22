@@ -2,12 +2,14 @@ import { TestRun, TestRunShard } from "@/database/models";
 import { createJob } from "@/job-core";
 
 import { analyzeTestRun, type AnalyzedShard } from "./analysis";
+import { getUsualDurations } from "./durations";
 import { normalizeTestReport } from "./normalize";
 import { readReport } from "./storage";
 
 /**
  * Analyze a complete run. Pushed by `testReportJob`, twice when two shards
- * finish together: running again writes the same values.
+ * finish together: running again writes the same values, but for a saving that
+ * other runs of the day refine.
  *
  * It reads the reports rather than the rows made from them: only they tell when
  * each test started. A run from before a change here can be analyzed again
@@ -50,6 +52,7 @@ export const testRunAnalysisJob = createJob<string>(
         analyzeTestRun({
           framework: testRun.framework,
           shards: analyzedShards,
+          usualDurations: await getUsualDurations(shards),
         }),
       );
     },
