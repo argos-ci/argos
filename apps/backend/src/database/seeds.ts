@@ -2638,7 +2638,7 @@ async function createRealWorldBuildScenario(input: {
 }
 
 /**
- * Two suites of two shards that ran on the last three commits: `e2e`, which
+ * Two suites of two shards that ran on the last ten commits: `e2e`, which
  * balances them, and `unit`, which doesn't and would gain from it.
  */
 export async function createTestRunScenario(input: { projectId: string }) {
@@ -2661,7 +2661,9 @@ export async function createTestRunScenario(input: { projectId: string }) {
       flakyCount: 0,
     },
   ];
-  const commits = ["a", "b", "c"].map((digit) => digit.repeat(40));
+  const commits = Array.from({ length: 10 }, (_, index) =>
+    String(index).repeat(40),
+  );
   for (const suite of suites) {
     const testRuns = await TestRun.query().insertAndFetch(
       commits.map((commit) => ({

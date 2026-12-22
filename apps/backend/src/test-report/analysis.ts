@@ -23,6 +23,9 @@ export type AnalyzedShard = Pick<
 
 type TimedShard = AnalyzedShard & { durationMs: number };
 
+/** What each file and test takes in other runs, by the key of its test case. */
+export type UsualDurations = ReadonlyMap<string, number>;
+
 type TestRunAnalysis = Pick<
   TestRun,
   | "balancing"
@@ -39,6 +42,9 @@ type Unit = {
   path: string[];
   variant: string | null;
   durationMs: number;
+  /** What it takes in other runs, null when it is new. */
+  usualDurationMs: number | null;
+  passed: boolean;
   /** When its first test started, null when none ran or no report says. */
   startMs: number | null;
   /** Skipped tests left out. */
@@ -157,6 +163,7 @@ function getSplitFiles(
 function createUnit(
   execution: AnalyzedExecution,
   tests: AnalyzedExecution[],
+  usualDurations: UsualDurations,
 ): Unit {
   const { file, variant, durationMs } = execution;
   const ranTests = tests.filter(checkRan);
@@ -165,12 +172,18 @@ function createUnit(
     path: file.split("/"),
     variant,
     durationMs,
+    usualDurationMs: usualDurations.get(execution.key) ?? null,
+    passed: execution.outcome === "passed",
     startMs: min(ranTests.map((test) => test.startMs)) ?? null,
     ranTestCount: ranTests.length,
   };
 }
 
-function getUnits(shard: AnalyzedShard, splitFiles: Set<string>): Unit[] {
+function getUnits(
+  shard: AnalyzedShard,
+  splitFiles: Set<string>,
+  usualDurations: UsualDurations,
+): Unit[] {
   const testsByFile = Map.groupBy(getTests(shard), getFileId);
   return shard.executions
     .filter((execution) => execution.kind === "file")
@@ -178,16 +191,44 @@ function getUnits(shard: AnalyzedShard, splitFiles: Set<string>): Unit[] {
       const fileId = getFileId(file);
       const tests = testsByFile.get(fileId) ?? [];
       return splitFiles.has(fileId)
-        ? tests.map((test) => createUnit(test, [test]))
-        : [createUnit(file, tests)];
+        ? tests.map((test) => createUnit(test, [test], usualDurations))
+        : [createUnit(file, tests, usualDurations)];
     });
+}
+
+/**
+ * How much longer than usual the machine of a shard takes: 1.5 when what takes
+ * 10 seconds in other runs took 15. The median of its units, each counting for
+ * as long as it usually takes: a short one varies more, and a file whose tests
+ * changed says nothing about the machine. Null when no unit tells.
+ */
+function measureSlowness(units: Unit[]): number | null {
+  const ratios = units.flatMap(({ passed, durationMs, usualDurationMs }) =>
+    passed && durationMs > 0 && usualDurationMs
+      ? [{ ratio: durationMs / usualDurationMs, weight: usualDurationMs }]
+      : [],
+  );
+  ratios.sort((a, b) => a.ratio - b.ratio);
+  const half = sumBy(ratios, "weight") / 2;
+  let position = 0;
+  for (const { ratio, weight } of ratios) {
+    position += weight;
+    if (position >= half) {
+      return ratio;
+    }
+  }
+  return null;
 }
 
 /** Units that run together, and the time they take. */
 type UnitGroup = { durationMs: number; units: Unit[] };
 
 /** Give each unit in turn to the group with the least work. */
-function distribute(units: Unit[], total: number): UnitGroup[] {
+function distribute(
+  units: Unit[],
+  total: number,
+  getDuration = (unit: Unit) => unit.durationMs,
+): UnitGroup[] {
   const groups = Array.from({ length: total }, (): UnitGroup => ({
     durationMs: 0,
     units: [],
@@ -196,10 +237,28 @@ function distribute(units: Unit[], total: number): UnitGroup[] {
     const lightest = groups.reduce((a, b) =>
       b.durationMs < a.durationMs ? b : a,
     );
-    lightest.durationMs += unit.durationMs;
+    lightest.durationMs += getDuration(unit);
     lightest.units.push(unit);
   }
   return groups;
+}
+
+/**
+ * The shards Argos reporters would have planned (`planShards` in
+ * `@argos-ci/core`): from what units usually take, as they can't know what they
+ * will take in the run. A new one counts as the median of the others.
+ */
+function planShards(units: Unit[], total: number): Unit[][] {
+  const known = units
+    .flatMap(({ usualDurationMs }) => usualDurationMs ?? [])
+    .toSorted((a, b) => a - b);
+  const median = known[Math.floor(known.length / 2)] ?? 0;
+  const getCost = (unit: Unit) => Math.max(1, unit.usualDurationMs ?? median);
+  return distribute(
+    units.toSorted((a, b) => getCost(b) - getCost(a)),
+    total,
+    getCost,
+  ).map((group) => group.units);
 }
 
 /**
@@ -371,52 +430,84 @@ function inferWorkerCount(shards: UnitGroup[]): number {
   );
 }
 
+/** A shard as it ran. */
+type RanShard = {
+  durationMs: number;
+  /** In the order the workers took them. */
+  units: Unit[];
+  slowness: number;
+};
+
 /**
  * Estimate how long a run would have taken with its units planned another way:
  * those of each shard, in the order its workers take them. Only the time its
  * tests take moves between shards: each keeps what it spent on the rest, such
- * as starting a server or running setup projects.
+ * as starting a server or running setup projects, and its machine. A unit moved
+ * to a slower one takes longer there: left as it ran, the time a slow machine
+ * costs would count as balancing's.
  */
 function createEstimator(input: {
-  /** The shards as they ran, their units in the order the workers took them. */
-  shards: UnitGroup[];
+  shards: RanShard[];
   workers: number;
 }): (plan: Unit[][]) => number {
   const { shards, workers } = input;
-  const getTestsDuration = (units: Unit[]) =>
-    Math.max(...distribute(units, workers).map((group) => group.durationMs));
+  const slownessByUnit = new Map(
+    shards.flatMap(({ units, slowness }) =>
+      units.map((unit) => [unit, slowness] as const),
+    ),
+  );
+  const getTestsDuration = (units: Unit[], slowness: number) => {
+    const groups = distribute(units, workers, (unit) => {
+      const ownSlowness = slownessByUnit.get(unit);
+      invariant(ownSlowness, "A plan has units no shard ran");
+      return (unit.durationMs / ownSlowness) * slowness;
+    });
+    return Math.max(...groups.map((group) => group.durationMs));
+  };
   const restDurations = shards.map(
-    (shard) => shard.durationMs - getTestsDuration(shard.units),
+    ({ durationMs, units, slowness }) =>
+      durationMs - getTestsDuration(units, slowness),
   );
   return (plan) =>
     Math.max(
-      ...restDurations.map((restDuration, index) => {
+      ...shards.map(({ slowness }, index) => {
         const units = plan[index];
-        invariant(units, "A plan has the units of every shard");
-        return restDuration + getTestsDuration(units);
+        const restDuration = restDurations[index];
+        invariant(
+          units && restDuration !== undefined,
+          "A plan has the units of every shard",
+        );
+        return restDuration + getTestsDuration(units, slowness);
       }),
     );
 }
 
 /**
- * The time balancing saved a run, or would have saved it. The latter plans as
- * Argos reporters do (`planShards` in `@argos-ci/core`), but from the durations
- * of the run itself: it is the best balancing could do.
+ * The time balancing saved a run, or would have saved it. Null when nothing in
+ * it ran before: the time its machines cost can't be told from balancing's.
  */
 function estimateSaving(input: {
   runner: Runner;
   balancing: "on" | "off";
   shards: TimedShard[];
   durationMs: number;
-}): number {
-  const { runner, balancing, shards, durationMs } = input;
+  usualDurations: UsualDurations;
+}): number | null {
+  const { runner, balancing, shards, durationMs, usualDurations } = input;
   const { getShardingOrders, getSize, sortForWorkers } = runner;
   const measuredWorkers = measureWorkerCount(runner, shards);
   const splitFiles = getSplitFiles(shards, measuredWorkers);
-  const shardUnits = shards.map((shard) => ({
-    durationMs: shard.durationMs,
-    units: getUnits(shard, splitFiles),
-  }));
+  const shardUnits = shards.map((shard) => {
+    const units = getUnits(shard, splitFiles, usualDurations);
+    return {
+      durationMs: shard.durationMs,
+      units,
+      slowness: measureSlowness(units),
+    };
+  });
+  if (shardUnits.every((shard) => shard.slowness === null)) {
+    return null;
+  }
   // Argos reporters start the longest files first when they balance Playwright,
   // from 8.3: the order is the runner's own only when nothing tells.
   const sortAsRun =
@@ -427,8 +518,10 @@ function estimateSaving(input: {
   const total = shards.length;
   const estimate = createEstimator({
     shards: shardUnits.map((shard) => ({
-      ...shard,
+      durationMs: shard.durationMs,
       units: sortAsRun(shard.units),
+      // Of a shard that ran nothing known, the machine is taken as a usual one.
+      slowness: shard.slowness ?? 1,
     })),
     workers: clamp(
       measuredWorkers ?? inferWorkerCount(shardUnits),
@@ -437,8 +530,7 @@ function estimateSaving(input: {
     ),
   });
   if (balancing === "off") {
-    const groups = distribute(sortByDuration(units), total);
-    return durationMs - estimate(groups.map((group) => group.units));
+    return durationMs - estimate(planShards(units, total));
   }
   const estimates = getShardingOrders(units).map((order) =>
     estimate(cut({ units: order, total, getSize }).map(sortForWorkers)),
@@ -475,6 +567,7 @@ export function getFastestShardSql(idColumn: "runs.id" | "test_runs.id") {
 export function analyzeTestRun(input: {
   framework: string;
   shards: AnalyzedShard[];
+  usualDurations: UsualDurations;
 }): TestRunAnalysis {
   const runner = RUNNERS.get(input.framework);
   const setupVariants = runner?.getSetupVariants?.(input.shards);
@@ -503,14 +596,19 @@ export function analyzeTestRun(input: {
   ) {
     return { ...coverage, durationMs, balancingSavingMs: null };
   }
-  const saving = estimateSaving({ runner, balancing, shards, durationMs });
+  const saving = estimateSaving({
+    runner,
+    balancing,
+    shards,
+    durationMs,
+    usualDurations: input.usualDurations,
+  });
   return {
     ...coverage,
     durationMs,
-    balancingSavingMs: clamp(
-      Math.round(saving),
-      -PG_INTEGER_MAX,
-      PG_INTEGER_MAX,
-    ),
+    balancingSavingMs:
+      saving === null
+        ? null
+        : clamp(Math.round(saving), -PG_INTEGER_MAX, PG_INTEGER_MAX),
   };
 }

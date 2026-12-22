@@ -191,6 +191,33 @@ describe("getTestInsights", () => {
     });
   });
 
+  test("tells what balancing saves from what it saved each run", async ({
+    project,
+  }) => {
+    // Without balancing, 11, 8 and 15 minutes: their median, 11, is less than
+    // that of the durations, 12, while two runs in three saved a minute.
+    for (const [duration, saving] of [
+      [10, 1],
+      [12, -4],
+      [14, 1],
+    ] as const) {
+      await createRun({
+        projectId: project.id,
+        balancing: "on",
+        durationMs: duration * MINUTE,
+        balancingSavingMs: saving * MINUTE,
+      });
+    }
+
+    const expected = {
+      durationMs: 12 * MINUTE,
+      durationWithoutBalancingMs: 13 * MINUTE,
+    };
+    const suite = await getSuite(project);
+    expect(suite.balancedRuns).toMatchObject(expected);
+    expect(suite.days.at(-2)).toMatchObject(expected);
+  });
+
   test("has no runs before when a suite balanced before the period", async ({
     project,
   }) => {

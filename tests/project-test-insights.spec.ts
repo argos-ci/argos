@@ -33,9 +33,9 @@ loggedTest("test insights", async ({ page, team, project }) => {
   });
   await expect(gain).toContainText("2m 30s");
   await expect(gain).toContainText("8m 30s");
-  // What the three runs of e2e saved.
-  await expect(page.getByText("7m 30s", { exact: true })).toBeVisible();
-  await expect(page.getByText("6 of 300 passed on a retry")).toBeVisible();
+  // What the ten runs of e2e saved.
+  await expect(page.getByText("25m", { exact: true })).toBeVisible();
+  await expect(page.getByText("20 of 1,000 passed on a retry")).toBeVisible();
   // unit is the only suite left to balance.
   const balancing = page.getByRole("heading", {
     name: "Balance your shards to save about 45s a run",
@@ -47,7 +47,7 @@ loggedTest("test insights", async ({ page, team, project }) => {
   await page.getByRole("combobox", { name: "Suite" }).click();
   await page.getByRole("option", { name: "e2e" }).click();
   await expect(page).toHaveURL(/suite=e2e/);
-  await expect(page.getByText("6 of 150 passed on a retry")).toBeVisible();
+  await expect(page.getByText("20 of 500 passed on a retry")).toBeVisible();
   await expect(page.getByText("Time saved", { exact: true })).toBeVisible();
   await expect(gain).toBeVisible();
   await expect(balancing).toBeHidden();

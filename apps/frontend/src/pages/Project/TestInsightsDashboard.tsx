@@ -37,7 +37,8 @@ import {
   formatDay,
   formatSuites,
   getDayCount,
-  MIN_SAVING_PER_RUN_MS,
+  getSavingMs,
+  getSuiteSavingMs,
   type ChartSuite,
   type TestSuite,
 } from "./TestInsightsSuites";
@@ -152,6 +153,7 @@ function Insights(props: { suites: ChartSuite[] }) {
   const testCount = sumOf(suites, (suite) => suite.testCount);
   const flakyTestCount = sumOf(suites, (suite) => suite.flakyTestCount);
   const isBalanced = suites.some((suite) => suite.balanced);
+  const changedSuites = suites.filter((suite) => getSuiteSavingMs(suite) !== 0);
   const savings = getBalancingSavings(suites);
   const slowestSuite = getSlowestSuite(suites);
   const measuresGain = suites.some((suite) => suite.balancedRuns);
@@ -191,14 +193,15 @@ function Insights(props: { suites: ChartSuite[] }) {
           color="success"
           label="Time saved this month"
           value={
-            isBalanced ? sumOf(suites, (suite) => suite.savedThisMonthMs) : null
+            changedSuites.length > 0
+              ? sumOf(changedSuites, (suite) => suite.savedThisMonthMs)
+              : null
           }
           format="duration"
-          hint={
-            isBalanced
-              ? `Estimate since ${formatDay(startOfMonth(new Date()))}`
-              : "Balancing is off"
-          }
+          hint={getMonthHint({
+            isBalanced,
+            changesDurations: changedSuites.length > 0,
+          })}
         />
         <StatTile
           icon={RefreshCwIcon}
@@ -237,6 +240,19 @@ function Insights(props: { suites: ChartSuite[] }) {
   );
 }
 
+function getMonthHint(input: {
+  isBalanced: boolean;
+  changesDurations: boolean;
+}) {
+  const { isBalanced, changesDurations } = input;
+  if (!isBalanced) {
+    return "Balancing is off";
+  }
+  return changesDurations
+    ? `Estimate since ${formatDay(startOfMonth(new Date()))}`
+    : "Shards were nearly even already";
+}
+
 function Charts(props: {
   suites: ChartSuite[];
   comparison: DurationComparison;
@@ -261,7 +277,7 @@ function Charts(props: {
       <ChartCard
         title="Recent runs"
         description={
-          comparison === "withoutBalancing"
+          drawnSuites.some((suite) => getSuiteSavingMs(suite) > 0)
             ? "Until the last shard finishes, with the time balancing saved on top."
             : "Until the last shard finishes."
         }
@@ -389,14 +405,34 @@ type BalancingSavings = {
   perRunMs: number;
 };
 
+/** The fewest runs that tell what balancing would save: one or two may lie. */
+const MIN_POTENTIAL_RUN_COUNT = 10;
+
+/** Whether a suite that doesn't balance would be faster if it did. */
+function checkWouldSaveTime(suite: TestSuite) {
+  const { medianDurationMs, potentialSavingMs, potentialSavingRunCount } =
+    suite;
+  if (
+    suite.balanced ||
+    medianDurationMs === null ||
+    potentialSavingRunCount < MIN_POTENTIAL_RUN_COUNT
+  ) {
+    return false;
+  }
+  return (
+    getSavingMs({
+      durationMs:
+        medianDurationMs - potentialSavingMs / potentialSavingRunCount,
+      durationWithoutBalancingMs: medianDurationMs,
+    }) > 0
+  );
+}
+
 /** What balancing the suites that don't would save, null when not worth it. */
 function getBalancingSavings(suites: TestSuite[]): BalancingSavings | null {
   const candidates = suites.filter(
     (suite) =>
-      !suite.balanced &&
-      suite.potentialSavingRunCount > 0 &&
-      suite.potentialSavingMs / suite.potentialSavingRunCount >=
-        MIN_SAVING_PER_RUN_MS &&
+      checkWouldSaveTime(suite) &&
       BALANCING_SETUPS.some(({ framework }) => framework === suite.framework),
   );
   if (candidates.length === 0) {
@@ -435,7 +471,7 @@ function BalancingCard(props: {
           <p className="text-low text-sm text-pretty">
             Argos splits your tests by how long each one takes, so every shard
             finishes at about the same time. Over the last 30 days, balancing
-            would have saved up to{" "}
+            would have saved an estimated{" "}
             <strong className="text-default font-medium">
               {formatDuration(savings.totalMs)}
             </strong>{" "}

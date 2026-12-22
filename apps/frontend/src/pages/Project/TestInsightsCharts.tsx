@@ -27,7 +27,7 @@ import {
 } from "./TestCharts";
 import {
   formatDay,
-  getSavingMs,
+  getSuiteSavingMs,
   type ChartSuite,
   type TestSuite,
 } from "./TestInsightsSuites";
@@ -125,8 +125,13 @@ function getBalancingStart(suites: ChartSuite[], days: { ts: number }[]) {
 }
 
 /** What to draw over a duration: the time balancing cost isn't shown there. */
-function getSavedMs(input: Parameters<typeof getSavingMs>[0]) {
-  return Math.max(0, getSavingMs(input));
+function getSavedMs(
+  suite: ChartSuite,
+  run: { durationMs: number; durationWithoutBalancingMs: number },
+) {
+  return getSuiteSavingMs(suite) > 0
+    ? Math.max(0, run.durationWithoutBalancingMs - run.durationMs)
+    : 0;
 }
 
 /** The median run of each day: a line per suite, as they take different times. */
@@ -136,6 +141,8 @@ export function RunDurationChart(props: {
   comparison: DurationComparison;
 }) {
   const { suites, comparison } = props;
+  const [suite] = suites;
+  invariant(suite, "There is no suite to draw");
   const series = getDurationSeries(suites, comparison);
   const days = getDrawnDays(suites);
   const data = days.map((day) => {
@@ -147,7 +154,7 @@ export function RunDurationChart(props: {
       comparison === "withoutBalancing" &&
       durationMs &&
       durationWithoutBalancingMs
-        ? getSavedMs({ durationMs, durationWithoutBalancingMs })
+        ? getSavedMs(suite, { durationMs, durationWithoutBalancingMs })
         : 0;
     return {
       ...day,
@@ -265,7 +272,7 @@ export function RecentRunsChart(props: { suites: ChartSuite[] }) {
       suite.shardedRuns.map((run) => ({
         ...run,
         suite: suite.name,
-        savedMs: getSavedMs({ ...run, durationMs: run.slowestShardMs }),
+        savedMs: getSavedMs(suite, { ...run, durationMs: run.slowestShardMs }),
         color: suite.color,
       })),
     )
@@ -395,7 +402,7 @@ function RunLabel(props: { run: ShardedRun }) {
 
 function RunFigures(props: { run: ShardedRun }) {
   const { run } = props;
-  const savingMs = getSavingMs({ ...run, durationMs: run.slowestShardMs });
+  const savingMs = run.durationWithoutBalancingMs - run.slowestShardMs;
   const rows = [
     { label: "Slowest shard", value: formatDuration(run.slowestShardMs) },
     { label: "Fastest shard", value: formatDuration(run.fastestShardMs) },

@@ -239,19 +239,24 @@ export const JustBalanced: Story = {
   },
 };
 
-/** Shards finished together already, or balancing even took longer. */
+/** Balancing changes too little to tell, or even costs time. */
 export const NoTimeSaved: Story = {
   args: {
     suites: [
-      buildSuite({ ...e2e, savingMs: 400 }),
+      buildSuite({ ...e2e, savingMs: 9 * SECOND }),
       buildSuite({ ...unit, savingMs: -9 * SECOND, balancedFrom: 0 }),
     ],
   },
 };
 
+/** The runner's own split was even already: nothing claims a gain. */
+export const EvenAlready: Story = {
+  args: { suites: [buildSuite({ ...e2e, savingMs: 9 * SECOND })] },
+};
+
 export const NotBalanced: Story = { args: { suites: [notBalanced] } };
 
-/** The day reports started: one point per line, and a few runs. */
+/** The day reports started: too few runs to say what balancing would save. */
 export const FirstDay: Story = {
   args: {
     suites: [

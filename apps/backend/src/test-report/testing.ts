@@ -139,7 +139,7 @@ export function createReportFile(report: object) {
   return { bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
-/** A shard of a run whose report is in the bucket. */
+/** A shard of a run whose report is in the bucket, and ingested. */
 export async function createReportedShard(input: {
   testRun: TestRun;
   index: number;
@@ -159,4 +159,5 @@ export async function createReportedShard(input: {
     size: bytes.length,
   });
   await uploadFileWithPostUrl(upload, bytes, "application/gzip");
+  await ingestTestReport(await shard.$fetchGraph("testRun"), report);
 }

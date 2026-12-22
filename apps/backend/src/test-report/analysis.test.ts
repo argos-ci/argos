@@ -12,6 +12,7 @@ import {
   analyzeTestRun,
   type AnalyzedExecution,
   type AnalyzedShard,
+  type UsualDurations,
 } from "./analysis";
 
 type FileTests = {
@@ -72,10 +73,37 @@ function createBalancedShard(durationMs: number | null, files: FileTests[]) {
   return createShard(durationMs, files, { balanced: true });
 }
 
+/** Files and tests that usually take as long as they did, unless told. */
+function analyze(input: {
+  framework: string;
+  shards: AnalyzedShard[];
+  usualDurations?: UsualDurations;
+}) {
+  const executions = input.shards.flatMap((shard) => shard.executions);
+  const usualDurations = new Map(
+    Array.from(
+      Map.groupBy(executions, (execution) => execution.key),
+      ([key, runs]) => [key, sum(runs.map((run) => run.durationMs))],
+    ),
+  );
+  return analyzeTestRun({ usualDurations, ...input });
+}
+
+/** What files of one test usually take, by the name of the file. */
+function getUsualDurations(files: Record<string, number>): UsualDurations {
+  return new Map(
+    Object.entries(files).flatMap(([file, durationMs]) =>
+      getFileExecutions({ file, tests: [durationMs] }).map(
+        ({ key }) => [key, durationMs] as const,
+      ),
+    ),
+  );
+}
+
 describe("analyzeTestRun", () => {
   test("estimates what balancing would have saved a run without it", () => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createShard(230, [
@@ -100,7 +128,7 @@ describe("analyzeTestRun", () => {
 
   test("estimates what balancing saved from how Playwright shards", () => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createBalancedShard(140, [
@@ -125,9 +153,78 @@ describe("analyzeTestRun", () => {
     });
   });
 
+  test.for([
+    { balanced: false, files: ["ab", "cd"] },
+    { balanced: true, files: ["ad", "bc"] },
+  ])(
+    "doesn't take a slow machine for balancing (balanced: $balanced)",
+    ({ balanced, files }) => {
+      const createFiles = (names: string, durationMs: number) =>
+        Array.from(names, (name) => ({
+          file: `${name}.spec.ts`,
+          tests: [durationMs],
+        }));
+      const [first = "", second = ""] = files;
+      expect(
+        analyze({
+          framework: "playwright",
+          shards: [
+            createShard(20, createFiles(first, 10), { balanced }),
+            createShard(30, createFiles(second, 15), { balanced }),
+          ],
+          usualDurations: getUsualDurations({
+            "a.spec.ts": 10,
+            "b.spec.ts": 10,
+            "c.spec.ts": 10,
+            "d.spec.ts": 10,
+          }),
+        }),
+        // Two files each either way: the slow machine takes 30 for any two.
+      ).toMatchObject({ durationMs: 30, balancingSavingMs: 0 });
+    },
+  );
+
+  test("plans a balanced run from what its files usually take", () => {
+    expect(
+      analyze({
+        framework: "playwright",
+        shards: [
+          createShard(120, [
+            // Five times as long as usual, which no plan could know.
+            { file: "a.spec.ts", tests: [100] },
+            { file: "b.spec.ts", tests: [20] },
+          ]),
+          createShard(40, [
+            { file: "c.spec.ts", tests: [20] },
+            { file: "d.spec.ts", tests: [20] },
+          ]),
+        ],
+        usualDurations: getUsualDurations({
+          "a.spec.ts": 20,
+          "b.spec.ts": 20,
+          "c.spec.ts": 20,
+          "d.spec.ts": 20,
+        }),
+      }),
+    ).toMatchObject({ durationMs: 120, balancingSavingMs: 0 });
+  });
+
+  test("doesn't estimate a run whose files ran in no other", () => {
+    expect(
+      analyze({
+        framework: "playwright",
+        shards: [
+          createShard(100, [{ file: "a.spec.ts", tests: [100] }]),
+          createShard(10, [{ file: "b.spec.ts", tests: [10] }]),
+        ],
+        usualDurations: new Map(),
+      }),
+    ).toMatchObject({ durationMs: 100, balancingSavingMs: null });
+  });
+
   test("moves single tests when a file is split between shards", () => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createShard(400, [{ file: "a.spec.ts", tests: [100, 100, 200] }]),
@@ -142,7 +239,7 @@ describe("analyzeTestRun", () => {
 
   test("shares the units of a shard between its workers", () => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           // 400 of tests in 210: two workers.
@@ -173,7 +270,7 @@ describe("analyzeTestRun", () => {
       ]),
     ];
     expect(
-      analyzeTestRun({ framework: "playwright", shards }),
+      analyze({ framework: "playwright", shards }),
       // Two workers. Playwright gives d, e and f to the second shard: f waits
       // for one of the others.
     ).toMatchObject({ durationMs: 310, balancingSavingMs: 300 });
@@ -181,7 +278,7 @@ describe("analyzeTestRun", () => {
 
   test("keeps whole a file whose tests ran one after the other", () => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createShard(210, [
@@ -200,7 +297,7 @@ describe("analyzeTestRun", () => {
 
   test("moves single tests of every file when shards have one worker", () => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createShard(410, [
@@ -246,7 +343,7 @@ describe("analyzeTestRun", () => {
     );
 
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "vitest",
         shards: shards.map((shard) =>
           createBalancedShard(getDuration(shard), shard),
@@ -261,7 +358,7 @@ describe("analyzeTestRun", () => {
   test("leaves setup projects on every shard", () => {
     const setup = { file: "auth.setup.ts", variant: "setup", tests: [30] };
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createShard(130, [
@@ -277,7 +374,7 @@ describe("analyzeTestRun", () => {
 
   test("flags a run where one shard fell back to the runner's sharding", () => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createBalancedShard(110, [
@@ -303,7 +400,7 @@ describe("analyzeTestRun", () => {
   test("doesn't estimate a run that was stopped", () => {
     const files = [{ file: "a.spec.ts", tests: [100] }];
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createShard(100, files, { plannedTestCount: 3 }),
@@ -320,7 +417,7 @@ describe("analyzeTestRun", () => {
   test("estimates a run whose reports don't say what they planned", () => {
     const options = { plannedTestCount: null };
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "playwright",
         shards: [
           createShard(
@@ -353,7 +450,7 @@ describe("analyzeTestRun", () => {
     },
   ])("doesn't estimate $name", ({ framework, total, durationMs }) => {
     expect(
-      analyzeTestRun({
+      analyze({
         framework,
         shards: Array.from({ length: total }, (_, index) =>
           createShard(durationMs, [{ file: `${index}.test.ts`, tests: [10] }]),
@@ -369,7 +466,7 @@ describe("analyzeTestRun", () => {
   test("keeps the saving within its column when durations make no sense", () => {
     const max = PG_INTEGER_MAX;
     expect(
-      analyzeTestRun({
+      analyze({
         framework: "vitest",
         shards: [
           createShard(0, [

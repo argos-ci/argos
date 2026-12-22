@@ -10,16 +10,34 @@ export type TestSuite = NonNullable<
 /** A suite to draw, in the color that stands for it in every chart. */
 export type ChartSuite = TestSuite & { color: string };
 
-/** Below this, a run takes as long with balancing as without. */
-export const MIN_SAVING_PER_RUN_MS = 1000;
+/**
+ * Below either, a run takes as long with balancing as without: the machines of
+ * a CI vary more than that from one run to the next.
+ */
+const MIN_SAVING_PER_RUN_MS = 1000;
+const MIN_SAVING_SHARE = 0.05;
 
-/** The time balancing saved: negative when it cost some, 0 when negligible. */
+/** The time balancing saves: negative when it costs some, 0 when negligible. */
 export function getSavingMs(input: {
   durationMs: number;
   durationWithoutBalancingMs: number;
 }) {
-  const savingMs = input.durationWithoutBalancingMs - input.durationMs;
-  return Math.abs(savingMs) < MIN_SAVING_PER_RUN_MS ? 0 : savingMs;
+  const { durationMs, durationWithoutBalancingMs } = input;
+  const savingMs = durationWithoutBalancingMs - durationMs;
+  const min = Math.max(
+    MIN_SAVING_PER_RUN_MS,
+    durationWithoutBalancingMs * MIN_SAVING_SHARE,
+  );
+  return Math.abs(savingMs) < min ? 0 : savingMs;
+}
+
+/**
+ * The time balancing saves a median run of a suite. Every figure and chart that
+ * shows a saving asks it first: runs of a suite it doesn't speed up vary both
+ * ways, and those that went faster would read as a gain.
+ */
+export function getSuiteSavingMs(suite: TestSuite) {
+  return suite.balancedRuns ? getSavingMs(suite.balancedRuns) : 0;
 }
 
 /** The days since the first run: a new project has few. */

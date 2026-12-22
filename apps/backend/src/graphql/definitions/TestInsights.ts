@@ -16,7 +16,7 @@ export const typeDefs = gql`
     durationMs: Int
     "The same runs, had none balanced their shards. An estimate."
     durationWithoutBalancingMs: Int
-    "The same runs, had they all balanced their shards. An estimate, at best."
+    "The same runs, had they all balanced their shards. An estimate."
     durationWithBalancingMs: Int
   }
 
@@ -69,7 +69,7 @@ export const typeDefs = gql`
     runsBeforeBalancing: TestRunsBeforeBalancing
     "Estimate of the time balancing saved since the first of the month. Negative when it cost time."
     savedThisMonthMs: Float!
-    "Estimate of the time balancing would have saved its runs, at best. Negative when it would have cost time."
+    "Estimate of the time balancing would have saved its runs. Negative when it would have cost time."
     potentialSavingMs: Float!
     "The runs the estimate covers: those of several shards that didn't balance"
     potentialSavingRunCount: Int!
