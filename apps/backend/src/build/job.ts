@@ -16,7 +16,7 @@ import logger from "@/logger";
 import { sendNotification } from "@/notification";
 import { originPullRequestJob } from "@/origin-pull-request/job";
 import { job as screenshotDiffJob } from "@/screenshot-diff";
-import { syncIncompleteStripeSubscription, updateStripeUsage } from "@/stripe";
+import { syncStripeBillingPeriod, updateStripeUsage } from "@/stripe";
 import { redisLock } from "@/util/redis";
 
 import { concludeBuild } from "./concludeBuild";
@@ -58,7 +58,7 @@ async function updateUsage(project: Project) {
   }
 
   return redisLock.acquire(["updateUsage", account.id], async () => {
-    await syncIncompleteStripeSubscription(account);
+    const stripeSubscription = await syncStripeBillingPeriod(account);
 
     const [screenshots, includedScreenshots, spendLimitThreshold] =
       await Promise.all([
@@ -67,7 +67,14 @@ async function updateUsage(project: Project) {
         getSpendLimitThreshold({ account, comparePreviousUsage: true }),
       ]);
 
-    await updateStripeUsage({ account, screenshots, includedScreenshots });
+    if (stripeSubscription) {
+      await updateStripeUsage({
+        account,
+        stripeSubscription,
+        screenshots,
+        includedScreenshots,
+      });
+    }
 
     if (spendLimitThreshold !== null && checkHasSpendLimit(account)) {
       await sendNotification({

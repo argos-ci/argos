@@ -1,8 +1,14 @@
+import { invariant } from "@argos/util/invariant";
 import type Stripe from "stripe";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Build, Project, ScreenshotBucket } from "@/database/models";
-import { BuildNotification, ScreenshotDiff } from "@/database/models";
+import type {
+  Build,
+  Project,
+  ScreenshotBucket,
+  Subscription,
+} from "@/database/models";
+import { Account, BuildNotification, ScreenshotDiff } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { stripe } from "@/stripe";
 import {
@@ -76,9 +82,13 @@ describe("build", () => {
     const periodStart = new Date("2026-02-28T12:00:00.000Z");
     const periodEnd = new Date("2026-03-31T12:00:00.000Z");
     let project: Project;
+    let subscription: Subscription;
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
 
     beforeEach(async () => {
-      vi.restoreAllMocks();
       vi.spyOn(stripe.subscriptions, "retrieve").mockResolvedValue({
         ...ENDED_TRIAL_STRIPE_SUBSCRIPTION,
         trial_end: null,
@@ -99,13 +109,18 @@ describe("build", () => {
         }),
         factory.User.create(),
       ]);
-      await factory.Subscription.create({
+      subscription = await factory.Subscription.create({
         accountId: account.id,
         planId: plan.id,
         subscriberId: subscriber.id,
         provider: "stripe",
         stripeSubscriptionId: TRIAL_STRIPE_SUBSCRIPTION_ID,
         startDate: periodStart.toISOString(),
+        // Every price is known, so only the period can call for a sync.
+        includedScreenshots: TRIAL_INCLUDED_SCREENSHOTS,
+        flatPrice: 100,
+        additionalScreenshotPrice: 0.004,
+        currency: "usd",
       });
       project = await factory.Project.create({
         accountId: account.id,
@@ -118,8 +133,8 @@ describe("build", () => {
       });
     });
 
-    /** Run a build at `now`, and return the overage sent to Stripe's meter. */
-    async function reportUsage(now: Date) {
+    /** Run a build at `now`, and return what it sent to the screenshot meter. */
+    async function reportUsage(now: string) {
       const bucket = await factory.ScreenshotBucket.create({
         projectId: project.id,
       });
@@ -134,26 +149,60 @@ describe("build", () => {
         .spyOn(stripe.billing.meterEvents, "create")
         .mockReset()
         .mockResolvedValue({} as Stripe.Response<Stripe.Billing.MeterEvent>);
-      vi.useFakeTimers({ toFake: ["Date"], now });
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
       try {
         await performBuild(build);
       } finally {
         vi.useRealTimers();
       }
-      const events = send.mock.calls.map(([event]) => event);
-      return events.find((event) => event.event_name === "screenshots")
-        ?.payload["value"];
+      const event = send.mock.calls
+        .map(([event]) => event)
+        .find((event) => event.event_name === "screenshots");
+      invariant(event?.timestamp, "No usage was sent to Stripe");
+      return {
+        overage: event.payload["value"],
+        sentAt: new Date(event.timestamp * 1000).toISOString(),
+      };
     }
 
-    it("counts the whole period until Stripe closes it", async () => {
-      // The end of the period is not known yet: the build syncs it first.
-      await expect(
-        reportUsage(new Date("2026-03-30T12:00:00.000Z")),
-      ).resolves.toBe("5000");
-      // Closed, though the renewal is not synced yet.
-      await expect(
-        reportUsage(new Date("2026-03-31T13:00:00.000Z")),
-      ).resolves.toBe("0");
+    it.each([
+      { name: "is not known yet", currentPeriodEndDate: null },
+      {
+        name: "was moved in Stripe",
+        currentPeriodEndDate: "2026-03-28T12:00:00.000Z",
+      },
+    ])(
+      "counts the whole period until Stripe closes it, when its end $name",
+      async ({ currentPeriodEndDate }) => {
+        await subscription.$query().patch({ currentPeriodEndDate });
+
+        await expect(reportUsage("2026-03-30T12:00:00.000Z")).resolves.toEqual({
+          overage: "5000",
+          sentAt: "2026-03-30T12:00:00.000Z",
+        });
+        // Closed, though Stripe still states the period before.
+        await expect(reportUsage("2026-03-31T13:00:00.000Z")).resolves.toEqual({
+          overage: "0",
+          sentAt: "2026-03-31T13:00:00.000Z",
+        });
+      },
+    );
+
+    it("bills the usage in the period it was counted over, when it closes in between", async () => {
+      const countScreenshots = Account.prototype.$getScreenshotCountBetween;
+      vi.spyOn(
+        Account.prototype,
+        "$getScreenshotCountBetween",
+      ).mockImplementation(async function (this: Account, ...args) {
+        const count = await countScreenshots.apply(this, args);
+        vi.setSystemTime(new Date("2026-03-31T12:00:05.000Z"));
+        return count;
+      });
+
+      await expect(reportUsage("2026-03-31T11:59:58.000Z")).resolves.toEqual({
+        overage: "5000",
+        sentAt: "2026-03-31T11:59:59.000Z",
+      });
     });
   });
 

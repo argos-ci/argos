@@ -8,40 +8,47 @@ const INTERVAL_MONTHS = {
 } satisfies Record<SubscriptionInterval, number>;
 
 /**
- * How far past `interval` a period can run. A subscription can renew at another
- * time of day than its period opened at, once its billing date was moved.
+ * How far past its last `interval` a period can run. A subscription can renew
+ * at another time of day than its period opened at, once its billing date was
+ * moved.
  */
 const RENEWAL_TIME_TOLERANCE = 24 * 60 * 60 * 1000;
 
 /**
- * Start of the billing period `offset` periods after the one holding `now`,
- * from the period Stripe stated last, which `now` is in or past. Past its end,
- * which happens until the renewal is synced, the next one has opened.
+ * Start of the `interval` that comes `offset` intervals after the one holding
+ * `now`, from the billing period Stripe stated last. `now` is in that period,
+ * or past it until the renewal is synced: the next one has opened at its end.
  *
- * Null when that period is longer than `interval`, the one the included
- * screenshots reset on: a two-month trial, or a monthly quota billed yearly.
+ * A period can hold several intervals, the included screenshots resetting on
+ * each: a two-month trial, or a monthly quota billed yearly.
  */
 export function getStripePeriodStart(input: {
   period: { start: Date; end: Date };
   interval: SubscriptionInterval;
   now: Date;
   offset: number;
-}): Date | null {
+}): Date {
   const { period, now, offset } = input;
   const { start, end } = period;
   const months = INTERVAL_MONTHS[input.interval];
   const startDay = getRenewalDay(start, end);
-  const intervalEnd = addUTCMonths(start, months, startDay);
-  if (end.getTime() - intervalEnd.getTime() >= RENEWAL_TIME_TOLERANCE) {
-    return null;
+  const endDay = getRenewalDay(end, start);
+  const getStartInPeriod = (index: number) =>
+    addUTCMonths(start, index * months, startDay);
+
+  let intervalCount = 1;
+  while (
+    end.getTime() - getStartInPeriod(intervalCount).getTime() >=
+    RENEWAL_TIME_TOLERANCE
+  ) {
+    intervalCount++;
   }
 
-  const endDay = getRenewalDay(end, start);
-  // Index 0 is the stated period, 1 the one that opens at its end.
+  // Index 0 opens the stated period, and `intervalCount` the one after it.
   const getStart = (index: number) =>
-    index > 0
-      ? addUTCMonths(end, (index - 1) * months, endDay)
-      : addUTCMonths(start, index * months, startDay);
+    index < intervalCount
+      ? getStartInPeriod(index)
+      : addUTCMonths(end, (index - intervalCount) * months, endDay);
 
   let current = 0;
   while (getStart(current + 1) <= now) {
