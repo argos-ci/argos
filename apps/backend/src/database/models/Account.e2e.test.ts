@@ -1,4 +1,11 @@
-import { test as base, describe, expect } from "vitest";
+import {
+  afterEach,
+  test as base,
+  beforeEach,
+  describe,
+  expect,
+  vi,
+} from "vitest";
 
 import type { ScreenshotBucket } from ".";
 import { factory, setupDatabase } from "../testing";
@@ -118,6 +125,47 @@ describe("Account", () => {
           expect(startDate.getFullYear()).toEqual(now.getFullYear());
         }
       });
+    });
+  });
+
+  describe("with a subscription billed on the 31st", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ["Date"],
+        now: new Date("2026-03-29T12:00:00.000Z"),
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("counts the whole period in the days before it closes", async ({
+      fixture,
+    }) => {
+      await factory.Subscription.create({
+        planId: fixture.plans[1]!.id,
+        accountId: fixture.account.id,
+        startDate: "2026-02-28T10:00:00.000Z",
+        periodEndDate: "2026-03-31T10:00:00.000Z",
+      });
+      await factory.ScreenshotBucket.create({
+        projectId: fixture.bucket1.projectId,
+        createdAt: "2026-03-10T10:00:00.000Z",
+        screenshotCount: 25,
+        storybookScreenshotCount: 0,
+      });
+
+      const manager = fixture.account.$getSubscriptionManager();
+      const [startDate, endDate, screenshots] = await Promise.all([
+        manager.getCurrentPeriodStartDate(),
+        manager.getCurrentPeriodEndDate(),
+        manager.getCurrentPeriodScreenshots(),
+      ]);
+
+      expect(startDate.toISOString()).toBe("2026-02-28T10:00:00.000Z");
+      expect(endDate.toISOString()).toBe("2026-03-31T10:00:00.000Z");
+      expect(screenshots.all).toBe(25);
     });
   });
 

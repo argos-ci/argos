@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { factory, setupDatabase } from "../testing";
+import type { Subscription, SubscriptionInterval } from "./Subscription";
 
 describe("Subscription", () => {
   beforeEach(async () => {
@@ -108,6 +109,119 @@ describe("Subscription", () => {
         expect(subscription.getLastResetDate(now, "year").toISOString()).toBe(
           expectedResetDate.toISOString(),
         );
+      });
+    });
+  });
+
+  describe("with the period Stripe states", () => {
+    // Billed on the 31st: Stripe renews on February 28th, then on March 31st.
+    const createSubscription = (data?: {
+      startDate?: string;
+      periodEndDate?: string | null;
+    }) =>
+      factory.Subscription.create({
+        startDate: "2026-02-28T10:00:00.000Z",
+        periodEndDate: "2026-03-31T10:00:00.000Z",
+        ...data,
+      });
+
+    const getPeriod = (
+      subscription: Subscription,
+      now: string,
+      interval: SubscriptionInterval = "month",
+    ) => ({
+      start: subscription
+        .getLastResetDate(new Date(now), interval)
+        .toISOString(),
+      end: subscription.getPeriodEnd(new Date(now), interval).toISOString(),
+    });
+
+    it("stays in the period until Stripe closes it", async () => {
+      const subscription = await createSubscription();
+      for (const now of [
+        "2026-02-28T10:00:01.000Z",
+        "2026-03-28T10:00:01.000Z",
+        "2026-03-31T09:59:59.000Z",
+      ]) {
+        expect(getPeriod(subscription, now)).toEqual({
+          start: "2026-02-28T10:00:00.000Z",
+          end: "2026-03-31T10:00:00.000Z",
+        });
+      }
+    });
+
+    it("opens the next period before the renewal is synced", async () => {
+      const subscription = await createSubscription();
+      expect(getPeriod(subscription, "2026-03-31T10:00:00.000Z")).toEqual({
+        start: "2026-03-31T10:00:00.000Z",
+        end: "2026-04-30T10:00:00.000Z",
+      });
+    });
+
+    it("walks back through the days Stripe billed on", async () => {
+      const subscription = await createSubscription();
+      const starts = subscription.getPeriodStarts(
+        new Date("2026-03-29T10:00:00.000Z"),
+        "month",
+        4,
+      );
+      expect(starts.map((start) => start.toISOString())).toEqual([
+        "2026-02-28T10:00:00.000Z",
+        "2026-01-31T10:00:00.000Z",
+        "2025-12-31T10:00:00.000Z",
+        "2025-11-30T10:00:00.000Z",
+      ]);
+    });
+
+    it("walks back from a period that closes in a shorter month", async () => {
+      const subscription = await createSubscription({
+        startDate: "2026-01-31T10:00:00.000Z",
+        periodEndDate: "2026-02-28T10:00:00.000Z",
+      });
+      const starts = subscription.getPeriodStarts(
+        new Date("2026-02-10T10:00:00.000Z"),
+        "month",
+        3,
+      );
+      expect(starts.map((start) => start.toISOString())).toEqual([
+        "2026-01-31T10:00:00.000Z",
+        "2025-12-31T10:00:00.000Z",
+        "2025-11-30T10:00:00.000Z",
+      ]);
+    });
+
+    it("does not slip a day in a leap year", async () => {
+      const subscription = await createSubscription({
+        startDate: "2027-10-29T10:00:00.000Z",
+        periodEndDate: "2028-10-29T10:00:00.000Z",
+      });
+      expect(
+        getPeriod(subscription, "2028-10-28T12:00:00.000Z", "year"),
+      ).toEqual({
+        start: "2027-10-29T10:00:00.000Z",
+        end: "2028-10-29T10:00:00.000Z",
+      });
+    });
+
+    it("keeps resetting monthly under a longer Stripe period", async () => {
+      const subscription = await createSubscription({
+        startDate: "2026-01-10T10:00:00.000Z",
+        periodEndDate: "2027-01-10T10:00:00.000Z",
+      });
+      expect(getPeriod(subscription, "2026-05-20T10:00:00.000Z")).toEqual({
+        start: "2026-05-10T10:00:00.000Z",
+        end: "2026-06-10T10:00:00.000Z",
+      });
+    });
+
+    it("falls back on the anniversary once the period is long over", async () => {
+      const subscription = await createSubscription({
+        startDate: "2026-01-10T10:00:00.000Z",
+        periodEndDate: "2026-02-10T10:00:00.000Z",
+      });
+      expect(getPeriod(subscription, "2026-05-20T10:00:00.000Z")).toEqual({
+        start: "2026-05-10T10:00:00.000Z",
+        end: "2026-06-10T10:00:00.000Z",
       });
     });
   });

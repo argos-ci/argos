@@ -10,6 +10,7 @@ import { redisLock } from "@/util/redis";
 
 import {
   ENDED_TRIAL_STRIPE_SUBSCRIPTION,
+  FIRST_PERIOD_END_TIMESTAMP,
   PAST_DUE_ENDED_TRIAL_STRIPE_SUBSCRIPTION,
   TRIAL_CONVERSION_TIMESTAMP,
   TRIAL_FLAT_PRICE,
@@ -101,6 +102,9 @@ describe("endTrialToUnlockUsage", () => {
     // consumed during the trial are not counted against it.
     expect(new Date(updated.startDate).getTime()).toBe(
       TRIAL_CONVERSION_TIMESTAMP * 1000,
+    );
+    expect(updated.periodEndDate).toEqual(
+      new Date(FIRST_PERIOD_END_TIMESTAMP * 1000),
     );
     // The plan's own amount is synced along with the rest of the pricing, so
     // nothing downstream has to guess what the subscription costs.

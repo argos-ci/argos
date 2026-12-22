@@ -602,6 +602,10 @@ export class Account extends Model {
 
       const interval = plan?.interval ?? "month";
 
+      if (activeSubscription) {
+        return activeSubscription.getPeriodEnd(new Date(), interval);
+      }
+
       switch (interval) {
         case "month": {
           const now = new Date();

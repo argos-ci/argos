@@ -333,11 +333,13 @@ async function getPriceInfosFromStripeSubscription(
     | "additionalScreenshotPrice"
     | "additionalStorybookScreenshotPrice"
     | "startDate"
+    | "periodEndDate"
   >
 > {
   const planItem = getPlanItemFromStripeSubscription(stripeSubscription);
   const { price } = planItem;
   const startDate = timestampToISOString(planItem.current_period_start);
+  const periodEndDate = timestampToISOString(planItem.current_period_end);
   const currency = CurrencySchema.parse(price.currency);
   // Read once, above the branches: both ways out of `per_unit` report it, and
   // unlike the included screenshots it depends on no metadata of ours, so a
@@ -366,6 +368,7 @@ async function getPriceInfosFromStripeSubscription(
 
           return {
             startDate,
+            periodEndDate,
             currency,
             flatPrice,
             includedScreenshots,
@@ -380,6 +383,7 @@ async function getPriceInfosFromStripeSubscription(
       }
       return {
         startDate,
+        periodEndDate,
         currency,
         flatPrice,
         includedScreenshots: null,
@@ -946,7 +950,8 @@ function checkIsUsageBasedSubscriptionIncomplete(
     subscription.includedScreenshots === null ||
     subscription.additionalScreenshotPrice === null ||
     subscription.currency === null ||
-    subscription.flatPrice === null
+    subscription.flatPrice === null ||
+    subscription.periodEndDate === null
   );
 }
 

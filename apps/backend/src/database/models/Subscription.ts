@@ -1,4 +1,5 @@
 import { assertNever } from "@argos/util/assertNever";
+import { addMonths } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import type { RelationMappings } from "objection";
 
@@ -60,6 +61,7 @@ export class Subscription extends Model {
           accountId: { type: ["string"] },
           subscriberId: { type: ["string", "null"] },
           startDate: { type: ["string"] },
+          periodEndDate: { type: ["string", "null"] },
           endDate: { type: ["string", "null"] },
           trialEndDate: { type: ["string", "null"] },
           paymentMethodFilled: { type: "boolean" },
@@ -117,6 +119,13 @@ export class Subscription extends Model {
   accountId!: string;
   subscriberId!: string | null;
   startDate!: string;
+  /**
+   * End of the billing period that opened on `startDate`, as Stripe states it.
+   *
+   * Null on a GitHub subscription, and until the first sync since the column
+   * existed.
+   */
+  periodEndDate!: string | null;
   endDate!: string | null;
   trialEndDate!: string | null;
   paymentMethodFilled!: boolean;
@@ -189,16 +198,24 @@ export class Subscription extends Model {
    * Start of the billing period holding `now`, then the start of each period
    * before it, most recent first.
    *
-   * The anniversary is read as the offset `startDate` sits at inside its own
-   * interval, and that offset is applied to each interval walked back — rather
-   * than counting periods down from `startDate`, which is the *current* period
-   * start and moves forward at every renewal.
+   * Without a period stated by Stripe, the anniversary is read as the offset
+   * `startDate` sits at inside its own interval, and that offset is applied to
+   * each interval walked back — rather than counting periods down from
+   * `startDate`, which is the *current* period start and moves forward at every
+   * renewal.
    */
   getPeriodStarts(
     now: Date,
     interval: SubscriptionInterval,
     count: number,
   ): Date[] {
+    const period = this.getStatedPeriod(now, interval);
+    if (period) {
+      return Array.from({ length: count }, (_, index) =>
+        getStartBefore(period, interval, index),
+      );
+    }
+
     const currentIndex = this.getCurrentPeriodIndex(now, interval);
 
     return Array.from({ length: count }, (_, index) =>
@@ -214,6 +231,11 @@ export class Subscription extends Model {
    * be read off the period after it: the running one has none yet.
    */
   getPeriodEnd(now: Date, interval: SubscriptionInterval): Date {
+    const period = this.getStatedPeriod(now, interval);
+    if (period) {
+      return period.end;
+    }
+
     // One interval past the current period's own start, walked with the same
     // anniversary rule — so a period that opened on the 31st still ends where
     // the next one opens in a 30-day month.
@@ -222,6 +244,40 @@ export class Subscription extends Model {
       interval,
       this.getCurrentPeriodIndex(now, interval) - 1,
     );
+  }
+
+  /**
+   * The billing period holding `now`, from the bounds Stripe states. Usage is
+   * reported as a running total and Stripe bills the last one it gets, so a
+   * period reset before Stripe closes it bills almost nothing.
+   *
+   * Null when Stripe states nothing usable: a GitHub subscription, a period
+   * longer than `interval` (a yearly contract metered by month), or one that
+   * ended too long ago to tell which period is running.
+   */
+  private getStatedPeriod(
+    now: Date,
+    interval: SubscriptionInterval,
+  ): BillingPeriod | null {
+    if (!this.periodEndDate) {
+      return null;
+    }
+    const start = new Date(this.startDate);
+    const end = new Date(this.periodEndDate);
+    // Months are clamped to their last day, so February 28th to March 31st is
+    // measured back from its end.
+    if (
+      start < addIntervals(end, interval, -1) &&
+      end > addIntervals(start, interval, 1)
+    ) {
+      return null;
+    }
+    if (now < end) {
+      return { start, end };
+    }
+    // Stripe opened the next period, and its webhook has not landed yet.
+    const nextEnd = addIntervals(end, interval, 1);
+    return now < nextEnd ? { start: end, end: nextEnd } : null;
   }
 
   /**
@@ -256,6 +312,42 @@ export class Subscription extends Model {
     return this.getResetDateAt(now, interval, 0).getTime() < now.getTime()
       ? 0
       : 1;
+  }
+}
+
+type BillingPeriod = { start: Date; end: Date };
+
+/**
+ * Start of the period `index` whole intervals before `period`.
+ *
+ * Of two consecutive bounds, one can sit on the last day of a month too short
+ * for the day billed on, but never both: the other one carries that day.
+ */
+function getStartBefore(
+  period: BillingPeriod,
+  interval: SubscriptionInterval,
+  index: number,
+): Date {
+  const { start, end } = period;
+  const startFromEnd = addIntervals(end, interval, -1);
+  return startFromEnd.getTime() === start.getTime()
+    ? addIntervals(end, interval, -1 - index)
+    : addIntervals(start, interval, -index);
+}
+
+/** Adds calendar intervals, clamped to the last day of a shorter month. */
+function addIntervals(
+  date: Date,
+  interval: SubscriptionInterval,
+  count: number,
+): Date {
+  switch (interval) {
+    case "month":
+      return addMonths(date, count);
+    case "year":
+      return addMonths(date, count * 12);
+    default:
+      assertNever(interval);
   }
 }
 
