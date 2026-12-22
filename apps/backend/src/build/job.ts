@@ -16,7 +16,7 @@ import logger from "@/logger";
 import { sendNotification } from "@/notification";
 import { originPullRequestJob } from "@/origin-pull-request/job";
 import { job as screenshotDiffJob } from "@/screenshot-diff";
-import { updateStripeUsage } from "@/stripe";
+import { syncIncompleteStripeSubscription, updateStripeUsage } from "@/stripe";
 import { redisLock } from "@/util/redis";
 
 import { concludeBuild } from "./concludeBuild";
@@ -58,6 +58,8 @@ async function updateUsage(project: Project) {
   }
 
   return redisLock.acquire(["updateUsage", account.id], async () => {
+    await syncIncompleteStripeSubscription(account);
+
     const [screenshots, includedScreenshots, spendLimitThreshold] =
       await Promise.all([
         manager.getCurrentPeriodScreenshots(),

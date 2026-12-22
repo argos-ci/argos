@@ -26,7 +26,12 @@ import {
   ScreenshotBucket,
 } from "./ScreenshotBucket";
 import { SlackInstallation } from "./SlackInstallation";
-import { RUNNING_SUBSCRIPTION_STATUSES, Subscription } from "./Subscription";
+import {
+  getStartOf,
+  RUNNING_SUBSCRIPTION_STATUSES,
+  shiftIntervals,
+  Subscription,
+} from "./Subscription";
 import { Team } from "./Team";
 import { TeamSamlConfig } from "./TeamSamlConfig";
 import { User } from "./User";
@@ -577,20 +582,12 @@ export class Account extends Model {
         invariant(plan, "If there is a subscription, there should be a plan");
         return subscription.getLastResetDate(now, plan.interval);
       }
-      const interval = plan?.interval ?? "month";
-      switch (interval) {
-        case "month":
-          return new Date(now.getFullYear(), now.getMonth(), 1);
-        case "year":
-          return new Date(now.getFullYear(), 0, 1);
-        default:
-          assertNever(interval);
-      }
+      return getStartOf(now, plan?.interval ?? "month");
     });
 
     const getCurrentPeriodEndDate = memoize(async () => {
-      const [startDate, activeSubscription, plan] = await Promise.all([
-        getCurrentPeriodStartDate(),
+      const now = new Date();
+      const [activeSubscription, plan] = await Promise.all([
         getActiveSubscription(),
         getPlan(),
       ]);
@@ -600,28 +597,13 @@ export class Account extends Model {
         return new Date(activeSubscription.trialEndDate);
       }
 
-      const interval = plan?.interval ?? "month";
-
-      switch (interval) {
-        case "month": {
-          const now = new Date();
-          const endDate = new Date(startDate);
-          endDate.setMonth(startDate.getMonth() + 1);
-          return new Date(
-            Math.min(
-              endDate.getTime(),
-              new Date(now.getFullYear(), now.getMonth() + 2, 0).getTime(),
-            ),
-          );
-        }
-        case "year": {
-          const endDate = new Date(startDate);
-          endDate.setFullYear(startDate.getFullYear() + 1);
-          return endDate;
-        }
-        default:
-          assertNever(interval);
+      if (activeSubscription) {
+        invariant(plan, "If there is a subscription, there should be a plan");
+        return activeSubscription.getPeriodEnd(now, plan.interval);
       }
+
+      const interval = plan?.interval ?? "month";
+      return shiftIntervals(getStartOf(now, interval), interval, 1);
     });
 
     const getCurrentPeriodScreenshots: AccountSubscriptionManager["getCurrentPeriodScreenshots"] =
