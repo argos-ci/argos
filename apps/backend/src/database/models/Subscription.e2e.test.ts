@@ -174,12 +174,9 @@ describe("Subscription", () => {
       });
 
       it("slips a day into a leap year, as the period start does", async () => {
-        // The anniversary is held as a duration from January 1st — 68 days for
-        // March 10th — so February 29th pushes it back a day, and the period
-        // ends one day before Stripe renews it. Pinned rather than corrected:
-        // `getPeriodStarts` reads the anniversary the same way, so an end that
-        // did not slip with it would overlap the period after — the drift has
-        // to be fixed in both at once, or not at all.
+        // Without the end Stripe states, the anniversary is a duration from
+        // January 1st, 68 days for March 10th, which February 29th pushes back
+        // a day. The end has to slip with the start, or periods overlap.
         const subscription = await factory.Subscription.create({
           startDate: new Date("2021-03-10").toISOString(),
         });

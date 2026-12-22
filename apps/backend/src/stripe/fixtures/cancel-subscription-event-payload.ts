@@ -6,6 +6,7 @@ const subscriptionItem = {
   id: "si_cancel_subscription_test",
   object: "subscription_item",
   current_period_start: 1748458766,
+  current_period_end: 1751137166,
   price: {
     id: "price_cancel_subscription_test",
     object: "price",

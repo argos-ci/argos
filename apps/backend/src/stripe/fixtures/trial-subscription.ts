@@ -12,12 +12,15 @@ const TRIAL_START_TIMESTAMP = 1751760000;
  * the synced `startDate` must land on this timestamp.
  */
 export const TRIAL_CONVERSION_TIMESTAMP = 1752969600;
+/** End of the billing period the conversion opens, a month later. */
+const TRIAL_CONVERTED_PERIOD_END_TIMESTAMP = 1755648000;
 
-function createPlanItem(currentPeriodStart: number) {
+function createPlanItem(currentPeriodStart: number, currentPeriodEnd: number) {
   return {
     id: "si_trial_test",
     object: "subscription_item",
     current_period_start: currentPeriodStart,
+    current_period_end: currentPeriodEnd,
     price: {
       id: "price_trial_test",
       object: "price",
@@ -54,7 +57,7 @@ export const TRIALING_STRIPE_SUBSCRIPTION = {
   billing_cycle_anchor: TRIAL_START_TIMESTAMP,
   items: {
     object: "list",
-    data: [createPlanItem(TRIAL_START_TIMESTAMP)],
+    data: [createPlanItem(TRIAL_START_TIMESTAMP, TRIAL_CONVERSION_TIMESTAMP)],
     has_more: false,
     url: "",
   },
@@ -70,7 +73,12 @@ export const ENDED_TRIAL_STRIPE_SUBSCRIPTION = {
   billing_cycle_anchor: TRIAL_CONVERSION_TIMESTAMP,
   items: {
     object: "list",
-    data: [createPlanItem(TRIAL_CONVERSION_TIMESTAMP)],
+    data: [
+      createPlanItem(
+        TRIAL_CONVERSION_TIMESTAMP,
+        TRIAL_CONVERTED_PERIOD_END_TIMESTAMP,
+      ),
+    ],
     has_more: false,
     url: "",
   },

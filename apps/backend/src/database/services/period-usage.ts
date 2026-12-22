@@ -156,8 +156,8 @@ const READ_PERIOD_COUNT = 2;
  * Converting a trial opens a new Stripe period at the instant the trial ends,
  * so the boundary between the two is one moment recorded twice: once as
  * `trialEndDate`, once as `current_period_start`. Stripe rounds both to the
- * second and Argos re-derives the period start from the anniversary offset, so
- * the two can land a few seconds apart. Compared strictly, that is enough to
+ * second and Argos works out the start of a closed period from the running one,
+ * so the two can land a few seconds apart. Compared strictly, that is enough to
  * read the first billed period as part of the trial. Periods are a month long,
  * so an hour of slack cannot swallow a real one.
  */
@@ -728,7 +728,7 @@ export async function getAccountBillings(
       from,
       to: starts[index - 1] ?? now,
       // A closed period ends exactly where the next one opens. The running
-      // one has no next period yet, so its end comes off the anniversary.
+      // one has no next period yet, so its end comes off the subscription.
       endsAt: starts[index - 1] ?? runningPeriodEnd,
     }));
     periodsByAccountId.set(account.id, accountPeriods);

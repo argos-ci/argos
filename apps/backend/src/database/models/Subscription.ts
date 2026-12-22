@@ -1,9 +1,9 @@
 import { assertNever } from "@argos/util/assertNever";
-import { invariant } from "@argos/util/invariant";
 import type { RelationMappings } from "objection";
 
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
+import { getStripePeriodStart } from "../util/stripe-period";
 import { Account } from "./Account";
 import { Plan } from "./Plan";
 
@@ -60,6 +60,7 @@ export class Subscription extends Model {
           accountId: { type: ["string"] },
           subscriberId: { type: ["string", "null"] },
           startDate: { type: ["string"] },
+          currentPeriodEndDate: { type: ["string", "null"] },
           endDate: { type: ["string", "null"] },
           trialEndDate: { type: ["string", "null"] },
           paymentMethodFilled: { type: "boolean" },
@@ -117,6 +118,13 @@ export class Subscription extends Model {
   accountId!: string;
   subscriberId!: string | null;
   startDate!: string;
+  /**
+   * When the billing period opened at `startDate` ends, as Stripe states it.
+   *
+   * Null on a GitHub subscription, and on one not synced since the column
+   * existed.
+   */
+  currentPeriodEndDate!: string | null;
   endDate!: string | null;
   trialEndDate!: string | null;
   paymentMethodFilled!: boolean;
@@ -180,29 +188,20 @@ export class Subscription extends Model {
   plan?: Plan;
 
   getLastResetDate(now: Date, interval: SubscriptionInterval) {
-    const [lastResetDate] = this.getPeriodStarts(now, interval, 1);
-    invariant(lastResetDate, "a period always has a start");
-    return lastResetDate;
+    return this.getPeriodStart(now, interval, 0);
   }
 
   /**
    * Start of the billing period holding `now`, then the start of each period
    * before it, most recent first.
-   *
-   * The anniversary is read as the offset `startDate` sits at inside its own
-   * interval, and that offset is applied to each interval walked back — rather
-   * than counting periods down from `startDate`, which is the *current* period
-   * start and moves forward at every renewal.
    */
   getPeriodStarts(
     now: Date,
     interval: SubscriptionInterval,
     count: number,
   ): Date[] {
-    const currentIndex = this.getCurrentPeriodIndex(now, interval);
-
     return Array.from({ length: count }, (_, index) =>
-      this.getResetDateAt(now, interval, currentIndex + index),
+      this.getPeriodStart(now, interval, -index),
     );
   }
 
@@ -214,19 +213,49 @@ export class Subscription extends Model {
    * be read off the period after it: the running one has none yet.
    */
   getPeriodEnd(now: Date, interval: SubscriptionInterval): Date {
-    // One interval past the current period's own start, walked with the same
-    // anniversary rule — so a period that opened on the 31st still ends where
-    // the next one opens in a 30-day month.
+    return this.getPeriodStart(now, interval, 1);
+  }
+
+  /**
+   * Start of the period `offset` periods after the one holding `now`.
+   *
+   * `startDate` alone cannot tell when a period ends: a subscription billed on
+   * the 31st renews on February 28, then on March 31, while the anniversary of
+   * February 28 is March 28. Usage counted from there resets days before Stripe
+   * invoices it, and the overage of the whole period is lost.
+   */
+  private getPeriodStart(
+    now: Date,
+    interval: SubscriptionInterval,
+    offset: number,
+  ): Date {
+    if (this.currentPeriodEndDate) {
+      const stripePeriodStart = getStripePeriodStart({
+        period: {
+          start: new Date(this.startDate),
+          end: new Date(this.currentPeriodEndDate),
+        },
+        interval,
+        now,
+        offset,
+      });
+      if (stripePeriodStart) {
+        return stripePeriodStart;
+      }
+    }
     return this.getResetDateAt(
       now,
       interval,
-      this.getCurrentPeriodIndex(now, interval) - 1,
+      this.getCurrentPeriodIndex(now, interval) - offset,
     );
   }
 
   /**
    * The anniversary `index` whole intervals back from the one holding `now`.
    * A negative index walks forward instead, which is what reads the next one.
+   *
+   * The anniversary is the offset `startDate` sits at inside its own interval.
+   * It only gives the billing periods Stripe does not state.
    */
   getResetDateAt(now: Date, interval: SubscriptionInterval, index: number) {
     const startDate = new Date(this.startDate);
@@ -259,7 +288,7 @@ export class Subscription extends Model {
   }
 }
 
-function getStartOf(date: Date, interval: SubscriptionInterval) {
+export function getStartOf(date: Date, interval: SubscriptionInterval) {
   switch (interval) {
     case "month":
       return new Date(date.getFullYear(), date.getMonth(), 1);
@@ -271,7 +300,7 @@ function getStartOf(date: Date, interval: SubscriptionInterval) {
 }
 
 /** Moves a date sitting on an interval boundary by `count` whole intervals. */
-function shiftIntervals(
+export function shiftIntervals(
   date: Date,
   interval: SubscriptionInterval,
   count: number,

@@ -1,4 +1,5 @@
 import type { StripeInvoiceLine } from "@/database/models";
+import { addUTCMonths } from "@/util/utc-month";
 
 /**
  * A stretch at least this long is a year's term.
@@ -228,16 +229,6 @@ export function readRevenueEntries<TInvoice extends RevenueInvoice>(
   }
 
   return entries;
-}
-
-/** `count` calendar months after `date`, on the last day of a month too short. */
-function addUTCMonths(date: Date, count: number): Date {
-  const result = new Date(date);
-  result.setUTCMonth(date.getUTCMonth() + count);
-  if (result.getUTCDate() !== date.getUTCDate()) {
-    result.setUTCDate(0);
-  }
-  return result;
 }
 
 /**

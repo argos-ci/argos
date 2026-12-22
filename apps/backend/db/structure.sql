@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Gb3cTxmnR5o0UhvS3mbbKUfZ8mR1jAuuog4o3auXHSQXynpL5T48rOdDGqDF9Nk
+\restrict HQUUaIPFZxO90AkJ4PpJxdAgDyEJgAb5zwl1ZQkqGbJo9j8O7WXE47cw5eRgKiJ
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3042,6 +3042,7 @@ CREATE TABLE public.subscriptions (
     "cancellationFeedback" character varying(255),
     "cancellationComment" text,
     "staffContactedAt" timestamp with time zone,
+    "currentPeriodEndDate" timestamp with time zone,
     CONSTRAINT check_stripe_fields CHECK (((provider <> 'stripe'::text) OR (("stripeSubscriptionId" IS NOT NULL) AND ("subscriberId" IS NOT NULL)))),
     CONSTRAINT subscriptions_provider_check CHECK ((provider = ANY (ARRAY['stripe'::text, 'github'::text])))
 );
@@ -8854,7 +8855,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Gb3cTxmnR5o0UhvS3mbbKUfZ8mR1jAuuog4o3auXHSQXynpL5T48rOdDGqDF9Nk
+\unrestrict HQUUaIPFZxO90AkJ4PpJxdAgDyEJgAb5zwl1ZQkqGbJo9j8O7WXE47cw5eRgKiJ
 
 -- Knex migrations
 
@@ -9202,3 +9203,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217230000_merge-split-file-executions.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261221120000_test-result-usage.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222120000_test-run-shard-splits.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222130000_subscription-current-period-end.js', 1, NOW());

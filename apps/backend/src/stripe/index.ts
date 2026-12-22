@@ -333,11 +333,15 @@ async function getPriceInfosFromStripeSubscription(
     | "additionalScreenshotPrice"
     | "additionalStorybookScreenshotPrice"
     | "startDate"
+    | "currentPeriodEndDate"
   >
 > {
   const planItem = getPlanItemFromStripeSubscription(stripeSubscription);
   const { price } = planItem;
   const startDate = timestampToISOString(planItem.current_period_start);
+  const currentPeriodEndDate = timestampToISOString(
+    planItem.current_period_end,
+  );
   const currency = CurrencySchema.parse(price.currency);
   // Read once, above the branches: both ways out of `per_unit` report it, and
   // unlike the included screenshots it depends on no metadata of ours, so a
@@ -366,6 +370,7 @@ async function getPriceInfosFromStripeSubscription(
 
           return {
             startDate,
+            currentPeriodEndDate,
             currency,
             flatPrice,
             includedScreenshots,
@@ -380,6 +385,7 @@ async function getPriceInfosFromStripeSubscription(
       }
       return {
         startDate,
+        currentPeriodEndDate,
         currency,
         flatPrice,
         includedScreenshots: null,
@@ -936,8 +942,7 @@ async function getDefaultTeamPlanItems(
  * every build, so a row missing anything re-syncs itself the next time the
  * account uploads, without a script to run. A subscription whose price Stripe
  * cannot state — one billed by tiers — stays incomplete and re-syncs on every
- * build, which is already true of one whose metadata we cannot read, and costs
- * a patch on a subscription Stripe was going to be asked about anyway.
+ * build, which is already true of one whose metadata we cannot read.
  */
 function checkIsUsageBasedSubscriptionIncomplete(
   subscription: Subscription,
@@ -946,7 +951,38 @@ function checkIsUsageBasedSubscriptionIncomplete(
     subscription.includedScreenshots === null ||
     subscription.additionalScreenshotPrice === null ||
     subscription.currency === null ||
-    subscription.flatPrice === null
+    subscription.flatPrice === null ||
+    subscription.currentPeriodEndDate === null
+  );
+}
+
+/**
+ * Sync the subscription of an account on a usage-based plan when it is
+ * incomplete. Usage is counted after it: what it fills in, like the end of the
+ * billing period, decides which screenshots count.
+ */
+export async function syncIncompleteStripeSubscription(
+  account: Account,
+): Promise<void> {
+  const subscription = await account
+    .$getSubscriptionManager()
+    .getActiveSubscription();
+
+  if (
+    !subscription ||
+    subscription.provider !== "stripe" ||
+    !checkIsUsageBasedSubscriptionIncomplete(subscription)
+  ) {
+    return;
+  }
+
+  invariant(
+    subscription.stripeSubscriptionId,
+    "stripe subscriptions have a stripeSubscriptionId",
+  );
+  await updateArgosSubscriptionFromStripe(
+    subscription,
+    await stripe.subscriptions.retrieve(subscription.stripeSubscriptionId),
   );
 }
 
@@ -984,12 +1020,6 @@ export async function updateStripeUsage(input: {
     const stripeSubscription = await stripe.subscriptions.retrieve(
       subscription.stripeSubscriptionId,
     );
-
-    // If the subscription is incomplete, we need to update it,
-    // could happen if we added a new information in the database.
-    if (checkIsUsageBasedSubscriptionIncomplete(subscription)) {
-      await updateArgosSubscriptionFromStripe(subscription, stripeSubscription);
-    }
 
     // Get timestamp at second precision
     const timestamp = Math.ceil(Date.now() / 1000);
