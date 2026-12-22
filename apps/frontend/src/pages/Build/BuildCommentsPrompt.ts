@@ -36,24 +36,25 @@ export function createHandleCommentsPrompt(input: {
     config.server.url,
   ).href;
 
-  const lines = [
-    "# Handle Argos review comments",
-    "Reviewers left comments on an Argos visual review of this repository. Carry out what they ask for, here, in the code.",
-    "",
-    `- Argos build: ${buildUrl}`,
-    ...(threadId ? [`- Thread to handle: \`${threadId}\``] : []),
-    "",
-    "Drive Argos through its CLI. Load the `argos-cli` skill for the token model and the flags, or run `npx @argos-ci/cli comment --help`. Comment commands need `argos login` or a personal API key. A project API key in `ARGOS_TOKEN` is used first and is rejected, so unset it.",
-    "",
-    threadId
-      ? `1. Read the thread: \`argos comment get ${buildUrl} ${threadId} --json\`, and its replies (the comments whose \`threadId\` is \`${threadId}\` in \`argos comment list ${buildUrl} --json\`). Leave the rest of the build alone.`
-      : `1. Read the comments: \`argos comment list ${buildUrl} --json\`. Take every thread whose root has no \`resolvedAt\`. The others are done. Skip the \`pending\` ones: they are drafts of a review nobody has submitted.`,
-    `2. See what each one points at. A comment carries \`screenshotDiffId\` and an \`anchor\` (a point or an area in normalized 0-1 coordinates, or a line range) but no image, so match it against \`argos build snapshots ${buildUrl} --json\` and open that diff's \`url\`, \`base.url\` and \`head.url\`. A comment names its target loosely ("this button"), and the capture says which one it is.`,
-    "3. Do what it asks, in this repository. When it asks a question rather than for a change, answer it instead of touching the code. Keep to what was asked, and leave the rest of the visual diff alone. Run the repository's checks, then commit following its conventions.",
-    `4. Reply in the thread with \`argos comment create ${buildUrl} --reply-to ${threadId ?? "<rootCommentId>"} --body "..."\`, and resolve it only once its change is committed. Leave open what you could not handle, and say why in the reply.`,
-    "",
-    "The captures only change on the next build, so this build's diffs will not move.",
-  ];
+  const thread = threadId ?? "<threadId>";
 
-  return lines.join("\n");
+  return [
+    threadId
+      ? "Handle a reviewer's comment on an Argos build of this repository. Do what it asks, in the code."
+      : "Handle the reviewers' open comments on an Argos build of this repository. Do what they ask, in the code.",
+    "",
+    `- Build: ${buildUrl}`,
+    threadId
+      ? `- Read \`${threadId}\` and its replies: \`argos comment list ${buildUrl} --json\``
+      : `- Read: \`argos comment list ${buildUrl} --json\`. Skip threads whose first comment has a \`resolvedAt\`, and \`pending\` comments (unsubmitted drafts).`,
+    `- Snapshots: \`argos build snapshots ${buildUrl} --json\``,
+    `- Reply: \`argos comment create ${buildUrl} --reply-to ${thread} --body "..."\``,
+    `- Resolve: \`argos comment resolve ${buildUrl} ${thread}\``,
+    "",
+    "Open the snapshot whose `id` is the comment's `screenshotDiffId` (`base.url`, `head.url`, and `url` for the diff) to see what its `anchor` (0-1 coordinates or a line range) points at.",
+    "",
+    "Make the change, commit it, reply, then resolve the thread. If a comment is a question, or you can't do what it asks, only reply and leave the thread open.",
+    "",
+    "For the CLI, load the `argos-cli` skill or run `npx @argos-ci/cli --help`. Comments need `argos login` or a personal API key: unset `ARGOS_TOKEN` if it holds a project API key.",
+  ].join("\n");
 }

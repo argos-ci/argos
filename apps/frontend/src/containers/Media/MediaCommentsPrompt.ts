@@ -24,20 +24,17 @@ export function createHandleMediaCommentsPrompt(input: {
   const { mediaId, shareUrl, threadId } = input;
 
   return [
-    "# Handle Argos media comments",
-    "A reviewer left comments on a media shared with Argos (a screenshot or recording uploaded from this repository). Carry out what they ask for, here, in the code.",
+    "Handle a reviewer's comment on a screenshot or recording of this repository, shared with Argos. Do what it asks, in the code.",
     "",
-    `- Shared media: ${shareUrl}`,
-    `- Media ID: \`${mediaId}\``,
-    `- Thread to handle: \`${threadId}\``,
+    `- Media: ${shareUrl}`,
+    `- Read \`${threadId}\` and its replies: \`argos media comment list ${mediaId} --all --json\``,
+    `- Reply: \`argos media comment create ${mediaId} --reply-to ${threadId} --body "..."\``,
+    `- Resolve: \`argos media comment resolve ${mediaId} ${threadId}\``,
     "",
-    "Drive Argos through its CLI. Load the `argos-cli` skill for the token model and the flags, or run `npx @argos-ci/cli media comment --help`. Comment commands need `argos login` or a personal API key. A project API key in `ARGOS_TOKEN` is used first and is rejected, so unset it.",
+    "Open the media to see what the comment's `anchor` (0-1 coordinates) points at.",
     "",
-    `1. Read the thread: \`argos media comment get ${mediaId} ${threadId} --json\`, and its replies (the comments whose \`threadId\` is \`${threadId}\` in \`argos media comment list ${mediaId} --all --json\`). Leave the media's other threads alone.`,
-    `2. See what it points at. A comment carries an \`anchor\` (a point or an area, in normalized 0-1 coordinates) but no image, so open the media itself from ${shareUrl}. A before/after pair shows both halves there. A comment names its target loosely ("this button"), and the capture says which one it is.`,
-    "3. Do what it asks, in this repository. When it asks a question rather than for a change, answer it instead of touching the code. Keep to what was asked. Run the repository's checks, then commit following its conventions.",
-    `4. Reply in the thread with \`argos media comment create ${mediaId} --reply-to ${threadId} --body "..."\`. Once its change is committed, and only then, resolve it with \`argos media comment resolve ${mediaId} ${threadId}\`. Leave it open if you could not handle it, and say why in the reply.`,
+    "Make the change, commit it, reply, then resolve the thread. If the comment is a question, or you can't do what it asks, only reply and leave the thread open.",
     "",
-    "The media only changes when a new version is uploaded, so what the comments point at will not move under you.",
+    "For the CLI, load the `argos-cli` skill or run `npx @argos-ci/cli --help`. Comments need `argos login` or a personal API key: unset `ARGOS_TOKEN` if it holds a project API key.",
   ].join("\n");
 }
