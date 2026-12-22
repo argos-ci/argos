@@ -5,72 +5,52 @@ import type { TestSuite } from "./TestInsightsSuites";
 
 type ShardSplit = NonNullable<TestSuite["balancedRuns"]>["shards"][number];
 
-/** How long the longest of the bars takes to draw. */
+/** How long the longest of the tracks takes to draw. */
 const DRAW_MS = 900;
-
-/** The narrowest the time saved can be, in share of the scale, to be named. */
-const MIN_LABELED_SHARE = 0.14;
 
 type ComparedRun = { durationMs: number; isEstimate: boolean };
 
 /**
- * A median run split by its test runner over the same one split by Argos: a bar
- * per shard, and the time between the two finishes.
+ * A median run as its test runner splits it, next to the same one split by
+ * Argos: a track per shard, both on one time scale.
  *
- * The bars are drawn at one speed, as the shards run: those of Argos finish
+ * The tracks are drawn at one speed, as the shards run: those of Argos finish
  * together, and the time saved fills up until the last of the others does.
  */
 export function SplitComparison(props: {
-  /** Empty when no run tells how its tests split: a bar then stands for all. */
+  /** Empty when no run tells how its tests split: a track stands for all. */
   shards: ShardSplit[];
   balanced: ComparedRun;
   unbalanced: ComparedRun;
   /** The time balancing saves, 0 to show none. */
   savingMs: number;
-  /** "saved" or "to save". */
-  savingLabel: string;
   color: string;
-  /** What the full width stands for, for suites to compare too. */
-  scaleMs: number;
 }) {
-  const { shards, balanced, unbalanced, savingMs, color, scaleMs } = props;
-  const start = (balanced.durationMs / scaleMs) * 100;
-  const width = (savingMs / scaleMs) * 100;
+  const { shards, balanced, unbalanced, savingMs, color } = props;
+  const scaleMs = Math.max(balanced.durationMs, unbalanced.durationMs);
+  const savedShare = savingMs / unbalanced.durationMs;
   return (
-    <dl className="flex flex-col gap-4">
+    <dl className="grid gap-x-14 gap-y-6 sm:grid-cols-2">
       <Split
         label="Without balancing"
         run={unbalanced}
         shares={shards.map((shard) => shard.unbalancedMs)}
-        color="var(--gray-7)"
+        color="var(--gray-8)"
         scaleMs={scaleMs}
       />
       <Split
         label="With balancing"
         run={balanced}
+        note={
+          savingMs > 0
+            ? `${savedShare.toLocaleString(undefined, { style: "percent" })} sooner`
+            : null
+        }
         shares={shards.map((shard) => shard.balancedMs)}
         color={color}
         scaleMs={scaleMs}
-      >
-        {savingMs > 0 ? (
-          <div
-            className="border-success bg-success-ui text-success-low animate-draw-x border-thin absolute inset-y-0 flex items-center justify-center rounded-sm border-dashed text-xs font-semibold whitespace-nowrap motion-reduce:animate-none"
-            style={{
-              // Off the bars it starts from.
-              left: `calc(${start}% + 3px)`,
-              width: `calc(${width}% - 3px)`,
-              animationDelay: `${(start / 100) * DRAW_MS}ms`,
-              animationDuration: `${(width / 100) * DRAW_MS}ms`,
-            }}
-          >
-            {width / 100 >= MIN_LABELED_SHARE ? (
-              <span className="max-sm:hidden">
-                {formatDuration(savingMs)} {props.savingLabel}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-      </Split>
+        savesRest={savingMs > 0}
+      />
     </dl>
   );
 }
@@ -78,70 +58,94 @@ export function SplitComparison(props: {
 function Split(props: {
   label: string;
   run: ComparedRun;
+  /** What to retain of its duration. */
+  note?: string | null;
   /** What the tests of each shard take, in any unit. */
   shares: number[];
   color: string;
   scaleMs: number;
-  children?: React.ReactNode;
+  /** Whether the time left on the scale is time saved. */
+  savesRest?: boolean;
 }) {
-  const { label, run, color, scaleMs } = props;
+  const { label, run, note, color, scaleMs, savesRest } = props;
   const shares = props.shares.length > 0 ? props.shares : [1];
   const longest = Math.max(1, ...shares);
+  const runShare = run.durationMs / scaleMs;
   return (
     <div>
-      {/* As wide as the longest bar: the duration reads at the finish. */}
-      <div
-        className="mb-1.5 flex min-w-fit justify-between gap-4 text-sm"
-        style={{ width: `${(run.durationMs / scaleMs) * 100}%` }}
-      >
-        <dt className="whitespace-nowrap">
-          {label}
-          {run.isEstimate ? (
-            <span className="text-low"> (estimate)</span>
-          ) : null}
-        </dt>
-        <dd className="font-semibold tabular-nums">
+      <dt className="text-sm font-medium">
+        {label}
+        {run.isEstimate ? (
+          <span className="text-low font-normal"> (estimate)</span>
+        ) : null}
+      </dt>
+      <dd className="mt-1.5 flex items-baseline gap-2">
+        <span className="text-2xl font-bold tracking-tight tabular-nums">
           {formatDuration(run.durationMs)}
-        </dd>
-      </div>
-      <div
+        </span>
+        {note ? (
+          <span className="text-success-low text-sm font-medium">{note}</span>
+        ) : null}
+      </dd>
+      <dd
         aria-hidden
         className={clsx(
-          "relative flex flex-col",
-          shares.length > 8 ? "gap-0.5" : "gap-1",
+          "mt-4 flex flex-col",
+          shares.length > 8 ? "gap-1" : "gap-2",
         )}
       >
         {shares.map((share, index) => {
           // The run ends with its longest shard, whatever it does besides tests.
-          const length = (share / longest) * (run.durationMs / scaleMs);
+          const length = (share / longest) * runShare;
           return (
             <div
               key={index}
               className={clsx(
-                "animate-draw-x motion-reduce:animate-none",
-                getBarClassName(shares.length),
+                "relative",
+                shares.length > 8 ? "h-0.75" : "h-1.5",
               )}
-              style={{
-                width: `${length * 100}%`,
-                background: color,
-                animationDuration: `${length * DRAW_MS}ms`,
-              }}
-            />
+            >
+              {/* Until the run ends: what a shard that is done waits. */}
+              <Segment start={0} length={runShare} className="bg-ui" />
+              <Segment
+                start={0}
+                length={length}
+                className="animate-draw-x motion-reduce:animate-none"
+                color={color}
+              />
+              {savesRest ? (
+                <Segment
+                  start={runShare}
+                  length={1 - runShare}
+                  className="bg-success-active animate-draw-x ml-1 motion-reduce:animate-none"
+                />
+              ) : null}
+            </div>
           );
         })}
-        {props.children}
-      </div>
+      </dd>
     </div>
   );
 }
 
-/** Thinner as they are more, for the two splits to stay in one glance. */
-function getBarClassName(count: number) {
-  if (count <= 2) {
-    return "h-4 rounded-sm";
-  }
-  if (count <= 4) {
-    return "h-3 rounded-sm";
-  }
-  return count <= 8 ? "h-2 rounded-xs" : "h-1 rounded-xs";
+/** A part of a track, placed in shares of the time scale. */
+function Segment(props: {
+  start: number;
+  length: number;
+  className: string;
+  color?: string;
+}) {
+  const { start, length, className, color } = props;
+  return (
+    <div
+      className={clsx("absolute inset-y-0 rounded-full", className)}
+      style={{
+        left: `${start * 100}%`,
+        right: `${(1 - start - length) * 100}%`,
+        background: color,
+        animationDelay: `${start * DRAW_MS}ms`,
+        animationDuration: `${length * DRAW_MS}ms`,
+      }}
+    />
+  );
 }

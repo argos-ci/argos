@@ -87,10 +87,6 @@ export function checkWouldGain<T extends TestSuite>(
   );
 }
 
-function formatShare(share: number) {
-  return Math.abs(share).toLocaleString(undefined, { style: "percent" });
-}
-
 /** What balancing changes to the runs of the suites that balance. */
 export function BalancingGain(props: {
   suites: (ChartSuite & BalancedSuite)[];
@@ -98,12 +94,6 @@ export function BalancingGain(props: {
   namesSuites: boolean;
 }) {
   const { suites, namesSuites } = props;
-  const scaleMs = Math.max(
-    ...suites.flatMap(({ balancedRuns }) => [
-      balancedRuns.durationMs,
-      balancedRuns.durationWithoutBalancingMs,
-    ]),
-  );
   return (
     <Card>
       {suites.map((suite) => {
@@ -124,9 +114,7 @@ export function BalancingGain(props: {
                 isEstimate: true,
               }}
               savingMs={Math.max(0, getSuiteSavingMs(suite))}
-              savingLabel="saved"
               color={suite.color}
-              scaleMs={scaleMs}
             />
           </Comparison>
         );
@@ -143,9 +131,6 @@ export function BalancingPotential(props: {
   const { suites, namesSuites } = props;
   const runners = RUNNERS.filter(({ framework }) =>
     suites.some((suite) => suite.framework === framework),
-  );
-  const scaleMs = Math.max(
-    ...suites.map(({ unbalancedRuns }) => unbalancedRuns.durationMs),
   );
   return (
     <Card intent="primary">
@@ -171,8 +156,7 @@ export function BalancingPotential(props: {
               >
                 {runner.name} gives each shard the same number of{" "}
                 {runner.shardsBy}, however long they take. Argos would give them
-                the same amount of work, and this suite would finish{" "}
-                {formatShare(savingMs / runs.durationMs)} sooner.
+                the same amount of work.
               </Headline>
             }
             showsShards={runs.shards.length > 0}
@@ -186,14 +170,12 @@ export function BalancingPotential(props: {
               }}
               unbalanced={{ durationMs: runs.durationMs, isEstimate: false }}
               savingMs={savingMs}
-              savingLabel="to save"
               color={suite.color}
-              scaleMs={scaleMs}
             />
           </Comparison>
         );
       })}
-      <div className="bg-subtle grid gap-x-12 gap-y-4 p-6 lg:grid-cols-[20rem_1fr]">
+      <div className="bg-subtle grid gap-x-14 gap-y-4 p-5 lg:grid-cols-3">
         <div>
           <h3 className="font-semibold">Balance your shards</h3>
           <p className="text-low mt-1 text-sm text-pretty">
@@ -203,7 +185,7 @@ export function BalancingPotential(props: {
             {formatList(runners.map((runner) => runner.requirement))}.
           </p>
         </div>
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
           {runners.map((runner) => (
             <div key={runner.framework}>
               <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
@@ -226,7 +208,7 @@ export function BalancingPotential(props: {
 function Comparison(props: {
   "aria-label": string;
   headline: React.ReactNode;
-  /** Whether the bars are shards, or whole runs. */
+  /** Whether the lines are shards, or whole runs. */
   showsShards: boolean;
   evidence: string;
   children: React.ReactNode;
@@ -234,14 +216,14 @@ function Comparison(props: {
   return (
     <section
       aria-label={props["aria-label"]}
-      className="border-b-thin grid items-center gap-x-12 gap-y-6 p-6 last:border-b-0 lg:grid-cols-[20rem_1fr]"
+      className="border-b-thin grid gap-x-14 gap-y-6 p-5 last:border-b-0 lg:grid-cols-3"
     >
       {props.headline}
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
         {props.children}
         <p className="text-low text-xs">
           {props.showsShards
-            ? "Each bar is a shard, and the run ends with the longest. "
+            ? "Each line is a shard, and the run ends with the longest. "
             : null}
           {props.evidence}
         </p>
@@ -338,7 +320,6 @@ function GainHeadline(props: {
       </Headline>
     );
   }
-  const share = savingMs / suite.balancedRuns.durationWithoutBalancingMs;
   return (
     <Headline
       eyebrow={eyebrow}
@@ -347,7 +328,7 @@ function GainHeadline(props: {
       figureClassName="text-success-low"
     >
       Argos gives every shard the same amount of work, so none holds the others
-      back. This suite finishes {formatShare(share)} sooner.
+      back.
     </Headline>
   );
 }

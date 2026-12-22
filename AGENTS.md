@@ -286,6 +286,9 @@ Code when the snapshot changes. If they agree:
   without their edges, where one stops and the next starts is unclear. Make a
   sidebar quieter by what its cards say: one line when nothing needs the
   reviewer, the numbers open when something does.
+- A card comparing figures above a row of tiles uses the tiles' columns, and
+  draws durations as thin tracks (`h-1.5`), not thick bars across the card:
+  those outweigh the figure they explain.
 - Look in `@/ui` before styling by hand (`Callout` for a warning in a form).
   Render `BrandShield` or `BrandLogo` for the Argos mark, never a copy of their
   paths. Markup about to be copied moves to `@/ui` with a `*.stories.tsx`.
