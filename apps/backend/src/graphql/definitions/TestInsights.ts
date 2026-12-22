@@ -32,6 +32,14 @@ export const typeDefs = gql`
     durationWithoutBalancingMs: Int!
   }
 
+  "The median time the tests of a shard take, on a machine of the usual speed"
+  type TestShardSplit {
+    "The tests Argos gives the shard"
+    balancedMs: Int!
+    "The tests the runner gives it on its own"
+    unbalancedMs: Int!
+  }
+
   "The runs that balanced their shards, and could be estimated without"
   type BalancedTestRuns {
     count: Int!
@@ -39,6 +47,19 @@ export const typeDefs = gql`
     durationMs: Int!
     "The same runs, had they not balanced their shards. An estimate."
     durationWithoutBalancingMs: Int!
+    "The first shard first. Empty until one of the runs is analyzed for it."
+    shards: [TestShardSplit!]!
+  }
+
+  "The runs of several shards that didn't balance them, and could be estimated with"
+  type UnbalancedTestRuns {
+    count: Int!
+    "Median duration of the runs"
+    durationMs: Int!
+    "The same runs, had they balanced their shards. An estimate."
+    durationWithBalancingMs: Int!
+    "The first shard first. Empty until one of the runs is analyzed for it."
+    shards: [TestShardSplit!]!
   }
 
   "The runs measured before one first balanced its shards"
@@ -66,13 +87,12 @@ export const typeDefs = gql`
     "When one of its runs first balanced its shards, which can be before the 30 days"
     balancedSince: DateTime
     balancedRuns: BalancedTestRuns
+    unbalancedRuns: UnbalancedTestRuns
     runsBeforeBalancing: TestRunsBeforeBalancing
     "Estimate of the time balancing saved since the first of the month. Negative when it cost time."
     savedThisMonthMs: Float!
     "Estimate of the time balancing would have saved its runs. Negative when it would have cost time."
     potentialSavingMs: Float!
-    "The runs the estimate covers: those of several shards that didn't balance"
-    potentialSavingRunCount: Int!
     "One entry per day, the oldest first. The same days for every suite."
     days: [TestDayInsights!]!
     "The latest runs of several shards, the oldest first"

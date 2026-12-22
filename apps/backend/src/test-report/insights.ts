@@ -1,6 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
+import type { ShardSplit, TestRunBalancing } from "@/database/models";
 import { queryInTimeZone } from "@/metrics/time-zone";
 
 import { getFastestShardSql, REPRESENTATIVE_RUN_SQL } from "./analysis";
@@ -39,6 +40,8 @@ type ShardedRun = {
   durationWithoutBalancingMs: number;
 };
 
+type MeasuredRuns = { count: number; durationMs: number };
+
 type SuiteTotals = {
   name: string;
   framework: string;
@@ -47,16 +50,23 @@ type SuiteTotals = {
   /** Whether some run of the period balanced its shards. */
   balanced: boolean;
   /** The runs of the period that balanced and could be estimated. */
-  balancedRuns: {
-    count: number;
-    durationMs: number;
-    /** The same runs, had they not balanced. */
-    durationWithoutBalancingMs: number;
-  } | null;
+  balancedRuns:
+    | (MeasuredRuns & {
+        /** The same runs, had they not balanced. */
+        durationWithoutBalancingMs: number;
+      })
+    | null;
+  /** The runs of several shards that didn't, and could be estimated. */
+  unbalancedRuns:
+    | (MeasuredRuns & {
+        /** The same runs, had they balanced. */
+        durationWithBalancingMs: number;
+      })
+    | null;
   /** When a run first balanced its shards, before the period or in it. */
   balancedSince: Date | null;
   /** The runs of the period measured before that one. */
-  runsBeforeBalancing: { count: number; durationMs: number } | null;
+  runsBeforeBalancing: MeasuredRuns | null;
   savedThisMonthMs: number;
   /** What balancing would have saved the runs that could be estimated. */
   potentialSavingMs: number;
@@ -68,8 +78,18 @@ type SuiteTestCounts = {
   flakyTestCount: number;
 };
 
-type SuiteInsights = SuiteTotals &
+/** A median run of each kind, shard by shard. */
+type SuiteShardSplits = {
+  balancing: TestRunBalancing;
+  shards: ShardSplit[];
+};
+
+type WithShards<T> = T extends null ? null : T & { shards: ShardSplit[] };
+
+type SuiteInsights = Omit<SuiteTotals, "balancedRuns" | "unbalancedRuns"> &
   SuiteTestCounts & {
+    balancedRuns: WithShards<SuiteTotals["balancedRuns"]>;
+    unbalancedRuns: WithShards<SuiteTotals["unbalancedRuns"]>;
     days: DayInsights[];
     shardedRuns: ShardedRun[];
   };
@@ -134,6 +154,7 @@ async function query<T>(sql: string, bindings: Bindings): Promise<T[]> {
 /** Every suite that ran in the period, the one with the most runs first. */
 function querySuites(bindings: Bindings) {
   const balancedRun = `"inPeriod" AND balancing = 'on' AND "balancingSavingMs" IS NOT NULL`;
+  const unbalancedRun = `"inPeriod" AND balancing = 'off' AND "balancingSavingMs" IS NOT NULL`;
   const runBeforeBalancing = `"inPeriod" AND "createdAt" < "balancedSince" AND ${REPRESENTATIVE_RUN_SQL}`;
   // The month starts a day before the period on its 31st day.
   return query<SuiteTotals>(
@@ -169,6 +190,10 @@ function querySuites(bindings: Bindings) {
         durationMs: getMedianSql(`"durationMs"`, balancedRun),
         durationWithoutBalancingMs: getMedianEstimateSql("on", balancedRun),
       })} AS "balancedRuns",
+      ${getRunsSql(unbalancedRun, {
+        durationMs: getMedianSql(`"durationMs"`, unbalancedRun),
+        durationWithBalancingMs: getMedianEstimateSql("off", unbalancedRun),
+      })} AS "unbalancedRuns",
       min("balancedSince") AS "balancedSince",
       ${getRunsSql(runBeforeBalancing, {
         durationMs: getMedianSql(`"durationMs"`, runBeforeBalancing),
@@ -187,6 +212,57 @@ function querySuites(bindings: Bindings) {
     GROUP BY name
     HAVING bool_or("inPeriod")
     ORDER BY "runCount" DESC, name
+    `,
+    bindings,
+  );
+}
+
+/**
+ * How the tests of a median run split between its shards, those that balanced
+ * apart from the others. From the runs of as many shards as the latest one: a
+ * shard of a run cut in three compares with none of a run cut in four.
+ */
+function queryShardSplits(bindings: Bindings) {
+  return query<OfSuite<SuiteShardSplits>>(
+    `
+    SELECT
+      suite,
+      balancing,
+      json_agg(
+        json_build_object(
+          'balancedMs', "balancedMs", 'unbalancedMs', "unbalancedMs"
+        ) ORDER BY position
+      ) AS shards
+    FROM (
+      SELECT
+        runs.name AS suite,
+        runs.balancing,
+        shards.position,
+        ${getMedianSql(`(shards.split->>'balancedMs')::int`, "true")}
+          AS "balancedMs",
+        ${getMedianSql(`(shards.split->>'unbalancedMs')::int`, "true")}
+          AS "unbalancedMs"
+      FROM (
+        SELECT
+          name,
+          balancing,
+          "shardSplits",
+          "shardTotal",
+          first_value("shardTotal") OVER (
+            PARTITION BY name, balancing ORDER BY "createdAt" DESC, id DESC
+          ) AS "latestShardTotal"
+        FROM test_runs
+        WHERE "projectId" = :projectId
+          AND ${SUITE_SQL}
+          AND "createdAt" >= ${PERIOD_START_SQL}
+          AND "shardSplits" IS NOT NULL
+      ) runs
+      CROSS JOIN LATERAL jsonb_array_elements(runs."shardSplits")
+        WITH ORDINALITY AS shards (split, position)
+      WHERE runs."shardTotal" = runs."latestShardTotal"
+      GROUP BY runs.name, runs.balancing, shards.position
+    ) medians
+    GROUP BY suite, balancing
     `,
     bindings,
   );
@@ -305,12 +381,14 @@ export async function getTestInsights(
     now: now.toISOString(),
   };
   return queryInTimeZone(timeZone, async () => {
-    const [suites, testCounts, days, shardedRuns] = await Promise.all([
-      querySuites(bindings),
-      queryTestCounts(bindings),
-      queryDays(bindings),
-      queryShardedRuns(bindings),
-    ]);
+    const [suites, shardSplits, testCounts, days, shardedRuns] =
+      await Promise.all([
+        querySuites(bindings),
+        queryShardSplits(bindings),
+        queryTestCounts(bindings),
+        queryDays(bindings),
+        queryShardedRuns(bindings),
+      ]);
     const testCountsBySuite = new Map(
       testCounts.map((counts) => [counts.suite, counts]),
     );
@@ -320,8 +398,22 @@ export async function getTestInsights(
       const counts = testCountsBySuite.get(suite.name);
       const days = daysBySuite.get(suite.name);
       invariant(counts && days, "A suite that ran has no test counts or days");
+      // None for runs analyzed before splits were stored.
+      const getShards = (balancing: TestRunBalancing) =>
+        shardSplits.find(
+          (split) =>
+            split.suite === suite.name && split.balancing === balancing,
+        )?.shards ?? [];
       return {
         ...suite,
+        balancedRuns: suite.balancedRuns && {
+          ...suite.balancedRuns,
+          shards: getShards("on"),
+        },
+        unbalancedRuns: suite.unbalancedRuns && {
+          ...suite.unbalancedRuns,
+          shards: getShards("off"),
+        },
         testCount: counts.testCount,
         flakyTestCount: counts.flakyTestCount,
         days,

@@ -31,6 +31,14 @@ export const TEST_RUN_BALANCINGS = [
 
 export type TestRunBalancing = (typeof TEST_RUN_BALANCINGS)[number];
 
+/** What the tests of a shard take, on a machine of the usual speed. */
+export type ShardSplit = {
+  /** The tests Argos gave it, or would have. */
+  balancedMs: number;
+  /** The tests the runner gave it, or would have. */
+  unbalancedMs: number;
+};
+
 /**
  * A CI run of a test suite: the reports its shards uploaded, like a build
  * groups the screenshots of its shards.
@@ -83,10 +91,25 @@ export class TestRun extends Model {
           balancingSavingMs: { type: ["integer", "null"] },
           duplicateTestCount: { type: ["integer", "null"] },
           unrunTestCount: { type: ["integer", "null"] },
+          shardSplits: {
+            type: ["array", "null"],
+            items: {
+              type: "object",
+              required: ["balancedMs", "unbalancedMs"],
+              properties: {
+                balancedMs: { type: "integer" },
+                unbalancedMs: { type: "integer" },
+              },
+            },
+          },
         },
       },
     ],
   };
+
+  static override get jsonAttributes() {
+    return ["shardSplits"];
+  }
 
   projectId!: string;
   /** Names the suite, so two suites of one CI run don't share a run. */
@@ -125,6 +148,8 @@ export class TestRun extends Model {
    * when the reports don't say what they planned.
    */
   unrunTestCount!: number | null;
+  /** In the order of its shards. Null when `balancingSavingMs` is. */
+  shardSplits!: ShardSplit[] | null;
 
   static override get relationMappings(): RelationMappings {
     return {

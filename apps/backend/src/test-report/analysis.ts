@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { invariant } from "@argos/util/invariant";
-import { clamp, mean, min, sortBy, sumBy } from "lodash-es";
+import { clamp, mean, min, minBy, sortBy, sumBy } from "lodash-es";
 
 import type {
+  ShardSplit,
   TestRun,
   TestRunBalancing,
   TestRunShard,
@@ -33,6 +34,7 @@ type TestRunAnalysis = Pick<
   | "balancingSavingMs"
   | "duplicateTestCount"
   | "unrunTestCount"
+  | "shardSplits"
 >;
 
 /** What goes whole to a worker: a file, or a test of a file that is split. */
@@ -433,8 +435,12 @@ function inferWorkerCount(shards: UnitGroup[]): number {
 /** A shard as it ran. */
 type RanShard = {
   durationMs: number;
-  /** In the order the workers took them. */
+  /**
+   * In the order the workers took them, with the durations of a machine of the
+   * usual speed.
+   */
   units: Unit[];
+  /** Of its own machine: see `measureSlowness`. */
   slowness: number;
 };
 
@@ -451,18 +457,9 @@ function createEstimator(input: {
   workers: number;
 }): (plan: Unit[][]) => number {
   const { shards, workers } = input;
-  const slownessByUnit = new Map(
-    shards.flatMap(({ units, slowness }) =>
-      units.map((unit) => [unit, slowness] as const),
-    ),
-  );
   const getTestsDuration = (units: Unit[], slowness: number) => {
-    const groups = distribute(units, workers, (unit) => {
-      const ownSlowness = slownessByUnit.get(unit);
-      invariant(ownSlowness, "A plan has units no shard ran");
-      return (unit.durationMs / ownSlowness) * slowness;
-    });
-    return Math.max(...groups.map((group) => group.durationMs));
+    const groups = distribute(units, workers);
+    return Math.max(...groups.map((group) => group.durationMs)) * slowness;
   };
   const restDurations = shards.map(
     ({ durationMs, units, slowness }) =>
@@ -482,6 +479,19 @@ function createEstimator(input: {
     );
 }
 
+/** The time the tests of each shard take, split by Argos and by the runner. */
+function getShardSplits(
+  balanced: Unit[][],
+  unbalanced: Unit[][],
+): ShardSplit[] {
+  const getDuration = (units: Unit[] | undefined) =>
+    clamp(Math.round(sumBy(units, "durationMs")), 0, PG_INTEGER_MAX);
+  return balanced.map((units, index) => ({
+    balancedMs: getDuration(units),
+    unbalancedMs: getDuration(unbalanced[index]),
+  }));
+}
+
 /**
  * The time balancing saved a run, or would have saved it. Null when nothing in
  * it ran before: the time its machines cost can't be told from balancing's.
@@ -492,7 +502,7 @@ function estimateSaving(input: {
   shards: TimedShard[];
   durationMs: number;
   usualDurations: UsualDurations;
-}): number | null {
+}): { savingMs: number; shardSplits: ShardSplit[] } | null {
   const { runner, balancing, shards, durationMs, usualDurations } = input;
   const { getShardingOrders, getSize, sortForWorkers } = runner;
   const measuredWorkers = measureWorkerCount(runner, shards);
@@ -514,15 +524,23 @@ function estimateSaving(input: {
     measuredWorkers === null
       ? sortForWorkers
       : (units: Unit[]) => sortBy(units, (unit) => unit.startMs);
-  const units = shardUnits.flatMap((shard) => shard.units);
+  const ranShards = shardUnits.map((shard): RanShard => {
+    // Of a shard that ran nothing known, the machine is taken as a usual one.
+    const slowness = shard.slowness ?? 1;
+    return {
+      durationMs: shard.durationMs,
+      units: sortAsRun(shard.units).map((unit) => ({
+        ...unit,
+        durationMs: unit.durationMs / slowness,
+      })),
+      slowness,
+    };
+  });
+  const ranPlan = ranShards.map((shard) => shard.units);
+  const units = ranPlan.flat();
   const total = shards.length;
   const estimate = createEstimator({
-    shards: shardUnits.map((shard) => ({
-      durationMs: shard.durationMs,
-      units: sortAsRun(shard.units),
-      // Of a shard that ran nothing known, the machine is taken as a usual one.
-      slowness: shard.slowness ?? 1,
-    })),
+    shards: ranShards,
     workers: clamp(
       measuredWorkers ?? inferWorkerCount(shardUnits),
       1,
@@ -530,12 +548,27 @@ function estimateSaving(input: {
     ),
   });
   if (balancing === "off") {
-    return durationMs - estimate(planShards(units, total));
+    const balancedPlan = planShards(units, total);
+    return {
+      savingMs: durationMs - estimate(balancedPlan),
+      shardSplits: getShardSplits(balancedPlan, ranPlan),
+    };
   }
-  const estimates = getShardingOrders(units).map((order) =>
-    estimate(cut({ units: order, total, getSize }).map(sortForWorkers)),
+  const runnerPlans = getShardingOrders(units).map((order) => {
+    const plan = cut({ units: order, total, getSize }).map(sortForWorkers);
+    return { plan, durationMs: estimate(plan) };
+  });
+  const runnerDurationMs = mean(runnerPlans.map((plan) => plan.durationMs));
+  // One of the orders the runner may have used, not a mix of them: averaged,
+  // their shards would look more even than any of them is.
+  const typical = minBy(runnerPlans, (plan) =>
+    Math.abs(plan.durationMs - runnerDurationMs),
   );
-  return mean(estimates) - durationMs;
+  invariant(typical, "A runner has no order to cut units in");
+  return {
+    savingMs: runnerDurationMs - durationMs,
+    shardSplits: getShardSplits(ranPlan, typical.plan),
+  };
 }
 
 /**
@@ -584,7 +617,12 @@ export function analyzeTestRun(input: {
   if (
     !shards.every((shard): shard is TimedShard => shard.durationMs !== null)
   ) {
-    return { ...coverage, durationMs: null, balancingSavingMs: null };
+    return {
+      ...coverage,
+      durationMs: null,
+      balancingSavingMs: null,
+      shardSplits: null,
+    };
   }
   const durationMs = Math.max(...shards.map((shard) => shard.durationMs));
   if (
@@ -594,9 +632,14 @@ export function analyzeTestRun(input: {
     duplicateTestCount > 0 ||
     unrunTestCount
   ) {
-    return { ...coverage, durationMs, balancingSavingMs: null };
+    return {
+      ...coverage,
+      durationMs,
+      balancingSavingMs: null,
+      shardSplits: null,
+    };
   }
-  const saving = estimateSaving({
+  const estimate = estimateSaving({
     runner,
     balancing,
     shards,
@@ -606,9 +649,9 @@ export function analyzeTestRun(input: {
   return {
     ...coverage,
     durationMs,
-    balancingSavingMs:
-      saving === null
-        ? null
-        : clamp(Math.round(saving), -PG_INTEGER_MAX, PG_INTEGER_MAX),
+    balancingSavingMs: estimate
+      ? clamp(Math.round(estimate.savingMs), -PG_INTEGER_MAX, PG_INTEGER_MAX)
+      : null,
+    shardSplits: estimate?.shardSplits ?? null,
   };
 }

@@ -31,16 +31,20 @@ loggedTest("test insights", async ({ page, team, project }) => {
   const gain = page.getByRole("region", {
     name: "Time balancing saves on e2e",
   });
-  await expect(gain).toContainText("2m 30s");
+  await expect(
+    gain.getByRole("heading", { name: "2m 30s faster per run" }),
+  ).toBeVisible();
   await expect(gain).toContainText("8m 30s");
   // What the ten runs of e2e saved.
   await expect(page.getByText("25m", { exact: true })).toBeVisible();
   await expect(page.getByText("20 of 1,000 passed on a retry")).toBeVisible();
   // unit is the only suite left to balance.
-  const balancing = page.getByRole("heading", {
-    name: "Balance your shards to save about 45s a run",
+  const potential = page.getByRole("region", {
+    name: "Time balancing would save on unit",
   });
-  await expect(balancing).toBeVisible();
+  await expect(
+    potential.getByRole("heading", { name: "45s to save per run" }),
+  ).toBeVisible();
   await expect(page.getByText("vitest.config.ts")).toBeVisible();
   await expect(page.getByText("playwright.config.ts")).toBeHidden();
 
@@ -50,14 +54,13 @@ loggedTest("test insights", async ({ page, team, project }) => {
   await expect(page.getByText("20 of 500 passed on a retry")).toBeVisible();
   await expect(page.getByText("Time saved", { exact: true })).toBeVisible();
   await expect(gain).toBeVisible();
-  await expect(balancing).toBeHidden();
+  await expect(potential).toBeHidden();
 
   await page.getByRole("combobox", { name: "Suite" }).click();
   await page.getByRole("option", { name: "unit" }).click();
-  await expect(page.getByText("Balancing is off")).toBeVisible();
+  await expect(potential).toContainText("Balancing is off");
+  await expect(potential).toContainText("With balancing (estimate)");
   await expect(gain).toBeHidden();
-  await expect(page.getByText("With balancing (estimate)")).toBeVisible();
-  await expect(balancing).toBeVisible();
 });
 
 loggedTest(

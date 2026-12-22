@@ -1,8 +1,7 @@
 import { lazy } from "react";
 import { startOfMonth } from "@argos/util/date";
-import { formatDuration } from "@argos/util/date-format";
 import {
-  ClockIcon,
+  ListChecksIcon,
   PlayIcon,
   RefreshCwIcon,
   ScaleIcon,
@@ -25,19 +24,20 @@ import {
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
-import { Pre } from "@/ui/Pre";
 import { StatTile, StatTileGroup } from "@/ui/StatTile";
-import { formatCount, formatList } from "@/util/intl";
 
 import { AutomationLibraryIcon } from "../Build/metadata/automationLibrary/AutomationLibraryIcon";
+import {
+  BalancingGain,
+  BalancingPotential,
+  checkWouldGain,
+} from "./TestInsightsBalancing";
 import type { DurationComparison } from "./TestInsightsCharts";
 import { TestInsightsEmptyState } from "./TestInsightsEmptyState";
-import { BalancingGain } from "./TestInsightsGain";
 import {
+  checkHasBalancedRuns,
   formatDay,
-  formatSuites,
   getDayCount,
-  getSavingMs,
   getSuiteSavingMs,
   type ChartSuite,
   type TestSuite,
@@ -149,90 +149,35 @@ export function TestInsightsDashboard(props: {
 
 function Insights(props: { suites: ChartSuite[] }) {
   const { suites } = props;
-  const runCount = sumOf(suites, (suite) => suite.runCount);
-  const testCount = sumOf(suites, (suite) => suite.testCount);
-  const flakyTestCount = sumOf(suites, (suite) => suite.flakyTestCount);
-  const isBalanced = suites.some((suite) => suite.balanced);
-  const changedSuites = suites.filter((suite) => getSuiteSavingMs(suite) !== 0);
-  const savings = getBalancingSavings(suites);
+  const namesSuites = suites.length > 1;
   const slowestSuite = getSlowestSuite(suites);
-  const measuresGain = suites.some((suite) => suite.balancedRuns);
-  // The gain already gives the median of the suites that balance.
-  const showsMedian = suites.some((suite) => !suite.balancedRuns);
+  const balancedSuites = suites.filter(checkHasBalancedRuns);
+  const suitesToBalance = suites.filter(checkWouldGain);
+  const measuresGain = balancedSuites.length > 0;
+  const potential =
+    suitesToBalance.length > 0 ? (
+      <BalancingPotential suites={suitesToBalance} namesSuites={namesSuites} />
+    ) : null;
   return (
     <div className="flex flex-col gap-4">
-      {measuresGain ? <BalancingGain suites={suites} /> : null}
-      <StatTileGroup
-        className={
-          showsMedian ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"
-        }
-      >
-        <StatTile
-          icon={PlayIcon}
-          color="primary"
-          label="Test runs"
-          value={runCount}
-          hint={`${(runCount / getDayCount(suites)).toLocaleString(undefined, { maximumFractionDigits: 1 })} avg / day`}
-        />
-        {showsMedian ? (
-          <StatTile
-            icon={TimerIcon}
-            color="storybook"
-            label="Median run duration"
-            value={slowestSuite?.medianDurationMs ?? null}
-            format="duration"
-            hint={
-              slowestSuite && suites.length > 1
-                ? `${slowestSuite.name}, the slowest suite`
-                : "Until the last shard finishes"
-            }
-          />
-        ) : null}
-        <StatTile
-          icon={ScaleIcon}
-          color="success"
-          label="Time saved this month"
-          value={
-            changedSuites.length > 0
-              ? sumOf(changedSuites, (suite) => suite.savedThisMonthMs)
-              : null
-          }
-          format="duration"
-          hint={getMonthHint({
-            isBalanced,
-            changesDurations: changedSuites.length > 0,
-          })}
-        />
-        <StatTile
-          icon={RefreshCwIcon}
-          color="warning"
-          label="Flaky rate"
-          value={testCount > 0 ? flakyTestCount / testCount : null}
-          format="percent"
-          significantDigits={2}
-          hint={
-            testCount > 0
-              ? `${flakyTestCount.toLocaleString()} of ${testCount.toLocaleString()} passed on a retry`
-              : "No test has run yet"
-          }
-        />
-      </StatTileGroup>
+      {measuresGain ? (
+        <BalancingGain suites={balancedSuites} namesSuites={namesSuites} />
+      ) : (
+        potential
+      )}
+      <Tiles suites={suites} />
+      {measuresGain ? potential : null}
       {slowestSuite ? (
-        <>
-          {savings ? (
-            <BalancingCard savings={savings} namesSuites={suites.length > 1} />
-          ) : null}
-          <Charts
-            suites={suites}
-            comparison={
-              measuresGain
-                ? "withoutBalancing"
-                : savings
-                  ? "withBalancing"
-                  : null
-            }
-          />
-        </>
+        <Charts
+          suites={suites}
+          comparison={
+            measuresGain
+              ? "withoutBalancing"
+              : potential
+                ? "withBalancing"
+                : null
+          }
+        />
       ) : (
         <Collecting />
       )}
@@ -240,17 +185,83 @@ function Insights(props: { suites: ChartSuite[] }) {
   );
 }
 
-function getMonthHint(input: {
-  isBalanced: boolean;
-  changesDurations: boolean;
-}) {
-  const { isBalanced, changesDurations } = input;
-  if (!isBalanced) {
-    return "Balancing is off";
-  }
-  return changesDurations
-    ? `Estimate since ${formatDay(startOfMonth(new Date()))}`
-    : "Shards were nearly even already";
+function Tiles(props: { suites: ChartSuite[] }) {
+  const { suites } = props;
+  const runCount = sumOf(suites, (suite) => suite.runCount);
+  const testCount = sumOf(suites, (suite) => suite.testCount);
+  const flakyTestCount = sumOf(suites, (suite) => suite.flakyTestCount);
+  const slowestSuite = getSlowestSuite(suites);
+  const gainingSuites = suites.filter((suite) => getSuiteSavingMs(suite) > 0);
+  // The gain already gives the median of the suites that balance.
+  const showsMedian = !suites.every(checkHasBalancedRuns);
+  const showsSaving = gainingSuites.length > 0;
+  return (
+    <StatTileGroup
+      className={
+        showsMedian && showsSaving
+          ? "sm:grid-cols-2 lg:grid-cols-4"
+          : "sm:grid-cols-3"
+      }
+    >
+      {showsSaving ? (
+        <StatTile
+          icon={ScaleIcon}
+          color="success"
+          label="Time saved this month"
+          value={sumOf(gainingSuites, (suite) => suite.savedThisMonthMs)}
+          format="duration"
+          hint={`Estimate since ${formatDay(startOfMonth(new Date()))}`}
+        />
+      ) : null}
+      <StatTile
+        icon={PlayIcon}
+        color="primary"
+        label="Test runs"
+        value={runCount}
+        hint={`${formatAverage(runCount / getDayCount(suites))} avg / day`}
+      />
+      {showsMedian ? (
+        <StatTile
+          icon={TimerIcon}
+          color="storybook"
+          label="Median run duration"
+          value={slowestSuite?.medianDurationMs ?? null}
+          format="duration"
+          hint={
+            slowestSuite && suites.length > 1
+              ? `${slowestSuite.name}, the slowest suite`
+              : "Until the last shard finishes"
+          }
+        />
+      ) : null}
+      {showsMedian || showsSaving ? null : (
+        <StatTile
+          icon={ListChecksIcon}
+          color="storybook"
+          label="Tests run"
+          value={testCount}
+          hint={`${formatAverage(testCount / runCount)} avg / run`}
+        />
+      )}
+      <StatTile
+        icon={RefreshCwIcon}
+        color="warning"
+        label="Flaky rate"
+        value={testCount > 0 ? flakyTestCount / testCount : null}
+        format="percent"
+        significantDigits={2}
+        hint={
+          testCount > 0
+            ? `${flakyTestCount.toLocaleString()} of ${testCount.toLocaleString()} passed on a retry`
+            : "No test has run yet"
+        }
+      />
+    </StatTileGroup>
+  );
+}
+
+function formatAverage(value: number) {
+  return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
 function Charts(props: {
@@ -363,149 +374,5 @@ function NoRunOfSuite(props: { onReset: () => void }) {
         <Button onClick={props.onReset}>Show all suites</Button>
       </EmptyStateActions>
     </EmptyState>
-  );
-}
-
-/** How to turn balancing on, by test runner. */
-const BALANCING_SETUPS = [
-  {
-    framework: "playwright",
-    requirement: "Playwright 1.65 or later",
-    fileName: "playwright.config.ts",
-    code: `reporter: [
-  [
-    "@argos-ci/playwright/reporter",
-    createArgosReporterOptions({
-      uploadToArgos: !!process.env.CI,
-      balancing: true,
-    }),
-  ],
-],`,
-  },
-  {
-    framework: "vitest",
-    requirement: "Vitest 4 or later",
-    fileName: "vitest.config.ts",
-    code: `plugins: [
-  argosVitestPlugin({
-    uploadToArgos: !!process.env.CI,
-    balancing: true,
-  }),
-],`,
-  },
-];
-
-type BalancingSetup = (typeof BALANCING_SETUPS)[number];
-
-type BalancingSavings = {
-  suites: TestSuite[];
-  setups: BalancingSetup[];
-  runCount: number;
-  totalMs: number;
-  perRunMs: number;
-};
-
-/** The fewest runs that tell what balancing would save: one or two may lie. */
-const MIN_POTENTIAL_RUN_COUNT = 10;
-
-/** Whether a suite that doesn't balance would be faster if it did. */
-function checkWouldSaveTime(suite: TestSuite) {
-  const { medianDurationMs, potentialSavingMs, potentialSavingRunCount } =
-    suite;
-  if (
-    suite.balanced ||
-    medianDurationMs === null ||
-    potentialSavingRunCount < MIN_POTENTIAL_RUN_COUNT
-  ) {
-    return false;
-  }
-  return (
-    getSavingMs({
-      durationMs:
-        medianDurationMs - potentialSavingMs / potentialSavingRunCount,
-      durationWithoutBalancingMs: medianDurationMs,
-    }) > 0
-  );
-}
-
-/** What balancing the suites that don't would save, null when not worth it. */
-function getBalancingSavings(suites: TestSuite[]): BalancingSavings | null {
-  const candidates = suites.filter(
-    (suite) =>
-      checkWouldSaveTime(suite) &&
-      BALANCING_SETUPS.some(({ framework }) => framework === suite.framework),
-  );
-  if (candidates.length === 0) {
-    return null;
-  }
-  const runCount = sumOf(candidates, (suite) => suite.potentialSavingRunCount);
-  const totalMs = sumOf(candidates, (suite) => suite.potentialSavingMs);
-  return {
-    suites: candidates,
-    setups: BALANCING_SETUPS.filter(({ framework }) =>
-      candidates.some((suite) => suite.framework === framework),
-    ),
-    runCount,
-    totalMs,
-    perRunMs: totalMs / runCount,
-  };
-}
-
-function BalancingCard(props: {
-  savings: BalancingSavings;
-  /** Whether other suites are shown, to tell which ones this is about. */
-  namesSuites: boolean;
-}) {
-  const { savings, namesSuites } = props;
-  return (
-    <Card intent="primary" className="p-5">
-      <div className="grid gap-x-14 gap-y-5 lg:grid-cols-2">
-        <div className="flex flex-col gap-2">
-          <h2 className="flex gap-2.5 font-semibold">
-            <span className="flex h-lh items-center">
-              <ClockIcon className="text-primary-low size-4" />
-            </span>
-            Balance your shards to save about {formatDuration(savings.perRunMs)}{" "}
-            a run
-          </h2>
-          <p className="text-low text-sm text-pretty">
-            Argos splits your tests by how long each one takes, so every shard
-            finishes at about the same time. Over the last 30 days, balancing
-            would have saved an estimated{" "}
-            <strong className="text-default font-medium">
-              {formatDuration(savings.totalMs)}
-            </strong>{" "}
-            across {formatCount(savings.runCount, "run")}
-            {namesSuites ? (
-              <>
-                {" "}
-                of the {formatSuites(savings.suites.map((suite) => suite.name))}
-              </>
-            ) : null}
-            .
-          </p>
-          <p className="text-low text-sm text-pretty">
-            Add <Code>balancing: true</Code> to the Argos reporter and keep
-            running your shards with{" "}
-            <Code className="whitespace-nowrap">--shard</Code>. Requires{" "}
-            {formatList(savings.setups.map((setup) => setup.requirement))}.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4">
-          {savings.setups.map((setup) => (
-            <div key={setup.framework}>
-              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
-                <AutomationLibraryIcon
-                  name={setup.framework}
-                  className="size-3.5"
-                />
-                {setup.fileName}
-              </div>
-              <Pre code={setup.code} className="text-xs" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </Card>
   );
 }

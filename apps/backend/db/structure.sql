@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5PB4MIt00c8Rdj0v1MtbjRpiTs79P5z3aMc4bg8zCXtZQvByA95W1Cfk7m2LxUZ
+\restrict Gb3cTxmnR5o0UhvS3mbbKUfZ8mR1jAuuog4o3auXHSQXynpL5T48rOdDGqDF9Nk
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -3639,6 +3639,7 @@ CREATE TABLE public.test_runs (
     "balancingSavingMs" integer,
     "duplicateTestCount" integer,
     "unrunTestCount" integer,
+    "shardSplits" jsonb,
     CONSTRAINT test_runs_balancing_check CHECK ((balancing = ANY (ARRAY['on'::text, 'off'::text, 'mixed'::text]))),
     CONSTRAINT test_runs_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'complete'::text])))
 );
@@ -8853,7 +8854,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5PB4MIt00c8Rdj0v1MtbjRpiTs79P5z3aMc4bg8zCXtZQvByA95W1Cfk7m2LxUZ
+\unrestrict Gb3cTxmnR5o0UhvS3mbbKUfZ8mR1jAuuog4o3auXHSQXynpL5T48rOdDGqDF9Nk
 
 -- Knex migrations
 
@@ -9200,3 +9201,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217170001_test-case-suites-backfill.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261217230000_merge-split-file-executions.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261221120000_test-result-usage.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222120000_test-run-shard-splits.js', 1, NOW());

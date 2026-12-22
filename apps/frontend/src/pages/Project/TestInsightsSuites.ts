@@ -10,6 +10,17 @@ export type TestSuite = NonNullable<
 /** A suite to draw, in the color that stands for it in every chart. */
 export type ChartSuite = TestSuite & { color: string };
 
+/** A suite with runs that balanced their shards. */
+export type BalancedSuite = TestSuite & {
+  balancedRuns: NonNullable<TestSuite["balancedRuns"]>;
+};
+
+export function checkHasBalancedRuns<T extends TestSuite>(
+  suite: T,
+): suite is T & BalancedSuite {
+  return suite.balancedRuns !== null;
+}
+
 /**
  * Below either, a run takes as long with balancing as without: the machines of
  * a CI vary more than that from one run to the next.
