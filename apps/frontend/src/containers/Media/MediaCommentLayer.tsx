@@ -217,6 +217,7 @@ export function MediaCommentLayer(props: {
           }}
           draftKeyPrefix={`media.${media.id}`}
           threadPrompt={createHandleMediaCommentsPrompt({
+            mediaId: media.id,
             shareUrl: media.url,
             threadId: thread.root.id,
           })}
