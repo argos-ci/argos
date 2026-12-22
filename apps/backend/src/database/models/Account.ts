@@ -105,7 +105,13 @@ type AccountSubscriptionManager = {
   getActiveSubscription(): Promise<Subscription | null>;
   getPlan(): Promise<Plan | null>;
   checkIsUsageBasedPlan(): Promise<boolean>;
+  /**
+   * The period the included screenshots reset on. Read at one moment: a period
+   * closing in between cannot give the start of one and the end of the next.
+   */
+  getCurrentPeriod(): Promise<{ startDate: Date; endDate: Date }>;
   getCurrentPeriodStartDate(): Promise<Date>;
+  /** When the current period ends, or the trial while it runs. */
   getCurrentPeriodEndDate(): Promise<Date>;
   getCurrentPeriodScreenshots(options?: {
     to?: "previousUsage";
@@ -572,39 +578,43 @@ export class Account extends Model {
       return subscription?.plan ?? null;
     });
 
-    const getCurrentPeriodStartDate = memoize(async () => {
+    const getCurrentPeriod = memoize(async () => {
       const now = new Date();
       const [subscription, plan] = await Promise.all([
         getActiveSubscription(),
         getPlan(),
       ]);
-      if (subscription?.startDate) {
-        invariant(plan, "If there is a subscription, there should be a plan");
-        return subscription.getLastResetDate(now, plan.interval);
-      }
-      return getStartOf(now, plan?.interval ?? "month");
-    });
 
-    const getCurrentPeriodEndDate = memoize(async () => {
-      const now = new Date();
-      const [activeSubscription, plan] = await Promise.all([
-        getActiveSubscription(),
-        getPlan(),
-      ]);
-
-      if (activeSubscription?.status === "trialing") {
-        invariant(activeSubscription.trialEndDate);
-        return new Date(activeSubscription.trialEndDate);
-      }
-
-      if (activeSubscription) {
-        invariant(plan, "If there is a subscription, there should be a plan");
-        return activeSubscription.getPeriodEnd(now, plan.interval);
+      if (subscription) {
+        invariant(plan, "An active subscription has no plan");
+        return {
+          startDate: subscription.getLastResetDate(now, plan.interval),
+          endDate: subscription.getPeriodEnd(now, plan.interval),
+        };
       }
 
       const interval = plan?.interval ?? "month";
-      return shiftIntervals(getStartOf(now, interval), interval, 1);
+      const startDate = getStartOf(now, interval);
+      return { startDate, endDate: shiftIntervals(startDate, interval, 1) };
     });
+
+    const getCurrentPeriodStartDate = async () => {
+      const { startDate } = await getCurrentPeriod();
+      return startDate;
+    };
+
+    const getCurrentPeriodEndDate = async () => {
+      const subscription = await getActiveSubscription();
+      if (subscription?.status === "trialing") {
+        invariant(
+          subscription.trialEndDate,
+          "A trialing subscription has no trialEndDate",
+        );
+        return new Date(subscription.trialEndDate);
+      }
+      const { endDate } = await getCurrentPeriod();
+      return endDate;
+    };
 
     const getCurrentPeriodScreenshots: AccountSubscriptionManager["getCurrentPeriodScreenshots"] =
       memoize(async (options) => {
@@ -818,6 +828,7 @@ export class Account extends Model {
       getActiveSubscription,
       getPlan,
       checkIsUsageBasedPlan,
+      getCurrentPeriod,
       getCurrentPeriodStartDate,
       getCurrentPeriodEndDate,
       getCurrentPeriodScreenshots,

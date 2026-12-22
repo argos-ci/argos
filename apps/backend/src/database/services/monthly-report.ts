@@ -1,4 +1,3 @@
-import { addMonths } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { sumBy } from "lodash-es";
 
@@ -51,10 +50,10 @@ const MIN_REPORTED_SCREENSHOTS = 20_000;
 const ACCOUNT_BATCH_SIZE = 100;
 
 /**
- * Slack allowed when matching the monthly anniversaries against the yearly
- * one. The yearly anniversary is an offset from January 1, so it moves by a
- * day across a February 29 while the monthly one does not. Two days cannot
- * swallow a month.
+ * Slack allowed when matching the months of a yearly plan against its term, on
+ * a subscription without the end of the period Stripe states. The start of the
+ * term is then an offset from January 1, so it moves by a day across a
+ * February 29 while the months do not. Two days cannot swallow a month.
  */
 const ANNIVERSARY_TOLERANCE = 2 * 24 * 60 * 60 * 1000;
 
@@ -63,9 +62,8 @@ const ANNIVERSARY_TOLERANCE = 2 * 24 * 60 * 60 * 1000;
  * shows, the one that closed last and the one before it. Null when it has
  * none: not on such a plan, or before its first billed month closed.
  *
- * On a yearly plan, the months are the term: twelve monthly anniversaries
- * rather than the yearly one, which drifts by a day across a February 29. On
- * a monthly plan, they are the last billed ones.
+ * On a yearly plan, the months are the twelve of the term. On a monthly plan,
+ * they are the last billed ones.
  */
 async function getReportTerm(account: Account, now: Date) {
   const subscription = await account
@@ -89,23 +87,23 @@ async function getReportTerm(account: Account, now: Date) {
     return null;
   }
 
+  // Indexes count months back from the one holding `now`.
+  const monthStart = (index: number) =>
+    subscription.getPeriodStart(now, "month", -index);
+
   if (subscription.plan.interval === "month") {
-    return getMonthlyPlanTerm(subscription, includedScreenshots);
+    return getMonthlyPlanTerm(subscription, includedScreenshots, monthStart);
   }
 
   const termStartsAt = subscription.getLastResetDate(now, "year");
-  // Indexes count months back from the one holding `now`.
-  const monthStart = (index: number) =>
-    subscription.getResetDateAt(now, "month", index);
-  const currentIndex = subscription.getCurrentPeriodIndex(now, "month");
-  let firstIndex = currentIndex;
+  let firstIndex = 0;
   while (
     monthStart(firstIndex + 1).getTime() >=
     termStartsAt.getTime() - ANNIVERSARY_TOLERANCE
   ) {
     firstIndex++;
   }
-  if (firstIndex === currentIndex) {
+  if (firstIndex === 0) {
     return null;
   }
 
@@ -135,40 +133,29 @@ async function getReportTerm(account: Account, now: Date) {
     subscription,
     includedScreenshots,
     months,
-    closedCount: firstIndex - currentIndex,
+    closedCount: firstIndex,
     termStartsAt: monthStart(firstIndex),
     termEndsAt: lastMonth.endsAt,
     /** The report of a month is due once the next one opens, at its `to`. */
-    reportedMonth: {
-      from: monthStart(currentIndex + 1),
-      to: monthStart(currentIndex),
-    },
-    previousMonth: {
-      from: monthStart(currentIndex + 2),
-      to: monthStart(currentIndex + 1),
-    },
+    reportedMonth: { from: monthStart(1), to: monthStart(0) },
+    previousMonth: { from: monthStart(2), to: monthStart(1) },
   };
 }
 
 /**
  * The report of a monthly plan: its last billed months, up to the one that
- * closed when Stripe opened the running one. Null when that one was not
- * billed.
- *
- * Walked back from `startDate`, which Stripe moves to each period it opens,
- * on the day it bills or the last day of a shorter month. The anniversary
- * `getResetDateAt` derives from it would land on the 28th after a February
- * and close the month days before Stripe does. A `startDate` on the last day
- * of a shorter month can hide a later billing day: the months before it then
- * start up to three days early.
+ * closed when the running one opened. Null when that one was not billed.
  */
 function getMonthlyPlanTerm(
   subscription: Subscription,
   includedScreenshots: number,
+  monthStart: (index: number) => Date,
 ) {
-  const runningStart = new Date(subscription.startDate);
-  // Indexes count months back from the running one.
-  const monthStart = (index: number) => addMonths(runningStart, -index);
+  // Without the end Stripe states, a month billed on the 31st closes days early
+  // after a February. The renewal that opens the next one states it.
+  if (!subscription.currentPeriodEndDate) {
+    return null;
+  }
   const reportedMonth = { from: monthStart(1), to: monthStart(0) };
   // Trial months, and the ones before the subscription, were not billed.
   if (

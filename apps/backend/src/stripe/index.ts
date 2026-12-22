@@ -951,81 +951,99 @@ function checkIsUsageBasedSubscriptionIncomplete(
     subscription.includedScreenshots === null ||
     subscription.additionalScreenshotPrice === null ||
     subscription.currency === null ||
-    subscription.flatPrice === null ||
-    subscription.currentPeriodEndDate === null
+    subscription.flatPrice === null
   );
 }
 
 /**
- * Sync the subscription of an account on a usage-based plan when it is
- * incomplete. Usage is counted after it: what it fills in, like the end of the
- * billing period, decides which screenshots count.
+ * Whether our row holds the billing period Stripe is in. It does not until the
+ * webhook of a renewal lands, or when Stripe moved the billing date.
  */
-export async function syncIncompleteStripeSubscription(
+function checkIsBillingPeriodSynced(
+  subscription: Subscription,
+  stripeSubscription: Stripe.Subscription,
+): boolean {
+  const planItem = getPlanItemFromStripeSubscription(stripeSubscription);
+  return (
+    subscription.currentPeriodEndDate !== null &&
+    new Date(subscription.currentPeriodEndDate).getTime() ===
+      planItem.current_period_end * 1000
+  );
+}
+
+/**
+ * Read the Stripe subscription of an account on a usage-based plan, and sync
+ * its prices and its billing period when our row lacks them or is behind. Usage
+ * is counted after it: they decide which screenshots count, and against what.
+ *
+ * The status is left to the webhook, which compares it with our row to announce
+ * a change.
+ *
+ * Null when the account is not billed through Stripe.
+ */
+export async function syncStripeBillingPeriod(
   account: Account,
-): Promise<void> {
+): Promise<Stripe.Subscription | null> {
   const subscription = await account
     .$getSubscriptionManager()
     .getActiveSubscription();
 
-  if (
-    !subscription ||
-    subscription.provider !== "stripe" ||
-    !checkIsUsageBasedSubscriptionIncomplete(subscription)
-  ) {
-    return;
+  if (!subscription || subscription.provider !== "stripe") {
+    return null;
   }
 
   invariant(
     subscription.stripeSubscriptionId,
-    "stripe subscriptions have a stripeSubscriptionId",
+    "A Stripe subscription has no stripeSubscriptionId",
   );
-  await updateArgosSubscriptionFromStripe(
-    subscription,
-    await stripe.subscriptions.retrieve(subscription.stripeSubscriptionId),
+  const stripeSubscription = await stripe.subscriptions.retrieve(
+    subscription.stripeSubscriptionId,
   );
+
+  if (
+    checkIsUsageBasedSubscriptionIncomplete(subscription) ||
+    !checkIsBillingPeriodSynced(subscription, stripeSubscription)
+  ) {
+    await subscription
+      .$query()
+      .patchAndFetch(
+        await getPriceInfosFromStripeSubscription(stripeSubscription),
+      );
+  }
+
+  return stripeSubscription;
 }
 
+/** Send Stripe the usage of an account over its current billing period. */
 export async function updateStripeUsage(input: {
   account: Account;
+  stripeSubscription: Stripe.Subscription;
   screenshots: { all: number; neutral: number; storybook: number };
   includedScreenshots: number;
 }): Promise<void> {
-  const { account, screenshots, includedScreenshots } = input;
+  const { account, stripeSubscription, screenshots, includedScreenshots } =
+    input;
   const manager = account.$getSubscriptionManager();
-  const subscription = await manager.getActiveSubscription();
-
-  // No active subscription, nothing to do
-  if (!subscription) {
-    return;
-  }
-
-  // Only update usage for stripe subscriptions
-  if (subscription.provider !== "stripe") {
-    return;
-  }
-
-  const plan = await subscription.$relatedQuery("plan");
-  invariant(plan, "Plan not found");
-
-  // Only update usage for usage-based plans
-  if (!plan.usageBased) {
-    return;
-  }
-
-  // If provider is stripe, we should have a stripeSubscriptionId
-  invariant(subscription.stripeSubscriptionId);
+  const [subscription, period] = await Promise.all([
+    manager.getActiveSubscription(),
+    manager.getCurrentPeriod(),
+  ]);
+  invariant(subscription, "Usage was counted without an active subscription");
 
   try {
-    const stripeSubscription = await stripe.subscriptions.retrieve(
-      subscription.stripeSubscriptionId,
+    // At second precision, and inside the period the usage was counted over: it
+    // can close in the meantime, and Stripe would bill its usage a second time
+    // in the period that opens.
+    const timestamp = Math.min(
+      Math.ceil(Date.now() / 1000),
+      Math.ceil(period.endDate.getTime() / 1000) - 1,
     );
 
-    // Get timestamp at second precision
-    const timestamp = Math.ceil(Date.now() / 1000);
-
     const stripeCustomerId = stripeSubscription.customer;
-    invariant(typeof stripeCustomerId === "string");
+    invariant(
+      typeof stripeCustomerId === "string",
+      "The Stripe subscription was read with its customer expanded",
+    );
 
     const additional = computeAdditionalScreenshots({
       included: includedScreenshots,

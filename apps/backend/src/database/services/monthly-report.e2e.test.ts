@@ -33,6 +33,7 @@ async function createTeam(input: {
   interval?: SubscriptionInterval;
   usageBased?: boolean;
   startDate: string;
+  currentPeriodEndDate?: string;
   /** When the subscription began, which bounds the months it billed. */
   createdAt?: string;
   trialEndDate?: string;
@@ -60,6 +61,7 @@ async function createTeam(input: {
     stripeSubscriptionId: input.stripeSubscriptionId,
     subscriberId: owner.id,
     startDate: input.startDate,
+    currentPeriodEndDate: input.currentPeriodEndDate ?? null,
     createdAt: input.createdAt ?? input.startDate,
     trialEndDate: input.trialEndDate ?? null,
     status: "active",
@@ -313,6 +315,7 @@ describe("the report of a monthly plan", () => {
     const { account } = await createTeam({
       interval: "month",
       startDate: "2026-04-15T12:00:00.000Z",
+      currentPeriodEndDate: "2026-05-15T12:00:00.000Z",
       createdAt: "2025-12-15T12:00:00.000Z",
       stripeSubscriptionId: "sub_monthly_report",
     });
@@ -350,6 +353,7 @@ describe("the report of a monthly plan", () => {
     const { account } = await createTeam({
       interval: "month",
       startDate: "2026-03-15T12:00:00.000Z",
+      currentPeriodEndDate: "2026-04-15T12:00:00.000Z",
       createdAt: "2026-02-15T12:00:00.000Z",
       trialEndDate: "2026-03-15T12:00:00.000Z",
       stripeSubscriptionId: "sub_trial",
@@ -364,42 +368,85 @@ describe("the report of a monthly plan", () => {
     expect(mockSendEmailTemplate).not.toHaveBeenCalled();
   });
 
-  it("reports a month once Stripe opened the next one, when it bills on the 31st", async () => {
-    // Billed on the 31st, or the last day of a shorter month: the period that
-    // opened on February 28 closes on March 31.
-    const { account } = await createTeam({
-      interval: "month",
-      startDate: "2026-02-28T05:00:00.000Z",
-      createdAt: "2025-10-31T05:00:00.000Z",
-      stripeSubscriptionId: "sub_end_of_month",
+  describe("when Stripe bills on the 31st, or the last day of a shorter month", () => {
+    /** The period opened on February 28 closes on March 31. */
+    async function createEndOfMonthTeam(input?: {
+      currentPeriodEndDate?: string;
+    }) {
+      const { account } = await createTeam({
+        interval: "month",
+        startDate: "2026-02-28T05:00:00.000Z",
+        createdAt: "2025-10-31T05:00:00.000Z",
+        stripeSubscriptionId: "sub_end_of_month",
+        ...input,
+      });
+      await uploadScreenshots(account, [
+        ["2026-02-10T10:00:00.000Z", 30_000],
+        ["2026-03-10T10:00:00.000Z", 40_000],
+      ]);
+      return account;
+    }
+
+    it("reports each month once, when Stripe closes it", async () => {
+      const account = await createEndOfMonthTeam({
+        currentPeriodEndDate: "2026-03-31T05:00:00.000Z",
+      });
+
+      await sendAccountMonthlyReport(
+        account.id,
+        new Date("2026-03-01T08:00:00.000Z"),
+      );
+      const { data: february } = getSentReport();
+      expect([february.activity.from, february.activity.to]).toEqual([
+        "2026-01-31T05:00:00.000Z",
+        "2026-02-28T05:00:00.000Z",
+      ]);
+
+      mockSendEmailTemplate.mockClear();
+      await sendAccountMonthlyReport(
+        account.id,
+        new Date("2026-03-29T08:00:00.000Z"),
+      );
+      expect(mockSendEmailTemplate).not.toHaveBeenCalled();
+
+      await sendAccountMonthlyReport(
+        account.id,
+        new Date("2026-03-31T08:00:00.000Z"),
+      );
+      const { data: march } = getSentReport();
+      expect([march.activity.from, march.activity.to]).toEqual([
+        "2026-02-28T05:00:00.000Z",
+        "2026-03-31T05:00:00.000Z",
+      ]);
+      expect(march.months.map((month) => month.startsAt)).toEqual([
+        "2025-10-31T05:00:00.000Z",
+        "2025-11-30T05:00:00.000Z",
+        "2025-12-31T05:00:00.000Z",
+        "2026-01-31T05:00:00.000Z",
+        "2026-02-28T05:00:00.000Z",
+      ]);
+
+      // The renewal synced after the report does not make another one due.
+      await Subscription.query().where("accountId", account.id).patch({
+        startDate: "2026-03-31T05:00:00.000Z",
+        currentPeriodEndDate: "2026-04-30T05:00:00.000Z",
+      });
+      await sendAccountMonthlyReport(
+        account.id,
+        new Date("2026-04-01T08:00:00.000Z"),
+      );
+      expect(mockSendEmailTemplate).toHaveBeenCalledTimes(1);
     });
-    await uploadScreenshots(account, [["2026-03-10T10:00:00.000Z", 40_000]]);
 
-    await sendAccountMonthlyReport(
-      account.id,
-      new Date("2026-03-29T08:00:00.000Z"),
-    );
-    expect(mockSendEmailTemplate).not.toHaveBeenCalled();
+    it("waits for the end of the month to be known", async () => {
+      const account = await createEndOfMonthTeam();
 
-    await Subscription.query()
-      .where("accountId", account.id)
-      .patch({ startDate: "2026-03-31T05:00:00.000Z" });
-    await sendAccountMonthlyReport(
-      account.id,
-      new Date("2026-04-01T08:00:00.000Z"),
-    );
+      await sendAccountMonthlyReport(
+        account.id,
+        new Date("2026-03-29T08:00:00.000Z"),
+      );
 
-    const { data } = getSentReport();
-    expect([data.activity.from, data.activity.to]).toEqual([
-      "2026-02-28T05:00:00.000Z",
-      "2026-03-31T05:00:00.000Z",
-    ]);
-    expect(data.months.map((month) => month.startsAt)).toEqual([
-      "2025-10-31T05:00:00.000Z",
-      "2025-11-30T05:00:00.000Z",
-      "2025-12-31T05:00:00.000Z",
-      "2026-01-31T05:00:00.000Z",
-      "2026-02-28T05:00:00.000Z",
-    ]);
+      expect(mockSendEmailTemplate).not.toHaveBeenCalled();
+    });
   });
 });

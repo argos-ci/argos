@@ -89,6 +89,39 @@ describe("getStripePeriodStart", () => {
         "2029-06-10T09:00:00Z",
       ],
     },
+    {
+      name: "resets every month of a two-month trial, then renews from its end",
+      period: { start: "2026-12-01T09:00:00Z", end: "2027-01-31T09:00:00Z" },
+      now: "2027-01-02T00:00:00Z",
+      starts: [
+        "2026-12-01T09:00:00Z",
+        "2027-01-01T09:00:00Z",
+        "2027-01-31T09:00:00Z",
+        "2027-02-28T09:00:00Z",
+      ],
+    },
+    {
+      name: "resets on the last day of the months of a two-month trial",
+      period: { start: "2026-11-30T09:00:00Z", end: "2027-01-31T09:00:00Z" },
+      now: "2026-12-30T12:00:00Z",
+      starts: [
+        "2026-10-31T09:00:00Z",
+        "2026-11-30T09:00:00Z",
+        "2026-12-31T09:00:00Z",
+        "2027-01-31T09:00:00Z",
+      ],
+    },
+    {
+      name: "resets a monthly quota billed yearly on the 31st every month",
+      period: { start: "2026-05-31T09:00:00Z", end: "2027-05-31T09:00:00Z" },
+      now: "2027-03-30T00:00:00Z",
+      starts: [
+        "2027-01-31T09:00:00Z",
+        "2027-02-28T09:00:00Z",
+        "2027-03-31T09:00:00Z",
+        "2027-04-30T09:00:00Z",
+      ],
+    },
   ])("$name", ({ interval = "month", period, now, starts }) => {
     expect(
       [-1, 0, 1, 2].map((offset) =>
@@ -100,29 +133,5 @@ describe("getStripePeriodStart", () => {
         }),
       ),
     ).toEqual(starts.map((date) => new Date(date)));
-  });
-
-  it.each([
-    {
-      name: "a two-month trial",
-      period: { start: "2026-12-01T09:00:00Z", end: "2027-01-31T09:00:00Z" },
-    },
-    {
-      name: "a two-month trial opened on the last day of a month",
-      period: { start: "2026-11-30T09:00:00Z", end: "2027-01-31T09:00:00Z" },
-    },
-    {
-      name: "a monthly quota billed yearly",
-      period: { start: "2026-05-10T09:00:00Z", end: "2027-05-10T09:00:00Z" },
-    },
-  ])("does not apply to $name", ({ period }) => {
-    expect(
-      getStripePeriodStart({
-        period: { start: new Date(period.start), end: new Date(period.end) },
-        interval: "month",
-        now: new Date("2027-01-02T00:00:00Z"),
-        offset: 0,
-      }),
-    ).toBeNull();
   });
 });

@@ -217,20 +217,21 @@ export class Subscription extends Model {
   }
 
   /**
-   * Start of the period `offset` periods after the one holding `now`.
+   * Start of the period `offset` periods after the one holding `now`, or before
+   * it when negative.
    *
    * `startDate` alone cannot tell when a period ends: a subscription billed on
    * the 31st renews on February 28, then on March 31, while the anniversary of
    * February 28 is March 28. Usage counted from there resets days before Stripe
    * invoices it, and the overage of the whole period is lost.
    */
-  private getPeriodStart(
+  getPeriodStart(
     now: Date,
     interval: SubscriptionInterval,
     offset: number,
   ): Date {
     if (this.currentPeriodEndDate) {
-      const stripePeriodStart = getStripePeriodStart({
+      return getStripePeriodStart({
         period: {
           start: new Date(this.startDate),
           end: new Date(this.currentPeriodEndDate),
@@ -239,9 +240,6 @@ export class Subscription extends Model {
         now,
         offset,
       });
-      if (stripePeriodStart) {
-        return stripePeriodStart;
-      }
     }
     return this.getResetDateAt(
       now,
@@ -255,9 +253,13 @@ export class Subscription extends Model {
    * A negative index walks forward instead, which is what reads the next one.
    *
    * The anniversary is the offset `startDate` sits at inside its own interval.
-   * It only gives the billing periods Stripe does not state.
+   * It only gives the periods of a subscription without the end Stripe states.
    */
-  getResetDateAt(now: Date, interval: SubscriptionInterval, index: number) {
+  private getResetDateAt(
+    now: Date,
+    interval: SubscriptionInterval,
+    index: number,
+  ) {
     const startDate = new Date(this.startDate);
     const anniversaryOffset =
       startDate.getTime() - getStartOf(startDate, interval).getTime();
@@ -281,7 +283,10 @@ export class Subscription extends Model {
    * Which anniversary the period holding `now` opened on: this interval's own
    * once it has passed, and the previous one until then.
    */
-  getCurrentPeriodIndex(now: Date, interval: SubscriptionInterval): number {
+  private getCurrentPeriodIndex(
+    now: Date,
+    interval: SubscriptionInterval,
+  ): number {
     return this.getResetDateAt(now, interval, 0).getTime() < now.getTime()
       ? 0
       : 1;
