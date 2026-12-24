@@ -72,7 +72,7 @@ export const listMediaCommentsOperation = {
   operationId: "listMediaComments",
   summary: "List the comments on a media",
   description:
-    "List the comments on an uploaded media, oldest first. A comment may carry an `anchor` pinning it to a point or an area of the image, which is how reviewers mark up a screenshot.",
+    "List the comments on an uploaded media, oldest first. A comment may carry an `anchor` pinning it to a point or an area of the image, which is how reviewers mark up an uploaded image. For the comments on a build's screenshots, use `listBuildComments`.",
   tags: ["Comments"],
   security: patOrOAuthAuth(["comments:read"]),
   requestParams: {
