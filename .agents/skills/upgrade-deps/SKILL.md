@@ -41,14 +41,14 @@ must account for every alert in it. The peer baseline is for step 3.
 ## 2. Respect what is held on purpose
 
 Read the comments in `pnpm-workspace.yaml` before upgrading. A package can be
-pinned for a reason that still holds. graphql, for example, stays on 16 until
-Apollo Server supports 17. Leave such packages out of the update, and ask
+pinned for a reason that still holds, such as another package that does not
+support its next major yet. Leave such packages out of the update, and ask
 before lifting a hold.
 
 ## 3. Upgrade
 
 ```bash
-pnpm update -L -r '!graphql'   # one '!<pkg>' per held package
+pnpm update -L -r   # add one '!<pkg>' per held package
 ```
 
 Then work through what the update cannot do on its own.
@@ -150,7 +150,15 @@ Cases that recur. Re-check each one, since upstream moves:
 - **zod.** 4.6.6 reports a `.max()` failure inside `z.union` as a bare
   "Invalid input". That breaks `createBuild`'s 5000-screenshot "parallel
   mode" error, which `createBuild.e2e.test.ts` guards.
-- **graphql.** Held at 16 (see step 2).
+- **graphql.** Moves with `@apollo/server` and `@as-integrations/express5`.
+  - Two copies fail tests with "from another module or realm". Vitest adds
+    Node's `module-sync` condition to keep one (`vitest/vitest.base.config.mts`).
+  - `traceGraphQLOperations` (`apps/backend/src/sentry/index.ts`) forwards the
+    events Sentry misses. Delete it once Apollo Server or Sentry covers them, or
+    each operation is traced twice.
+- **Argos captures.** A new Chromium or Playwright changes how scroll-driven
+  and frozen animations are captured. Compare with the live page before calling
+  such a change a regression.
 
 ## 5. Verify
 

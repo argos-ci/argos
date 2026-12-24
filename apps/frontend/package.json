@@ -64,7 +64,7 @@
     "d3-zoom": "^3.0.1",
     "emojibase-data": "^18.0.0",
     "fast-fuzzy": "^1.12.0",
-    "graphql": "16.14.2",
+    "graphql": "^17.1.0",
     "graphql-ws": "^6.5.0",
     "input-otp": "^1.5.0",
     "jotai": "^3.1.1",
