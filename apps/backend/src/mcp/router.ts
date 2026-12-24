@@ -11,6 +11,8 @@
  *   pre-connection discovery.
  * - `GET /.well-known/openai-apps-challenge` — proves to OpenAI that we own
  *   this host, for the Argos CI listing in the ChatGPT plugin directory.
+ * - `GET /favicon.ico` — the Argos mark, for clients and favicon services that
+ *   look up an icon on the server's own host.
  *
  * Requests are authenticated with a personal access token or an OAuth access
  * token. Unauthenticated requests get a `401` with a `WWW-Authenticate` header
@@ -41,6 +43,7 @@ import {
   getMcpResourceUrl,
   getProtectedResourceMetadata,
 } from "@/oauth/metadata";
+import { resolveFromRepositoryRoot } from "@/util/paths";
 
 import { asyncHandler } from "../web/util";
 import { createMcpRateLimiter, getMcpRateLimitKey, mcpCors } from "./http";
@@ -76,6 +79,16 @@ const OPENAI_APPS_CHALLENGE_TOKEN =
 
 router.get("/.well-known/openai-apps-challenge", (_req, res) => {
   res.type("text/plain").send(OPENAI_APPS_CHALLENGE_TOKEN);
+});
+
+// A PNG, not the app's `favicon.ico`: that one is 16x16 only, too small for a
+// connector logo.
+router.get("/favicon.ico", (_req, res) => {
+  const iconPath = resolveFromRepositoryRoot(
+    "apps/frontend/dist/icons/favicon-96x96.png",
+  );
+  invariant(iconPath, "cannot locate apps/frontend/dist to serve the favicon");
+  res.sendFile(iconPath, { maxAge: "1 day" });
 });
 
 // Humans and non-MCP clients land here (the MCP protocol only POSTs).
