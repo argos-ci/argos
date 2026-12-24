@@ -121,14 +121,20 @@ so the range needs a floor of 3.0.1.
 
 Cases that recur. Re-check each one, since upstream moves:
 
-- **stripe.** Each SDK major pins a new Stripe API version. `apiVersion` in
-  `apps/backend/src/stripe/index.ts` is typed as that exact string, so the
-  type check flags it.
+- **stripe.** An SDK release, minors included, can pin a new Stripe API
+  version. `apiVersion` in `apps/backend/src/stripe/index.ts` is typed as that
+  exact string, so the type check flags it.
   - Read the version's breaking changes at
     `https://docs.stripe.com/changelog/<release name>`. Check them against
     the fields `src/stripe/` reads and the parameters it sends.
-  - Webhook payloads follow each endpoint's own API version, set in the
-    Stripe Dashboard. List that upgrade as a follow-up for the user.
+  - Leave the Stripe Dashboard alone, and list no follow-up there. Webhook
+    payloads keep the endpoint's version whatever the SDK pins. The Dashboard's
+    "Default API version" is the whole account's: changing it can break
+    webhooks and automatic subscription billing.
+  - Moving the webhook to a newer version is a project of its own. It takes a
+    second endpoint with its own signing secret
+    (`https://docs.stripe.com/webhooks/versioning`), and
+    `src/web/api/stripe.ts` accepts only one.
 - **@playwright/test.** CI runs e2e in `mcr.microsoft.com/playwright:v<version>-jammy`
   (`.github/workflows/ci.yml`). Move the tag to the same version, after
   checking it exists:
