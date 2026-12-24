@@ -6,6 +6,7 @@ export function InitialAvatar(props: {
   color: string;
   initial: string;
   alt?: string;
+  "aria-busy"?: boolean;
 }) {
   const { ref } = props;
   return (
@@ -21,6 +22,7 @@ export function InitialAvatar(props: {
       data-testid="avatar"
       role="img"
       aria-label={props.alt}
+      aria-busy={props["aria-busy"]}
     >
       <svg width="100%" height="100%" viewBox="-50 -66 100 100">
         <text
