@@ -1,3 +1,4 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import * as Sentry from "@sentry/node";
 
 import config from "@/config";
@@ -7,7 +8,26 @@ import { isExpectedError } from "./expected-error";
 
 const piiKeys = { deny: ["forwarded", "-ip", "remote-", "via", "-user"] };
 
+/**
+ * Sentry traces GraphQL operations from the `graphql:execute` channel, which
+ * only graphql's `execute` publishes to. Apollo Server 6 and our subscriptions
+ * run operations through lower-level functions, which publish the same events
+ * to `graphql:execute:rootSelectionSet`. `execute` publishes to both, so an
+ * operation run through it would be traced twice.
+ */
+function traceGraphQLOperations() {
+  const execute = tracingChannel<object>("graphql:execute");
+  tracingChannel<object>("graphql:execute:rootSelectionSet").subscribe({
+    start: (event) => execute.start.runStores(event, () => {}),
+    end: (event) => execute.end.publish(event),
+    asyncStart: (event) => execute.asyncStart.publish(event),
+    asyncEnd: (event) => execute.asyncEnd.publish(event),
+    error: (event) => execute.error.publish(event),
+  });
+}
+
 export function setup() {
+  traceGraphQLOperations();
   Sentry.init({
     dsn: config.get("sentry.serverDsn"),
     environment: config.get("sentry.environment"),

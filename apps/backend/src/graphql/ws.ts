@@ -1,10 +1,12 @@
 import type { Server } from "node:http";
 import {
   createSourceEventStream,
-  execute,
+  executeSubscriptionEvent,
+  mapSourceToResponseEvent,
   parse,
   specifiedRules,
   validate,
+  validateSubscriptionArgs,
   type ExecutionArgs,
   type ExecutionResult,
 } from "graphql";
@@ -62,49 +64,29 @@ function isAllowedOrigin(origin: string | undefined): boolean {
 
 /**
  * graphql's `subscribe`, except that each event executes with loaders of its
- * own. graphql 16 executes every event with the subscription's context, so its
+ * own. graphql executes every event with the subscription's context, so its
  * loaders would serve the first event's reads for as long as the subscription
- * lives. graphql 17 does the same with `perEventContextResolver`, but Apollo
- * Server does not support graphql 17 yet.
- *
- * The events are mapped by a plain iterator that forwards `return()` to the
- * source stream. An async generator would only handle `return()` once the next
- * event arrives, keeping the Redis listener of an ended subscription.
+ * lives.
  */
 async function subscribe(
   args: ExecutionArgs,
-): Promise<AsyncIterableIterator<ExecutionResult> | ExecutionResult> {
-  const stream = await createSourceEventStream(args);
+): Promise<AsyncGenerator<ExecutionResult> | ExecutionResult> {
+  const subscriptionArgs = validateSubscriptionArgs(args);
+  if (!("schema" in subscriptionArgs)) {
+    return { errors: subscriptionArgs };
+  }
+  const stream = await createSourceEventStream(subscriptionArgs);
   if (!(Symbol.asyncIterator in stream)) {
     return stream;
   }
-  const source = stream[Symbol.asyncIterator]();
-  const events: AsyncIterableIterator<ExecutionResult> = {
-    async next() {
-      const event = await source.next();
-      if (event.done) {
-        return { done: true, value: undefined };
-      }
-      return {
-        done: false,
-        value: await execute({
-          ...args,
-          rootValue: event.value,
-          contextValue: Object.assign({}, args.contextValue, {
-            loaders: createLoaders(),
-          }),
-        }),
-      };
-    },
-    async return() {
-      await source.return?.();
-      return { done: true, value: undefined };
-    },
-    [Symbol.asyncIterator]() {
-      return events;
-    },
-  };
-  return events;
+  return mapSourceToResponseEvent(subscriptionArgs, stream, (eventArgs) =>
+    executeSubscriptionEvent({
+      ...eventArgs,
+      contextValue: Object.assign({}, eventArgs.contextValue, {
+        loaders: createLoaders(),
+      }),
+    }),
+  );
 }
 
 /**

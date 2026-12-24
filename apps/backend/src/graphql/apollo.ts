@@ -75,10 +75,21 @@ const apolloSentryPlugin: ApolloServerPlugin<Context> = {
   },
 };
 
+/**
+ * Lets an operation finish when its client disconnects. The Express
+ * integration aborts it, which would drop a mutation sent right before its tab
+ * is closed.
+ */
+const ignoreDisconnectPlugin: ApolloServerPlugin<Context> = {
+  requestDidStart: async ({ request }) => {
+    delete request.http?.signal;
+  },
+};
+
 export const apolloServer = new ApolloServer<Context>({
   schema,
-  plugins: [apolloSentryPlugin],
-  hideSchemaDetailsFromClientErrors: true,
+  plugins: [ignoreDisconnectPlugin, apolloSentryPlugin],
+  validationOptions: { hideSuggestions: true },
   parseOptions: operationParseOptions,
   validationRules: [OperationLimitsRule],
 });
