@@ -1,4 +1,4 @@
-import type { components } from "@octokit/openapi-types";
+import type { RestEndpointMethodTypes } from "@octokit/rest";
 
 export * from "./auth";
 export * from "./client";
@@ -7,6 +7,8 @@ export * from "./error";
 export * from "./static-ip";
 
 /** @public */
-export type GhApiRepository = components["schemas"]["repository"];
+export type GhApiRepository =
+  RestEndpointMethodTypes["apps"]["listReposAccessibleToInstallation"]["response"]["data"]["repositories"][number];
 /** @public */
-export type GhApiInstallation = components["schemas"]["installation"];
+export type GhApiInstallation =
+  RestEndpointMethodTypes["apps"]["getInstallation"]["response"]["data"];

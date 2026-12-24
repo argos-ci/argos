@@ -4,16 +4,16 @@ packages:
   - infra
 
 catalog:
-  '@types/react': ^19.3.3
+  '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
   react: ^19.3.1
   react-dom: ^19.3.1
-  react-router: ^8.5.3
+  react-router: ^8.5.5
   # tsrs ports one exact TypeScript build (`tsrs --version` prints it), and
   # `typescript` is pinned to that build so the editor and every tool peering on
   # it see the compiler CI checks with. Bump the two together.
-  tsrs: 7.1.0-beta.tsrs7
-  typescript: 7.1.0-beta
+  tsrs: 7.1.0
+  typescript: 7.1.2
   zod: ^4.6.7
 
 overrides:
@@ -23,21 +23,21 @@ overrides:
   '@graphql-tools/utils@<12.0.2': ^12.0.2
   '@types/react': "catalog:"
   '@types/react-dom': "catalog:"
-  browserslist: ^4.28.7
+  browserslist: ^4.30.0
   dompurify: ^3.4.0
+  # A CVE floor across a major: GHSA-42h4-gpjh-8xhf is fixed only in 4.1.0,
+  # while html-to-text (through react-email) still asks for htmlparser2 10,
+  # which wants ^3. htmlparser2 only takes `getFeed` from it, which 4 keeps; 4
+  # is ESM only, which Node 26 can `require()`.
+  domutils@<4.1.0: ^4.1.0
   esbuild: ^0.28.1
-  file-type: ^22.1.1
-  # A CVE floor across a major: GHSA-3g3m-2fjr-6pw4 is fixed only in 14.0.2,
-  # while the Storybook docgen plugin still asks for ^13. It uses neither what
-  # 14 removed (the `debug` option) nor what it changed (ignore patterns
-  # starting with `/`).
-  glob: ^14.0.3
+  file-type: ^22.4.0
   # Apollo Server only supports graphql 16 (@apollo/server 5.5.2 peers on
   # ^16.11.0), so 17 waits for apollographql/apollo-server#8220. The override
   # rewrites that peer range too: pnpm reports no conflict even when it is
   # raised past what Apollo supports.
   graphql: 16.14.2
-  ip-address: ^10.7.4
+  ip-address: ^10.7.8
   lodash: ^4.17.23
   lodash-es: ^4.18.1
   # A CVE floor across a major: GHSA-g3hv-75wg-m249 is fixed only in 11.0.1,
@@ -53,8 +53,8 @@ overrides:
   # TypeScript for msw and tsdown.
   typescript: "catalog:"
   uuid: ^14.0.0
-  undici: ^8.14.0
-  ws: ^8.23.1
+  undici: ^8.14.1
+  ws: ^8.23.4
 
 allowBuilds:
   "@apollo/protobufjs": true
@@ -86,4 +86,4 @@ minimumReleaseAgeExclude:
 # fails without it: Storybook cannot catch it, since its setup turns the wait
 # off.
 patchedDependencies:
-  '@base-ui/react@1.9.0': patches/@base-ui__react@1.9.0.patch
+  '@base-ui/react@1.10.0': patches/@base-ui__react@1.10.0.patch

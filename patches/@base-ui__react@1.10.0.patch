@@ -1,0 +1,88 @@
+diff --git a/utils/getFiniteAnimations.js b/utils/getFiniteAnimations.js
+index f8fa34aa45ab2fabbea6d7d23471345eb770931c..522249f7b48ac00c675c9195f479d22a6b9b8231 100644
+--- a/utils/getFiniteAnimations.js
++++ b/utils/getFiniteAnimations.js
+@@ -6,12 +6,17 @@ Object.defineProperty(exports, "__esModule", {
+ exports.getFiniteAnimations = getFiniteAnimations;
+ exports.isFiniteAnimation = isFiniteAnimation;
+ function isFiniteAnimation(animation) {
++  if (typeof ScrollTimeline !== 'undefined' && animation.timeline instanceof ScrollTimeline) {
++    return false;
++  }
+   const timing = animation.effect?.getTiming();
+   return timing?.duration !== Infinity && timing?.iterations !== Infinity;
+ }
+ 
+ /**
+- * Excludes infinite animations, whose finished promises never resolve while they run.
++ * Excludes animations whose finished promises never resolve while they run: infinite ones, and
++ * scroll-driven ones (`animation-timeline: scroll()` or `view()`), which follow a scroll position
++ * rather than time and only finish while scrolled to their end.
+  */
+ function getFiniteAnimations(element, options) {
+   return element.getAnimations(options).filter(isFiniteAnimation);
+diff --git a/utils/getFiniteAnimations.mjs b/utils/getFiniteAnimations.mjs
+index e6281e2cda29f2e3b982e9149ef5100298d5c377..11f104268c8985a5147d8ec522ae83e6f7669d8c 100644
+--- a/utils/getFiniteAnimations.mjs
++++ b/utils/getFiniteAnimations.mjs
+@@ -1,10 +1,15 @@
+ export function isFiniteAnimation(animation) {
++  if (typeof ScrollTimeline !== 'undefined' && animation.timeline instanceof ScrollTimeline) {
++    return false;
++  }
+   const timing = animation.effect?.getTiming();
+   return timing?.duration !== Infinity && timing?.iterations !== Infinity;
+ }
+ 
+ /**
+- * Excludes infinite animations, whose finished promises never resolve while they run.
++ * Excludes animations whose finished promises never resolve while they run: infinite ones, and
++ * scroll-driven ones (`animation-timeline: scroll()` or `view()`), which follow a scroll position
++ * rather than time and only finish while scrolled to their end.
+  */
+ export function getFiniteAnimations(element, options) {
+   return element.getAnimations(options).filter(isFiniteAnimation);
+diff --git a/utils/popups/interactions/useHoverTriggerInteraction.js b/utils/popups/interactions/useHoverTriggerInteraction.js
+index 8a0ecca82ab8e8e49cb08592a82b1239699179b9..86799e7bd5b159548e344a9cce8d0643e92f1cab 100644
+--- a/utils/popups/interactions/useHoverTriggerInteraction.js
++++ b/utils/popups/interactions/useHoverTriggerInteraction.js
+@@ -57,7 +57,16 @@ function useHoverTriggerInteraction(store, props = {}) {
+   // Clears the timers and the safe polygon when the trigger unmounts or moves to another store,
+   // such as a detached trigger moving from its handle's fallback store to the Root's.
+   React.useEffect(() => () => {
+-    intent.cancelPendingOpen();
++    // All of a popup's triggers share this intent, so this runs whenever any one of them
++    // unmounts. While the popup is open, `openChangeTimeout` can only hold a pending close, and
++    // cancelling it leaves the popup open after the pointer has left its trigger. A pending rest
++    // may be about to open on the trigger being removed, so that one still goes.
++    if (intent.store.select('open')) {
++      intent.restTimeout.clear();
++      intent.restTimeoutPending = false;
++    } else {
++      intent.cancelPendingOpen();
++    }
+     intent.stopSafePolygon();
+   }, [intent]);
+ 
+diff --git a/utils/popups/interactions/useHoverTriggerInteraction.mjs b/utils/popups/interactions/useHoverTriggerInteraction.mjs
+index 238894922d887852ca5176da05ccc83f4200cdff..25219a0cb44ce48f7692554a4198fd8b624851cf 100644
+--- a/utils/popups/interactions/useHoverTriggerInteraction.mjs
++++ b/utils/popups/interactions/useHoverTriggerInteraction.mjs
+@@ -51,7 +51,16 @@ export function useHoverTriggerInteraction(store, props = {}) {
+   // Clears the timers and the safe polygon when the trigger unmounts or moves to another store,
+   // such as a detached trigger moving from its handle's fallback store to the Root's.
+   React.useEffect(() => () => {
+-    intent.cancelPendingOpen();
++    // All of a popup's triggers share this intent, so this runs whenever any one of them
++    // unmounts. While the popup is open, `openChangeTimeout` can only hold a pending close, and
++    // cancelling it leaves the popup open after the pointer has left its trigger. A pending rest
++    // may be about to open on the trigger being removed, so that one still goes.
++    if (intent.store.select('open')) {
++      intent.restTimeout.clear();
++      intent.restTimeoutPending = false;
++    } else {
++      intent.cancelPendingOpen();
++    }
+     intent.stopSafePolygon();
+   }, [intent]);
+ 

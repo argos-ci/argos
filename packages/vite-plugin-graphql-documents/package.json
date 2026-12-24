@@ -18,11 +18,11 @@
   },
   "devDependencies": {
     "@argos/tsconfig": "workspace:*",
-    "@types/node": "^26.6.11",
-    "tsdown": "^0.23.7",
-    "vite": "^8.4.0"
+    "@types/node": "^26.6.12",
+    "tsdown": "^0.23.11",
+    "vite": "^8.4.5"
   },
   "dependencies": {
-    "magic-string": "^1.4.5"
+    "magic-string": "^1.5.3"
   }
 }

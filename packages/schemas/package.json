@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@argos/tsconfig": "workspace:*",
-    "tsdown": "^0.23.7"
+    "tsdown": "^0.23.11"
   },
   "dependencies": {
     "zod": "catalog:"

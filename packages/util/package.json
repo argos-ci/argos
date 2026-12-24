@@ -19,8 +19,8 @@
   },
   "devDependencies": {
     "@argos/tsconfig": "workspace:*",
-    "@types/node": "^26.6.11",
-    "tsdown": "^0.23.7"
+    "@types/node": "^26.6.12",
+    "tsdown": "^0.23.11"
   },
   "dependencies": {
     "@sindresorhus/slugify": "^4.0.1"
