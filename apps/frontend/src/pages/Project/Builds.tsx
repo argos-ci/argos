@@ -181,8 +181,8 @@ function BuildCommentsCount({ count }: { count: number }) {
   return (
     <Tooltip content={count === 1 ? "1 comment" : `${count} comments`}>
       <div className="text-low flex items-center gap-1 tabular-nums">
-        <MessageSquareIcon className="size-4" />
-        <span className="text-xs">{count}</span>
+        <MessageSquareIcon className="size-3.5" />
+        <span className="text-xxs">{count}</span>
       </div>
     </Tooltip>
   );
@@ -243,7 +243,9 @@ function BuildAuthorAvatar({ build }: { build: Build }) {
  */
 function BuildTitle({ build }: { build: Build }) {
   const { pullRequest, commitDetails } = build;
-  const className = "line-clamp-2 min-w-0 wrap-anywhere";
+  // One line where the column is wide enough for nearly every title: rows of
+  // the same shape are easier to scan. The tooltip has the whole title.
+  const className = "line-clamp-2 min-w-0 wrap-anywhere xl:line-clamp-1";
   if (pullRequest) {
     const { icon: Icon, color, label } = getPullRequestStatus(pullRequest);
     return (
@@ -290,7 +292,7 @@ function BuildSource({ build, project }: { build: Build; project: Project }) {
     external: false,
   } as const;
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
       <BuildTitle build={build} />
       <div className="text-low flex items-center gap-3.5 text-xs">
         {pullRequest && (
@@ -336,13 +338,27 @@ function BuildSource({ build, project }: { build: Build; project: Project }) {
   );
 }
 
+/**
+ * Width of the first column: what the longest build name of the project needs,
+ * so a project with short names leaves the room to the titles. Rows are laid out
+ * one by one, so they cannot size the column together.
+ */
+function getNameColumnWidth(buildNames: string[]) {
+  const longest = Math.max(0, ...buildNames.map((name) => name.length));
+  // The avatar and its gap, then the average width of a character. Never so
+  // little that a build number touches the status.
+  return `max(10rem, ${2.5 + longest * 0.4}rem)`;
+}
+
 function BuildRow({
   build,
   project,
+  nameColumnWidth,
   style,
 }: {
   build: Build;
   project: Project;
+  nameColumnWidth: string;
   style: React.CSSProperties;
 }) {
   const resolvedBuild = useResolvedPath(`builds/${build.number}`);
@@ -351,10 +367,13 @@ function BuildRow({
       href={resolvedBuild.pathname}
       // Tighter on a phone, whose table scrolls sideways: more of it fits on
       // the first screen.
-      className="flex items-center gap-6 px-4 py-2 text-sm max-lg:gap-4 max-md:px-3"
+      className="flex items-center gap-4 px-4 py-2 text-sm max-md:px-3 xl:gap-6"
       style={style}
     >
-      <div className="flex w-44 shrink-0 items-center gap-3 max-md:w-40 xl:w-60 2xl:w-72">
+      <div
+        className="flex max-w-44 shrink-0 items-center gap-3 max-md:max-w-40 xl:max-w-56 2xl:max-w-72"
+        style={{ width: nameColumnWidth }}
+      >
         <BuildAuthorAvatar build={build} />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -372,7 +391,7 @@ function BuildRow({
           ) : null}
         </div>
       </div>
-      <div className="flex w-48 shrink-0 flex-col items-start gap-1 max-md:w-44">
+      <div className="flex w-44 shrink-0 flex-col items-start gap-1">
         <div className="flex max-w-full items-center gap-2">
           <BuildStatusChip build={build} scale="sm" />
           <BuildBaselineEligibilityIcon build={build} />
@@ -381,20 +400,20 @@ function BuildRow({
       </div>
       {/* Hidden on a tablet only: a phone's table keeps a width that has room
           for them and scrolls sideways. */}
-      <div className="flex w-36 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 md:max-lg:hidden">
+      <div className="flex w-28 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 md:max-lg:hidden xl:w-32">
         {build.stats ? (
           <BuildStatsIndicator
             stats={build.stats}
             className="flex-wrap"
             isSubsetBuild={build.subset}
-            separated={false}
+            compact
           />
         ) : null}
         <BuildCommentsCount count={build.commentsCount} />
       </div>
       <BuildSource build={build} project={project} />
       <div
-        className="text-low w-24 shrink-0 truncate overflow-hidden text-right text-xs whitespace-nowrap"
+        className="text-low w-24 shrink-0 truncate overflow-hidden text-right text-xs whitespace-nowrap xl:w-28"
         data-visual-test="transparent"
       >
         <Time date={build.createdAt} />
@@ -412,6 +431,7 @@ function BuildsList(props: {
 }) {
   const { builds, project, isFetchingMore, isUpdating, fetchNextPage } = props;
   const parentRef = useRef<HTMLDivElement>(null);
+  const nameColumnWidth = getNameColumnWidth(project.buildNames);
   const { hasNextPage } = builds.pageInfo;
   const displayCount = builds.edges.length;
   const rowVirtualizer = useVirtualizer({
@@ -486,6 +506,7 @@ function BuildsList(props: {
               key={`build-${build.id}`}
               build={build}
               project={project}
+              nameColumnWidth={nameColumnWidth}
               style={{
                 position: "absolute",
                 top: 0,
@@ -629,7 +650,8 @@ function PageContent(props: {
             View all the builds associated with this project.
           </PageHeaderHeadline>
         </PageHeaderContent>
-        <PageHeaderActions>
+        {/* Five controls do not fit on one line of a tablet. */}
+        <PageHeaderActions className="max-lg:flex-wrap">
           <BuildTypeFilter
             value={filters.type}
             onChange={(type) => setFilters({ type })}

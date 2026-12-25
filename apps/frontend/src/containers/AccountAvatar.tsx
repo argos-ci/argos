@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { DocumentType, graphql } from "@/gql";
 
 import { ImageAvatar } from "./ImageAvatar";
@@ -11,6 +13,11 @@ const _AvatarFragment = graphql(`
   }
 `);
 
+/**
+ * The picture of an account, or its initial when it has none or when the picture
+ * does not load. GitHub asks for a sign-in to serve the pictures of accounts
+ * managed by a company.
+ */
 export function AccountAvatar(props: {
   ref?: React.Ref<HTMLElement>;
   className?: string;
@@ -18,7 +25,8 @@ export function AccountAvatar(props: {
   alt?: string;
 }) {
   const { ref, avatar, alt, className } = props;
-  if (!avatar.url) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (!avatar.url || avatar.url === failedUrl) {
     return (
       <InitialAvatar
         ref={ref as React.Ref<HTMLDivElement>}
@@ -35,6 +43,7 @@ export function AccountAvatar(props: {
       src={avatar.url}
       className={className}
       alt={alt}
+      onError={() => setFailedUrl(avatar.url)}
     />
   );
 }

@@ -1,6 +1,5 @@
 import { parseAsString } from "nuqs";
 
-import { AccountAvatar } from "@/containers/AccountAvatar";
 import { DocumentType, graphql } from "@/gql";
 
 import { SearchableFilter } from "./SearchableFilter";
@@ -10,16 +9,17 @@ const _AuthorFragment = graphql(`
     id
     login
     name
-    avatar {
-      ...AccountAvatarFragment
-    }
   }
 `);
 
 /** The GitHub login of the author, so a filtered list has a readable URL. */
 export const BuildAuthorFilterParser = parseAsString;
 
-/** Picks one person who opened pull requests. */
+/**
+ * Picks one person who opened pull requests. Names only: a large repository has
+ * hundreds of authors, and GitHub refuses every picture of the page once the
+ * list has asked for theirs.
+ */
 export function BuildAuthorFilter(props: {
   authors: DocumentType<typeof _AuthorFragment>[];
   value: string | null;
@@ -41,19 +41,8 @@ export function BuildAuthorFilter(props: {
       getSearchText={(login) =>
         `${authorsByLogin.get(login)?.name ?? ""} ${login}`
       }
-      renderValue={(login) => {
-        const author = authorsByLogin.get(login);
-        // A link can name someone who opened nothing lately.
-        if (!author) {
-          return login;
-        }
-        return (
-          <span className="flex min-w-0 items-center gap-2">
-            <AccountAvatar avatar={author.avatar} className="size-4" />
-            <span className="truncate">{author.name || login}</span>
-          </span>
-        );
-      }}
+      // A link can name someone who opened nothing lately.
+      getLabel={(login) => authorsByLogin.get(login)?.name || login}
     />
   );
 }

@@ -60,12 +60,15 @@ loggedTest(
     await ensureTeamOwner({ team: team.team, user: auth.user });
     await createStackedPullRequestsScenario({ projectId: project.id });
     const login = `ada-${getUniqueTestIdentifier(testInfo)}`;
-    // A bot shows its initial, so the page asks github.com for no picture.
+    // Her picture does not load, so her initial shows.
+    await page.route("https://github.com/**", (route) =>
+      route.fulfill({ status: 404 }),
+    );
     const ada = await GithubAccount.query().insertAndFetch({
       githubId: 92000000 + Number(project.id),
       login,
       name: "Ada Lovelace",
-      type: "bot",
+      type: "user",
     });
     const { githubRepositoryId } = await project.$query();
     await GithubPullRequest.query()
@@ -82,6 +85,9 @@ loggedTest(
     await expect(refactor).toBeHidden();
     await expect(page.getByText("Add the order summary")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`author=${login}`));
+    await expect(
+      page.getByRole("img", { name: "Pull request by Ada Lovelace" }).first(),
+    ).toHaveText("A");
     await screenshot(page, "project-builds-author");
   },
 );

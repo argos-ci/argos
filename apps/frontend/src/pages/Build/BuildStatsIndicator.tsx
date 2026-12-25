@@ -11,8 +11,12 @@ import { DocumentType, graphql } from "@/gql";
 import { Tooltip } from "@/ui/Tooltip";
 import { lowTextColorClassNames } from "@/util/colors";
 
-function StatCount(props: { group: DiffStatusGroupName; count: number }) {
-  const { group, count } = props;
+function StatCount(props: {
+  group: DiffStatusGroupName;
+  count: number;
+  compact: boolean;
+}) {
+  const { group, count, compact } = props;
   const { color, label } = getDiffGroupDefinition(group);
   return (
     <Tooltip content={label}>
@@ -22,8 +26,11 @@ function StatCount(props: { group: DiffStatusGroupName; count: number }) {
           "flex items-center gap-1 tabular-nums",
         )}
       >
-        <DiffStatusIcon group={group} className="size-4" />
-        <span className="text-xs">{count}</span>
+        <DiffStatusIcon
+          group={group}
+          className={compact ? "size-3.5" : "size-4"}
+        />
+        <span className={compact ? "text-xxs" : "text-xs"}>{count}</span>
       </div>
     </Tooltip>
   );
@@ -50,13 +57,13 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
    */
   isSubsetBuild: boolean;
   /**
-   * Separate the counts with dots. Leave them out where the counts wrap: a dot
-   * would end the line.
-   * @default true
+   * Smaller counts for the row of a list. No dots between them: the counts wrap
+   * there, and a dot would end the line.
+   * @default false
    */
-  separated?: boolean;
+  compact?: boolean;
 }) {
-  const { stats, className, isSubsetBuild, separated = true } = props;
+  const { stats, className, isSubsetBuild, compact = false } = props;
   const groups = getStatsGroups(stats, { isSubsetBuild });
   if (groups.length === 0) {
     return null;
@@ -65,14 +72,14 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
     <div
       className={clsx(
         "flex items-center",
-        separated ? "gap-1.5" : "gap-x-3 gap-y-1",
+        compact ? "gap-x-2.5 gap-y-1" : "gap-1.5",
         className,
       )}
     >
       {groups.map((group) => (
         <Fragment key={group}>
-          <StatCount group={group} count={stats[group]} />
-          {separated && (
+          <StatCount group={group} count={stats[group]} compact={compact} />
+          {!compact && (
             <span className="text-xs text-(--gray-7) select-none last:hidden">
               •
             </span>

@@ -38,16 +38,16 @@ export function SearchableFilter(props: {
   /** The text a search matches. The value itself by default. */
   getSearchText?: (value: string) => string;
   /** How a value shows. As is by default. */
-  renderValue?: (value: string) => React.ReactNode;
+  getLabel?: (value: string) => string;
 }) {
   const {
     items,
     allLabel,
     getSearchText = (value) => value,
-    renderValue = (value) => value,
+    getLabel = (value) => value,
   } = props;
   const value = props.value ?? "";
-  const render = (item: string) => (item === "" ? allLabel : renderValue(item));
+  const render = (item: string) => (item === "" ? allLabel : getLabel(item));
   return (
     <Combobox.Root
       items={["", ...items]}
@@ -79,7 +79,8 @@ export function SearchableFilter(props: {
             className={clsx(
               popupSurfaceClassName,
               popupAnimationClassName,
-              "flex-col overflow-hidden outline-hidden select-none",
+              // As tall as the other lists, search field included.
+              "max-h-[min(26rem,var(--available-height))] flex-col overflow-hidden outline-hidden select-none",
             )}
           >
             <div className="relative flex shrink-0 items-center border-b px-3 py-2">
@@ -92,10 +93,11 @@ export function SearchableFilter(props: {
                 className="text-menu placeholder:text-placeholder w-full bg-transparent outline-none"
               />
             </div>
-            <Combobox.Empty className={menuTextClassName}>
+            {/* It stays in the page when there are matches, only without text. */}
+            <Combobox.Empty className={clsx(menuTextClassName, "empty:hidden")}>
               {props.emptyMessage}
             </Combobox.Empty>
-            <Combobox.List className={menuListClassName}>
+            <Combobox.List className={clsx(menuListClassName, "min-h-0")}>
               {(item: string) => (
                 <Combobox.Item
                   key={item}
