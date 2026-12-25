@@ -5,7 +5,6 @@ import clsx from "clsx";
 import {
   BoxesIcon,
   DownloadIcon,
-  ExternalLinkIcon,
   FileTextIcon,
   ImagesIcon,
   MailIcon,
@@ -24,6 +23,7 @@ import { AuthGuard } from "@/containers/AuthGuard";
 import { TeamMemberLabel } from "@/containers/UserList";
 import { graphql, type DocumentType } from "@/gql";
 import { TeamUserLevel } from "@/gql/graphql";
+import { BrandShield } from "@/ui/BrandShield";
 import { Button, ButtonIcon, LinkButton } from "@/ui/Button";
 import { Card, CardBody } from "@/ui/Card";
 import { Chip } from "@/ui/Chip";
@@ -354,7 +354,7 @@ function TeamHeader(props: { team: StaffTeam }) {
             href={getAccountURL({ accountSlug: team.slug })}
           >
             <ButtonIcon className="max-sm:hidden">
-              <ExternalLinkIcon />
+              <BrandShield />
             </ButtonIcon>
             Open in Argos
           </LinkButton>
