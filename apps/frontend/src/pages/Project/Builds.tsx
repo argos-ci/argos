@@ -272,7 +272,10 @@ function BuildTitle({ build }: { build: Build }) {
     return (
       <div className="flex leading-4.5">
         <CommitInfoTooltip commit={commitDetails} url={null}>
-          <span className={className}>{commitDetails.title}</span>
+          {/* Quieter than the title of a pull request, so those stand out. */}
+          <span className={clsx(className, "text-low")}>
+            {commitDetails.title}
+          </span>
         </CommitInfoTooltip>
       </div>
     );
