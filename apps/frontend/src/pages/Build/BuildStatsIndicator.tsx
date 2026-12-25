@@ -57,8 +57,8 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
    */
   isSubsetBuild: boolean;
   /**
-   * Smaller counts for the row of a list. No dots between them: the counts wrap
-   * there, and a dot would end the line.
+   * Smaller counts for the row of a list, placed one by one in the grid of the
+   * parent. No dots between them: a dot would end the line where they wrap.
    * @default false
    */
   compact?: boolean;
@@ -71,8 +71,7 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
   return (
     <div
       className={clsx(
-        "flex items-center",
-        compact ? "gap-x-2.5 gap-y-1" : "gap-1.5",
+        compact ? "contents" : "flex items-center gap-1.5",
         className,
       )}
     >

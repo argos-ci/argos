@@ -16,6 +16,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { clsx } from "clsx";
 import {
   BoxesIcon,
+  BoxIcon,
   MessageSquareIcon,
   SquareStackIcon,
   UserIcon,
@@ -314,8 +315,8 @@ function CommitTitle({ build, project }: { build: Build; project: Project }) {
 }
 
 /**
- * Where the build comes from: its title, then its pull request, its branch and
- * its commit, each linking to the repository host.
+ * Where the build comes from: its title, then its name, its pull request, its
+ * branch and its commit, the last three linking to the repository host.
  */
 function BuildSource({ build, project }: { build: Build; project: Project }) {
   const { pullRequest } = build;
@@ -327,6 +328,13 @@ function BuildSource({ build, project }: { build: Build; project: Project }) {
         <CommitTitle build={build} project={project} />
       )}
       <div className="text-low flex items-center gap-3.5 text-xs">
+        {build.name !== "default" && (
+          // First, so the names line up. A long branch is cut before them.
+          <span className="flex max-w-1/2 shrink-0 items-center gap-1">
+            <BoxIcon aria-label="Build name" className="size-3 shrink-0" />
+            <Truncable>{build.name}</Truncable>
+          </span>
+        )}
         {pullRequest && (
           <PullRequestInfoTooltip pullRequest={pullRequest}>
             <Link
@@ -349,15 +357,20 @@ function BuildSource({ build, project }: { build: Build; project: Project }) {
         )}
         <ProjectCommitLink
           {...sourceLinkProps}
-          // A tablet keeps the room for the branch of the pull request.
+          // A small screen keeps the room for the branch of the pull request.
           className={clsx(
             "flex shrink-0 items-center",
-            pullRequest && "md:max-lg:hidden",
+            pullRequest && "max-lg:hidden",
           )}
           repository={project.repository}
           commit={build.commit}
           details={build.commitDetails}
         />
+        {/* CI is what nearly every build runs in: only the other mode is worth
+            an icon. */}
+        {build.mode === BuildMode.Monitoring && (
+          <BuildModeIndicator mode={build.mode} scale="sm" />
+        )}
         {build.mergeQueue && (
           <Tooltip content="This build was triggered in a merge queue.">
             <span className="flex shrink-0 items-center gap-1">
@@ -373,26 +386,13 @@ function BuildSource({ build, project }: { build: Build; project: Project }) {
   );
 }
 
-/**
- * Width of the first column: what the longest build name of the project needs,
- * so a project with short names leaves the room to the titles. Rows are laid out
- * one by one, so they cannot size the column together.
- */
-function getNameColumnWidth(buildNames: string[]) {
-  const longest = Math.max(0, ...buildNames.map((name) => name.length));
-  // The avatar and its gap, then the average width of a character.
-  return `${2.5 + longest * 0.4}rem`;
-}
-
 function BuildRow({
   build,
   project,
-  nameColumnWidth,
   style,
 }: {
   build: Build;
   project: Project;
-  nameColumnWidth: string;
   style: React.CSSProperties;
 }) {
   const resolvedBuild = useResolvedPath(`builds/${build.number}`);
@@ -404,28 +404,10 @@ function BuildRow({
       className="flex items-center gap-4 px-4 py-2 text-sm max-md:px-3 xl:gap-8"
       style={style}
     >
-      <div
-        // Never so little that a build number touches the status. A phone goes
-        // down to a number of seven digits, for the status to come sooner.
-        className="flex max-w-44 min-w-40 shrink-0 items-center gap-3 max-md:max-w-40 max-md:min-w-26 xl:max-w-56 2xl:max-w-72"
-        style={{ width: nameColumnWidth }}
-      >
+      {/* Has room for a build number of seven digits. */}
+      <div className="flex w-26 shrink-0 items-center gap-3">
         <BuildAuthorAvatar build={build} />
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <div className="font-medium tabular-nums">{build.number}</div>
-            {/* CI is what nearly every build runs in: only the other mode is
-                worth an icon. */}
-            {build.mode === BuildMode.Monitoring && (
-              <BuildModeIndicator mode={build.mode} />
-            )}
-          </div>
-          {build.name !== "default" ? (
-            <Truncable lines={2} className="text-low text-xs">
-              {build.name}
-            </Truncable>
-          ) : null}
-        </div>
+        <div className="font-medium tabular-nums">{build.number}</div>
       </div>
       <div className="flex w-44 shrink-0 flex-col items-start gap-1">
         <div className="flex max-w-full items-center gap-2">
@@ -435,12 +417,13 @@ function BuildRow({
         <BuildTestStatusChip build={build} scale="sm" />
       </div>
       {/* Hidden on a tablet only: a phone's table keeps a width that has room
-          for them and scrolls sideways. */}
-      <div className="flex w-28 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 md:max-lg:hidden xl:w-32">
+          for them and scrolls sideways. A grid, so the counts of a second line
+          and of the next rows line up: a column fits three digits, and takes
+          the spare room for more. */}
+      <div className="grid w-38 shrink-0 grid-cols-[repeat(3,minmax(--spacing(10),max-content))] items-center gap-x-2 gap-y-1 md:max-lg:hidden">
         {build.stats ? (
           <BuildStatsIndicator
             stats={build.stats}
-            className="flex-wrap"
             isSubsetBuild={build.subset}
             compact
           />
@@ -467,7 +450,6 @@ function BuildsList(props: {
 }) {
   const { builds, project, isFetchingMore, isUpdating, fetchNextPage } = props;
   const parentRef = useRef<HTMLDivElement>(null);
-  const nameColumnWidth = getNameColumnWidth(project.buildNames);
   const { hasNextPage } = builds.pageInfo;
   const displayCount = builds.edges.length;
   const rowVirtualizer = useVirtualizer({
@@ -542,7 +524,6 @@ function BuildsList(props: {
               key={`build-${build.id}`}
               build={build}
               project={project}
-              nameColumnWidth={nameColumnWidth}
               style={{
                 position: "absolute",
                 top: 0,
