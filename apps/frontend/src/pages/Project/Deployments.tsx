@@ -476,7 +476,7 @@ function PageContent() {
 
   return (
     <PageContainer>
-      <PageHeader>
+      <PageHeader wrapActions>
         <PageHeaderContent>
           <Heading>Deployments</Heading>
           <PageHeaderHeadline>
