@@ -4,7 +4,7 @@ import { RefreshCcwIcon } from "lucide-react";
 
 import { AiPromptMenu } from "@/containers/AiPromptMenu";
 import { useAuth } from "@/containers/Auth";
-import { BuildBaselineEligibilityNote } from "@/containers/BuildBaselineEligibilityChip";
+import { BuildBaselineEligibilityNote } from "@/containers/BuildBaselineEligibility";
 import { BuildMergeQueueIndicator } from "@/containers/BuildMergeQueueIndicator";
 import { BuildModeIndicator } from "@/containers/BuildModeIndicator";
 import { BuildStatusChip } from "@/containers/BuildStatusChip";
@@ -47,7 +47,7 @@ const _BuildFragment = graphql(`
     }
     ...BuildStatusChip_Build
     ...BuildTestStatusChip_Build
-    ...BuildBaselineEligibilityChip_Build
+    ...BuildBaselineEligibility_Build
     ...BuildReviewability_Build
     ...BuildSwitcher_Build
   }

@@ -100,6 +100,7 @@ import {
   getAppOctokit,
   GhApiInstallation,
 } from "@/github";
+import type { MergedPullRequestRef } from "@/github/merge-commit";
 import type { GithubNoreplyUser } from "@/github/noreply-email";
 import { getMediaPairKey, getOppositeMediaState } from "@/media/pair";
 import { MAX_PULL_REQUEST_MEDIAS, queryProjectMedia } from "@/media/query";
@@ -466,6 +467,36 @@ function createCommitByProjectAndShaLoader() {
       );
     },
     { cacheKeyFn: (key) => `${key.projectId}:${key.sha}` },
+  );
+}
+
+/**
+ * The pull request a merge commit of the repository names. Its branch is part
+ * of the key because the index is on it: there is none on the number.
+ */
+function createGithubMergedPullRequestLoader() {
+  type Key = MergedPullRequestRef & { githubRepositoryId: string };
+  const getKey = (key: Key) =>
+    `${key.githubRepositoryId}:${key.number}:${key.headRef}`;
+  return new DataLoader<Key, GithubPullRequest | null, string>(
+    async (keys) => {
+      const pullRequests = await GithubPullRequest.query().whereIn(
+        ["githubRepositoryId", "headRef", "number"],
+        keys.map((key) => [
+          key.githubRepositoryId,
+          key.headRef,
+          String(key.number),
+        ]),
+      );
+      const pullRequestsByKey = new Map(
+        pullRequests.map((pullRequest) => [
+          `${pullRequest.githubRepositoryId}:${pullRequest.number}:${pullRequest.headRef}`,
+          pullRequest,
+        ]),
+      );
+      return keys.map((key) => pullRequestsByKey.get(getKey(key)) ?? null);
+    },
+    { cacheKeyFn: getKey },
   );
 }
 
@@ -2502,6 +2533,7 @@ export const createLoaders = () => ({
   ChangeOccurrencesSinceLoader: createChangeOccurrencesSinceLoader(),
   LatestAutomationRun: createLatestAutomationRunLoader(),
   CommitByProjectAndSha: createCommitByProjectAndShaLoader(),
+  GithubMergedPullRequest: createGithubMergedPullRequestLoader(),
   LatestDeploymentByProjectAndCommit:
     createLatestDeploymentByProjectAndCommitLoader(),
   LatestProductionDeploymentByProject:

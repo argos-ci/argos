@@ -5,6 +5,7 @@ export function ImageAvatar(props: {
   className?: string;
   src: string;
   alt?: string;
+  onError?: () => void;
 }) {
   const { ref, ...rest } = props;
   return (

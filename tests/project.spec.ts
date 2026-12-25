@@ -1,12 +1,17 @@
 import { expect } from "@playwright/test";
 
 import {
+  Commit,
+  GithubAccount,
+  GithubPullRequest,
   ProjectToken,
   ProjectTokenProject,
   ProjectUser,
+  ScreenshotBucket,
 } from "../apps/backend/src/database/models";
 import {
   createProject,
+  createStackedPullRequestsScenario,
   createUserAccount,
 } from "../apps/backend/src/database/seeds";
 import { insertProjectToken } from "../apps/backend/src/database/services/project-token";
@@ -21,6 +26,110 @@ loggedTest("project builds", async ({ page, auth, team, project, builds }) => {
   await expect(page.getByRole("heading", { name: "Builds" })).toBeVisible();
   await screenshot(page, "project-builds");
 });
+
+loggedTest(
+  "project builds - a title opens the build, a number the pull request",
+  async ({ page, auth, team, project }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    const { bottomBuild } = await createStackedPullRequestsScenario({
+      projectId: project.id,
+    });
+    await page.goto(`/${team.account.slug}/${project.name}`);
+    const number = page.getByRole("link", { name: "#101", exact: true });
+    await expect(number).toBeVisible();
+    await screenshot(page, "project-builds-pull-requests");
+
+    // Answered here: the test has no business on github.com.
+    await page
+      .context()
+      .route("https://github.com/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: "" }),
+      );
+    const popupPromise = page.waitForEvent("popup");
+    await number.click();
+    const popup = await popupPromise;
+    await popup.waitForURL(/\/sparkle\/pull\/101$/);
+    await popup.close();
+
+    await page.getByText("Add the order summary", { exact: true }).click();
+    await page.waitForURL(`**/${project.name}/builds/${bottomBuild.number}**`);
+  },
+);
+
+loggedTest(
+  "project builds - filters on the author of the pull requests",
+  async ({ page, auth, team, project }, testInfo) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    await createStackedPullRequestsScenario({ projectId: project.id });
+    const login = `ada-${getUniqueTestIdentifier(testInfo)}`;
+    // Her picture does not load, so her initial shows.
+    await page.route("https://github.com/**", (route) =>
+      route.fulfill({ status: 404 }),
+    );
+    const ada = await GithubAccount.query().insertAndFetch({
+      githubId: 92000000 + Number(project.id),
+      login,
+      name: "Ada Lovelace",
+      type: "user",
+    });
+    const { githubRepositoryId } = await project.$query();
+    await GithubPullRequest.query()
+      .where({ githubRepositoryId, number: 101 })
+      .patch({ creatorId: ada.id });
+
+    await page.goto(`/${team.account.slug}/${project.name}`);
+    const refactor = page.getByText("Refactor the order summary card");
+    await expect(refactor).toBeVisible();
+
+    await page.getByRole("combobox", { name: "Pull request author" }).click();
+    await page.getByPlaceholder("Find author…").fill("lovel");
+    await page.getByRole("option", { name: "Ada Lovelace" }).click();
+    await expect(refactor).toBeHidden();
+    await expect(page.getByText("Add the order summary")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`author=${login}`));
+    await expect(
+      page.getByRole("img", { name: "Pull request by Ada Lovelace" }).first(),
+    ).toHaveText("A");
+  },
+);
+
+loggedTest(
+  "project builds - a merge commit shows the title of its pull request",
+  async ({ page, auth, team, project }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    const { bottomBuild } = await createStackedPullRequestsScenario({
+      projectId: project.id,
+    });
+    // The build of `main` once the pull request is merged.
+    await bottomBuild.$query().patch({ githubPullRequestId: null });
+    const bucket = await ScreenshotBucket.query().patchAndFetchById(
+      bottomBuild.compareScreenshotBucketId,
+      { branch: "main" },
+    );
+    await Commit.query().insert({
+      projectId: project.id,
+      sha: bucket.commit,
+      title: "Merge pull request #101 from acme/feat/summary",
+      authorName: "Ada Lovelace",
+      source: "cli",
+      jobStatus: "complete",
+    });
+
+    await page.goto(`/${team.account.slug}/${project.name}`);
+    const title = page.getByText("Add the order summary (#101)");
+    await expect(title).toBeVisible();
+    await expect(page.getByText("Merge pull request")).toBeHidden();
+    await expect(
+      page.getByRole("link", { name: "main", exact: true }),
+    ).toBeVisible();
+
+    // The tooltip has the message of the commit as GitHub wrote it.
+    await title.hover();
+    await expect(
+      page.getByText("Merge pull request #101 from acme/feat/summary").first(),
+    ).toBeVisible();
+  },
+);
 
 loggedTest(
   "getting started - replace the project's own tokens",

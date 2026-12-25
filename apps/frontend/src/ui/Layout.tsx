@@ -5,14 +5,25 @@ import { Container, type ContainerProps } from "./Container";
 import { HeadingContext } from "./Heading";
 import { Link } from "./Link";
 
-export function PageHeader(props: ComponentPropsWithRef<"div">) {
+export function PageHeader(
+  props: ComponentPropsWithRef<"div"> & {
+    /**
+     * On a desktop, only the actions that no longer fit beside the title go
+     * below it. By default they all do, as a block.
+     */
+    wrapActions?: boolean;
+  },
+) {
+  const { wrapActions, ...rest } = props;
   return (
     <HeadingContext value={{ level: 1, className: "text-2xl font-medium" }}>
       <div
-        {...props}
+        {...rest}
+        data-wrap-actions={wrapActions || undefined}
         className={clsx(
-          "mb-6 flex flex-wrap justify-between items-end gap-x-4 gap-y-3",
-          props.className,
+          "group/page-header mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3",
+          "lg:data-wrap-actions:justify-start",
+          rest.className,
         )}
       />
     </HeadingContext>
@@ -20,7 +31,15 @@ export function PageHeader(props: ComponentPropsWithRef<"div">) {
 }
 
 export function PageHeaderContent(props: ComponentPropsWithRef<"div">) {
-  return <div {...props} />;
+  return (
+    <div
+      {...props}
+      className={clsx(
+        "lg:group-data-wrap-actions/page-header:mr-auto",
+        props.className,
+      )}
+    />
+  );
 }
 
 export function PageHeaderHeadline(props: ComponentPropsWithRef<"span">) {
@@ -37,6 +56,7 @@ export function PageHeaderActions(props: ComponentPropsWithRef<"div">) {
       // full width lets a search field take a line and the filters share one.
       className={clsx(
         "flex gap-4 max-md:w-full max-md:flex-wrap max-md:gap-2",
+        "group-data-wrap-actions/page-header:flex-wrap lg:group-data-wrap-actions/page-header:contents",
         props.className,
       )}
     />
