@@ -259,6 +259,46 @@ describe("getSiblingBuilds", () => {
     expect(siblings).toEqual([]);
   });
 
+  test("ignores a pull request build of the commit on another branch", async ({
+    user,
+    siblingProject,
+    build,
+  }) => {
+    await createCommitBuild({
+      projectId: siblingProject.id,
+      name: "default",
+      branch: "main",
+      commit: "2222222222222222222222222222222222222222",
+      prHeadCommit: COMMIT,
+    });
+
+    const siblings = await getSiblingBuilds({
+      build,
+      compareBucket: await getCompareBucket(build),
+      auth: sessionViewer(user),
+    });
+    expect(siblings).toEqual([]);
+  });
+
+  test("ignores a pull request build checked out on the commit but run for another", async ({
+    user,
+    project,
+    build,
+  }) => {
+    await createCommitBuild({
+      projectId: project.id,
+      name: "storybook",
+      prHeadCommit: "3333333333333333333333333333333333333333",
+    });
+
+    const siblings = await getSiblingBuilds({
+      build,
+      compareBucket: await getCompareBucket(build),
+      auth: sessionViewer(user),
+    });
+    expect(siblings).toEqual([]);
+  });
+
   test("lists this project's builds before the other projects'", async ({
     user,
     project,
