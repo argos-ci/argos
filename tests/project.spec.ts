@@ -1,11 +1,13 @@
 import { expect } from "@playwright/test";
 
 import {
+  Commit,
   GithubAccount,
   GithubPullRequest,
   ProjectToken,
   ProjectTokenProject,
   ProjectUser,
+  ScreenshotBucket,
 } from "../apps/backend/src/database/models";
 import {
   createProject,
@@ -89,6 +91,45 @@ loggedTest(
       page.getByRole("img", { name: "Pull request by Ada Lovelace" }).first(),
     ).toHaveText("A");
     await screenshot(page, "project-builds-author");
+  },
+);
+
+loggedTest(
+  "project builds - a merge commit shows the title of its pull request",
+  async ({ page, auth, team, project }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    const { bottomBuild } = await createStackedPullRequestsScenario({
+      projectId: project.id,
+    });
+    // The build of `main` once the pull request is merged.
+    await bottomBuild.$query().patch({ githubPullRequestId: null });
+    const bucket = await ScreenshotBucket.query().patchAndFetchById(
+      bottomBuild.compareScreenshotBucketId,
+      { branch: "main" },
+    );
+    await Commit.query().insert({
+      projectId: project.id,
+      sha: bucket.commit,
+      title: "Merge pull request #101 from acme/feat/summary",
+      authorName: "Ada Lovelace",
+      source: "cli",
+      jobStatus: "complete",
+    });
+
+    await page.goto(`/${team.account.slug}/${project.name}`);
+    const title = page.getByText("Add the order summary (#101)");
+    await expect(title).toBeVisible();
+    await expect(page.getByText("Merge pull request")).toBeHidden();
+    await expect(
+      page.getByRole("link", { name: "main", exact: true }),
+    ).toBeVisible();
+    await screenshot(page, "project-builds-merge-commit");
+
+    // The tooltip has the message of the commit as GitHub wrote it.
+    await title.hover();
+    await expect(
+      page.getByText("Merge pull request #101 from acme/feat/summary").first(),
+    ).toBeVisible();
   },
 );
 

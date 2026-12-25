@@ -130,6 +130,11 @@ const ProjectBuildsQuery = graphql(`
           commit
           commitDetails {
             ...CommitInfo_Commit
+            mergedPullRequest {
+              id
+              number
+              title
+            }
           }
           mode
           mergeQueue
@@ -235,52 +240,77 @@ function BuildAuthorAvatar({ build }: { build: Build }) {
 }
 
 /**
- * What the build is about: the title of its pull request, or of its commit when
- * there is none.
+ * The title of the pull request.
  *
- * The title is not a link of its own, so a click on it opens the build like the
- * rest of the row. The number under it leads to the pull request.
+ * It is not a link of its own, so a click on it opens the build like the rest of
+ * the row. The number under it leads to the pull request.
  */
-function BuildTitle({ build }: { build: Build }) {
-  const { pullRequest, commitDetails } = build;
-  // One line where the column is wide enough for nearly every title: rows of
-  // the same shape are easier to scan. The tooltip has the whole title.
-  const className = "line-clamp-2 min-w-0 wrap-anywhere xl:line-clamp-1";
-  if (pullRequest) {
-    const { icon: Icon, color, label } = getPullRequestStatus(pullRequest);
-    return (
-      <div className="flex items-start gap-2 leading-4.5">
-        <span
-          role="img"
-          aria-label={`${label} pull request`}
-          className={clsx(
-            "flex h-lh shrink-0 items-center",
-            lowTextColorClassNames[color],
-          )}
-        >
-          <Icon className="size-3.5" />
+function PullRequestTitle(props: {
+  pullRequest: NonNullable<Build["pullRequest"]>;
+}) {
+  const { pullRequest } = props;
+  const { icon: Icon, color, label } = getPullRequestStatus(pullRequest);
+  return (
+    <div className="flex items-start gap-2 leading-4.5">
+      <span
+        role="img"
+        aria-label={`${label} pull request`}
+        className={clsx(
+          "flex h-lh shrink-0 items-center",
+          lowTextColorClassNames[color],
+        )}
+      >
+        <Icon className="size-3.5" />
+      </span>
+      <PullRequestInfoTooltip pullRequest={pullRequest}>
+        {/* One line where the column is wide enough for nearly every title:
+            rows of the same shape are easier to scan. The tooltip has the whole
+            title. */}
+        <span className="line-clamp-2 min-w-0 wrap-anywhere xl:line-clamp-1">
+          {pullRequest.title ?? "Pull request"}
         </span>
-        <PullRequestInfoTooltip pullRequest={pullRequest}>
-          <span className={className}>
-            {pullRequest.title ?? "Pull request"}
-          </span>
-        </PullRequestInfoTooltip>
-      </div>
-    );
-  }
-  if (commitDetails?.title) {
-    return (
-      <div className="flex leading-4.5">
+      </PullRequestInfoTooltip>
+    </div>
+  );
+}
+
+/** Three links on each row: an icon after each would be noise. */
+const sourceLinkProps = { variant: "low", external: false } as const;
+
+/**
+ * What a build without a pull request is about: its branch and the title of its
+ * commit. GitHub titles a merge commit "Merge pull request #12 from …", so the
+ * title of that pull request takes its place. The tooltip has both.
+ *
+ * The branch is a label where a pull request has its icon, and the title is
+ * gray: the pull requests, which wait for a review, have to stand out.
+ */
+function CommitTitle({ build, project }: { build: Build; project: Project }) {
+  const { branch, commitDetails } = build;
+  const mergedPullRequest = commitDetails?.mergedPullRequest;
+  const title = mergedPullRequest?.title
+    ? `${mergedPullRequest.title} (#${mergedPullRequest.number})`
+    : commitDetails?.title;
+  return (
+    <div className="text-low flex min-w-0 items-start gap-1.5 leading-4.5">
+      {branch && (
+        <ProjectBranchLink
+          {...sourceLinkProps}
+          className="bg-ui flex h-lh max-w-1/2 shrink-0 items-center rounded-sm px-1.5 text-xs leading-4.5"
+          repository={project.repository}
+          branch={branch}
+        />
+      )}
+      {branch && title && <span aria-hidden>•</span>}
+      {title && (
         <CommitInfoTooltip commit={commitDetails} url={null}>
-          {/* Quieter than the title of a pull request, so those stand out. */}
-          <span className={clsx(className, "text-low")}>
-            {commitDetails.title}
+          <span className="line-clamp-2 min-w-0 wrap-anywhere xl:line-clamp-1">
+            {title}
           </span>
         </CommitInfoTooltip>
-      </div>
-    );
-  }
-  return null;
+      )}
+    </div>
+  );
 }
 
 /**
@@ -289,19 +319,18 @@ function BuildTitle({ build }: { build: Build }) {
  */
 function BuildSource({ build, project }: { build: Build; project: Project }) {
   const { pullRequest } = build;
-  const linkProps = {
-    variant: "low",
-    // Three links on each row: an icon after each would be noise.
-    external: false,
-  } as const;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <BuildTitle build={build} />
+      {pullRequest ? (
+        <PullRequestTitle pullRequest={pullRequest} />
+      ) : (
+        <CommitTitle build={build} project={project} />
+      )}
       <div className="text-low flex items-center gap-3.5 text-xs">
         {pullRequest && (
           <PullRequestInfoTooltip pullRequest={pullRequest}>
             <Link
-              {...linkProps}
+              {...sourceLinkProps}
               href={pullRequest.url}
               target="_blank"
               className="shrink-0 tabular-nums"
@@ -310,18 +339,21 @@ function BuildSource({ build, project }: { build: Build; project: Project }) {
             </Link>
           </PullRequestInfoTooltip>
         )}
-        {build.branch && (
+        {pullRequest && build.branch && (
           <ProjectBranchLink
-            {...linkProps}
+            {...sourceLinkProps}
             className="flex min-w-0 items-center"
             repository={project.repository}
             branch={build.branch}
           />
         )}
         <ProjectCommitLink
-          {...linkProps}
-          // A tablet keeps the room for the branch.
-          className="flex shrink-0 items-center md:max-lg:hidden"
+          {...sourceLinkProps}
+          // A tablet keeps the room for the branch of the pull request.
+          className={clsx(
+            "flex shrink-0 items-center",
+            pullRequest && "md:max-lg:hidden",
+          )}
           repository={project.repository}
           commit={build.commit}
           details={build.commitDetails}
@@ -370,7 +402,7 @@ function BuildRow({
       href={resolvedBuild.pathname}
       // Tighter on a phone, whose table scrolls sideways: more of it fits on
       // the first screen.
-      className="flex items-center gap-4 px-4 py-2 text-sm max-md:px-3 xl:gap-6"
+      className="flex items-center gap-4 px-4 py-2 text-sm max-md:px-3 xl:gap-8"
       style={style}
     >
       <div
