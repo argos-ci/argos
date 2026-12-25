@@ -10,12 +10,18 @@ export interface TruncableProps extends Omit<
   "children"
 > {
   children: React.ReactNode;
+  /**
+   * Lines the text may take before it is cut.
+   * @default 1
+   */
+  lines?: 1 | 2;
   tooltipProps?: Omit<TooltipProps, "content" | "children">;
 }
 
 export function Truncable({
   ref: propRef,
   children,
+  lines = 1,
   tooltipProps,
   ...rest
 }: TruncableProps) {
@@ -23,16 +29,28 @@ export function Truncable({
   const [isEnabled, setIsEnabled] = useState(false);
 
   useEffect(() => {
-    invariant(ref.current);
+    const element = ref.current;
+    invariant(element);
     // The overflow can only be measured from the mounted DOM node, so it
     // cannot be derived during render.
     // oxlint-disable-next-line react/react-compiler
-    setIsEnabled(ref.current.scrollWidth > ref.current.clientWidth);
-  }, [ref]);
+    setIsEnabled(
+      element.scrollWidth > element.clientWidth ||
+        // Text cut after several lines overflows downwards.
+        (lines > 1 && element.scrollHeight > element.clientHeight),
+    );
+  }, [ref, lines]);
 
   return (
     <Tooltip content={isEnabled ? children : null} {...tooltipProps}>
-      <div ref={ref} {...rest} className={clsx("truncate", rest.className)}>
+      <div
+        ref={ref}
+        {...rest}
+        className={clsx(
+          { 1: "truncate", 2: "line-clamp-2 wrap-anywhere" }[lines],
+          rest.className,
+        )}
+      >
         {children}
       </div>
     </Tooltip>

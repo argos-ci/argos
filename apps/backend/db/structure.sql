@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict HQUUaIPFZxO90AkJ4PpJxdAgDyEJgAb5zwl1ZQkqGbJo9j8O7WXE47cw5eRgKiJ
+\restrict jCpkK5FIx8JVJzZugLStJ4JbuHdtleCkzSunDh6l0FcvGPbJNnUrj5RoW33swOn
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.4 (Homebrew)
+-- Dumped by pg_dump version 18.6 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -6618,6 +6618,13 @@ CREATE INDEX github_pull_requests_pending_createdat_index ON public.github_pull_
 
 
 --
+-- Name: github_pull_requests_repository_creator_createdat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX github_pull_requests_repository_creator_createdat_index ON public.github_pull_requests USING btree ("githubRepositoryId", "creatorId", "createdAt");
+
+
+--
 -- Name: github_repositories_githubaccountid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -8855,7 +8862,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict HQUUaIPFZxO90AkJ4PpJxdAgDyEJgAb5zwl1ZQkqGbJo9j8O7WXE47cw5eRgKiJ
+\unrestrict jCpkK5FIx8JVJzZugLStJ4JbuHdtleCkzSunDh6l0FcvGPbJNnUrj5RoW33swOn
 
 -- Knex migrations
 
@@ -9204,3 +9211,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261221120000_test-result-usage.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222120000_test-run-shard-splits.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222130000_subscription-current-period-end.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261225120000_pull-requests-creator-index.js', 1, NOW());

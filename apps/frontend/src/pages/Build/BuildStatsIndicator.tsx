@@ -49,20 +49,34 @@ export const BuildStatsIndicator = memo(function BuildStatsIndicator(props: {
    * Indicates if the stats comes from a build marked as subset.
    */
   isSubsetBuild: boolean;
+  /**
+   * Separate the counts with dots. Leave them out where the counts wrap: a dot
+   * would end the line.
+   * @default true
+   */
+  separated?: boolean;
 }) {
-  const { stats, className, isSubsetBuild } = props;
+  const { stats, className, isSubsetBuild, separated = true } = props;
   const groups = getStatsGroups(stats, { isSubsetBuild });
   if (groups.length === 0) {
     return null;
   }
   return (
-    <div className={clsx("flex items-center gap-1.5", className)}>
+    <div
+      className={clsx(
+        "flex items-center",
+        separated ? "gap-1.5" : "gap-x-3 gap-y-1",
+        className,
+      )}
+    >
       {groups.map((group) => (
         <Fragment key={group}>
           <StatCount group={group} count={stats[group]} />
-          <span className="text-xs text-(--gray-7) select-none last:hidden">
-            •
-          </span>
+          {separated && (
+            <span className="text-xs text-(--gray-7) select-none last:hidden">
+              •
+            </span>
+          )}
         </Fragment>
       ))}
     </div>

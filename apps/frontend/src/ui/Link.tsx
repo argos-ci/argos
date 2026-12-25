@@ -102,7 +102,11 @@ function getLinkClassName(props: Pick<LinkProps, "variant">) {
     // spells the second one `:disabled`.
     "not-data-disabled:not-disabled:hover:underline",
     "not-data-disabled:not-disabled:cursor-pointer",
-    { neutral: "text-default", primary: "text-primary-low" }[variant],
+    {
+      neutral: "text-default",
+      low: "text-low not-data-disabled:hover:text-default",
+      primary: "text-primary-low",
+    }[variant],
   );
 }
 
@@ -133,7 +137,7 @@ type LinkProps = HeadlessLinkProps & {
   /**
    * @default "primary"
    */
-  variant?: "primary" | "neutral";
+  variant?: "primary" | "neutral" | "low";
 };
 
 export function Link({ ref, className, variant, ...props }: LinkProps) {

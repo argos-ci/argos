@@ -7,6 +7,11 @@ import {
 import { Link } from "@/ui/Link";
 import { Truncable } from "@/ui/Truncable";
 
+type GitLinkStyleProps = Pick<
+  React.ComponentProps<typeof Link>,
+  "className" | "variant" | "external"
+>;
+
 type ProjectRepository =
   | {
       url: string;
@@ -30,15 +35,17 @@ function getGitRefUrl(props: {
   )}`;
 }
 
-export function ProjectBranchLink(props: {
-  repository: ProjectRepository;
-  branch: string;
-  className?: string;
-}) {
+export function ProjectBranchLink(
+  props: {
+    repository: ProjectRepository;
+    branch: string;
+  } & GitLinkStyleProps,
+) {
   return (
     <Link
       className={props.className}
-      variant="neutral"
+      variant={props.variant ?? "neutral"}
+      external={props.external}
       target="_blank"
       href={getGitRefUrl({
         repository: props.repository,
@@ -52,13 +59,14 @@ export function ProjectBranchLink(props: {
   );
 }
 
-export function ProjectCommitLink(props: {
-  repository: ProjectRepository;
-  commit: string;
-  /** Shown on hover: the commit's title and author. */
-  details?: CommitInfoCommit | null;
-  className?: string;
-}) {
+export function ProjectCommitLink(
+  props: {
+    repository: ProjectRepository;
+    commit: string;
+    /** Shown on hover: the commit's title and author. */
+    details?: CommitInfoCommit | null;
+  } & GitLinkStyleProps,
+) {
   const url = getGitRefUrl({
     repository: props.repository,
     type: "commit",
@@ -67,7 +75,8 @@ export function ProjectCommitLink(props: {
   const link = (
     <Link
       className={props.className}
-      variant="neutral"
+      variant={props.variant ?? "neutral"}
+      external={props.external}
       target="_blank"
       href={url}
     >
