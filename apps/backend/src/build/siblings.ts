@@ -5,7 +5,6 @@ import {
   ScreenshotBucket,
   type BuildScreenshotBucket,
 } from "@/database/models";
-import { queryBuilds } from "@/database/services/build";
 
 import { getBuildCommitSha } from "./commit";
 
@@ -52,11 +51,9 @@ export async function getSiblingBuilds(input: {
   // builds behind on the same commit, and only its latest run is worth
   // reviewing. The name alone is not the key — two projects of the same
   // monorepo both call their suite `default`.
-  const latestPerName = queryBuilds({
-    projectId: projectIds,
-    filters: { branch, commit },
-  })
+  const latestPerName = Build.query()
     .select("builds.id")
+    .whereIn("builds.id", queryCommitBuildIds({ projectIds, branch, commit }))
     .distinctOn(["builds.projectId", "builds.name"])
     .orderBy("builds.projectId")
     .orderBy("builds.name")
@@ -83,6 +80,39 @@ export async function getSiblingBuilds(input: {
       .orderBy("builds.projectId")
       .orderBy("builds.name")
   );
+}
+
+/**
+ * The builds of a commit on a branch, in the given projects.
+ *
+ * Not `queryBuilds`, which filters on the branch and on the commit apart: on a
+ * branch like `main`, Postgres then reads every bucket the branch ever had, and
+ * every build of the project. Here each half starts from an index on the
+ * commit, and the branch is only checked on the few builds it finds.
+ */
+function queryCommitBuildIds(input: {
+  projectIds: string[];
+  branch: string;
+  commit: string;
+}) {
+  const { projectIds, branch, commit } = input;
+
+  const queryBranchBuilds = () =>
+    Build.query()
+      .joinRelated("compareScreenshotBucket")
+      .select("builds.id")
+      .whereIn("builds.projectId", projectIds)
+      .whereIn("compareScreenshotBucket.projectId", projectIds)
+      .where("compareScreenshotBucket.branch", branch);
+
+  // The two halves of `getBuildCommitSha`. No build is in both.
+  return queryBranchBuilds()
+    .where("builds.prHeadCommit", commit)
+    .unionAll(
+      queryBranchBuilds()
+        .whereNull("builds.prHeadCommit")
+        .where("compareScreenshotBucket.commit", commit),
+    );
 }
 
 /**
