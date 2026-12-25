@@ -678,16 +678,14 @@ function PageContent(props: {
 
   return (
     <PageContainer>
-      <PageHeader className="lg:justify-start">
-        <PageHeaderContent className="lg:mr-auto">
+      <PageHeader wrapActions>
+        <PageHeaderContent>
           <Heading>Builds</Heading>
           <PageHeaderHeadline>
             View all the builds associated with this project.
           </PageHeaderHeadline>
         </PageHeaderContent>
-        {/* On a desktop, the controls wrap with the title rather than as a
-            block: only those that no longer fit beside it go below. */}
-        <PageHeaderActions className="max-lg:flex-wrap lg:contents">
+        <PageHeaderActions>
           <BuildTypeFilter
             value={filters.type}
             onChange={(type) => setFilters({ type })}
