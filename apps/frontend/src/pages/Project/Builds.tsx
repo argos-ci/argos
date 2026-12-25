@@ -380,9 +380,8 @@ function BuildSource({ build, project }: { build: Build; project: Project }) {
  */
 function getNameColumnWidth(buildNames: string[]) {
   const longest = Math.max(0, ...buildNames.map((name) => name.length));
-  // The avatar and its gap, then the average width of a character. Never so
-  // little that a build number touches the status.
-  return `max(10rem, ${2.5 + longest * 0.4}rem)`;
+  // The avatar and its gap, then the average width of a character.
+  return `${2.5 + longest * 0.4}rem`;
 }
 
 function BuildRow({
@@ -406,7 +405,9 @@ function BuildRow({
       style={style}
     >
       <div
-        className="flex max-w-44 shrink-0 items-center gap-3 max-md:max-w-40 xl:max-w-56 2xl:max-w-72"
+        // Never so little that a build number touches the status. A phone goes
+        // down to a number of seven digits, for the status to come sooner.
+        className="flex max-w-44 min-w-40 shrink-0 items-center gap-3 max-md:max-w-40 max-md:min-w-26 xl:max-w-56 2xl:max-w-72"
         style={{ width: nameColumnWidth }}
       >
         <BuildAuthorAvatar build={build} />
