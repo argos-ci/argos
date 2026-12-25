@@ -90,7 +90,6 @@ loggedTest(
     await expect(
       page.getByRole("img", { name: "Pull request by Ada Lovelace" }).first(),
     ).toHaveText("A");
-    await screenshot(page, "project-builds-author");
   },
 );
 
@@ -123,7 +122,6 @@ loggedTest(
     await expect(
       page.getByRole("link", { name: "main", exact: true }),
     ).toBeVisible();
-    await screenshot(page, "project-builds-merge-commit");
 
     // The tooltip has the message of the commit as GitHub wrote it.
     await title.hover();
