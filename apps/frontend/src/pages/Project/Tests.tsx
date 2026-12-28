@@ -260,7 +260,7 @@ function PageContent(props: {
 
   return (
     <PageContainer>
-      <PageHeader>
+      <PageHeader wrapActions>
         <PageHeaderContent>
           <Heading>Snapshots</Heading>
           <PageHeaderHeadline>
