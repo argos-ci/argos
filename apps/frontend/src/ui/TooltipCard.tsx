@@ -1,7 +1,7 @@
 /**
  * The layout of a tooltip that introduces something linked, like a pull
- * request or a commit: an icon, a linked title with a low-key suffix, then a
- * line of details.
+ * request or a commit: an icon, a linked title with a low-key suffix, its
+ * description, then a line of details.
  */
 export function TooltipCard(props: {
   icon: React.ReactNode;
@@ -10,9 +10,11 @@ export function TooltipCard(props: {
   suffix?: React.ReactNode;
   href?: string | null;
   target?: string;
+  /** Text under the title, e.g. the body of a commit message. */
+  description?: React.ReactNode;
   details?: React.ReactNode;
 }) {
-  const { icon, title, suffix, href, target, details } = props;
+  const { icon, title, suffix, href, target, description, details } = props;
   const label = (
     <>
       {title}
@@ -58,6 +60,9 @@ export function TooltipCard(props: {
             </span>
           )}
         </div>
+        {description ? (
+          <div className="my-1 px-1 wrap-break-word">{description}</div>
+        ) : null}
         {details ? (
           <div className="text-low flex items-center gap-1 px-1">{details}</div>
         ) : null}

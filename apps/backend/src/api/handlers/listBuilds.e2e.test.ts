@@ -283,4 +283,33 @@ describe("listBuilds", () => {
       featureBuild.id,
     ]);
   });
+
+  test("applies the author filter", async ({ project }) => {
+    const repository = await factory.GithubRepository.create();
+    await project.$query().patch({ githubRepositoryId: repository.id });
+    const creator = await factory.GithubAccount.create({
+      login: "ada",
+      type: "user",
+    });
+    const pullRequest = await factory.PullRequest.create({
+      githubRepositoryId: repository.id,
+      number: 1,
+      creatorId: creator.id,
+    });
+    const authorBuild = await factory.Build.create({
+      projectId: project.id,
+      githubPullRequestId: pullRequest.id,
+    });
+    await factory.Build.create({ projectId: project.id });
+
+    const res = await request(app)
+      .get("/projects/acme/web/builds?author=ada")
+      .set("Authorization", "Bearer the-awesome-token")
+      .expect(200);
+
+    expect(res.body.pageInfo.total).toBe(1);
+    expect(res.body.results.map((build: { id: string }) => build.id)).toEqual([
+      authorBuild.id,
+    ]);
+  });
 });

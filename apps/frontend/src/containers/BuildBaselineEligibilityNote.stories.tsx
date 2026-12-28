@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { BuildBaselineIneligibilityReason } from "@/gql/graphql";
 
-import { BuildBaselineEligibilityNote } from "./BuildBaselineEligibilityChip";
+import { BuildBaselineEligibilityNote } from "./BuildBaselineEligibility";
 
 const meta = {
   title: "Containers/BuildBaselineEligibilityNote",

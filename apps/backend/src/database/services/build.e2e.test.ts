@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Build, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
-import { type BuildsFilters, queryBuilds, resolveBuildsFilters } from "./build";
+import {
+  type BuildsFilters,
+  getProjectPullRequestAuthors,
+  queryBuilds,
+  resolveBuildsFilters,
+} from "./build";
 
 const MAIN_COMMIT = "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0";
 const PR_HEAD_COMMIT = "0d9c8b7a6f5e4d3c2b1a0d9c8b7a6f5e4d3c2b1a";
@@ -85,6 +90,39 @@ describe("database/services/build", () => {
       await expect(
         getIds({ projectId: project.id, filters: { type: ["check"] } }),
       ).resolves.toEqual([featureBuild.id, prBuild.id]);
+    });
+
+    it("filters by the author of the pull request", async () => {
+      const repository = await factory.GithubRepository.create();
+      await project.$query().patch({ githubRepositoryId: repository.id });
+      const [ada, grace] = await factory.GithubAccount.createMany(2, [
+        { login: "ada", type: "user" },
+        { login: "grace", type: "user" },
+      ]);
+      const [adaPullRequest, gracePullRequest] =
+        await factory.PullRequest.createMany(2, [
+          {
+            githubRepositoryId: repository.id,
+            number: 1,
+            creatorId: ada!.id,
+          },
+          {
+            githubRepositoryId: repository.id,
+            number: 2,
+            creatorId: grace!.id,
+          },
+        ]);
+      await prBuild.$query().patch({ githubPullRequestId: adaPullRequest!.id });
+      await featureBuild
+        .$query()
+        .patch({ githubPullRequestId: gracePullRequest!.id });
+
+      expect(
+        await getIds({ projectId: project.id, filters: { author: "ada" } }),
+      ).toEqual([prBuild.id]);
+      expect(
+        await getIds({ projectId: project.id, filters: { author: "nobody" } }),
+      ).toEqual([]);
     });
 
     it("filters by exact branch", async () => {
@@ -302,6 +340,54 @@ describe("database/services/build", () => {
           }),
         ).resolves.toEqual([abortedBuild.id]);
       });
+    });
+  });
+
+  describe("#getProjectPullRequestAuthors", () => {
+    beforeEach(async () => {
+      await setupDatabase();
+    });
+
+    it("lists by name who opened a pull request lately on the repository", async () => {
+      const [repository, otherRepository] =
+        await factory.GithubRepository.createMany(2);
+      const [zoe, bot, former, outsider] =
+        await factory.GithubAccount.createMany(4, [
+          { login: "a-zoe", name: "Zoe", type: "user" },
+          { login: "dependabot[bot]", name: null, type: "bot" },
+          { login: "former", name: "Former", type: "user" },
+          { login: "outsider", name: "Outsider", type: "user" },
+        ]);
+      const now = new Date().toISOString();
+      const old = new Date("2020-01-01").toISOString();
+      await factory.PullRequest.createMany(
+        6,
+        [
+          { number: 1, creatorId: zoe!.id, createdAt: old },
+          { number: 2, creatorId: zoe!.id, createdAt: now },
+          { number: 3, creatorId: bot!.id, createdAt: now },
+          { number: 4, creatorId: former!.id, createdAt: old },
+          { number: 5, creatorId: null, createdAt: now },
+          {
+            number: 6,
+            creatorId: outsider!.id,
+            createdAt: now,
+            githubRepositoryId: otherRepository!.id,
+          },
+        ].map((pullRequest) => ({
+          githubRepositoryId: repository!.id,
+          ...pullRequest,
+        })),
+      );
+
+      const authors = await getProjectPullRequestAuthors({
+        githubRepositoryId: repository!.id,
+        since: new Date(Date.now() - 24 * 3600 * 1000),
+      });
+      expect(authors.map((author) => author.login)).toEqual([
+        "dependabot[bot]",
+        "a-zoe",
+      ]);
     });
   });
 });

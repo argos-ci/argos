@@ -14,6 +14,10 @@ const _CommitInfoFragment = graphql(`
     authorAvatar {
       ...AccountAvatarFragment
     }
+    mergedPullRequest {
+      id
+      title
+    }
   }
 `);
 
@@ -28,6 +32,8 @@ function CommitInfo(props: { commit: CommitInfoCommit; url: string | null }) {
       suffix={<span className="font-mono">{commit.sha.slice(0, 7)}</span>}
       href={url}
       target="_blank"
+      // What GitHub writes under the title of a merge commit.
+      description={commit.mergedPullRequest?.title}
       details={
         commit.authorName ? (
           <>

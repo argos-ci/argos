@@ -5,6 +5,9 @@ import { knex } from "@/database";
 import {
   Build,
   BUILD_EXPIRATION_DELAY_MS,
+  GithubAccount,
+  GithubPullRequest,
+  Project,
   ScreenshotBucket,
 } from "@/database/models";
 import { escapeLikePattern } from "@/database/util/like";
@@ -23,6 +26,10 @@ export type BuildsFilters = {
    * Filter by aggregated build status.
    */
   status?: BuildAggregatedStatus[] | null | undefined;
+  /**
+   * Filter by the GitHub login of the person who opened the pull request.
+   */
+  author?: string | null | undefined;
   /**
    * Search in build name, branch (substring) and commit (prefix, when the
    * input looks like a SHA).
@@ -243,6 +250,25 @@ export async function getProjectBuildNames(input: {
 }
 
 /**
+ * The GitHub accounts that opened a pull request on the repository of a project
+ * since `since`, by name.
+ */
+export async function getProjectPullRequestAuthors(input: {
+  githubRepositoryId: string;
+  since: Date;
+}): Promise<GithubAccount[]> {
+  return GithubAccount.query()
+    .whereIn(
+      "id",
+      GithubPullRequest.query()
+        .distinct("creatorId")
+        .where("githubRepositoryId", input.githubRepositoryId)
+        .where("createdAt", ">", input.since.toISOString()),
+    )
+    .orderByRaw(`lower(coalesce(nullif("name", ''), "login"))`);
+}
+
+/**
  * The ids of the compare buckets of `projectIds` matching `pattern`, or `null`
  * when there are more than `limit` of them.
  */
@@ -301,6 +327,25 @@ export function queryBuilds(input: {
     .where((query) => {
       if (filters?.name) {
         query.where("builds.name", filters.name);
+      }
+
+      const author = filters?.author;
+      if (author) {
+        query.whereIn(
+          "builds.githubPullRequestId",
+          GithubPullRequest.query()
+            .select("id")
+            .whereIn(
+              "githubRepositoryId",
+              Project.query()
+                .select("githubRepositoryId")
+                .whereIn("id", projectIds),
+            )
+            .where(
+              "creatorId",
+              GithubAccount.query().select("id").where("login", author),
+            ),
+        );
       }
 
       const branch = filters?.branch;

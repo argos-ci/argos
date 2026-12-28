@@ -19,6 +19,7 @@ const commit = {
     color: "#4527a0",
     initial: "J",
   },
+  mergedPullRequest: null,
 } satisfies CommitInfoCommit;
 
 const url = `https://github.com/acme/sparkle/commit/${commit.sha}`;
@@ -59,6 +60,20 @@ export const LongTitle: Story = {
       ...commit,
       title:
         "Rework the checkout flow so the summary, the shipping options and the payment step share one layout on every breakpoint",
+    },
+  },
+};
+
+export const MergeCommit: Story = {
+  args: {
+    commit: {
+      ...commit,
+      title: "Merge pull request #12 from acme/fix/empty-files",
+      mergedPullRequest: {
+        __typename: "GithubPullRequest",
+        id: "1",
+        title: "fix(api): accept empty files in deployments",
+      },
     },
   },
 };

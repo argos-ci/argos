@@ -20,6 +20,7 @@ import {
 import { queryAutomationRules } from "@/database/services/automation-rule";
 import {
   getProjectBuildNames,
+  getProjectPullRequestAuthors,
   queryBuilds,
   resolveBuildsFilters,
 } from "@/database/services/build";
@@ -198,6 +199,8 @@ export const typeDefs = gql`
     name: String
     type: [BuildType!]
     status: [BuildStatus!]
+    "GitHub login of the person who opened the pull request"
+    author: String
     "Search in build name, branch and commit"
     search: String
   }
@@ -298,6 +301,8 @@ export const typeDefs = gql`
     awaitingReviewStatus: AwaitingReviewStatus!
     "Build names"
     buildNames: [String!]!
+    "People who opened a pull request on the GitHub repository in the last 90 days"
+    pullRequestAuthors: [GithubAccount!]!
     "Contributors"
     contributors(after: Int = 0, first: Int = 30): ProjectContributorConnection!
     "Users who can view the project, such as who an automation can ask for a review"
@@ -894,6 +899,7 @@ export const resolvers: IResolvers = {
             name: filters?.name,
             type: filters?.type as BuildType[] | null | undefined,
             status: filters?.status?.map(fromGraphQLBuildStatus),
+            author: filters?.author,
             search: filters?.search,
           },
         }),
@@ -1113,6 +1119,16 @@ export const resolvers: IResolvers = {
     buildNames: async (project) => {
       const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
       return getProjectBuildNames({ projectId: project.id, since });
+    },
+    pullRequestAuthors: async (project) => {
+      if (!project.githubRepositoryId) {
+        return [];
+      }
+      const since = new Date(Date.now() - 90 * 24 * 3600 * 1000);
+      return getProjectPullRequestAuthors({
+        githubRepositoryId: project.githubRepositoryId,
+        since,
+      });
     },
     members: (project, _args, ctx) => getProjectMemberAccounts(project.id, ctx),
     contributors: async (project, args, ctx) => {

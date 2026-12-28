@@ -14,18 +14,28 @@ import {
 import { invariant } from "@argos/util/invariant";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { clsx } from "clsx";
-import { BoxesIcon, MessageSquareIcon } from "lucide-react";
+import {
+  BoxesIcon,
+  BoxIcon,
+  MessageSquareIcon,
+  SquareStackIcon,
+  UserIcon,
+} from "lucide-react";
 import { parseAsString, useQueryStates } from "nuqs";
 import { useResolvedPath } from "react-router";
 
-import { BuildBaselineEligibilityChip } from "@/containers/BuildBaselineEligibilityChip";
-import { BuildMergeQueueIndicator } from "@/containers/BuildMergeQueueIndicator";
+import { AccountAvatar } from "@/containers/AccountAvatar";
+import { BuildBaselineEligibilityIcon } from "@/containers/BuildBaselineEligibility";
 import { BuildModeIndicator } from "@/containers/BuildModeIndicator";
 import { BuildStatusChip } from "@/containers/BuildStatusChip";
 import { BuildTestStatusChip } from "@/containers/BuildTestStatusChip";
-import { PullRequestButton } from "@/containers/PullRequestButton";
+import { CommitInfoTooltip } from "@/containers/CommitInfo";
+import {
+  getPullRequestStatus,
+  PullRequestInfoTooltip,
+} from "@/containers/PullRequestButton";
 import { DocumentType, graphql } from "@/gql";
-import { ProjectPermission } from "@/gql/graphql";
+import { BuildMode, ProjectPermission } from "@/gql/graphql";
 import { Button, LinkButton } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
 import {
@@ -40,16 +50,22 @@ import {
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
+import { Link } from "@/ui/Link";
 import { List, ListRowLink, ListRowLoader } from "@/ui/List";
 import { SearchInput } from "@/ui/SearchInput";
 import { Time } from "@/ui/Time";
 import { Tooltip } from "@/ui/Tooltip";
 import { Truncable } from "@/ui/Truncable";
 import { useEventCallback } from "@/ui/useEventCallback";
+import { lowTextColorClassNames } from "@/util/colors";
 import { checkAreDefaultValues } from "@/util/search-params";
 
 import { BuildStatsIndicator } from "../Build/BuildStatsIndicator";
 import { NotFound } from "../NotFound";
+import {
+  BuildAuthorFilter,
+  BuildAuthorFilterParser,
+} from "./BuildAuthorFilter";
 import { BuildNameFilter, BuildNameFilterParser } from "./BuildNameFilter";
 import {
   BuildStatusFilter,
@@ -72,6 +88,10 @@ const ProjectQuery = graphql(`
         url
       }
       buildNames
+      pullRequestAuthors {
+        id
+        ...BuildAuthorFilter_GithubAccount
+      }
       ...GettingStarted_Project
     }
   }
@@ -111,6 +131,11 @@ const ProjectBuildsQuery = graphql(`
           commit
           commitDetails {
             ...CommitInfo_Commit
+            mergedPullRequest {
+              id
+              number
+              title
+            }
           }
           mode
           mergeQueue
@@ -121,11 +146,26 @@ const ProjectBuildsQuery = graphql(`
           }
           pullRequest {
             id
-            ...PullRequestButton_PullRequest
+            __typename
+            title
+            number
+            url
+            ... on GithubPullRequest {
+              creator {
+                id
+                login
+                name
+                avatar {
+                  ...AccountAvatarFragment
+                }
+              }
+            }
+            ...PullRequestStatus_PullRequest
+            ...PullRequestInfo_PullRequest
           }
           ...BuildStatusChip_Build
           ...BuildTestStatusChip_Build
-          ...BuildBaselineEligibilityChip_Build
+          ...BuildBaselineEligibility_Build
         }
       }
     }
@@ -147,10 +187,202 @@ function BuildCommentsCount({ count }: { count: number }) {
   return (
     <Tooltip content={count === 1 ? "1 comment" : `${count} comments`}>
       <div className="text-low flex items-center gap-1 tabular-nums">
-        <MessageSquareIcon className="size-4" />
-        <span className="text-xs">{count}</span>
+        <MessageSquareIcon className="size-3.5" />
+        <span className="text-xxs">{count}</span>
       </div>
     </Tooltip>
+  );
+}
+
+/**
+ * Who the build comes from: the person who opened the pull request, or the
+ * author of the commit when there is none or when its provider does not tell.
+ */
+function getBuildAuthor(build: Build) {
+  const { pullRequest, commitDetails } = build;
+  if (pullRequest?.__typename === "GithubPullRequest" && pullRequest.creator) {
+    const { name, login, avatar } = pullRequest.creator;
+    return { label: `Pull request by ${name || login}`, avatar };
+  }
+  if (commitDetails?.authorName && commitDetails.authorAvatar) {
+    return {
+      label: `Commit by ${commitDetails.authorName}`,
+      avatar: commitDetails.authorAvatar,
+    };
+  }
+  return null;
+}
+
+function BuildAuthorAvatar({ build }: { build: Build }) {
+  const author = getBuildAuthor(build);
+  const label = author?.label ?? "Unknown author";
+  return (
+    <Tooltip content={label}>
+      <div className="shrink-0">
+        {author ? (
+          <AccountAvatar
+            avatar={author.avatar}
+            alt={label}
+            className="size-7"
+          />
+        ) : (
+          // Keeps the numbers of all the rows lined up.
+          <div
+            role="img"
+            aria-label={label}
+            className="bg-ui text-low flex size-7 items-center justify-center rounded-full"
+          >
+            <UserIcon className="size-3.5" />
+          </div>
+        )}
+      </div>
+    </Tooltip>
+  );
+}
+
+/**
+ * The title of the pull request.
+ *
+ * It is not a link of its own, so a click on it opens the build like the rest of
+ * the row. The number under it leads to the pull request.
+ */
+function PullRequestTitle(props: {
+  pullRequest: NonNullable<Build["pullRequest"]>;
+}) {
+  const { pullRequest } = props;
+  const { icon: Icon, color, label } = getPullRequestStatus(pullRequest);
+  return (
+    <div className="flex items-start gap-2 leading-4.5">
+      <span
+        role="img"
+        aria-label={`${label} pull request`}
+        className={clsx(
+          "flex h-lh shrink-0 items-center",
+          lowTextColorClassNames[color],
+        )}
+      >
+        <Icon className="size-3.5" />
+      </span>
+      <PullRequestInfoTooltip pullRequest={pullRequest}>
+        {/* One line where the column is wide enough for nearly every title:
+            rows of the same shape are easier to scan. The tooltip has the whole
+            title. */}
+        <span className="line-clamp-2 min-w-0 wrap-anywhere xl:line-clamp-1">
+          {pullRequest.title ?? "Pull request"}
+        </span>
+      </PullRequestInfoTooltip>
+    </div>
+  );
+}
+
+/** Three links on each row: an icon after each would be noise. */
+const sourceLinkProps = { variant: "low", external: false } as const;
+
+/**
+ * What a build without a pull request is about: its branch and the title of its
+ * commit. GitHub titles a merge commit "Merge pull request #12 from …", so the
+ * title of that pull request takes its place. The tooltip has both.
+ *
+ * The branch is a label where a pull request has its icon, and the title is
+ * gray: the pull requests, which wait for a review, have to stand out.
+ */
+function CommitTitle({ build, project }: { build: Build; project: Project }) {
+  const { branch, commitDetails } = build;
+  const mergedPullRequest = commitDetails?.mergedPullRequest;
+  const title = mergedPullRequest?.title
+    ? `${mergedPullRequest.title} (#${mergedPullRequest.number})`
+    : commitDetails?.title;
+  return (
+    <div className="text-low flex min-w-0 items-start gap-1.5 leading-4.5">
+      {branch && (
+        <ProjectBranchLink
+          {...sourceLinkProps}
+          className="bg-ui flex h-lh max-w-1/2 shrink-0 items-center rounded-sm px-1.5 text-xs leading-4.5"
+          repository={project.repository}
+          branch={branch}
+        />
+      )}
+      {branch && title && <span aria-hidden>•</span>}
+      {title && (
+        <CommitInfoTooltip commit={commitDetails} url={null}>
+          <span className="line-clamp-2 min-w-0 wrap-anywhere xl:line-clamp-1">
+            {title}
+          </span>
+        </CommitInfoTooltip>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Where the build comes from: its title, then its name, its pull request, its
+ * branch and its commit, the last three linking to the repository host.
+ */
+function BuildSource({ build, project }: { build: Build; project: Project }) {
+  const { pullRequest } = build;
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      {pullRequest ? (
+        <PullRequestTitle pullRequest={pullRequest} />
+      ) : (
+        <CommitTitle build={build} project={project} />
+      )}
+      <div className="text-low flex items-center gap-3.5 text-xs">
+        {build.name !== "default" && (
+          // First, so the names line up. A long branch is cut before them.
+          <span className="flex max-w-1/2 shrink-0 items-center gap-1">
+            <BoxIcon aria-label="Build name" className="size-3 shrink-0" />
+            <Truncable>{build.name}</Truncable>
+          </span>
+        )}
+        {pullRequest && (
+          <PullRequestInfoTooltip pullRequest={pullRequest}>
+            <Link
+              {...sourceLinkProps}
+              href={pullRequest.url}
+              target="_blank"
+              className="shrink-0 tabular-nums"
+            >
+              #{pullRequest.number}
+            </Link>
+          </PullRequestInfoTooltip>
+        )}
+        {pullRequest && build.branch && (
+          <ProjectBranchLink
+            {...sourceLinkProps}
+            className="flex min-w-0 items-center"
+            repository={project.repository}
+            branch={build.branch}
+          />
+        )}
+        <ProjectCommitLink
+          {...sourceLinkProps}
+          // A small screen keeps the room for the branch of the pull request.
+          className={clsx(
+            "flex shrink-0 items-center",
+            pullRequest && "max-lg:hidden",
+          )}
+          repository={project.repository}
+          commit={build.commit}
+          details={build.commitDetails}
+        />
+        {/* CI is what nearly every build runs in: only the other mode is worth
+            an icon. */}
+        {build.mode === BuildMode.Monitoring && (
+          <BuildModeIndicator mode={build.mode} scale="sm" />
+        )}
+        {build.mergeQueue && (
+          <Tooltip content="This build was triggered in a merge queue.">
+            <span className="flex shrink-0 items-center gap-1">
+              <SquareStackIcon aria-label="Merge queue" className="size-3" />
+              <span aria-hidden className="max-xl:hidden">
+                Merge queue
+              </span>
+            </span>
+          </Tooltip>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -169,76 +401,38 @@ function BuildRow({
       href={resolvedBuild.pathname}
       // Tighter on a phone, whose table scrolls sideways: more of it fits on
       // the first screen.
-      className="flex items-center gap-6 p-4 text-sm max-md:gap-4 max-md:px-3"
+      className="flex items-center gap-4 px-4 py-2 text-sm max-md:px-3 xl:gap-8"
       style={style}
     >
-      <div className="w-28 shrink-0 max-md:w-20">
-        <div className="flex items-center gap-1">
-          <BuildModeIndicator mode={build.mode} />
-          <div className="tabular-nums">{build.number}</div>
+      {/* Has room for a build number of seven digits. */}
+      <div className="flex w-26 shrink-0 items-center gap-3">
+        <BuildAuthorAvatar build={build} />
+        <div className="font-medium tabular-nums">{build.number}</div>
+      </div>
+      <div className="flex w-44 shrink-0 flex-col items-start gap-1">
+        <div className="flex max-w-full items-center gap-2">
+          <BuildStatusChip build={build} scale="sm" />
+          <BuildBaselineEligibilityIcon build={build} />
         </div>
-        {build.name !== "default" ? (
-          <Truncable className="text-low mt-1 text-xs">{build.name}</Truncable>
-        ) : null}
-      </div>
-      <div className="flex w-44 shrink-0 flex-col items-start gap-1 max-md:w-40">
-        <BuildStatusChip build={build} scale="sm" />
-      </div>
-      <div className="hidden w-28 shrink-0 items-start gap-1 lg:flex">
         <BuildTestStatusChip build={build} scale="sm" />
-        <BuildBaselineEligibilityChip build={build} scale="sm" />
       </div>
-      {/* On a phone the stats wrap in a column as wide as the status's,
-          rather than one that leaves most rows blank to fit the busiest. */}
-      <div className="flex grow items-center gap-3 max-md:w-40 max-md:shrink-0 max-md:grow-0">
-        {/* Hidden on a tablet only: a phone's table keeps a width that has
-            room for them and scrolls sideways. */}
-        <div className="flex md:max-lg:hidden">
-          {build.stats ? (
-            <BuildStatsIndicator
-              stats={build.stats}
-              className="flex-wrap"
-              isSubsetBuild={build.subset}
-            />
-          ) : null}
-        </div>
+      {/* Hidden on a tablet only: a phone's table keeps a width that has room
+          for them and scrolls sideways. A grid, so the counts of a second line
+          and of the next rows line up: a column fits three digits, and takes
+          the spare room for more. */}
+      <div className="grid w-38 shrink-0 grid-cols-[repeat(3,minmax(--spacing(10),max-content))] items-center gap-x-2 gap-y-1 md:max-lg:hidden">
+        {build.stats ? (
+          <BuildStatsIndicator
+            stats={build.stats}
+            isSubsetBuild={build.subset}
+            compact
+          />
+        ) : null}
         <BuildCommentsCount count={build.commentsCount} />
       </div>
-      <div className="hidden gap-2 xl:flex xl:w-56 2xl:w-96">
-        <div className="w-6.5">
-          {build.mergeQueue ? <BuildMergeQueueIndicator /> : null}
-        </div>
-        {build.pullRequest && (
-          <PullRequestButton
-            size="small"
-            pullRequest={build.pullRequest}
-            className="max-w-full"
-            target="_blank"
-            emulateLink
-          />
-        )}
-      </div>
-      <div className="relative flex w-32 flex-col gap-1 text-xs">
-        {build.branch && (
-          <div>
-            <ProjectBranchLink
-              className="inline-flex max-w-full items-center"
-              repository={project.repository}
-              branch={build.branch}
-            />
-          </div>
-        )}
-        <div>
-          <ProjectCommitLink
-            className="inline-flex max-w-full items-center"
-            repository={project.repository}
-            commit={build.commit}
-            details={build.commitDetails}
-          />
-        </div>
-      </div>
+      <BuildSource build={build} project={project} />
       <div
-        className="text-low w-24 shrink-0 truncate overflow-hidden text-right text-xs whitespace-nowrap"
+        className="text-low w-24 shrink-0 truncate overflow-hidden text-right text-xs whitespace-nowrap xl:w-28"
         data-visual-test="transparent"
       >
         <Time date={build.createdAt} />
@@ -294,7 +488,7 @@ function BuildsList(props: {
     <List
       ref={parentRef}
       className={clsx(
-        "absolute max-h-full w-full max-md:min-w-180",
+        "absolute max-h-full w-full max-md:min-w-225",
         isUpdating && "animate-pulse",
       )}
       style={{ display: "block" }}
@@ -350,6 +544,7 @@ const filtersSchema = {
   name: BuildNameFilterParser,
   type: BuildTypeFilterParser,
   status: BuildStatusFilterParser,
+  author: BuildAuthorFilterParser,
   search: parseAsString,
 };
 
@@ -370,6 +565,7 @@ function PageContent(props: {
       name: deferredFilters.name,
       status: Array.from(deferredFilters.status),
       type: Array.from(deferredFilters.type),
+      author: deferredFilters.author,
       search: deferredFilters.search || undefined,
     };
   }, [deferredFilters]);
@@ -464,7 +660,7 @@ function PageContent(props: {
 
   return (
     <PageContainer>
-      <PageHeader>
+      <PageHeader wrapActions>
         <PageHeaderContent>
           <Heading>Builds</Heading>
           <PageHeaderHeadline>
@@ -485,6 +681,13 @@ function PageContent(props: {
               buildNames={project.buildNames}
               value={filters.name}
               onChange={(name) => setFilters({ name })}
+            />
+          )}
+          {(project.pullRequestAuthors.length > 0 || filters.author) && (
+            <BuildAuthorFilter
+              authors={project.pullRequestAuthors}
+              value={filters.author}
+              onChange={(author) => setFilters({ author })}
             />
           )}
           <SearchInput

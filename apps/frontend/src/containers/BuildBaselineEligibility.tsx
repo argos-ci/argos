@@ -1,14 +1,16 @@
+import { clsx } from "clsx";
+
 import { DocumentType, graphql } from "@/gql";
 import { BuildBaselineIneligibilityReason } from "@/gql/graphql";
-import { Chip, ChipProps } from "@/ui/Chip";
 import { Tooltip } from "@/ui/Tooltip";
 import {
   getBaselineEligibilityDescriptor,
   getBaselineIneligibilityReasonLabel,
 } from "@/util/build";
+import { lowTextColorClassNames } from "@/util/colors";
 
 const _BuildFragment = graphql(`
-  fragment BuildBaselineEligibilityChip_Build on Build {
+  fragment BuildBaselineEligibility_Build on Build {
     baselineEligibility {
       eligible
       reasons
@@ -16,19 +18,26 @@ const _BuildFragment = graphql(`
   }
 `);
 
-export function BuildBaselineEligibilityChip(props: {
+/**
+ * Whether the build can be a baseline, as a bare icon: it stands beside the
+ * build's status, which is what a list of builds is read for.
+ */
+export function BuildBaselineEligibilityIcon(props: {
   build: DocumentType<typeof _BuildFragment>;
-  scale?: ChipProps["scale"];
 }) {
   const { eligible, reasons } = props.build.baselineEligibility;
 
   // Eligibility cannot be determined until the build is complete: stay quiet
-  // rather than showing a misleading "not eligible" chip.
+  // rather than showing a misleading "not eligible" icon.
   if (reasons.includes(BuildBaselineIneligibilityReason.BuildIncomplete)) {
     return null;
   }
 
-  const descriptor = getBaselineEligibilityDescriptor(eligible);
+  const {
+    icon: Icon,
+    color,
+    label,
+  } = getBaselineEligibilityDescriptor(eligible);
 
   return (
     <Tooltip
@@ -37,20 +46,20 @@ export function BuildBaselineEligibilityChip(props: {
         <BaselineEligibilityDescription eligible={eligible} reasons={reasons} />
       }
     >
-      <Chip
-        className="shrink-0"
-        icon={descriptor.icon}
-        color={descriptor.color}
-        scale={props.scale}
-        aria-label={descriptor.label}
-      />
+      <span
+        role="img"
+        aria-label={label}
+        className={clsx("shrink-0", lowTextColorClassNames[color])}
+      >
+        <Icon className="size-4" />
+      </span>
     </Tooltip>
   );
 }
 
 /**
- * What the chip says, for a place that says it without the chip. Nothing until
- * the build is complete, like the chip.
+ * What the icon says, for a place that says it without the icon. Nothing until
+ * the build is complete, like the icon.
  */
 export function BuildBaselineEligibilityNote(props: {
   build: DocumentType<typeof _BuildFragment>;

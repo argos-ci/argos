@@ -15,6 +15,7 @@ import { AuditTrail } from "./models/AuditTrail";
 import { Build } from "./models/Build";
 import { BuildReview } from "./models/BuildReview";
 import { Comment } from "./models/Comment";
+import { Commit } from "./models/Commit";
 import { Deployment } from "./models/Deployment";
 import { DeploymentAlias } from "./models/DeploymentAlias";
 import { File } from "./models/File";
@@ -254,11 +255,12 @@ export async function createBuildScenario(input: {
     storybookScreenshotCount: 0,
   };
 
+  const compareCommit = "5a23b6f173d9596a09a73864ab051ea5972e8804";
   const screenshotBuckets = await ScreenshotBucket.query().insertAndFetch([
     screenshotBucketProps,
     {
       ...screenshotBucketProps,
-      commit: "5a23b6f173d9596a09a73864ab051ea5972e8804",
+      commit: compareCommit,
       // The compare bucket of the build scenarios contains Storybook
       // screenshots (see metadata below).
       storybookScreenshotCount: 11,
@@ -284,6 +286,19 @@ export async function createBuildScenario(input: {
       branch: "list-item-text-inset-prop",
     },
   ]);
+
+  // The commit of every build below: a CI sends its title and author.
+  await Commit.query()
+    .insert({
+      projectId,
+      sha: compareCommit,
+      title: "feat(list): add an inset prop to the item text",
+      authorName: "Jane Doe",
+      source: "cli",
+      jobStatus: "complete",
+    })
+    .onConflict(["projectId", "sha"])
+    .ignore();
 
   const screenshotsProps = [
     {

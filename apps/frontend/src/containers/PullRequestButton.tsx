@@ -145,7 +145,11 @@ function PullRequestInfo(props: {
   );
 }
 
-function PullRequestInfoTooltip(props: {
+/**
+ * Shows a pull request's full title and where it stands when its trigger is
+ * hovered or focused.
+ */
+export function PullRequestInfoTooltip(props: {
   pullRequest: DocumentType<typeof _PullRequestInfoFragment>;
   children: React.ReactElement;
 }) {

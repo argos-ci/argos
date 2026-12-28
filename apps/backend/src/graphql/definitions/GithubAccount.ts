@@ -29,7 +29,12 @@ export const resolvers: IResolvers = {
       const color = getAvatarColor(ghAccount.id);
 
       return {
-        url: getGitHubAvatarFactory({ login: ghAccount.login }),
+        // GitHub serves no picture at a bot's login (`dependabot[bot].png` is a
+        // 404), so its initial stands in for it.
+        url:
+          ghAccount.type === "bot"
+            ? () => null
+            : getGitHubAvatarFactory({ login: ghAccount.login }),
         initial,
         color,
       };
