@@ -31,6 +31,11 @@ export const BuildListParamsSchema = PageParamsSchema.extend({
     description:
       "Search builds by name, branch (substring) or commit (prefix).",
   }),
+  author: z.string().min(1).optional().meta({
+    description:
+      "Only return the builds whose pull request was opened by this GitHub login (case-sensitive). Builds without a GitHub pull request are left out.",
+    example: "octocat",
+  }),
   distinctName: z
     .string()
     .optional()
@@ -50,8 +55,8 @@ export const BuildListParamsSchema = PageParamsSchema.extend({
 });
 
 /**
- * List builds for a project with optional branch, commit, and deduplication
- * filters applied for the API response.
+ * List builds for a project with optional branch, commit, author, and
+ * deduplication filters applied for the API response.
  */
 export async function listBuilds(
   ctx: {
@@ -59,12 +64,12 @@ export async function listBuilds(
   },
   params: z.infer<typeof BuildListParamsSchema>,
 ) {
-  const { head, headSha, search, distinctName, page, perPage } = params;
+  const { head, headSha, search, author, distinctName, page, perPage } = params;
   const filterQuery = queryBuilds({
     projectId: ctx.projectId,
     filters: await resolveBuildsFilters({
       projectId: ctx.projectId,
-      filters: { branch: head, commit: headSha, search },
+      filters: { branch: head, commit: headSha, search, author },
     }),
   }).select("builds.id");
 
