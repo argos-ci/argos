@@ -29,19 +29,19 @@ function Screenshot(props: { dark?: boolean; dimmed?: boolean }) {
   );
 }
 
-const marksUrl = getAreasImageUrl(
-  [
-    getWordMark({ x: 259, y: 28, width: 81, height: 15 }),
-    getWordMark({ x: 151, y: 54, width: 144, height: 15 }),
-  ],
-  SIZE,
-  { rounded: true },
-);
+function getMarksUrl(words: Parameters<typeof getWordMark>[0][]) {
+  return getAreasImageUrl(words.map(getWordMark), SIZE, { rounded: true });
+}
+
+const wordsUrl = getMarksUrl([
+  { x: 259, y: 28, width: 81, height: 15 },
+  { x: 151, y: 54, width: 144, height: 15 },
+]);
 
 const meta = {
   title: "Containers/ChangedWords",
   component: ChangedWords,
-  args: { marksUrl, size: SIZE, hidden: false },
+  args: { goneUrl: null, addedUrl: wordsUrl, size: SIZE, hidden: false },
   decorators: [
     (Story) => (
       <div className="relative w-96 border">
@@ -56,6 +56,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Words the changes no longer have, on the baseline as captured. */
 export const Baseline: Story = {
+  args: { goneUrl: wordsUrl, addedUrl: null },
   render: (args) => (
     <>
       <Screenshot />
@@ -76,7 +77,20 @@ export const Changes: Story = {
   ),
 };
 
-/** The same on a dark page. */
+/** New words, and a place where others are gone with nothing instead. */
+export const ChangesWithGoneWords: Story = {
+  args: { goneUrl: getMarksUrl([{ x: 146, y: 28, width: 3, height: 15 }]) },
+  render: (args) => (
+    <>
+      <Screenshot dimmed />
+      <ChangedWords {...args}>
+        <Screenshot />
+      </ChangedWords>
+    </>
+  ),
+};
+
+/** New words on a dark page. */
 export const DarkPage: Story = {
   render: (args) => (
     <>

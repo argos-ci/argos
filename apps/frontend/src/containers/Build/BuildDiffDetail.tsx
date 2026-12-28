@@ -881,7 +881,8 @@ function BaseScreenshotChanged(props: {
         )}
         {words && layoutSize && (
           <ChangedWords
-            marksUrl={words.marksUrl}
+            goneUrl={words.goneUrl}
+            addedUrl={words.addedUrl}
             size={layoutSize}
             hidden={!overlayVisible}
           />
@@ -1348,7 +1349,8 @@ function CompareScreenshotChanged(props: {
                   />
                   {words && layoutSize && (
                     <ChangedWords
-                      marksUrl={words.marksUrl}
+                      goneUrl={words.goneUrl}
+                      addedUrl={words.addedUrl}
                       size={layoutSize}
                       style={maskStyle}
                       hidden={!diffVisible}
@@ -1394,7 +1396,8 @@ function CompareScreenshotChanged(props: {
                 />
                 {words && layoutSize && (
                   <ChangedWords
-                    marksUrl={words.marksUrl}
+                    goneUrl={words.goneUrl}
+                    addedUrl={words.addedUrl}
                     size={layoutSize}
                     className="z-10"
                     style={maskStyle}
