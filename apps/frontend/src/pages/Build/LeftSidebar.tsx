@@ -104,6 +104,8 @@ function OverviewButton() {
         iconOnly
         aria-label="Overview"
         aria-current={params.diffId ? undefined : "page"}
+        // Violet like the ring of the snapshot in view: both say "you are here".
+        className="on:bg-primary-active! on:*:text-primary-low!"
       >
         <HomeIcon />
       </LinkButton>
