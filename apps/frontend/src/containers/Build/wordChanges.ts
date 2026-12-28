@@ -39,9 +39,14 @@ type WordChange = DocumentType<typeof _WordChangeFragment>;
 
 type Size = { width: number; height: number };
 
-/** The words of a text to mark in one of the screenshots. */
+/**
+ * What to mark of a text in one of the screenshots: its new words, and those
+ * that are gone. The changes no longer have the latter, only where they were.
+ */
 function getMarkedWords(change: WordChange, side: "base" | "head") {
-  return side === "base" ? change.removed : [...change.added, ...change.cut];
+  return side === "base"
+    ? { gone: change.removed, added: [] }
+    : { gone: change.cut, added: change.added };
 }
 
 /**
@@ -53,7 +58,10 @@ export function getHiddenTextAreas(
   wordChanges: ReadonlyArray<WordChange> | null | undefined,
 ): Rect[] {
   return (wordChanges ?? [])
-    .filter((change) => getMarkedWords(change, "head").length > 0)
+    .filter((change) => {
+      const { gone, added } = getMarkedWords(change, "head");
+      return gone.length > 0 || added.length > 0;
+    })
     .flatMap((change) => change.hidden);
 }
 
@@ -123,20 +131,26 @@ export function useChangedWords(props: {
 }) {
   const { wordChanges, side, rows, layoutSize } = props;
   return useMemo(() => {
+    const getMarks = (words: ReadonlyArray<Rect>) =>
+      words.map((word) => getWordMark(rows ? alignRect(rows, word) : word));
     const texts = (wordChanges ?? [])
-      .map((change) =>
-        getMarkedWords(change, side).map((word) =>
-          getWordMark(rows ? alignRect(rows, word) : word),
-        ),
-      )
-      .filter((marks) => marks.length > 0);
+      .map((change) => {
+        const { gone, added } = getMarkedWords(change, side);
+        return { gone: getMarks(gone), added: getMarks(added) };
+      })
+      .filter(({ gone, added }) => gone.length > 0 || added.length > 0);
     if (!layoutSize || texts.length === 0) {
       return null;
     }
+    const getMarksUrl = (marks: ReadonlyArray<Rect>) =>
+      marks.length > 0
+        ? getAreasImageUrl(marks, layoutSize, { rounded: true })
+        : null;
     return {
-      marksUrl: getAreasImageUrl(texts.flat(), layoutSize, { rounded: true }),
+      goneUrl: getMarksUrl(texts.flatMap(({ gone }) => gone)),
+      addedUrl: getMarksUrl(texts.flatMap(({ added }) => added)),
       /** One area per text, for what steps through the changes. */
-      areas: texts.map(getBounds),
+      areas: texts.map(({ gone, added }) => getBounds([...gone, ...added])),
       /** Cuts the texts out of the mask of the pane. */
       clipUrl: getMaskHolesImageUrl(
         getHiddenTextAreas(wordChanges),

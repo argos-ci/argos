@@ -11,13 +11,30 @@ import { getAspectRatio } from "./ScreenshotPicture";
 const MARK_OPACITY = 0.4;
 
 /**
- * The changed words of a screenshot, marked as with a highlighter. Over a
- * screenshot dimmed for the mask to stand out, `children` is the screenshot
- * again, undimmed: only the marked words of it show.
+ * What new words are marked in. Those that are gone take the colour of the
+ * overlay, which reviewers choose.
+ */
+const ADDED_COLOR = "#16B455";
+
+function getMaskStyle(urls: ReadonlyArray<string>): React.CSSProperties {
+  return {
+    maskImage: urls.map((url) => `url("${url}")`).join(", "),
+    maskSize: "100% 100%",
+    maskRepeat: "no-repeat",
+  };
+}
+
+/**
+ * The changed words of a screenshot, marked as with a highlighter: new ones
+ * in green, those that are gone in the overlay's colour. Over a screenshot
+ * dimmed for the mask to stand out, `children` is the screenshot again,
+ * undimmed: only the marked words of it show.
  */
 export function ChangedWords(props: {
-  /** An image of `size`, opaque where words are. */
-  marksUrl: string;
+  /** An image of `size`, opaque where words are gone. */
+  goneUrl: string | null;
+  /** The same for new words. */
+  addedUrl: string | null;
   /** What the pane lays out, whose ratio its container may not have. */
   size: { width: number; height: number };
   className?: string | undefined;
@@ -26,9 +43,13 @@ export function ChangedWords(props: {
   hidden: boolean;
   children?: React.ReactNode;
 }) {
-  const { marksUrl, size, className, style, hidden, children } = props;
-  const color = useAtomValue(overlayColorAtom);
+  const { goneUrl, addedUrl, size, className, style, hidden, children } = props;
+  const overlayColor = useAtomValue(overlayColorAtom);
   const opacity = useAtomValue(overlayOpacityAtom);
+  const marks = [
+    { url: goneUrl, color: overlayColor },
+    { url: addedUrl, color: ADDED_COLOR },
+  ].flatMap(({ url, color }) => (url ? [{ url, color }] : []));
   return (
     <div
       className={clsx(
@@ -38,17 +59,28 @@ export function ChangedWords(props: {
       style={{
         ...style,
         aspectRatio: getAspectRatio(size),
-        maskImage: `url("${marksUrl}")`,
-        maskSize: "100% 100%",
-        maskRepeat: "no-repeat",
         opacity: hidden ? 0 : 1,
       }}
     >
-      {children}
-      <div
-        className="absolute inset-0"
-        style={{ background: color, opacity: opacity * MARK_OPACITY }}
-      />
+      {children && (
+        <div
+          className="absolute inset-0"
+          style={getMaskStyle(marks.map(({ url }) => url))}
+        >
+          {children}
+        </div>
+      )}
+      {marks.map(({ url, color }) => (
+        <div
+          key={url}
+          className="absolute inset-0"
+          style={{
+            ...getMaskStyle([url]),
+            background: color,
+            opacity: opacity * MARK_OPACITY,
+          }}
+        />
+      ))}
     </div>
   );
 }
