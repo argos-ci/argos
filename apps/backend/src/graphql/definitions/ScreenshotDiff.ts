@@ -57,14 +57,28 @@ export const typeDefs = gql`
     contentType: String!
     "Content that moved rather than changed, when it explains part of the mask"
     layoutShift: LayoutShift
+    "Texts some words of which changed, top to bottom"
+    wordChanges: [WordChange!]
   }
 
-  "A rectangle in the pixel space of a diff mask"
+  "A rectangle in the pixels of a screenshot or a diff mask"
   type Rect {
     x: Int!
     y: Int!
     width: Int!
     height: Int!
+  }
+
+  "A text some words of which changed. Words that follow one another are one rectangle."
+  type WordChange {
+    "Where this text is in the mask, which marks its old and new words over each other: the mask of layoutShift.alignment when there is one, the diff's own otherwise"
+    hidden: [Rect!]!
+    "Words the changes no longer have, in the baseline screenshot"
+    removed: [Rect!]!
+    "Words the baseline did not have, in the changes screenshot"
+    added: [Rect!]!
+    "Where removed words were in the changes screenshot, when none took their place"
+    cut: [Rect!]!
   }
 
   "A block that moved, where it was in the baseline and where it is in the changes"
@@ -153,6 +167,19 @@ const statusResolver: IScreenshotDiffResolvers["status"] = async (
 
   return diffStatus as IScreenshotDiffStatus;
 };
+
+/**
+ * What a diff's layout shift draws, or null. Hiding pixels with no outline to
+ * draw in their place would take them off the screen with nothing to say so:
+ * the mask is then shown whole.
+ */
+function getShownLayoutShift(screenshotDiff: ScreenshotDiff) {
+  const { layoutShift, alignedFileId } = screenshotDiff;
+  const regions = layoutShift
+    ? getLayoutShiftRegions(layoutShift, alignedFileId)
+    : null;
+  return regions?.moves.length ? regions : null;
+}
 
 const GRAPHQL_DIFF_CONFIG_SOURCES = {
   screenshot: IDiffConfigSource.Screenshot,
@@ -263,17 +290,14 @@ export const resolvers: IResolvers = {
       return file.height;
     },
     status: statusResolver,
-    layoutShift: (screenshotDiff) => {
-      if (!screenshotDiff.layoutShift) {
-        return null;
-      }
-      const regions = getLayoutShiftRegions(
-        screenshotDiff.layoutShift,
-        screenshotDiff.alignedFileId,
-      );
-      // Hiding pixels with no outline to draw in their place would take them
-      // off the screen with nothing to say so: show the mask whole instead.
-      return regions.moves.length > 0 ? regions : null;
+    layoutShift: (screenshotDiff) => getShownLayoutShift(screenshotDiff),
+    wordChanges: (screenshotDiff) => {
+      // Placed on the lined up screenshots: without that view, they are
+      // nowhere on screen.
+      const shown =
+        !screenshotDiff.layoutShift?.alignment ||
+        getShownLayoutShift(screenshotDiff)?.alignment;
+      return shown ? screenshotDiff.wordChanges : null;
     },
     diffConfig: async (screenshotDiff, _args, ctx) => {
       const origin = await loadDiffConfigOrigin(screenshotDiff, ctx);

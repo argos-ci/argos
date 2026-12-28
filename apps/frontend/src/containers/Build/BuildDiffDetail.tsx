@@ -64,6 +64,7 @@ import {
   swipePositionAtom,
   type BlendViewMode,
 } from "./BuildViewMode";
+import { ChangedWords } from "./ChangedWords";
 import {
   ChangesDetectionPrefetch,
   ChangesHighlights,
@@ -80,6 +81,7 @@ import {
   AlignedLayer,
   AlignedScreenshotPicture,
   useAlignedView,
+  type AlignedView,
 } from "./LayoutShiftAligned";
 import { LayoutShiftMoves } from "./LayoutShiftMoves";
 import {
@@ -97,6 +99,11 @@ import {
   type ScreenshotPictureProps,
 } from "./ScreenshotPicture";
 import { SnapshotLoader } from "./SnapshotLoader";
+import {
+  getHiddenTextAreas,
+  growToJpegBlocks,
+  useChangedWords,
+} from "./wordChanges";
 import { useZoomTransform, ZoomPane } from "./Zoomer";
 
 const _BuildFragment = graphql(`
@@ -153,6 +160,9 @@ const _DiffFragment = graphql(`
       alignment {
         ...LayoutShift_LayoutShiftAlignment
       }
+    }
+    wordChanges {
+      ...ChangedWords_WordChange
     }
     baseScreenshot {
       id
@@ -781,6 +791,19 @@ function BaseScreenshot({
   }
 }
 
+/**
+ * The text changes to mark in a diff. With an alignment, they are placed on
+ * the lined up screenshots: shown as captured, the diff keeps its whole mask.
+ */
+function getShownWordChanges(
+  diff: BuildDiffDetailDocument,
+  aligned: AlignedView | null,
+) {
+  return diff.layoutShift?.alignment && !aligned?.lined
+    ? null
+    : diff.wordChanges;
+}
+
 function BaseScreenshotChanged(props: {
   diff: BuildDiffDetailDocument;
   fileNamePrefix: string;
@@ -791,6 +814,13 @@ function BaseScreenshotChanged(props: {
   const { layoutShift } = diff;
   const aligned = useAlignedView(diff, dimensions);
   const layoutSize = aligned?.layoutSize ?? dimensions;
+  const overlayVisible = useAtomValue(overlayVisibleAtom);
+  const words = useChangedWords({
+    wordChanges: getShownWordChanges(diff, aligned),
+    side: "base",
+    rows: aligned?.rows.base,
+    layoutSize,
+  });
   invariant(diff.url, "Expected diff.url to be defined");
   invariant(diff.baseScreenshot, "Expected diff.baseScreenshot to be defined");
   return (
@@ -847,6 +877,13 @@ function BaseScreenshotChanged(props: {
             className="absolute top-0 left-0 w-full"
             alt="Baseline screenshot"
             {...getScreenshotPictureProps(diff.baseScreenshot)}
+          />
+        )}
+        {words && layoutSize && (
+          <ChangedWords
+            marksUrl={words.marksUrl}
+            size={layoutSize}
+            hidden={!overlayVisible}
           />
         )}
       </ScreenshotContainer>
@@ -1132,14 +1169,39 @@ function CompareScreenshotChanged(props: {
   const aligned = useAlignedView(diff, dimensions);
   const layoutSize = aligned?.layoutSize ?? dimensions;
   const clipUrl = useLayoutShiftClipUrl(diff);
+  // Onion skin lays the two screenshots over each other: no text to read.
+  const words = useChangedWords({
+    wordChanges:
+      blendMode === "onion" ? null : getShownWordChanges(diff, aligned),
+    side: "head",
+    rows: aligned?.rows.head,
+    layoutSize,
+  });
   const toggleReached = useAtomValue(layoutShiftToggleReachedAtom);
   invariant(url);
   // Lined up, the changes are those of the rows as they are paired: a mask
-  // of its own, as large as the aligned view, with nothing to leave out.
-  const capturedMask = { url, exclude: layoutShift?.hidden };
-  const linedMask = aligned
-    ? { url: aligned.maskUrl, exclude: undefined }
-    : null;
+  // of its own, as large as the aligned view, where nothing moved.
+  const alignedMaskUrl = aligned?.maskUrl;
+  const { capturedMask, linedMask } = useMemo(() => {
+    const texts =
+      blendMode === "onion"
+        ? []
+        : getHiddenTextAreas(diff.wordChanges).map(growToJpegBlocks);
+    const moved = layoutShift?.hidden ?? [];
+    return {
+      capturedMask: {
+        url,
+        exclude: layoutShift?.alignment ? moved : [...moved, ...texts],
+      },
+      linedMask: alignedMaskUrl
+        ? { url: alignedMaskUrl, exclude: texts }
+        : null,
+    };
+  }, [url, alignedMaskUrl, layoutShift, diff.wordChanges, blendMode]);
+  const unmaskedChanges = useMemo(
+    () => [...(aligned?.blanks ?? []), ...(words?.areas ?? [])],
+    [aligned?.blanks, words?.areas],
+  );
   // The other is the mask the layout shift toggle swaps in.
   const [mask, otherMask] =
     linedMask && aligned?.lined
@@ -1169,6 +1231,11 @@ function CompareScreenshotChanged(props: {
   const basePicture = blendMode && {
     className: clsx(blendMode === "onion" && diffVisible && "opacity-disabled"),
     alt: "Baseline screenshot",
+    style:
+      blendMode === "swipe"
+        ? // Or its text would show through the changes, dimmed by the overlay.
+          { clipPath: `inset(0 ${(1 - swipePosition) * 100}% 0 0)` }
+        : undefined,
   };
   const headPicture = {
     className: clsx(blendMode !== "onion" && diffVisible && "opacity-disabled"),
@@ -1275,9 +1342,24 @@ function CompareScreenshotChanged(props: {
                     view={aligned}
                     url={url}
                     clipUrl={clipUrl}
+                    linedClipUrl={words?.clipUrl}
                     style={maskStyle}
                     hidden={!diffVisible}
                   />
+                  {words && layoutSize && (
+                    <ChangedWords
+                      marksUrl={words.marksUrl}
+                      size={layoutSize}
+                      style={maskStyle}
+                      hidden={!diffVisible}
+                    >
+                      <AlignedScreenshotPicture
+                        alt=""
+                        screenshot={diff.compareScreenshot}
+                        rows={aligned.rows.head}
+                      />
+                    </ChangedWords>
+                  )}
                 </AlignedLayer>
               </>
             ) : (
@@ -1304,12 +1386,27 @@ function CompareScreenshotChanged(props: {
                   className={clsx("relative z-10", contained && "max-h-full")}
                   alt="Changes screenshot"
                   src={url}
-                  clipUrl={clipUrl}
+                  clipUrls={[clipUrl, words?.clipUrl]}
                   width={diff.width}
                   height={diff.height}
                   style={maskStyle}
                   hidden={!diffVisible}
                 />
+                {words && layoutSize && (
+                  <ChangedWords
+                    marksUrl={words.marksUrl}
+                    size={layoutSize}
+                    className="z-10"
+                    style={maskStyle}
+                    hidden={!diffVisible}
+                  >
+                    <ScreenshotPicture
+                      className="absolute top-0 left-0"
+                      alt=""
+                      {...getScreenshotPictureProps(diff.compareScreenshot)}
+                    />
+                  </ChangedWords>
+                )}
               </>
             )}
           </ScreenshotContainer>
@@ -1321,7 +1418,7 @@ function CompareScreenshotChanged(props: {
               paneSize={paneSize}
               imgSize={layoutSize}
               exclude={mask.exclude}
-              others={aligned?.blanks}
+              others={unmaskedChanges}
             />
           </div>
         )}
@@ -1338,7 +1435,7 @@ function CompareScreenshotChanged(props: {
           url={jpgUrl}
           imgSize={layoutSize}
           exclude={mask.exclude}
-          others={aligned?.blanks}
+          others={unmaskedChanges}
         />
       )}
     </>
@@ -1375,16 +1472,16 @@ function BuildOnionOpacityControl() {
 
 function ChangesScreenshotPicture(
   props: ScreenshotPictureProps & {
-    clipUrl?: string | undefined;
+    clipUrls: ReadonlyArray<string | undefined>;
     hidden: boolean;
   },
 ) {
-  const { clipUrl, hidden, ...pictureProps } = props;
+  const { clipUrls, hidden, ...pictureProps } = props;
   const imageRendering = useImageRendering();
   return (
     <ChangesMask
       url={props.src}
-      clipUrl={clipUrl}
+      clipUrls={clipUrls}
       hidden={hidden}
       style={{ imageRendering, ...props.style }}
     >

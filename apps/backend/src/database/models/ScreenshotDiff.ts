@@ -75,11 +75,34 @@ const layoutShiftJsonSchema = z.toJSONSchema(LayoutShiftSchema.nullable(), {
   io: "input",
 }) as JSONSchema;
 
+/**
+ * A text some words of which changed, as iris reports it. `removed` is in the
+ * pixels of the base screenshot, `added` and `cut` in those of the compare one.
+ */
+const WordChangeSchema = z.object({
+  /**
+   * Where this text is in the mask: the one of `layoutShift.alignment` when
+   * the screenshots are lined up, the diff's own otherwise.
+   */
+  hidden: z.array(PixelRectSchema),
+  removed: z.array(PixelRectSchema),
+  added: z.array(PixelRectSchema),
+  /** Where removed words were, when none took their place. */
+  cut: z.array(PixelRectSchema),
+});
+
+type ScreenshotDiffWordChange = z.infer<typeof WordChangeSchema>;
+
+const wordChangesJsonSchema = z.toJSONSchema(
+  z.array(WordChangeSchema).nullable(),
+  { io: "input" },
+) as JSONSchema;
+
 export class ScreenshotDiff extends Model {
   static override tableName = "screenshot_diffs";
 
   static override get jsonAttributes() {
-    return ["layoutShift", "diffConfig"];
+    return ["layoutShift", "wordChanges", "diffConfig"];
   }
 
   static override jsonSchema = {
@@ -102,6 +125,7 @@ export class ScreenshotDiff extends Model {
           group: { type: ["string", "null"] },
           ignored: { type: "boolean" },
           layoutShift: layoutShiftJsonSchema,
+          wordChanges: wordChangesJsonSchema,
           diffConfig: diffConfigJsonSchema,
         },
       },
@@ -133,6 +157,11 @@ export class ScreenshotDiff extends Model {
    * be shown without it.
    */
   layoutShift!: ScreenshotDiffLayoutShift | null;
+  /**
+   * Set only when words of the screenshots' texts changed, so each side can
+   * show which, instead of a mask over them.
+   */
+  wordChanges!: ScreenshotDiffWordChange[] | null;
   /**
    * The diff settings this diff was computed with, `null` for the default.
    * Kept here because a project's settings change after its builds.

@@ -172,6 +172,27 @@ describe("layout shift", () => {
   });
 });
 
+test("tells which words of a text changed, when asked", async () => {
+  const base = imageAt("__fixtures__/words/base.png");
+  const compare = imageAt("__fixtures__/words/compare.png");
+  expect((await diffImages(base, compare)).wordChanges).toBeUndefined();
+
+  // "outlined apart from what changed," became "lined up side by side,": the
+  // rest of the paragraph only moved.
+  const result = await diffImages(base, compare, undefined, {
+    alignment: true,
+    words: true,
+  });
+  expect(result.wordChanges).toEqual([
+    {
+      removed: [{ x: 141, y: 70, width: 211, height: 14 }],
+      added: [{ x: 141, y: 70, width: 130, height: 14 }],
+      cut: [],
+      hidden: [expect.anything(), expect.anything()],
+    },
+  ]);
+});
+
 describe("#diffImages", () => {
   test.each(tests)("diffImages %s", async (name, threshold, hasDiff) => {
     const dir = resolve(__dirname, `__fixtures__/${name}`);
