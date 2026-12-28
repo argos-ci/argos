@@ -136,10 +136,13 @@ export function getSidewaysMoves(
 export function getAreasImageUrl(
   areas: ReadonlyArray<Rect>,
   size: { width: number; height: number },
+  options: { rounded?: boolean } = {},
 ): string {
-  const rects = areas.map(
-    (area) =>
-      `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}"/>`,
-  );
+  const rects = areas.map((area) => {
+    const corners = options.rounded
+      ? ` rx="${Math.round(area.height / 6)}" shape-rendering="auto"`
+      : "";
+    return `<rect x="${area.x}" y="${area.y}" width="${area.width}" height="${area.height}"${corners}/>`;
+  });
   return getSvgImageUrl(size, rects.join(""));
 }

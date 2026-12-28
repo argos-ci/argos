@@ -1,4 +1,4 @@
-import type { Shift, ShiftAlignment } from "@argos-ci/iris";
+import type { Shift, ShiftAlignment, WordChange } from "@argos-ci/iris";
 
 /** A mask written to disk, to be stored under its hash. */
 export type DiffMaskFile = {
@@ -27,4 +27,9 @@ export type DiffResult = {
         file: DiffMaskFile;
       })
     | undefined;
+  /**
+   * Texts some words of which changed, when they were asked for. What they
+   * hide is in the mask of `alignment` when there is one, in `file` otherwise.
+   */
+  wordChanges?: WordChange[] | undefined;
 };

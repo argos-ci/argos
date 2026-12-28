@@ -170,7 +170,7 @@ export function SingleImage(props: {
 
 function DiffPicture(props: CdnPictureProps & { clipUrl: string | undefined }) {
   const { clipUrl, ...pictureProps } = props;
-  const style = useOverlayStyle({ src: props.src, clipUrl });
+  const style = useOverlayStyle({ src: props.src, clipUrls: [clipUrl] });
   return (
     <span className="z-10" style={{ ...style, ...props.style }}>
       <CdnPicture {...pictureProps} style={{ opacity: 0, display: "block" }} />

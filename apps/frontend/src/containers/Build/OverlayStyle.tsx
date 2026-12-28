@@ -33,17 +33,20 @@ export const layoutShiftToggleReachedAtom = atom(false);
 export function useOverlayStyle(props: {
   src: string;
   /**
-   * An image the size of the mask to intersect it with: only the mask's pixels
-   * under its opaque ones are painted.
+   * Images the size of the mask to intersect it with: only the mask's pixels
+   * under the opaque ones of each are painted.
    */
-  clipUrl?: string | undefined;
+  clipUrls?: ReadonlyArray<string | undefined>;
 }) {
-  const { src, clipUrl } = props;
+  const { src, clipUrls = [] } = props;
   const color = useAtomValue(overlayColorAtom);
   const opacity = useAtomValue(overlayOpacityAtom);
   return {
     background: color,
-    maskImage: clipUrl ? `url(${src}), url("${clipUrl}")` : `url(${src})`,
+    maskImage: [
+      `url(${src})`,
+      ...clipUrls.flatMap((url) => (url ? [`url("${url}")`] : [])),
+    ].join(", "),
     maskComposite: "intersect",
     maskSize: "100%",
     maskRepeat: "no-repeat",

@@ -234,10 +234,12 @@ export function AlignedChangesMask(props: {
   /** The diff's own mask. */
   url: string;
   clipUrl: string | undefined;
+  /** Cuts the texts whose words are marked out of the aligned mask. */
+  linedClipUrl: string | undefined;
   style: Omit<React.CSSProperties, "opacity">;
   hidden: boolean;
 }) {
-  const { view, url, clipUrl, hidden } = props;
+  const { view, url, clipUrl, linedClipUrl, hidden } = props;
   const imageRendering = useImageRendering();
   const toggleReached = useAtomValue(layoutShiftToggleReachedAtom);
   const { blanks, layoutSize, lined } = view;
@@ -251,7 +253,7 @@ export function AlignedChangesMask(props: {
       {(!lined || toggleReached) && (
         <ChangesMask
           url={url}
-          clipUrl={clipUrl}
+          clipUrls={[clipUrl]}
           className="absolute inset-0"
           style={style}
           hidden={hidden || lined}
@@ -261,6 +263,7 @@ export function AlignedChangesMask(props: {
         <>
           <ChangesMask
             url={view.maskUrl}
+            clipUrls={[linedClipUrl]}
             className="absolute inset-0"
             style={style}
             hidden={hidden || !lined}

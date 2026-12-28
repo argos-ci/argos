@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict HQUUaIPFZxO90AkJ4PpJxdAgDyEJgAb5zwl1ZQkqGbJo9j8O7WXE47cw5eRgKiJ
+\restrict SDbSPmfNRK2W9ImTZ7IwMTDJDn6XQh1hAskLT9uQWE4GLU1q00jhvj3t3q6UhM3
 
 -- Dumped from database version 18.4
--- Dumped by pg_dump version 18.4 (Homebrew)
+-- Dumped by pg_dump version 18.6 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2736,7 +2736,8 @@ CREATE TABLE public.screenshot_diffs (
     fingerprint character varying(80),
     "layoutShift" jsonb,
     "diffConfig" jsonb,
-    "alignedFileId" bigint
+    "alignedFileId" bigint,
+    "wordChanges" jsonb
 );
 
 
@@ -8855,7 +8856,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict HQUUaIPFZxO90AkJ4PpJxdAgDyEJgAb5zwl1ZQkqGbJo9j8O7WXE47cw5eRgKiJ
+\unrestrict SDbSPmfNRK2W9ImTZ7IwMTDJDn6XQh1hAskLT9uQWE4GLU1q00jhvj3t3q6UhM3
 
 -- Knex migrations
 
@@ -9204,3 +9205,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026121
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261221120000_test-result-usage.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222120000_test-run-shard-splits.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222130000_subscription-current-period-end.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261228120000_screenshot-diff-word-changes.js', 1, NOW());

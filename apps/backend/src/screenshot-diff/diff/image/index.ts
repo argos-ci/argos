@@ -1,5 +1,5 @@
 import { unlink } from "node:fs/promises";
-import { diff, type Shift } from "@argos-ci/iris";
+import { diff, type Shift, type WordChange } from "@argos-ci/iris";
 import { DEFAULT_DIFF_PRESET } from "@argos/schemas/diff";
 import { invariant } from "@argos/util/invariant";
 import * as Sentry from "@sentry/node";
@@ -17,6 +17,12 @@ import type { DiffResult } from "../types";
  * be stored and sent with every build for nothing but noise.
  */
 const MAX_LAYOUT_SHIFT_PARTS = 100;
+
+/**
+ * Most areas the words of a diff may take to be kept. Past this, the page was
+ * rewritten: marking each of its words says no more than the mask does.
+ */
+const MAX_WORD_PARTS = 500;
 
 /**
  * Most memory one comparison may take.
@@ -65,6 +71,8 @@ export async function diffImages(
      * shown.
      */
     alignment?: boolean;
+    /** Tell which words changed in the texts of the diff. */
+    words?: boolean;
   } = {},
 ): Promise<DiffResult> {
   return Sentry.startSpan(
@@ -95,7 +103,7 @@ export async function diffImages(
         return { score: 1 };
       }
 
-      const { alignment = false } = options;
+      const { alignment = false, words = false } = options;
       const [basePath, headPath, output, alignedOutput] = await Promise.all([
         base.getFilepath(),
         head.getFilepath(),
@@ -109,6 +117,7 @@ export async function diffImages(
           exactScore: true,
           // Asking for the aligned mask asks for the alignment.
           ...(alignedOutput ? { alignedOutput } : {}),
+          words,
         }),
       );
       span.setAttributes({
@@ -137,20 +146,24 @@ export async function diffImages(
         sha256: result.mask.sha256,
         fingerprint: result.fingerprint,
       };
+      const wordChanges = result.words && getKeptWordChanges(result.words);
       const shift =
         result.shift && checkIsLayoutShift(result.shift) ? result.shift : null;
       if (!shift) {
         if (result.shift?.alignment && alignedOutput) {
           // Written by iris, and nothing will show it.
           await unlink(alignedOutput);
+          // Placed on the mask that was just dropped.
+          return { score: result.score, file };
         }
-        return { score: result.score, file };
+        return { score: result.score, file, wordChanges };
       }
       const { alignment: aligned, ...layoutShift } = shift;
       return {
         score: result.score,
         file,
         layoutShift,
+        wordChanges,
         alignment:
           aligned && alignedOutput
             ? {
@@ -179,4 +192,14 @@ export async function diffImages(
 function checkIsLayoutShift(shift: Shift): boolean {
   const parts = shift.segments.length + shift.hidden.length;
   return shift.shiftedPixels > 0 && parts <= MAX_LAYOUT_SHIFT_PARTS;
+}
+
+/** The words to mark in a diff, when it has some and they are few enough. */
+function getKeptWordChanges(changes: WordChange[]): WordChange[] | undefined {
+  const parts = changes.reduce(
+    (sum, { hidden, removed, added, cut }) =>
+      sum + hidden.length + removed.length + added.length + cut.length,
+    0,
+  );
+  return parts > 0 && parts <= MAX_WORD_PARTS ? changes : undefined;
 }

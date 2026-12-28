@@ -192,6 +192,7 @@ export async function computeScreenshotDiff(
       alignedFileId: alignedMaskFile ? alignedMaskFile.file.id : null,
       fingerprint: diffFile ? diffFile.fingerprint : null,
       layoutShift,
+      wordChanges: diffFile ? (result?.wordChanges ?? null) : null,
       diffConfig: result ? getDiffSettingsConfig(settings) : null,
     });
 
@@ -310,7 +311,10 @@ async function diffFiles(
   // If we are comparing images.
   if (headImage) {
     invariant(baseImage, "baseImage should exist");
-    return diffImages(baseImage, headImage, settings, { alignment: true });
+    return diffImages(baseImage, headImage, settings, {
+      alignment: true,
+      words: true,
+    });
   }
 
   // Else we compare files as text.

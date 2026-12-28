@@ -89,7 +89,8 @@ export const ChangesOverlayControls = memo(
 export function ChangesMask(props: {
   /** The mask image. */
   url: string;
-  clipUrl?: string | undefined;
+  /** Images that cut what is shown otherwise out of the mask. */
+  clipUrls?: ReadonlyArray<string | undefined>;
   className?: string;
   /** Layout only: the opacity is the overlay's, see `hidden` and `dim`. */
   style?: Omit<React.CSSProperties, "opacity">;
@@ -101,7 +102,7 @@ export function ChangesMask(props: {
   children?: React.ReactNode;
 }) {
   const { hidden, dim = 1 } = props;
-  const style = useOverlayStyle({ src: props.url, clipUrl: props.clipUrl });
+  const style = useOverlayStyle({ src: props.url, clipUrls: props.clipUrls });
   return (
     <span
       className={props.className}
