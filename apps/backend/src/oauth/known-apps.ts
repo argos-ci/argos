@@ -4,9 +4,13 @@
  * With Dynamic Client Registration a client can self-assert any `client_name`,
  * so a name alone can never be trusted. Instead we match a client against this
  * registry using *stable* signals it supplies at registration time
- * (`software_id`, `client_uri` host, redirect host) or a fixed first-party
- * `client_id`. A match confers the "verified" badge and the official (bundled,
- * frontend-side) logo keyed by `id`.
+ * (`software_id`, `client_uri` host, redirect host) or a fixed `client_id`. A
+ * match confers the "verified" badge and the official (bundled, frontend-side)
+ * logo keyed by `id`.
+ *
+ * A client identified by a metadata document needs no such guess: only the
+ * owner of a host publishes documents on it, so the host of its `client_id`
+ * is the signal, and what the document says of itself is ignored.
  *
  * This is deliberately best-effort: until signed software statements
  * (RFC 7591 `software_statement`) are widespread, host/name heuristics are the
@@ -19,13 +23,20 @@
  * the agent of the same name — and the frontend keys one logo map by them.
  */
 
+import { isLoopbackHostname } from "@argos/util/url";
+
+import { checkIsMetadataClientId } from "./client-metadata";
+
 export type KnownApp = {
   /** Stable id; also the key the frontend uses to pick the bundled logo. */
   id: string;
   displayName: string;
   homepage: string;
   match: {
-    /** Exact first-party `client_id`s (seeded clients we control). */
+    /**
+     * Exact `client_id`s: seeded clients we control, and metadata documents
+     * that share their host with those of another app.
+     */
     clientIds?: string[];
     /** RFC 7591 `software_id` values. */
     softwareIds?: string[];
@@ -58,6 +69,7 @@ const KNOWN_APPS: KnownApp[] = [
     displayName: "Claude Code",
     homepage: "https://claude.com/claude-code",
     match: {
+      clientIds: ["https://claude.ai/oauth/claude-code-client-metadata"],
       softwareIds: ["claude-code"],
       redirectHosts: ["claude.ai", "claude.com"],
     },
@@ -76,6 +88,7 @@ const KNOWN_APPS: KnownApp[] = [
     displayName: "OpenAI Codex",
     homepage: "https://openai.com/codex",
     match: {
+      clientIds: ["https://chatgpt.com/oauth/codex/client.json"],
       clientUriHosts: ["openai.com", "chatgpt.com"],
       redirectHosts: ["openai.com", "chatgpt.com"],
     },
@@ -123,8 +136,6 @@ function getHost(url: string | null | undefined): string | null {
   }
 }
 
-const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 /**
  * The hosts a client's redirect URIs send authorization codes to over the
  * network. A loopback or custom-scheme redirect lands on the user's own
@@ -142,7 +153,7 @@ function getRemoteRedirectHosts(redirectUris: string[]): string[] {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return [];
     }
-    if (LOOPBACK_HOSTNAMES.has(url.hostname.toLowerCase())) {
+    if (isLoopbackHostname(url.hostname)) {
       return [];
     }
     return [url.host.toLowerCase()];
@@ -163,8 +174,8 @@ function checkRedirectsStayWithApp(app: KnownApp, redirectUris: string[]) {
 
 /**
  * Resolve a client's metadata to a known app, or `null` if unrecognized.
- * A first-party `client_id` matches on its own; any other single positive
- * signal matches as long as the client's redirects stay with the app.
+ * A listed `client_id` matches on its own; any other single positive signal
+ * matches as long as the client's redirects stay with the app.
  */
 export function resolveKnownApp(metadata: {
   clientId?: string | null;
@@ -172,17 +183,26 @@ export function resolveKnownApp(metadata: {
   clientUri?: string | null;
   redirectUris?: string[] | null;
 }): KnownApp | null {
-  const clientUriHost = getHost(metadata.clientUri);
+  const { clientId } = metadata;
   const redirectUris = metadata.redirectUris ?? [];
-  const redirectHosts = redirectUris
+
+  const listed = KNOWN_APPS.find(
+    (app) => clientId && app.match.clientIds?.includes(clientId),
+  );
+  if (listed) {
+    return listed;
+  }
+
+  // Where the document is published replaces what it says of itself.
+  const documentUrl =
+    clientId && checkIsMetadataClientId(clientId) ? clientId : null;
+  const clientUriHost = getHost(documentUrl ?? metadata.clientUri);
+  const redirectHosts = (documentUrl ? [documentUrl] : redirectUris)
     .map((uri) => getHost(uri))
     .filter((host): host is string => host !== null);
 
   for (const app of KNOWN_APPS) {
     const { match } = app;
-    if (metadata.clientId && match.clientIds?.includes(metadata.clientId)) {
-      return app;
-    }
     const signaled =
       Boolean(
         metadata.softwareId && match.softwareIds?.includes(metadata.softwareId),

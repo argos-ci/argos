@@ -52,9 +52,17 @@ the resulting client can do nothing until a user claims it by granting consent.
 
 ## 2. Register
 
-\`POST ${meta.registration_endpoint}\` with your client metadata (RFC 7591
-dynamic client registration). No credentials or pre-existing identity are
-required. The response carries your \`client_id\`.
+No credentials or pre-existing identity are required. Pick one:
+
+- If you can host a file, publish your client metadata as JSON at an https URL
+  and use that URL as your \`client_id\`
+  ([Client ID Metadata Document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)).
+  There is nothing to send to Argos: go to step 3. The document must contain
+  \`client_id\` (its own URL), \`client_name\` and \`redirect_uris\`, and allow the
+  \`none\` token endpoint authentication method.
+- Otherwise, \`POST ${meta.registration_endpoint}\` with your client metadata
+  (RFC 7591 dynamic client registration). The response carries your
+  \`client_id\`.
 
 \`\`\`http
 POST ${new URL(meta.registration_endpoint).pathname} HTTP/1.1
@@ -74,8 +82,8 @@ Content-Type: application/json
 
 Send the user to \`${meta.authorization_endpoint}\` to run the authorization
 code flow with PKCE (\`S256\`). They sign in, choose which organizations to
-share, and grant scopes. This is what turns an anonymous registration into an
-authorized client.
+share, and grant scopes. This is what turns an anonymous client into an
+authorized one.
 
 ## 4. Exchange
 

@@ -11,7 +11,13 @@ const DANGEROUS_URI_SCHEMES = new Set([
   "blob:",
 ]);
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+/** As `URL` writes them: it keeps the brackets of an IPv6 address. */
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Whether a URL hostname is the machine the URL is opened on. */
+export function isLoopbackHostname(hostname: string): boolean {
+  return LOOPBACK_HOSTNAMES.has(hostname);
+}
 
 /** Parse a URL, returning `null` when it is not a valid absolute URL. */
 function tryParseUrl(uri: string): URL | null {
@@ -65,7 +71,7 @@ export function isAllowedRedirectUri(uri: string): boolean {
     return true;
   }
   if (url.protocol === "http:") {
-    return LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+    return isLoopbackHostname(url.hostname);
   }
   return true;
 }

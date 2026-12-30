@@ -4,7 +4,12 @@ import { getAuthMethodForTeam } from "@/auth/payload";
 import { OAuthGrant, OAuthGrantAccount } from "@/database/models";
 import { transaction } from "@/database/transaction";
 import { createAuthorizationCode } from "@/oauth/authorization-code";
-import { getClientByClientId, validateRedirectUri } from "@/oauth/clients";
+import { checkIsMetadataClientId } from "@/oauth/client-metadata";
+import {
+  getClientByClientId,
+  resolveConsentClient,
+  validateRedirectUri,
+} from "@/oauth/clients";
 import { getClientKnownApp } from "@/oauth/known-apps";
 import { checkIsKnownResource } from "@/oauth/known-resource";
 import { getOAuthIssuer, normalizeResource } from "@/oauth/metadata";
@@ -20,7 +25,7 @@ import {
   type IResolvers,
 } from "../__generated__/resolver-types";
 import { getAccessibleAccounts } from "../services/account";
-import { badUserInput, forbidden } from "../util";
+import { assertAuth, badUserInput, forbidden, toGraphQLError } from "../util";
 
 const { gql } = gqlTag;
 
@@ -48,6 +53,8 @@ export const typeDefs = gql`
     "The client's self-provided logo URL (unverified apps)."
     logoUrl: String
     homepage: String
+    "Host that publishes the metadata document identifying the client, if it did not register."
+    metadataHost: String
   }
 
   "How much a scope lets an application do."
@@ -124,10 +131,19 @@ export const resolvers: IResolvers = {
       const app = getClientKnownApp(client);
       return app?.homepage ?? client.clientUri;
     },
+    metadataHost: (client) =>
+      checkIsMetadataClientId(client.clientId)
+        ? new URL(client.clientId).host
+        : null,
   },
   Query: {
-    oauthConsentInfo: async (_root, args) => {
-      const client = await getClientByClientId(args.clientId);
+    oauthConsentInfo: async (_root, args, ctx) => {
+      assertAuth(ctx.auth);
+      const client = await resolveConsentClient(args.clientId).catch(
+        (error: unknown) => {
+          throw toGraphQLError(error);
+        },
+      );
       if (!client) {
         return null;
       }
@@ -170,6 +186,7 @@ export const resolvers: IResolvers = {
         throw badUserInput("codeChallenge is required");
       }
 
+      // As the consent page showed it, without reading its metadata again.
       const client = await getClientByClientId(clientId);
       if (!client) {
         throw badUserInput("Unknown client");

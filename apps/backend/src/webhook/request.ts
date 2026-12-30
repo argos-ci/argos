@@ -1,56 +1,13 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { lookup } from "node:dns";
-import type { LookupFunction } from "node:net";
 import { Agent, fetch } from "undici";
 
 import { serializeEvent } from "@/api/schema/primitives/event";
 import type { ProjectEvent } from "@/database/models";
+import { NonPublicAddressError, publicAgent } from "@/util/public-network";
 
-import { checkIsPublicAddress, parseWebhookUrl } from "./url";
+import { parseWebhookUrl } from "./url";
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
-
-export class NonPublicAddressError extends Error {}
-
-/**
- * Resolve a hostname, refusing it when any of its addresses is not public.
- *
- * Checked at connection time rather than before the request: a name resolved
- * twice can answer differently the second time (DNS rebinding), so the
- * address that is checked has to be the one the socket connects to.
- */
-export const lookupPublicAddress: LookupFunction = (
-  hostname,
-  options,
-  callback,
-) => {
-  lookup(hostname, { ...options, all: true }, (error, addresses) => {
-    if (error) {
-      callback(error, options.all ? [] : "");
-      return;
-    }
-    const [first] = addresses;
-    if (
-      !first ||
-      !addresses.every(({ address }) => checkIsPublicAddress(address))
-    ) {
-      callback(
-        new NonPublicAddressError(
-          `${hostname} resolves to a non-public address`,
-        ),
-        options.all ? [] : "",
-      );
-      return;
-    }
-    if (options.all) {
-      callback(null, addresses);
-    } else {
-      callback(null, first.address, first.family);
-    }
-  });
-};
-
-const publicAgent = new Agent({ connect: { lookup: lookupPublicAddress } });
 
 const privateNetworkAgent = new Agent();
 

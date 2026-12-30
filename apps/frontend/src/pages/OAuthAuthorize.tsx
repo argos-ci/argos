@@ -26,6 +26,7 @@ import { Navigate, useSearchParams } from "react-router";
 
 import { AccountAvatar } from "@/containers/AccountAvatar";
 import { useAuth } from "@/containers/Auth";
+import { OAuthAppIdentity } from "@/containers/OAuthAppIdentity";
 import { OAuthAppLogo, VerifiedBadge } from "@/containers/OAuthAppLogo";
 import { graphql, type DocumentType } from "@/gql";
 import { OAuthScopeLevel } from "@/gql/graphql";
@@ -40,6 +41,7 @@ import { ErrorMessage } from "@/ui/ErrorMessage";
 import { Form } from "@/ui/Form";
 import { RadioOption, RadioOptionGroup } from "@/ui/RadioOption";
 import { Tooltip } from "@/ui/Tooltip";
+import { getErrorMessage } from "@/util/error";
 import {
   checkCanCustomizeConsent,
   checkHasAccessChoice,
@@ -75,6 +77,7 @@ const ConsentQuery = graphql(`
         verified
         knownAppId
         homepage
+        metadataHost
       }
       scopes {
         scope
@@ -514,6 +517,11 @@ function ConsentForm(props: {
                 </>
               )}
             </section>
+
+            <OAuthAppIdentity
+              metadataHost={consent.client.metadataHost}
+              redirectUri={params.redirectUri}
+            />
           </CardBody>
         </Card>
 
@@ -565,7 +573,7 @@ function ConsentForm(props: {
 
 function AuthorizeLoader(props: { params: OAuthParams }) {
   const { params } = props;
-  const { data, loading } = useQuery(ConsentQuery, {
+  const { data, loading, error } = useQuery(ConsentQuery, {
     variables: {
       clientId: params.clientId,
       redirectUri: params.redirectUri,
@@ -575,6 +583,15 @@ function AuthorizeLoader(props: { params: OAuthParams }) {
 
   if (loading) {
     return <p className="text-low text-center text-sm">Loading…</p>;
+  }
+
+  if (error) {
+    return (
+      <Alert>
+        <AlertTitle>Authorization unavailable</AlertTitle>
+        <AlertText>{getErrorMessage(error)}</AlertText>
+      </Alert>
+    );
   }
 
   const consent = data?.oauthConsentInfo;

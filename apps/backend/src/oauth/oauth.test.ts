@@ -138,6 +138,29 @@ describe("known-apps verification", () => {
     ).toBe("openai-codex");
   });
 
+  it.each([
+    ["https://claude.ai/oauth/mcp-oauth-client-metadata", "claude"],
+    ["https://claude.ai/oauth/claude-code-client-metadata", "claude-code"],
+    ["https://chatgpt.com/oauth/client.json", "chatgpt"],
+    ["https://chatgpt.com/oauth/codex/client.json", "openai-codex"],
+    ["https://vscode.dev/oauth/client-metadata.json", "vscode"],
+  ])("matches the metadata document %s", (clientId, expected) => {
+    expect(
+      resolveKnownApp({ clientId, redirectUris: ["http://localhost/callback"] })
+        ?.id,
+    ).toBe(expected);
+  });
+
+  it("ignores what a metadata document on an unknown host claims", () => {
+    expect(
+      resolveKnownApp({
+        clientId: "https://evil.example/client.json",
+        clientUri: "https://claude.ai",
+        redirectUris: ["http://localhost/callback"],
+      }),
+    ).toBeNull();
+  });
+
   it("does not verify from an unknown host or name alone", () => {
     expect(resolveKnownApp({ clientUri: "https://evil.example" })).toBeNull();
     expect(resolveKnownApp({})).toBeNull();

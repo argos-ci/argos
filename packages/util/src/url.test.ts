@@ -65,6 +65,7 @@ describe("#isAllowedRedirectUri", () => {
   it("allows http only for loopback", () => {
     expect(isAllowedRedirectUri("http://localhost/cb")).toBe(true);
     expect(isAllowedRedirectUri("http://127.0.0.1:5000/cb")).toBe(true);
+    expect(isAllowedRedirectUri("http://[::1]:5000/cb")).toBe(true);
     expect(isAllowedRedirectUri("http://example.com/cb")).toBe(false);
   });
 

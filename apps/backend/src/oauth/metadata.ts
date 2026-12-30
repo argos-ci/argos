@@ -142,6 +142,7 @@ export function getAuthorizationServerMetadata() {
     // RFC 9207. A client that reads this rejects a response without `iss`, so
     // every redirect back to a client carries it, errors included.
     authorization_response_iss_parameter_supported: true,
+    client_id_metadata_document_supported: true,
     token_endpoint_auth_methods_supported: [
       "none",
       "client_secret_basic",
