@@ -9,23 +9,21 @@ import { factory, setupDatabase } from "@/database/testing";
 import { apolloServer, createApolloMiddleware } from "../apollo";
 import { createApolloServerApp } from "./util";
 
-const SetStaffTeamSponsorshipMutation = `
-  mutation SetStaffTeamSponsorship($teamAccountId: ID!, $sponsored: Boolean!) {
-    setStaffTeamSponsorship(
-      input: { teamAccountId: $teamAccountId, sponsored: $sponsored }
+const SetStaffTeamForcedPlanMutation = `
+  mutation SetStaffTeamForcedPlan($teamAccountId: ID!, $planId: ID) {
+    setStaffTeamForcedPlan(
+      input: { teamAccountId: $teamAccountId, planId: $planId }
     ) {
       id
       subscriptionStatus
-      staff {
-        sponsored
-      }
+      hasForcedPlan
     }
   }
 `;
 
 async function send(
   viewer: { staff: boolean },
-  variables: { teamAccountId: string; sponsored: boolean },
+  variables: { teamAccountId: string; planId: string | null },
 ) {
   const userAccount = await factory.UserAccount.create();
   const { user } = await userAccount.$fetchGraph("user");
@@ -38,7 +36,7 @@ async function send(
   );
   return request(app)
     .post("/graphql")
-    .send({ query: SetStaffTeamSponsorshipMutation, variables });
+    .send({ query: SetStaffTeamForcedPlanMutation, variables });
 }
 
 async function getForcedPlanId(teamAccount: Account) {
@@ -47,16 +45,13 @@ async function getForcedPlanId(teamAccount: Account) {
 }
 
 // A trial without a payment method is canceled in Stripe before the plan is
-// granted, which these tests have no account for.
-describe("GraphQL setStaffTeamSponsorship", () => {
-  let sponsorPlan: Plan;
+// forced, which these tests have no account for.
+describe("GraphQL setStaffTeamForcedPlan", () => {
+  let plan: Plan;
 
   beforeEach(async () => {
     await setupDatabase();
-    sponsorPlan = await factory.Plan.create({
-      name: "sponsor",
-      usageBased: false,
-    });
+    plan = await factory.Plan.create({ name: "pro open source" });
   });
 
   it("is refused to non-staff", async () => {
@@ -64,35 +59,39 @@ describe("GraphQL setStaffTeamSponsorship", () => {
 
     const res = await send(
       { staff: false },
-      { teamAccountId: teamAccount.id, sponsored: true },
+      { teamAccountId: teamAccount.id, planId: plan.id },
     );
 
     expect(res.body.errors[0].extensions.code).toBe("FORBIDDEN");
     expect(await getForcedPlanId(teamAccount)).toBeNull();
   });
 
-  it("grants the sponsor plan, then takes it back", async () => {
+  it("forces a plan, changes it, then removes it", async () => {
+    // Shares its name with the first: the id is what tells them apart.
+    const otherPlan = await factory.Plan.create({ name: plan.name });
     const teamAccount = await factory.TeamAccount.create();
 
-    const granted = await send(
-      { staff: true },
-      { teamAccountId: teamAccount.id, sponsored: true },
-    );
-    expect(granted.body.errors).toBeUndefined();
-    expect(granted.body.data.setStaffTeamSponsorship).toMatchObject({
-      subscriptionStatus: "active",
-      staff: { sponsored: true },
-    });
-    expect(await getForcedPlanId(teamAccount)).toBe(sponsorPlan.id);
+    for (const planId of [plan.id, otherPlan.id]) {
+      const forced = await send(
+        { staff: true },
+        { teamAccountId: teamAccount.id, planId },
+      );
+      expect(forced.body.errors).toBeUndefined();
+      expect(forced.body.data.setStaffTeamForcedPlan).toMatchObject({
+        subscriptionStatus: "active",
+        hasForcedPlan: true,
+      });
+      expect(await getForcedPlanId(teamAccount)).toBe(planId);
+    }
 
-    const revoked = await send(
+    const removed = await send(
       { staff: true },
-      { teamAccountId: teamAccount.id, sponsored: false },
+      { teamAccountId: teamAccount.id, planId: null },
     );
-    expect(revoked.body.errors).toBeUndefined();
-    expect(revoked.body.data.setStaffTeamSponsorship).toMatchObject({
+    expect(removed.body.errors).toBeUndefined();
+    expect(removed.body.data.setStaffTeamForcedPlan).toMatchObject({
       subscriptionStatus: "canceled",
-      staff: { sponsored: false },
+      hasForcedPlan: false,
     });
     expect(await getForcedPlanId(teamAccount)).toBeNull();
   });
@@ -116,7 +115,7 @@ describe("GraphQL setStaffTeamSponsorship", () => {
 
       const res = await send(
         { staff: true },
-        { teamAccountId: teamAccount.id, sponsored: true },
+        { teamAccountId: teamAccount.id, planId: plan.id },
       );
 
       expect(res.body.errors[0].extensions.code).toBe("BAD_USER_INPUT");
@@ -124,19 +123,20 @@ describe("GraphQL setStaffTeamSponsorship", () => {
     },
   );
 
-  it("leaves another granted plan alone", async () => {
-    const otherPlan = await factory.Plan.create({ name: "enterprise-trial" });
-    const teamAccount = await factory.TeamAccount.create({
-      forcedPlanId: otherPlan.id,
-    });
+  it.each(["999999", "not-an-id"])(
+    "leaves the team alone when the plan does not exist (%s)",
+    async (planId) => {
+      const teamAccount = await factory.TeamAccount.create({
+        forcedPlanId: plan.id,
+      });
 
-    for (const sponsored of [true, false]) {
       const res = await send(
         { staff: true },
-        { teamAccountId: teamAccount.id, sponsored },
+        { teamAccountId: teamAccount.id, planId },
       );
-      expect(res.body.errors[0].extensions.code).toBe("BAD_USER_INPUT");
-      expect(await getForcedPlanId(teamAccount)).toBe(otherPlan.id);
-    }
-  });
+
+      expect(res.body.errors[0].extensions.code).toBe("NOT_FOUND");
+      expect(await getForcedPlanId(teamAccount)).toBe(plan.id);
+    },
+  );
 });

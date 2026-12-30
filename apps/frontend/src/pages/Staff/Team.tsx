@@ -113,6 +113,7 @@ const StaffTeamQuery = graphql(`
         name
         stripeCustomerId
         subscriptionStatus
+        hasForcedPlan
         last30DaysScreenshots
         lastBuildDate
         avatar {
@@ -139,7 +140,6 @@ const StaffTeamQuery = graphql(`
           buildsCount
           screenshotsCount
           firstComparisonAt
-          sponsored
           trialEndsAt
           flatPrice
           includedScreenshots
@@ -491,7 +491,9 @@ function SubscriptionCard(props: { team: StaffTeam }) {
           label: "Plan",
           value:
             plan &&
-            `${plan.displayName}, billed by the ${getIntervalUnit(plan.interval)}`,
+            (team.hasForcedPlan
+              ? `${plan.displayName}, forced`
+              : `${plan.displayName}, billed by the ${getIntervalUnit(plan.interval)}`),
         },
         { label: "Provider", value: subscription?.provider },
         { label: "Price", value: getPrice(team) },

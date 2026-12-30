@@ -15,6 +15,7 @@ const StaffTeamsQuery = `
     $first: Int!
     $search: String
     $planName: String
+    $forcedPlanOnly: Boolean
     $interval: PlanInterval
     $status: AccountSubscriptionStatus
     $orderBy: StaffTeamOrderBy!
@@ -24,6 +25,7 @@ const StaffTeamsQuery = `
       first: $first
       search: $search
       planName: $planName
+      forcedPlanOnly: $forcedPlanOnly
       interval: $interval
       status: $status
       orderBy: $orderBy
@@ -59,6 +61,7 @@ async function queryTeams(
     first?: number;
     search?: string | null;
     planName?: string | null;
+    forcedPlanOnly?: boolean;
     interval?: "month" | "year" | null;
     status?: string | null;
     orderBy?: string;
@@ -380,6 +383,12 @@ describe("GraphQL staffTeams", () => {
 
     const onGranted = await queryTeams(viewer, { planName: "granted-plan" });
     expect(getSlugs(onGranted).toSorted()).toEqual([
+      "plan-both",
+      "plan-granted",
+    ]);
+
+    const onForced = await queryTeams(viewer, { forcedPlanOnly: true });
+    expect(getSlugs(onForced).toSorted()).toEqual([
       "plan-both",
       "plan-granted",
     ]);

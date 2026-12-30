@@ -4,6 +4,6 @@
  */
 export const STAFF_TEAM_QUERIES = [
   "StaffTeams_staffTeams",
-  "StaffTeams_staffPlans",
+  "StaffTeams_staffTeamPlans",
   "StaffTeam_account",
 ];

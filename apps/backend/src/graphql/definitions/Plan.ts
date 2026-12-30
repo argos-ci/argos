@@ -14,6 +14,8 @@ export const typeDefs = gql`
     name: String!
     displayName: String!
     interval: PlanInterval!
+    "Screenshots included in each billing period."
+    includedScreenshots: Int!
     usageBased: Boolean!
     githubSsoIncluded: Boolean!
     fineGrainedAccessControlIncluded: Boolean!

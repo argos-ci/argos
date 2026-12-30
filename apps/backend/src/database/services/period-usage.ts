@@ -688,14 +688,17 @@ export async function getAccountBillings(
     const forcedPlanById = new Map(forcedPlans.map((plan) => [plan.id, plan]));
     for (const account of accounts) {
       if (account.forcedPlanId !== null) {
+        const plan = forcedPlanById.get(account.forcedPlanId) ?? null;
         result.set(account.id, {
-          plan: forcedPlanById.get(account.forcedPlanId) ?? null,
-          // A granted plan is not paid for, so there is no amount to report
-          // even when a leftover subscription still carries one, and no quota
-          // either — nothing is ever counted against it.
+          plan,
+          // A forced plan is not paid for, so there is no amount to report
+          // even when a leftover subscription still carries one.
           flatPrice: null,
           addOns: [],
-          includedScreenshots: null,
+          // Only a flat plan rejects the builds past its quota: a usage-based
+          // one bills them, which a forced plan never does.
+          includedScreenshots:
+            plan && !plan.usageBased ? plan.includedScreenshots : null,
           periodUsage: null,
         });
       }

@@ -59,6 +59,7 @@ const StaffTeamsQuery = graphql(`
     $first: Int!
     $search: String
     $planName: String
+    $forcedPlanOnly: Boolean!
     $interval: PlanInterval
     $status: AccountSubscriptionStatus
     $orderBy: StaffTeamOrderBy!
@@ -68,6 +69,7 @@ const StaffTeamsQuery = graphql(`
       first: $first
       search: $search
       planName: $planName
+      forcedPlanOnly: $forcedPlanOnly
       interval: $interval
       status: $status
       orderBy: $orderBy
@@ -82,9 +84,9 @@ const StaffTeamsQuery = graphql(`
         name
         membersCount
         subscriptionStatus
+        hasForcedPlan
         stripeCustomerId
         staff {
-          sponsored
           owners {
             id
             email
@@ -120,9 +122,9 @@ const StaffTeamsQuery = graphql(`
   }
 `);
 
-const StaffPlansQuery = graphql(`
-  query StaffTeams_staffPlans {
-    staffPlans {
+const StaffTeamPlansQuery = graphql(`
+  query StaffTeams_staffTeamPlans {
+    staffTeamPlans {
       id
       name
       displayName
@@ -821,19 +823,25 @@ function StaffTeamsTable(props: {
   );
 }
 
+/** The option of the plan filter that keeps every forced plan. */
+const FORCED_PLAN_FILTER = "forced";
+
 function PlanFilterSelect(props: {
   value: string | null;
   onChange: (value: string | null) => void;
 }) {
-  const { data } = useQuery(StaffPlansQuery);
+  const { data } = useQuery(StaffTeamPlansQuery);
   return (
     <FilterSelect
       aria-label="Plan"
       allLabel="All plans"
-      options={(data?.staffPlans ?? []).map((plan) => ({
-        value: plan.name,
-        label: plan.displayName,
-      }))}
+      options={[
+        { value: FORCED_PLAN_FILTER, label: "Any forced plan" },
+        ...(data?.staffTeamPlans ?? []).map((plan) => ({
+          value: plan.name,
+          label: plan.displayName,
+        })),
+      ]}
       {...props}
     />
   );
@@ -866,7 +874,8 @@ function StaffTeamsList() {
       after: (page - 1) * PAGE_SIZE,
       first: PAGE_SIZE,
       search: normalizedSearch || null,
-      planName: planFilter,
+      planName: planFilter === FORCED_PLAN_FILTER ? null : planFilter,
+      forcedPlanOnly: planFilter === FORCED_PLAN_FILTER,
       interval: intervalFilter,
       status: statusFilter,
       orderBy: ORDER_BY[sortKey][sortDirection],

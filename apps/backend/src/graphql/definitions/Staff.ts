@@ -1,6 +1,6 @@
 import { ADD_ONS } from "@argos/schemas/add-ons";
 import {
-  checkCanGrantPlanOverStatus,
+  checkCanForcePlan,
   checkHasSubscriptionStatus,
 } from "@argos/schemas/subscription-status";
 import { addDays, diffInCalendarDays } from "@argos/util/date";
@@ -36,6 +36,7 @@ import {
   markTeamOutreach,
   unmarkTeamOutreach,
 } from "@/database/services/team-outreach";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 import { formatDiscordLink, notifyDiscord } from "@/discord";
 import {
   cancelStripeSubscription,
@@ -182,41 +183,41 @@ async function notifyStaffPlanChange(args: {
   });
 }
 
-async function grantSponsorPlan(teamAccount: Account): Promise<void> {
+async function forcePlan(teamAccount: Account, planId: string): Promise<Plan> {
   const manager = teamAccount.$getSubscriptionManager();
-  const [sponsorPlan, status, trial] = await Promise.all([
-    Plan.getSponsorPlan(),
+  const [plan, subscriptionStatus, trial] = await Promise.all([
+    isValidPgBigInt(planId) ? Plan.query().findById(planId) : null,
     manager.getSubscriptionStatus(),
     manager.getActiveSubscription(),
   ]);
 
-  // Reads as `active` on a granted plan too, so it never replaces one.
-  if (!checkCanGrantPlanOverStatus(status)) {
+  if (!plan) {
+    throw notFound("Plan not found.");
+  }
+  const hasForcedPlan = teamAccount.forcedPlanId !== null;
+  if (!checkCanForcePlan({ hasForcedPlan, subscriptionStatus })) {
     throw badUserInput("This team already has a subscription.");
   }
-  if (!sponsorPlan) {
-    throw badUserInput("The sponsor plan is missing from the database.");
-  }
 
-  // Left running, the trial would convert and charge the sponsored team as soon
-  // as its customer has a card, which can be added for another team.
+  // Left running, the trial would convert and charge the team as soon as its
+  // customer has a card, which can be added for another team.
   if (trial) {
     invariant(trial.stripeSubscriptionId, "a trial is a Stripe subscription");
     await cancelStripeSubscription(trial.stripeSubscriptionId);
   }
 
-  await teamAccount.$query().patch({ forcedPlanId: sponsorPlan.id });
+  await teamAccount.$query().patch({ forcedPlanId: plan.id });
+  return plan;
 }
 
-async function revokeSponsorPlan(teamAccount: Account): Promise<void> {
-  const grantedPlan = teamAccount.forcedPlanId
-    ? await Plan.query().findById(teamAccount.forcedPlanId)
-    : null;
-  if (!grantedPlan || !Plan.checkIsSponsorPlan(grantedPlan)) {
-    throw badUserInput("This team is not on the sponsor plan.");
+async function removeForcedPlan(teamAccount: Account): Promise<Plan> {
+  if (teamAccount.forcedPlanId === null) {
+    throw badUserInput("This team is not on a forced plan.");
   }
-
+  const plan = await teamAccount.$getSubscriptionManager().getPlan();
+  invariant(plan, "forced plan not found");
   await teamAccount.$query().patch({ forcedPlanId: null });
+  return plan;
 }
 
 /**
@@ -337,6 +338,15 @@ function filterAndOrderAccounts(input: {
       ? rightAmount - leftAmount
       : leftAmount - rightAmount;
   });
+}
+
+/** Alphabetical, and the smallest first among the plans sharing a name. */
+function sortPlans(plans: Plan[]): Plan[] {
+  return plans.toSorted(
+    (left, right) =>
+      left.displayName.localeCompare(right.displayName) ||
+      left.includedScreenshots - right.includedScreenshots,
+  );
 }
 
 /** What the directory shows for a team, which is what it is ordered by. */
@@ -747,8 +757,6 @@ export const typeDefs = gql`
     subscription at all, which is most of a trial pipeline.
     """
     plan: Plan
-    "Whether staff granted the team the sponsor plan."
-    sponsored: Boolean!
     """
     What the plan costs per billing period, in the subscription's currency, as
     Stripe states it. Null when Stripe has nothing to state: a granted plan, a
@@ -764,8 +772,8 @@ export const typeDefs = gql`
     """
     Screenshots included in each billing period before the overage starts: the
     amount the subscription states, and the plan's published one when it states
-    none. Null only when there is no plan to fall back to, and for a granted
-    plan, which counts nothing against a quota.
+    none. Null only when there is no plan to fall back to, and for a forced
+    usage-based plan, which has no limit.
     """
     includedScreenshots: Int
     "Billing usage. Null when the team is not on a usage-based plan."
@@ -816,10 +824,10 @@ export const typeDefs = gql`
     days: Int!
   }
 
-  input SetStaffTeamSponsorshipInput {
+  input SetStaffTeamForcedPlanInput {
     teamAccountId: ID!
-    "True to grant the sponsor plan, false to take it back."
-    sponsored: Boolean!
+    "The plan to force, or null to remove the forced plan."
+    planId: ID
   }
 
   "How the team directory can be ordered."
@@ -1137,6 +1145,8 @@ export const typeDefs = gql`
       no plan are dropped.
       """
       planName: String
+      "Keeps only teams on a forced plan, whichever it is."
+      forcedPlanOnly: Boolean! = false
       "Keeps only teams billed on that interval. Teams with no plan are dropped."
       interval: PlanInterval
       """
@@ -1147,8 +1157,13 @@ export const typeDefs = gql`
       orderBy: StaffTeamOrderBy! = NAME_ASC
     ): StaffTeamConnection!
     """
-    The plans teams are on, granted or subscribed to, one per name and in
+    The plans teams are on, forced or subscribed to, one per name and in
     alphabetical order (staff only). What \`staffTeams\` can be narrowed to.
+    """
+    staffTeamPlans: [Plan!]!
+    """
+    Every plan, in alphabetical order (staff only). Several can share a name.
+    What a team can be forced onto.
     """
     staffPlans: [Plan!]!
     "List teams created within the last \`days\` days, newest first (staff only)"
@@ -1223,11 +1238,11 @@ export const typeDefs = gql`
     "Push back the end of a team's running trial (staff only)."
     extendStaffTrial(input: ExtendStaffTrialInput!): Team!
     """
-    Grant a team the sponsor plan, or take it back (staff only). A team with a
-    paid subscription is refused, and a trial without a payment method is
-    canceled.
+    Force a team onto a plan it is not billed for, or remove that plan (staff
+    only). A team with a paid subscription is refused, and a trial without a
+    payment method is canceled.
     """
-    setStaffTeamSponsorship(input: SetStaffTeamSponsorshipInput!): Team!
+    setStaffTeamForcedPlan(input: SetStaffTeamForcedPlanInput!): Team!
   }
 `;
 
@@ -1279,14 +1294,6 @@ export const resolvers: IResolvers = {
         account.id,
       );
       return billing.plan;
-    },
-    sponsored: async (account, _args, ctx) => {
-      if (account.forcedPlanId === null) {
-        return false;
-      }
-      const plan = await ctx.loaders.Plan.load(account.forcedPlanId);
-      invariant(plan, "granted plan not found");
-      return Plan.checkIsSponsorPlan(plan);
     },
     flatPrice: async (account, _args, ctx) => {
       const billing = await ctx.loaders.AccountBillingByAccountId.load(
@@ -1558,6 +1565,9 @@ export const resolvers: IResolvers = {
               }
             });
           }
+          if (args.forcedPlanOnly) {
+            builder.whereNotNull("accounts.forcedPlanId");
+          }
           // Only spares pricing the teams that cannot be on the plan: which
           // plan a team is on is still decided by its billing, below.
           if (planName) {
@@ -1643,7 +1653,7 @@ export const resolvers: IResolvers = {
 
       return paginateResult({ result: { total, results }, after, first });
     },
-    staffPlans: async (_root, _args, ctx) => {
+    staffTeamPlans: async (_root, _args, ctx) => {
       assertStaff(ctx);
 
       const plans = await Plan.query()
@@ -1658,9 +1668,11 @@ export const resolvers: IResolvers = {
             .select("planId")
             .whereIn("status", RUNNING_SUBSCRIPTION_STATUSES),
         );
-      return plans.toSorted((left, right) =>
-        left.displayName.localeCompare(right.displayName),
-      );
+      return sortPlans(plans);
+    },
+    staffPlans: async (_root, _args, ctx) => {
+      assertStaff(ctx);
+      return sortPlans(await Plan.query());
     },
     staffRevenueMonthTeams: async (_root, args, ctx) => {
       assertStaff(ctx);
@@ -1965,22 +1977,19 @@ export const resolvers: IResolvers = {
 
       return teamAccount.$query();
     },
-    setStaffTeamSponsorship: async (_root, args, ctx) => {
+    setStaffTeamForcedPlan: async (_root, args, ctx) => {
       assertStaff(ctx);
 
-      const { teamAccountId, sponsored } = args.input;
+      const { teamAccountId, planId } = args.input;
       const teamAccount = await getStaffTeamAccount(teamAccountId);
-
-      if (sponsored) {
-        await grantSponsorPlan(teamAccount);
-      } else {
-        await revokeSponsorPlan(teamAccount);
-      }
+      const plan = planId
+        ? await forcePlan(teamAccount, planId)
+        : await removeForcedPlan(teamAccount);
 
       await notifyStaffPlanChange({
         teamAccount,
         staffEmail: ctx.auth.user.email,
-        action: `Sponsor plan ${sponsored ? "enabled" : "disabled"}`,
+        action: `${plan.displayName} plan ${planId ? "forced" : "removed"}`,
       });
 
       return teamAccount.$query();
