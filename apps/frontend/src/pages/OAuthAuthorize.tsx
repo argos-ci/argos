@@ -67,6 +67,7 @@ const ConsentQuery = graphql(`
       scope: $scope
     ) {
       redirectValid
+      issuer
       client {
         id
         clientId
@@ -118,11 +119,16 @@ type OAuthParams = {
   resource: string | null;
 };
 
-function buildDenyUrl(redirectUri: string, state: string | null) {
-  const url = new URL(redirectUri);
+function buildDenyUrl(input: {
+  redirectUri: string;
+  issuer: string;
+  state: string | null;
+}) {
+  const url = new URL(input.redirectUri);
   url.searchParams.set("error", "access_denied");
-  if (state) {
-    url.searchParams.set("state", state);
+  url.searchParams.set("iss", input.issuer);
+  if (input.state) {
+    url.searchParams.set("state", input.state);
   }
   return url.toString();
 }
@@ -525,7 +531,11 @@ function ConsentForm(props: {
           <LinkButton
             href={
               isSafeUri(params.redirectUri)
-                ? buildDenyUrl(params.redirectUri, params.state)
+                ? buildDenyUrl({
+                    redirectUri: params.redirectUri,
+                    issuer: consent.issuer,
+                    state: params.state,
+                  })
                 : "/"
             }
             variant="secondary"

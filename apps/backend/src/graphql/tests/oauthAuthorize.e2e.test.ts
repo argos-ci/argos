@@ -12,7 +12,11 @@ import {
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { consumeAuthorizationCode } from "@/oauth/authorization-code";
-import { getApiResourceUrl, getMcpResourceUrl } from "@/oauth/metadata";
+import {
+  getApiResourceUrl,
+  getAuthorizationServerMetadata,
+  getMcpResourceUrl,
+} from "@/oauth/metadata";
 import { API_SCOPE_LIST } from "@/oauth/scopes";
 import { issueTokens, revokeGrant, rotateRefreshToken } from "@/oauth/tokens";
 
@@ -101,6 +105,9 @@ describe("OAuth authorization flow", () => {
     const redirectUri = res.body.data.authorizeOAuthConsent.redirectUri;
     const url = new URL(redirectUri);
     expect(url.searchParams.get("state")).toBe("xyz");
+    // RFC 9207: the client checks it against the issuer it discovered.
+    const { issuer } = getAuthorizationServerMetadata();
+    expect(url.searchParams.get("iss")).toBe(issuer);
     const code = url.searchParams.get("code");
     expect(code).toBeTruthy();
 

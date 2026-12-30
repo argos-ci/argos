@@ -139,6 +139,9 @@ export function getAuthorizationServerMetadata() {
     response_types_supported: ["code"],
     grant_types_supported: ["authorization_code", "refresh_token"],
     code_challenge_methods_supported: ["S256"],
+    // RFC 9207. A client that reads this rejects a response without `iss`, so
+    // every redirect back to a client carries it, errors included.
+    authorization_response_iss_parameter_supported: true,
     token_endpoint_auth_methods_supported: [
       "none",
       "client_secret_basic",

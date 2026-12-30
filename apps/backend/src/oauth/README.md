@@ -33,6 +33,10 @@ else: the resource servers check the audience.
 | `POST /oauth/introspect`                          | Token introspection (RFC 7662)                                     |
 | `POST /oauth/revoke`                              | Token revocation (RFC 7009)                                        |
 
+Every redirect back to a client, refusals included, carries the issuer as `iss`
+(RFC 9207), so a client talking to several authorization servers can tell their
+responses apart.
+
 PKCE (`S256`) is **mandatory**. Access tokens are short-lived (1h); refresh
 tokens rotate and reuse of a rotated token revokes the whole grant.
 
@@ -68,7 +72,8 @@ first-party public client `argos-cli` (no secret), seeded by migration
    ```
    Loopback redirect URIs match `argos-cli` regardless of port.
 2. The user logs in (if needed), picks organizations, and approves. The browser
-   is redirected to `http://127.0.0.1:<port>/callback?code=<code>&state=<state>`.
+   is redirected to
+   `http://127.0.0.1:<port>/callback?code=<code>&iss=<issuer>&state=<state>`.
 3. The CLI verifies `state`, then exchanges the code:
    ```
    POST {server.url}/oauth/token
@@ -85,7 +90,7 @@ first-party public client `argos-cli` (no secret), seeded by migration
 
 MCP clients discover everything from the metadata documents and register via
 DCR. On a `401`, the RS returns
-`WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource"`.
+`WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource", scope="…"`.
 Well-known agents (Claude, Codex, Grok Build, VS Code, …) are matched against the
 curated `known-apps.ts` registry to earn the verified badge + official logo;
 self-asserted metadata never confers verification on its own.

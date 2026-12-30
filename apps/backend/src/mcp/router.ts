@@ -41,9 +41,15 @@ import {
   getMcpResourceUrl,
   getProtectedResourceMetadata,
 } from "@/oauth/metadata";
+import { API_SCOPE_LIST } from "@/oauth/scopes";
 
 import { asyncHandler } from "../web/util";
-import { createMcpRateLimiter, getMcpRateLimitKey, mcpCors } from "./http";
+import {
+  createMcpRateLimiter,
+  getBearerChallenge,
+  getMcpRateLimitKey,
+  mcpCors,
+} from "./http";
 import { createMcpServer } from "./server";
 import { getServerCard, MCP_DOCS_URL } from "./server-card";
 
@@ -137,14 +143,6 @@ const limiter = createMcpRateLimiter({
   },
 });
 
-function sendUnauthorized(res: Response, message: string): void {
-  res.set(
-    "WWW-Authenticate",
-    `Bearer error="invalid_token", resource_metadata="${getMcpProtectedResourceMetadataUrl()}"`,
-  );
-  res.status(401).json({ error: message });
-}
-
 /**
  * Unauthenticated clients get the `401` + `WWW-Authenticate` handshake before
  * reaching the protocol, and project tokens a clear message.
@@ -152,7 +150,15 @@ function sendUnauthorized(res: Response, message: string): void {
 const requireAuthentication: RequestHandler = (req, res, next) => {
   const caller = getCaller(req);
   if (!caller.authenticated) {
-    sendUnauthorized(res, caller.error);
+    res.set(
+      "WWW-Authenticate",
+      getBearerChallenge({
+        error: req.get("authorization") ? "invalid_token" : null,
+        resourceMetadataUrl: getMcpProtectedResourceMetadataUrl(),
+        scopes: API_SCOPE_LIST,
+      }),
+    );
+    res.status(401).json({ error: caller.error });
     return;
   }
   next();
