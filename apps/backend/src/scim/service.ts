@@ -14,7 +14,10 @@ import {
   type Account,
   type Team,
 } from "@/database/models";
-import { getOrCreateUserByVerifiedEmail } from "@/database/services/account";
+import {
+  getOrCreateUserByVerifiedEmail,
+  lockEmailProvisioning,
+} from "@/database/services/account";
 import { hashToken } from "@/database/services/crypto";
 import {
   assertTeamAdmin,
@@ -205,8 +208,6 @@ function duplicateError() {
 
 /**
  * The userName is unique in a team, and so is the person behind the email.
- * Two requests provisioning the same new email at once also collide, on the
- * account the first one creates.
  */
 async function rejectDuplicate<T>(run: () => Promise<T>): Promise<T> {
   try {
@@ -229,12 +230,13 @@ export async function createScimUser(args: {
   attributes: ScimUserAttributes;
 }): Promise<TeamScimUser> {
   const { team, attributes } = args;
-  const email = attributes.email ?? attributes.userName;
-  if (!checkIsValidEmail(email)) {
+  const rawEmail = attributes.email ?? attributes.userName;
+  if (!checkIsValidEmail(rawEmail)) {
     throw invalidValue(
       "The user needs a valid email, sent in emails or as the userName.",
     );
   }
+  const email = sanitizeEmail(rawEmail);
 
   // Checked before linking the email, which may create an account; the insert
   // below still catches a concurrent request.
@@ -247,15 +249,12 @@ export async function createScimUser(args: {
     throw duplicateError();
   }
 
-  return rejectDuplicate(async () => {
+  const provision = async () => {
     const name = attributes.displayName ?? formatName(attributes);
-    const { user, creation } = await getOrCreateUserByVerifiedEmail(
-      sanitizeEmail(email),
-      {
-        assertedByTeamId: team.id,
-        accountData: { name: AccountNameSchema.safeParse(name).data ?? null },
-      },
-    );
+    const { user, creation } = await getOrCreateUserByVerifiedEmail(email, {
+      assertedByTeamId: team.id,
+      accountData: { name: AccountNameSchema.safeParse(name).data ?? null },
+    });
     const userId = user.id;
     return transaction(async (trx) => {
       const scimUser = await TeamScimUser.query(trx)
@@ -271,7 +270,8 @@ export async function createScimUser(args: {
       }
       return scimUser;
     });
-  });
+  };
+  return lockEmailProvisioning(email, () => rejectDuplicate(provision));
 }
 
 /**

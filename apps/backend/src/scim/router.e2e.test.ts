@@ -1,8 +1,10 @@
+import { setTimeout } from "node:timers/promises";
 import { invariant } from "@argos/util/invariant";
 import express from "express";
 import request from "supertest";
 import { afterEach, test as base, describe, expect } from "vitest";
 
+import { generateAuthEmailCode } from "@/auth/email";
 import config from "@/config";
 import {
   Account,
@@ -15,10 +17,14 @@ import {
   User,
   UserEmail,
 } from "@/database/models";
+import { authenticateWithEmail } from "@/database/services/account";
 import { hasAutoInviteForTeam } from "@/database/services/team-domain";
 import { factory, sessionViewer, setupDatabase } from "@/database/testing";
 import { getRedisClient } from "@/util/redis/client";
-import { exchangeSamlCode } from "@/web/api/auth.test-util";
+import {
+  createSessionCookie,
+  exchangeSamlCode,
+} from "@/web/api/auth.test-util";
 
 import router from "./router";
 import { generateTeamScimToken } from "./service";
@@ -372,6 +378,162 @@ describe("SCIM API", () => {
     expect(
       await TeamUser.query().findOne({ teamId: teamAccount.teamId, userId }),
     ).toMatchObject({ ssoSubject: "idp-jane" });
+  });
+
+  describe("when SAML signs the person in to another account than SCIM's", () => {
+    // Off the team's verified domains, so the account SCIM creates holds it
+    // unverified.
+    const email = "jane@contractor.com";
+
+    async function provision(
+      token: string,
+      overrides: object = { roles: ["contributor"] },
+    ) {
+      const api = scim(token);
+      const created = await api.post("/Users", oktaUser(email, overrides));
+      expect(created.status).toBe(201);
+      const setActive = async (active: boolean) => {
+        const res = await api.patch(
+          `/Users/${created.body.id}`,
+          patchOp([{ op: "replace", path: "active", value: active }]),
+        );
+        expect(res.status).toBe(200);
+      };
+      return { setActive };
+    }
+
+    /**
+     * Sign up on their own, which proves they own the email: SCIM's account
+     * loses it.
+     */
+    async function signUp() {
+      const { account } = await authenticateWithEmail({
+        email,
+        code: await generateAuthEmailCode(email),
+      });
+      invariant(account.userId, "account has no user");
+      return {
+        userId: account.userId,
+        sessionCookie: await createSessionCookie(account.userId),
+      };
+    }
+
+    async function logInWithSaml(teamAccount: Account, sessionCookie?: string) {
+      const login = await exchangeSamlCode({
+        teamAccount,
+        email,
+        ssoSubject: "idp-jane",
+        sessionCookie,
+        confirmLink: true,
+      });
+      expect(login.status).toBe(200);
+      return login;
+    }
+
+    async function getMembers(teamAccount: Account, owner: User) {
+      return TeamUser.query()
+        .where("teamId", teamAccount.teamId)
+        .whereNot("userId", owner.id);
+    }
+
+    async function getEmailHolderId() {
+      const { userId } = await UserEmail.query()
+        .findById(email)
+        .throwIfNotFound();
+      return userId;
+    }
+
+    test.for([
+      { name: "after reactivating them", activeAtLogin: true },
+      { name: "before reactivating them", activeAtLogin: false },
+    ])(
+      "deprovisions the account SAML created $name",
+      async ({ activeAtLogin }, { token, teamAccount, owner }) => {
+        const { setActive } = await provision(token);
+        const scimAccountUserId = await getEmailHolderId();
+        await setActive(false);
+        if (activeAtLogin) {
+          await setActive(true);
+        }
+
+        const login = await logInWithSaml(teamAccount);
+        expect(login.body.creation).toBe(true);
+        await setActive(true);
+
+        // One person, one member, at the level the IdP gave them.
+        const userId = await getEmailHolderId();
+        expect(userId).not.toBe(scimAccountUserId);
+        expect(await getMembers(teamAccount, owner)).toMatchObject([
+          { userId, userLevel: "contributor", ssoSubject: "idp-jane" },
+        ]);
+
+        await setActive(false);
+        expect(await getMembers(teamAccount, owner)).toEqual([]);
+      },
+    );
+
+    test("deprovisions the account the person linked", async ({
+      token,
+      teamAccount,
+      owner,
+    }) => {
+      const { setActive } = await provision(token);
+      const { userId, sessionCookie } = await signUp();
+
+      await logInWithSaml(teamAccount, sessionCookie);
+      expect(await getMembers(teamAccount, owner)).toMatchObject([
+        { userId, userLevel: "contributor" },
+      ]);
+
+      await setActive(false);
+      expect(await getMembers(teamAccount, owner)).toEqual([]);
+    });
+
+    test("keeps the level of an account already in the team", async ({
+      token,
+      teamAccount,
+      owner,
+    }) => {
+      // No role from the IdP: SCIM's account joins at the default level.
+      const { setActive } = await provision(token, { roles: [] });
+      const { userId, sessionCookie } = await signUp();
+      invariant(teamAccount.teamId);
+      await factory.TeamUser.create({
+        teamId: teamAccount.teamId,
+        userId,
+        userLevel: "owner",
+      });
+
+      await logInWithSaml(teamAccount, sessionCookie);
+      expect(await getMembers(teamAccount, owner)).toMatchObject([
+        { userId, userLevel: "owner" },
+      ]);
+
+      await setActive(false);
+      expect(await getMembers(teamAccount, owner)).toEqual([]);
+    });
+  });
+
+  test("creates one account for requests provisioning the same email at once", async ({
+    token,
+  }) => {
+    const api = scim(token);
+    // A first request, much slower, would space the next ones out.
+    await api.post("/Users", oktaUser("fox@acme.com"));
+
+    // Apart by a few milliseconds: the account of the first one is committed
+    // while its link to the team is not.
+    const responses = await Promise.all(
+      [0, 4, 8, 12].map(async (delay) => {
+        await setTimeout(delay);
+        return api.post("/Users", oktaUser("jane@acme.com"));
+      }),
+    );
+    expect(responses.map((res) => res.status).sort()).toEqual([
+      201, 409, 409, 409,
+    ]);
+    // The team's owner, Fox and Jane.
+    expect(await User.query().resultSize()).toBe(3);
   });
 
   test("links an existing member without changing their level", async ({
