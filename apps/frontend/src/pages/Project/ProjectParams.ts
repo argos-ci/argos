@@ -32,3 +32,7 @@ export function useProjectParams(): ProjectParams | null {
 export function getProjectURL(params: ProjectParams): string {
   return `${getAccountURL(params)}/${params.projectName}`;
 }
+
+export function getTestInsightsURL(params: ProjectParams): string {
+  return `${getProjectURL(params)}/test-insights`;
+}

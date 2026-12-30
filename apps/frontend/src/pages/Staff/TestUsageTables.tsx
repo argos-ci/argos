@@ -2,6 +2,7 @@ import { formatDuration } from "@argos/util/date-format";
 import clsx from "clsx";
 import {
   FlaskConicalIcon,
+  ScaleIcon,
   SigmaIcon,
   TimerIcon,
   UsersIcon,
@@ -9,11 +10,13 @@ import {
 
 import { AccountAvatar } from "@/containers/AccountAvatar";
 import type { StaffTestUsage_StaffTestUsageQuery } from "@/gql/graphql";
+import { Chip } from "@/ui/Chip";
 import { Link } from "@/ui/Link";
 import { StatTile, StatTileGroup } from "@/ui/StatTile";
 import { capitalize } from "@/util/string";
 
 import { getAccountURL } from "../Account/AccountParams";
+import { getTestInsightsURL } from "../Project/ProjectParams";
 import { StaffTeamCell } from "./StaffTeamCell";
 
 export type AccountTestUsage =
@@ -39,6 +42,11 @@ function getMedian(values: number[]): number | null {
     : upper;
 }
 
+/** Whether Argos balanced the shards of one of the account's projects. */
+export function checkHasBalancing(usage: AccountTestUsage): boolean {
+  return usage.projects.some((project) => project.balanced);
+}
+
 export function TestUsageSummary(props: { usages: AccountTestUsage[] }) {
   const { usages } = props;
   const sum = (key: "testResultCount" | "testDurationMs") =>
@@ -50,7 +58,7 @@ export function TestUsageSummary(props: { usages: AccountTestUsage[] }) {
         color="primary"
         label="Accounts"
         value={usages.length}
-        hint="With at least one test result"
+        hint={`${NUMBER_FORMAT.format(usages.filter(checkHasBalancing).length)} with balancing on`}
       />
       <StatTile
         icon={FlaskConicalIcon}
@@ -103,6 +111,41 @@ function AccountCell(props: { account: AccountTestUsage["account"] }) {
   );
 }
 
+/** The account's projects, each opening the Test insights its users see. */
+function ProjectsCell(props: { usage: AccountTestUsage }) {
+  const { account, projects } = props.usage;
+  if (projects.length === 0) {
+    return <span className="text-low">-</span>;
+  }
+  return (
+    <ul className="flex flex-col gap-1">
+      {projects.map(({ project, balanced }) => (
+        <li key={project.id} className="flex items-center gap-2">
+          <Link
+            href={getTestInsightsURL({
+              accountSlug: account.slug,
+              projectName: project.name,
+            })}
+            className="min-w-0 truncate"
+          >
+            {project.name}
+          </Link>
+          {balanced ? (
+            <Chip
+              color="success"
+              scale="xs"
+              icon={ScaleIcon}
+              className="shrink-0"
+            >
+              Balancing
+            </Chip>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The frameworks of all accounts, most test results first. */
 function getFrameworks(usages: AccountTestUsage[]): string[] {
   const totals = new Map<string, number>();
@@ -129,13 +172,16 @@ function NumberCell(props: { children: React.ReactNode; className?: string }) {
   );
 }
 
-export function TestUsageTable(props: { usages: AccountTestUsage[] }) {
-  const { usages } = props;
+export function TestUsageTable(props: {
+  usages: AccountTestUsage[];
+  emptyMessage: string;
+}) {
+  const { usages, emptyMessage } = props;
 
   if (usages.length === 0) {
     return (
       <div className="text-low rounded-sm border p-8 text-center text-sm">
-        No test result in this period.
+        {emptyMessage}
       </div>
     );
   }
@@ -143,10 +189,11 @@ export function TestUsageTable(props: { usages: AccountTestUsage[] }) {
   const frameworks = getFrameworks(usages);
   return (
     <div className="overflow-x-auto rounded-sm border">
-      <table className="w-full min-w-200 border-collapse">
+      <table className="w-full min-w-256 border-collapse">
         <thead>
           <tr className="text-low border-b text-xs font-semibold whitespace-nowrap">
             <th className="px-4 py-3 text-left">Account</th>
+            <th className="px-4 py-3 text-left">Projects</th>
             {frameworks.map((framework) => (
               <th key={framework} className="px-4 py-3 text-right">
                 {capitalize(framework)}
@@ -162,6 +209,9 @@ export function TestUsageTable(props: { usages: AccountTestUsage[] }) {
             <tr key={usage.account.id}>
               <td className="max-w-80 px-4 py-2 text-sm">
                 <AccountCell account={usage.account} />
+              </td>
+              <td className="max-w-80 px-4 py-2 text-sm">
+                <ProjectsCell usage={usage} />
               </td>
               {frameworks.map((name) => {
                 const framework = usage.frameworks.find(

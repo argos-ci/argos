@@ -476,6 +476,15 @@ export const typeDefs = gql`
     testDurationMs: Float!
   }
 
+  type StaffTestUsageProject {
+    project: Project!
+    """
+    Whether Argos balanced the shards of some of its runs over the days asked.
+    Runs are kept 90 days, so it is false for days before that.
+    """
+    balanced: Boolean!
+  }
+
   "The test results an account ran, the unit Test insights is to be priced on."
   type StaffTestUsage {
     account: Account!
@@ -488,6 +497,8 @@ export const typeDefs = gql`
     testDurationMs: Float!
     "By framework, most test results first."
     frameworks: [StaffTestUsageFramework!]!
+    "The projects that ran them, most test results first, deleted ones left out."
+    projects: [StaffTestUsageProject!]!
   }
 
   """

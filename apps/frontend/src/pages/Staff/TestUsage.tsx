@@ -2,11 +2,13 @@ import { CombinedGraphQLErrors } from "@apollo/client";
 import { useQuery } from "@apollo/client/react";
 import { formatDate } from "@argos/util/date-format";
 import { invariant } from "@argos/util/invariant";
+import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { Helmet } from "react-helmet";
 
 import { AuthGuard } from "@/containers/AuthGuard";
 import { PeriodSelect, usePeriodState } from "@/containers/PeriodSelect";
 import { graphql } from "@/gql";
+import { FilterSelect } from "@/ui/FilterSelect";
 import { Heading } from "@/ui/Heading";
 import {
   Page,
@@ -19,7 +21,11 @@ import {
 import { PageLoader } from "@/ui/PageLoader";
 
 import { StaffAccessRestricted } from "./StaffAccessRestricted";
-import { TestUsageSummary, TestUsageTable } from "./TestUsageTables";
+import {
+  checkHasBalancing,
+  TestUsageSummary,
+  TestUsageTable,
+} from "./TestUsageTables";
 
 const TestUsageQuery = graphql(`
   query StaffTestUsage_staffTestUsage($from: Date!, $to: Date!) {
@@ -43,6 +49,13 @@ const TestUsageQuery = graphql(`
         framework
         testResultCount
         testDurationMs
+      }
+      projects {
+        project {
+          id
+          name
+        }
+        balanced
       }
     }
   }
@@ -96,6 +109,10 @@ function StaffTestUsageReport() {
   });
   const period = periodState.definition[periodState.value];
   invariant(period, "The period selected is not defined");
+  const [balancing, setBalancing] = useQueryState(
+    "balancing",
+    parseAsStringLiteral(["on"]),
+  );
   const { data, loading, error } = useQuery(TestUsageQuery, {
     variables: { from: formatDay(period.from), to: formatDay(period.to) },
   });
@@ -112,6 +129,10 @@ function StaffTestUsageReport() {
     throw error;
   }
 
+  const usages = data?.staffTestUsage.filter(
+    (usage) => balancing === null || checkHasBalancing(usage),
+  );
+
   return (
     <PageContainer>
       <PageHeader>
@@ -120,19 +141,34 @@ function StaffTestUsageReport() {
           <PageHeaderHeadline>
             The test results each account ran, the unit Test insights is to be
             priced on: each test that ran, once per repeat with its retries.
-            Skipped tests don't count. Days are UTC.
+            Skipped tests don't count. Days are UTC. Select a project to open
+            its Test insights.
           </PageHeaderHeadline>
         </PageHeaderContent>
         <PageHeaderActions className="items-center">
+          <FilterSelect
+            aria-label="Balancing"
+            allLabel="All accounts"
+            options={[{ value: "on", label: "Balancing on" }]}
+            value={balancing}
+            onChange={setBalancing}
+          />
           <PeriodSelect state={periodState} />
         </PageHeaderActions>
       </PageHeader>
-      {loading && !data ? (
+      {loading && !usages ? (
         <PageLoader />
-      ) : data ? (
+      ) : usages ? (
         <>
-          <TestUsageSummary usages={data.staffTestUsage} />
-          <TestUsageTable usages={data.staffTestUsage} />
+          <TestUsageSummary usages={usages} />
+          <TestUsageTable
+            usages={usages}
+            emptyMessage={
+              balancing === "on"
+                ? "No account with balancing on in this period."
+                : "No test result in this period."
+            }
+          />
         </>
       ) : null}
     </PageContainer>

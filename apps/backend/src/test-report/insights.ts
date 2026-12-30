@@ -4,7 +4,11 @@ import { knex } from "@/database";
 import type { ShardSplit, TestRunBalancing } from "@/database/models";
 import { queryInTimeZone } from "@/metrics/time-zone";
 
-import { getFastestShardSql, REPRESENTATIVE_RUN_SQL } from "./analysis";
+import {
+  BALANCED_RUN_SQL,
+  getFastestShardSql,
+  REPRESENTATIVE_RUN_SQL,
+} from "./analysis";
 
 /** The days the insights cover, today included. */
 export const PERIOD_DAYS = 30;
@@ -164,7 +168,7 @@ function querySuites(bindings: Bindings) {
       FROM test_runs
       WHERE "projectId" = :projectId
         AND ${SUITE_SQL}
-        AND balancing IN ('on', 'mixed')
+        AND ${BALANCED_RUN_SQL}
       GROUP BY name
     ), runs AS (
       SELECT
@@ -184,7 +188,7 @@ function querySuites(bindings: Bindings) {
       (count(*) FILTER (WHERE "inPeriod"))::int AS "runCount",
       ${getMedianSql(`"durationMs"`, `"inPeriod" AND ${REPRESENTATIVE_RUN_SQL}`)}
         AS "medianDurationMs",
-      coalesce(bool_or("inPeriod" AND balancing IN ('on', 'mixed')), false)
+      coalesce(bool_or("inPeriod" AND ${BALANCED_RUN_SQL}), false)
         AS balanced,
       ${getRunsSql(balancedRun, {
         durationMs: getMedianSql(`"durationMs"`, balancedRun),

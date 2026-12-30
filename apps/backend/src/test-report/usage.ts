@@ -1,11 +1,12 @@
 import { invariant } from "@argos/util/invariant";
-import { sumBy } from "lodash-es";
+import { sumBy, uniq } from "lodash-es";
 import type { TransactionOrKnex } from "objection";
 
 import { knex, transaction } from "@/database";
-import { Account } from "@/database/models";
+import { Account, Project } from "@/database/models";
 import { chunk } from "@/util/chunk";
 
+import { BALANCED_RUN_SQL } from "./analysis";
 import { clampDurationMs, type TestCaseExecutionInput } from "./normalize";
 import { getStatsDay } from "./partition";
 
@@ -156,7 +157,28 @@ type AccountTestResultUsage = TestResultTotals & {
   account: Account;
   /** Most test results first. */
   frameworks: (TestResultTotals & { framework: string })[];
+  /** Most test results first, deleted ones left out. */
+  projects: {
+    project: Project;
+    /** Whether some run of the days asked balanced its shards. */
+    balanced: boolean;
+  }[];
 };
+
+/** The totals of the rows sharing a key, most test results first. */
+function groupTotals<T extends TestResultTotals>(
+  rows: T[],
+  getKey: (row: T) => string,
+): { key: string; rows: T[]; totals: TestResultTotals }[] {
+  return Array.from(Map.groupBy(rows, getKey), ([key, rows]) => ({
+    key,
+    rows,
+    totals: {
+      testResultCount: sumBy(rows, "testResultCount"),
+      testDurationMs: sumBy(rows, "testDurationMs"),
+    },
+  })).toSorted((a, b) => b.totals.testResultCount - a.totals.testResultCount);
+}
 
 /**
  * The test results each account ran over the UTC days from `from` to `to`
@@ -167,56 +189,60 @@ export async function getAccountTestResultUsage(input: {
   from: Date;
   to: Date;
 }): Promise<AccountTestResultUsage[]> {
-  const rows: {
+  const rows: (TestResultTotals & {
     accountId: string;
+    projectId: string;
     framework: string;
-    testResultCount: string;
-    testDurationMs: string;
-  }[] = await knex("test_result_daily_usage as usage")
+  })[] = await knex("test_result_daily_usage as usage")
     .join("projects", "projects.id", "usage.projectId")
     .where("usage.date", ">=", getStatsDay(input.from))
     .where("usage.date", "<", getStatsDay(input.to))
-    .groupBy("projects.accountId", "usage.framework")
+    .groupBy("projects.accountId", "usage.projectId", "usage.framework")
     .select(
       "projects.accountId",
+      "usage.projectId",
       "usage.framework",
-      knex.raw(`sum(usage."testResultCount") as "testResultCount"`),
-      knex.raw(`sum(usage."testDurationMs") as "testDurationMs"`),
-    )
-    // The sum: a name in `ORDER BY` is an output column before an input one.
-    .orderBy("testResultCount", "desc");
+      knex.raw(`sum(usage."testResultCount")::float8 as "testResultCount"`),
+      knex.raw(`sum(usage."testDurationMs")::float8 as "testDurationMs"`),
+    );
 
-  const byAccountId = new Map<
-    string,
-    Omit<AccountTestResultUsage, "account">
-  >();
-  for (const row of rows) {
-    const framework = {
-      framework: row.framework,
-      testResultCount: Number(row.testResultCount),
-      testDurationMs: Number(row.testDurationMs),
-    };
-    let usage = byAccountId.get(row.accountId);
-    if (!usage) {
-      usage = { testResultCount: 0, testDurationMs: 0, frameworks: [] };
-      byAccountId.set(row.accountId, usage);
-    }
-    usage.testResultCount += framework.testResultCount;
-    usage.testDurationMs += framework.testDurationMs;
-    usage.frameworks.push(framework);
-  }
-  const accounts = new Map(
-    (await Account.query().findByIds(Array.from(byAccountId.keys()))).map(
-      (account) => [account.id, account],
-    ),
-  );
-  return Array.from(byAccountId, ([accountId, usage]) => {
-    const account = accounts.get(accountId);
-    invariant(account, "A project's account was not found");
-    return { ...usage, account };
-  }).toSorted(
-    (a, b) =>
-      b.testResultCount - a.testResultCount ||
-      a.account.slug.localeCompare(b.account.slug),
-  );
+  const [accounts, projects, balancedProjectIds] = await Promise.all([
+    Account.query().findByIds(uniq(rows.map((row) => row.accountId))),
+    Project.queryNotDeleted().findByIds(uniq(rows.map((row) => row.projectId))),
+    knex("test_runs")
+      .distinct("projectId")
+      .whereRaw(BALANCED_RUN_SQL)
+      .where("createdAt", ">=", input.from.toISOString())
+      .where("createdAt", "<", input.to.toISOString())
+      .pluck<string[]>("projectId"),
+  ]);
+  const accountsById = new Map(accounts.map((item) => [item.id, item]));
+  const projectsById = new Map(projects.map((item) => [item.id, item]));
+  const balancedProjectIdSet = new Set(balancedProjectIds);
+
+  return groupTotals(rows, (row) => row.accountId)
+    .map(({ key, rows, totals }) => {
+      const account = accountsById.get(key);
+      invariant(account, "A project's account was not found");
+      return {
+        account,
+        ...totals,
+        frameworks: groupTotals(rows, (row) => row.framework).map(
+          ({ key, totals }) => ({ framework: key, ...totals }),
+        ),
+        projects: groupTotals(rows, (row) => row.projectId).flatMap(
+          ({ key }) => {
+            const project = projectsById.get(key);
+            return project
+              ? [{ project, balanced: balancedProjectIdSet.has(key) }]
+              : [];
+          },
+        ),
+      };
+    })
+    .toSorted(
+      (a, b) =>
+        b.testResultCount - a.testResultCount ||
+        a.account.slug.localeCompare(b.account.slug),
+    );
 }
