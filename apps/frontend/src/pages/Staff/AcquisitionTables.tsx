@@ -162,7 +162,7 @@ function AcquisitionTable(props: { labelHeader: string; rows: Row[] }) {
               activeSortKey={sortKey}
               direction={direction}
               onSort={onSort}
-              className="w-[34%] text-left"
+              className="w-[28%] text-left"
             />
             {COLUMNS.map((column) => (
               <SortHeader

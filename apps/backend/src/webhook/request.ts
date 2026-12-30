@@ -138,13 +138,11 @@ async function readResponseStart(
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  return (
-    Buffer.concat(chunks)
-      .subarray(0, MAX_RESPONSE_BODY_BYTES)
-      .toString("utf8")
-      // Postgres text cannot hold a NUL character.
-      .replaceAll("\u0000", "")
-  );
+  return Buffer.concat(chunks)
+    .subarray(0, MAX_RESPONSE_BODY_BYTES)
+    .toString("utf8")
+    // Postgres text cannot hold a NUL character.
+    .replaceAll("\u0000", "");
 }
 
 function describeRequestError(error: unknown): {

@@ -115,14 +115,14 @@ describe("OperationLimitsRule", () => {
     [
       "a cyclic fragment",
       `{ node { ...A } } fragment A on Node { child { ...A } }`,
-      'Cannot spread fragment "A" within itself.',
+      ['Cannot spread fragment "A" within itself.'],
     ],
     [
       "fragments that fan out into an unknown one",
       fanOut(30, (next) => (next ? `...${next} ...${next}` : "...Missing")),
-      'Unknown fragment "Missing".',
+      ["Maximum fragment reuse exceeded", 'Unknown fragment "Missing".'],
     ],
-  ])("leaves %s to graphql's own rules", (_label, source, message) => {
-    expect(check(source)).toEqual([message]);
+  ])("leaves %s to graphql's own rules", (_label, source, messages) => {
+    expect(check(source)).toEqual(messages);
   });
 });

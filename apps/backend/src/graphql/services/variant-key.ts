@@ -13,17 +13,15 @@
  * @returns The sanitized variant key.
  */
 export function getVariantKey(name: string): string {
-  return (
-    name
-      .replace(/^(chromium|firefox|safari|chrome)\//, "")
-      // `repeatEach` appends the suffix after the viewport one, so it has to go
-      // first for the rules below to still match. It is stripped before any
-      // extension so ARIA snapshots (`.aria.yml`) are handled too.
-      .replace(/\s+repeat-\d+(?=\.|$)/, "")
-      .replace(/\s*mode-\[[^[\]]+\]\.png$/, "")
-      .replace(/\s+vw-\d+\.png$/, "")
-      .replace(/ #\d+ \(failed\)\.png$/, "")
-      .replace(/\.png$/, "")
-      .trim()
-  );
+  return name
+    .replace(/^(chromium|firefox|safari|chrome)\//, "")
+    // `repeatEach` appends the suffix after the viewport one, so it has to go
+    // first for the rules below to still match. It is stripped before any
+    // extension so ARIA snapshots (`.aria.yml`) are handled too.
+    .replace(/\s+repeat-\d+(?=\.|$)/, "")
+    .replace(/\s*mode-\[[^[\]]+\]\.png$/, "")
+    .replace(/\s+vw-\d+\.png$/, "")
+    .replace(/ #\d+ \(failed\)\.png$/, "")
+    .replace(/\.png$/, "")
+    .trim();
 }

@@ -46,42 +46,40 @@ function whereTeamRenews(builder: QueryBuilder<Subscription>) {
 export async function getStaffCancellations(
   days: number,
 ): Promise<Subscription[]> {
-  return (
-    Subscription.query()
-      .select("subscriptions.*")
-      .join("plans", "plans.id", "subscriptions.planId")
-      .join("accounts", "accounts.id", "subscriptions.accountId")
-      .whereNotNull("accounts.teamId")
-      // A granted plan keeps the team a customer whatever its subscriptions say.
-      .whereNull("accounts.forcedPlanId")
-      .whereNot("plans.name", "free")
-      .whereIn("subscriptions.status", [
-        "canceled",
-        ...RUNNING_SUBSCRIPTION_STATUSES,
-      ])
-      .whereNotNull("subscriptions.endDate")
-      .whereRaw(
-        `coalesce(subscriptions."canceledAt", subscriptions."endDate") >= now() - make_interval(days => ?)`,
-        [days],
-      )
-      // A trial that ran out with no card on file was never a commitment, and
-      // nobody asked for it to stop: it belongs to the trial pipeline. Stripe
-      // ends it at the trial end, which is also where a trial canceled "at the
-      // end of the period" ends. A survey answer is what tells the two apart.
-      .whereNot((builder) =>
-        builder
-          .where("subscriptions.paymentMethodFilled", false)
-          .whereNull("subscriptions.cancellationFeedback")
-          .whereNotNull("subscriptions.trialEndDate")
-          .whereRaw(`subscriptions."endDate" >= subscriptions."trialEndDate"`),
-      )
-      .whereNot(whereTeamRenews)
-      .distinctOn("subscriptions.accountId")
-      .orderBy("subscriptions.accountId")
-      .orderByRaw(
-        `coalesce(subscriptions."canceledAt", subscriptions."endDate") desc`,
-      )
-  );
+  return Subscription.query()
+    .select("subscriptions.*")
+    .join("plans", "plans.id", "subscriptions.planId")
+    .join("accounts", "accounts.id", "subscriptions.accountId")
+    .whereNotNull("accounts.teamId")
+    // A granted plan keeps the team a customer whatever its subscriptions say.
+    .whereNull("accounts.forcedPlanId")
+    .whereNot("plans.name", "free")
+    .whereIn("subscriptions.status", [
+      "canceled",
+      ...RUNNING_SUBSCRIPTION_STATUSES,
+    ])
+    .whereNotNull("subscriptions.endDate")
+    .whereRaw(
+      `coalesce(subscriptions."canceledAt", subscriptions."endDate") >= now() - make_interval(days => ?)`,
+      [days],
+    )
+    // A trial that ran out with no card on file was never a commitment, and
+    // nobody asked for it to stop: it belongs to the trial pipeline. Stripe
+    // ends it at the trial end, which is also where a trial canceled "at the
+    // end of the period" ends. A survey answer is what tells the two apart.
+    .whereNot((builder) =>
+      builder
+        .where("subscriptions.paymentMethodFilled", false)
+        .whereNull("subscriptions.cancellationFeedback")
+        .whereNotNull("subscriptions.trialEndDate")
+        .whereRaw(`subscriptions."endDate" >= subscriptions."trialEndDate"`),
+    )
+    .whereNot(whereTeamRenews)
+    .distinctOn("subscriptions.accountId")
+    .orderBy("subscriptions.accountId")
+    .orderByRaw(
+      `coalesce(subscriptions."canceledAt", subscriptions."endDate") desc`,
+    );
 }
 
 /** What a subscription brought in, in euros. */
