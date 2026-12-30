@@ -41,6 +41,11 @@ export function getMcpProtectedResourceMetadataUrl(): string {
   return `${getMcpResourceUrl()}/.well-known/oauth-protected-resource`;
 }
 
+/** URL of the MCP server's Server Card, where its clients look for it. */
+export function getMcpServerCardUrl(): string {
+  return `${getMcpResourceUrl()}/server-card`;
+}
+
 /**
  * Whether the Argos MCP takes a token issued for a resource: its tool calls
  * run on the REST API, so tokens for either one.

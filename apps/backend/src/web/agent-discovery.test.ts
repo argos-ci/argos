@@ -2,7 +2,7 @@ import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { getServerCard } from "@/mcp/server-card";
+import { getDraftServerCard } from "@/mcp/server-card";
 import {
   getApiResourceUrl,
   getAuthorizationServerMetadata,
@@ -47,11 +47,30 @@ describe("agent discovery routes", () => {
     expect(res.body).toEqual(getProtectedResourceMetadata());
   });
 
-  it("serves the MCP server card", async () => {
+  it("lists the MCP server card in the AI catalog", async () => {
+    const res = await request(app)
+      .get("/.well-known/ai-catalog.json")
+      .expect(200);
+    expect(res.headers["content-type"]).toContain(
+      "application/ai-catalog+json",
+    );
+    expect(res.body).toEqual({
+      specVersion: "1.0",
+      entries: [
+        {
+          identifier: "urn:air:argos-ci.com:mcp:argos",
+          type: "application/mcp-server-card+json",
+          url: `${getMcpResourceUrl()}/server-card`,
+        },
+      ],
+    });
+  });
+
+  it("still serves the draft MCP server card", async () => {
     const res = await request(app)
       .get("/.well-known/mcp/server-card.json")
       .expect(200);
-    expect(res.body).toEqual(getServerCard());
+    expect(res.body).toEqual(getDraftServerCard());
   });
 
   describe("auth.md", () => {

@@ -16,7 +16,7 @@ import { createRedisStore } from "@/util/rate-limit";
 // same policy as the /oauth/* endpoints.
 export const mcpCors = cors({
   origin: "*",
-  exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id"],
+  exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id", "ETag"],
   allowedHeaders: [
     "Content-Type",
     "Authorization",
@@ -25,6 +25,7 @@ export const mcpCors = cors({
     "Mcp-Protocol-Version",
     "Mcp-Method",
     "Mcp-Name",
+    "If-None-Match",
   ],
 });
 

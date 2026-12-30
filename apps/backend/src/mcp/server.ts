@@ -8,20 +8,18 @@
  */
 import { invariant } from "@argos/util/invariant";
 import { isRecord } from "@argos/util/isRecord";
-import { trimTrailingSlash } from "@argos/util/url";
 import {
   McpServer,
-  ResourceTemplate,
+  type McpRequestContext,
   type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 
-import config from "@/config";
-import { getSkillFileUrl, getSkills } from "@/skills/registry";
-
+import { SHARED_CACHE_HINT } from "./cache";
 import { callTool } from "./dispatch";
-import { EVENTS_EXTENSION_ID, registerEventsExtension } from "./events";
+import { createEventsExtension } from "./events";
 import { typeEveryArgument } from "./input-schema";
+import { skillsExtension } from "./skills";
 import { mcpTools } from "./tools";
 
 const MCP_INSTRUCTIONS = `Argos is a visual testing platform: CI uploads screenshots as "builds", Argos diffs them against a baseline, and users review and approve or reject the detected changes.
@@ -31,9 +29,9 @@ Call "getMe" first: it returns the authenticated user and the accounts (personal
 Projects are identified by an "owner" (account slug) and a "project" (project name), as in the URL https://app.argos-ci.com/{owner}/{project}. Builds are identified by their per-project "buildNumber". List endpoints are paginated with "page" and "perPage" arguments.`;
 
 /**
- * The implementation info the server reports on `initialize`. Also embedded in
- * the Server Card (`server-card.ts`) as its `serverInfo`, so the discovery
- * document can never disagree with the running server.
+ * The implementation info the server reports on `initialize`. The Server Card
+ * (`server-card.ts`) is built from it, so the discovery document can never
+ * disagree with the running server.
  */
 export const MCP_SERVER_INFO = {
   name: "argos",
@@ -45,22 +43,37 @@ export const MCP_SERVER_INFO = {
  * Nothing ever notifies a change to the tool or resource lists, and
  * advertising `listChanged` makes 2026-07-28 clients hold a
  * `subscriptions/listen` stream open for notifications that never come. Also
- * embedded in the Server Card, like {@link MCP_SERVER_INFO}.
+ * embedded in the draft Server Card.
  */
 export const MCP_SERVER_CAPABILITIES = {
   tools: { listChanged: false },
   resources: { listChanged: false },
-  extensions: { [EVENTS_EXTENSION_ID]: {} },
 } as const;
 
 /**
  * Create an MCP server bound to the caller's authorization. One instance per
- * request (the transport is stateless).
+ * request (the transport is stateless), for the protocol era of that request.
  */
-export function createMcpServer(context: { authorization: string }): McpServer {
+export function createMcpServer(context: {
+  authorization: string;
+  era: McpRequestContext["era"];
+}): McpServer {
   const server = new McpServer(MCP_SERVER_INFO, {
     instructions: MCP_INSTRUCTIONS,
     capabilities: MCP_SERVER_CAPABILITIES,
+    extensions: [
+      skillsExtension,
+      // Events are defined for the 2026-07-28 revision and later only.
+      ...(context.era === "modern"
+        ? [createEventsExtension(context.authorization)]
+        : []),
+    ],
+    cacheHints: {
+      "server/discover": SHARED_CACHE_HINT,
+      "tools/list": SHARED_CACHE_HINT,
+      "resources/list": SHARED_CACHE_HINT,
+      "resources/templates/list": SHARED_CACHE_HINT,
+    },
   });
 
   for (const tool of mcpTools) {
@@ -76,9 +89,6 @@ export function createMcpServer(context: { authorization: string }): McpServer {
       (args) => callTool(tool, args, context.authorization),
     );
   }
-
-  registerSkillResources(server);
-  registerEventsExtension(server, context.authorization);
 
   return server;
 }
@@ -115,69 +125,4 @@ function validateOnly(
       },
     },
   };
-}
-
-/**
- * Expose the published Argos skills (from `argos-javascript`, the same source
- * `npx skills add` installs) as MCP resources, so an MCP client on
- * `mcp.argos-ci.com` discovers them via `resources/list` and reads a
- * `SKILL.md` on demand.
- *
- * Registration is a single lazy resource template: servers are created per
- * request, so the skills must never be fetched at creation time — the registry
- * (cached, stale-on-error) is only hit when a client actually calls
- * `resources/list` or `resources/read`.
- */
-function registerSkillResources(server: McpServer): void {
-  const appOrigin = trimTrailingSlash(config.get("server.url"));
-  // The canonical, dereferenceable location — the same URL `npx skills add`
-  // resolves — even though the content is fetched from the repo on read.
-  const skillUri = (name: string) =>
-    `${appOrigin}/.well-known/agent-skills/${name}/SKILL.md`;
-
-  server.registerResource(
-    "skill",
-    new ResourceTemplate(skillUri("{skill}"), {
-      // A listing failure degrades to "no skills" instead of erroring the
-      // whole resources/list call.
-      list: async () => {
-        const skills = await getSkills().catch(() => []);
-        return {
-          resources: skills.map((skill) => ({
-            uri: skillUri(skill.name),
-            name: skill.name,
-            description: skill.description,
-            mimeType: "text/markdown",
-          })),
-        };
-      },
-    }),
-    {
-      title: "Argos agent skills",
-      description:
-        "Installable agent skills published by Argos (also served at /.well-known/agent-skills).",
-      mimeType: "text/markdown",
-    },
-    async (uri, variables) => {
-      const name = String(variables["skill"]);
-      const skills = await getSkills();
-      const skill = skills.find((s) => s.name === name);
-      if (!skill) {
-        throw new Error(`Unknown Argos skill: ${name}`);
-      }
-      const response = await fetch(getSkillFileUrl(skill.name, "SKILL.md"));
-      if (!response.ok) {
-        throw new Error(`Failed to load the "${name}" skill`);
-      }
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "text/markdown",
-            text: await response.text(),
-          },
-        ],
-      };
-    },
-  );
 }

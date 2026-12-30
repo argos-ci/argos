@@ -12,6 +12,7 @@ import {
   getApiResourceUrl,
   getAuthorizationServerMetadata,
   getMcpResourceUrl,
+  getMcpServerCardUrl,
   getProtectedResourceMetadataUrl,
 } from "./metadata";
 import { OAUTH_SCOPES, OAUTH_SCOPE_LIST } from "./scopes";
@@ -48,7 +49,7 @@ the resulting client can do nothing until a user claims it by granting consent.
 - Authorization server metadata (RFC 8414): \`${meta.issuer}/.well-known/oauth-authorization-server\`
 - Protected resource metadata (RFC 9728): \`${getProtectedResourceMetadataUrl()}\` and \`${mcpUrl}/.well-known/oauth-protected-resource\`
 - API catalog (RFC 9727): \`https://argos-ci.com/.well-known/api-catalog\`
-- MCP server card: \`${mcpUrl}/.well-known/mcp/server-card.json\`
+- MCP server card: \`${getMcpServerCardUrl()}\`
 
 ## 2. Register
 

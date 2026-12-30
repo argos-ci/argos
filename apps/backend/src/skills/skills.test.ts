@@ -1,7 +1,16 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import express from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { createMcpServer } from "../mcp/server";
 import { buildDiscoveryIndex, getSkills, resetSkillsCache } from "./registry";
@@ -20,23 +29,23 @@ const TREE = {
   ],
 };
 
-const SKILL_MD: Record<string, string> = {
-  "argos-cli":
+const FILES: Record<string, string> = {
+  "argos-cli/SKILL.md":
     "---\nname: argos-cli\ndescription: Operate Argos from the CLI.\n---\n# Argos CLI",
-  "argos-pr-review":
+  "argos-cli/agents/openai.yaml": "interface: {}",
+  "argos-pr-review/SKILL.md":
     "---\nname: argos-pr-review\ndescription: >\n  Review Argos visual\n  regression builds.\n---\n# Argos PR Review",
+  "argos-pr-review/references/baseline.md": "# Baseline",
+  "argos-pr-review/references/flaky-fixes.md": "# Flaky fixes",
 };
 
 function mockResponse(
   body: unknown,
-  { ok = true, status = 200 } = {},
+  { status = 200 }: { status?: number } = {},
 ): Response {
-  return {
-    ok,
+  return new Response(typeof body === "string" ? body : JSON.stringify(body), {
     status,
-    json: async () => body,
-    text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
-  } as Response;
+  });
 }
 
 function stubFetch(impl: (url: string) => Response) {
@@ -49,12 +58,16 @@ const happyFetch = (url: string): Response => {
   if (url.startsWith("https://api.github.com/")) {
     return mockResponse(TREE);
   }
-  const match = /\/skills\/([^/]+)\/SKILL\.md$/.exec(url);
-  if (match && SKILL_MD[match[1]!]) {
-    return mockResponse(SKILL_MD[match[1]!]);
-  }
-  return mockResponse("", { ok: false, status: 404 });
+  const content = FILES[url.split("/main/skills/")[1] ?? ""];
+  return content === undefined
+    ? mockResponse("", { status: 404 })
+    : mockResponse(content);
 };
+
+/** The skills with the paths of their files, without the contents. */
+async function listSkills() {
+  return buildDiscoveryIndex(await getSkills()).skills;
+}
 
 beforeEach(() => {
   resetSkillsCache();
@@ -67,8 +80,7 @@ afterEach(() => {
 describe("getSkills", () => {
   it("enumerates the repo, parses frontmatter, and orders files", async () => {
     stubFetch(happyFetch);
-    const skills = await getSkills();
-    expect(skills).toEqual([
+    expect(await listSkills()).toEqual([
       {
         name: "argos-cli",
         description: "Operate Argos from the CLI.",
@@ -106,18 +118,34 @@ describe("getSkills", () => {
 
       // Past the TTL, GitHub is down — the cached value is still returned.
       vi.advanceTimersByTime(31 * 60 * 1000);
-      stubFetch(() => mockResponse("", { ok: false, status: 503 }));
+      stubFetch(() => mockResponse("", { status: 503 }));
       expect(await getSkills()).toEqual(first);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("never caches a skill missing a file", async () => {
+    stubFetch((url) =>
+      url.endsWith("/baseline.md")
+        ? mockResponse("", { status: 503 })
+        : happyFetch(url),
+    );
+    await expect(getSkills()).rejects.toThrow(/baseline\.md.*503/);
+
+    stubFetch(happyFetch);
+    expect(await listSkills()).toHaveLength(2);
   });
 });
 
 describe("buildDiscoveryIndex", () => {
   it("produces the legacy digest-free index shape", () => {
     const index = buildDiscoveryIndex([
-      { name: "argos-cli", description: "d", files: ["SKILL.md"] },
+      {
+        name: "argos-cli",
+        description: "d",
+        files: new Map([["SKILL.md", Buffer.from("")]]),
+      },
     ]);
     expect(index).toEqual({
       skills: [{ name: "argos-cli", description: "d", files: ["SKILL.md"] }],
@@ -171,10 +199,12 @@ describe("well-known routes", () => {
   });
 });
 
-describe("MCP resources", () => {
-  it("lists the skills as resources and reads their SKILL.md", async () => {
-    const fetchMock = stubFetch(happyFetch);
-    const server = createMcpServer({ authorization: "Bearer test" });
+describe("MCP skills extension", () => {
+  async function connect() {
+    const server = createMcpServer({
+      authorization: "Bearer test",
+      era: "legacy",
+    });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "0" });
@@ -182,31 +212,72 @@ describe("MCP resources", () => {
       server.connect(serverTransport),
       client.connect(clientTransport),
     ]);
-
-    try {
-      // Server creation is lazy: the skills repo is only contacted once a
-      // client actually asks for resources.
-      expect(fetchMock).not.toHaveBeenCalled();
-
-      const { resources } = await client.listResources();
-      const byName = new Map(resources.map((r) => [r.name, r]));
-      expect([...byName.keys()]).toEqual(
-        expect.arrayContaining(["argos-cli", "argos-pr-review"]),
-      );
-
-      const prReview = byName.get("argos-pr-review");
-      // URI is the canonical app well-known location (origin varies by env).
-      expect(prReview?.uri).toMatch(
-        /\/\.well-known\/agent-skills\/argos-pr-review\/SKILL\.md$/,
-      );
-
-      const read = await client.readResource({ uri: prReview!.uri });
-      const content = read.contents[0];
-      const text = content && "text" in content ? content.text : "";
-      expect(String(text)).toContain("# Argos PR Review");
-    } finally {
+    onTestFinished(async () => {
       await client.close();
       await server.close();
-    }
+    });
+    return { client, skills: new SkillsClient(client) };
+  }
+
+  it("lists the skills and serves their files", async () => {
+    const fetchMock = stubFetch(happyFetch);
+    const { client, skills } = await connect();
+    // Server creation is lazy: the skills repo is only contacted once a client
+    // actually asks for the skills.
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const listing = await skills.list();
+    expect(listing.skills.map((skill) => skill.uri)).toEqual([
+      "skill://argos-cli/SKILL.md",
+      "skill://argos-pr-review/SKILL.md",
+    ]);
+    const { resources } = await client.listResources();
+    expect(resources.map((resource) => resource.uri)).toEqual(
+      listing.skills.map((skill) => skill.uri),
+    );
+
+    // The client checks each file against the digest its entry declares.
+    const { skill } = await skills.get("skill://argos-pr-review/SKILL.md");
+    expect(await skills.read(skill)).toMatchObject({
+      verified: true,
+      mimeType: "text/markdown",
+      body: "# Argos PR Review",
+    });
+    expect(await skills.read(skill, "references/baseline.md")).toMatchObject({
+      verified: true,
+      text: "# Baseline",
+    });
+  });
+
+  it("answers an unknown skill or file as invalid params", async () => {
+    stubFetch(happyFetch);
+    const { client, skills } = await connect();
+    await expect(skills.get("skill://nope/SKILL.md")).rejects.toMatchObject({
+      code: -32602,
+    });
+    await expect(
+      client.readResource({ uri: "skill://argos-cli/nope.md" }),
+    ).rejects.toMatchObject({ code: -32602 });
+  });
+
+  it("leaves out a skill clients would refuse", async () => {
+    stubFetch((url) =>
+      url.endsWith("/argos-cli/SKILL.md")
+        ? mockResponse(
+            `---\nname: argos-cli\ndescription: ${"a".repeat(1025)}\n---\n# Argos CLI`,
+          )
+        : happyFetch(url),
+    );
+    const { skills } = await connect();
+    const listing = await skills.list();
+    expect(listing.skills.map((skill) => skill.uri)).toEqual([
+      "skill://argos-pr-review/SKILL.md",
+    ]);
+  });
+
+  it("lists no resources when GitHub is down", async () => {
+    stubFetch(() => mockResponse("", { status: 503 }));
+    const { client } = await connect();
+    expect((await client.listResources()).resources).toEqual([]);
   });
 });
