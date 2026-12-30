@@ -5,7 +5,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { getCallbackCookieName } from "@/auth/callback-binding";
-import { createSession, resolveSession } from "@/auth/session";
+import { resolveSession } from "@/auth/session";
 import { SESSION_COOKIE_NAME } from "@/auth/session-cookie";
 import { Account, TeamInvite, TeamUser, UserEmail } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
@@ -13,7 +13,7 @@ import { factory, setupDatabase } from "@/database/testing";
 import oauthRouter from "../auth-oauth";
 import { createTestApp, failUnhandledExceptLoopback } from "../test-util";
 import router from "./auth";
-import { exchangeSamlCode } from "./auth.test-util";
+import { createSessionCookie, exchangeSamlCode } from "./auth.test-util";
 
 const EMAIL = "jane@acme.com";
 const SSO_SUBJECT = "idp-jane";
@@ -70,11 +70,7 @@ const oauthTest = test.extend<{ userAccount: Account; sessionCookie: string }>({
   },
   sessionCookie: async ({ userAccount }, use) => {
     invariant(userAccount.userId, "user account has no user");
-    const { rawToken } = await createSession({
-      userId: userAccount.userId,
-      method: "email",
-    });
-    await use(`${SESSION_COOKIE_NAME}=${rawToken}`);
+    await use(await createSessionCookie(userAccount.userId));
   },
 });
 

@@ -13,8 +13,9 @@ import { User } from "./User";
  * It holds the attributes the IdP sent, echoed back as-is, whether the IdP
  * wants the user `active`, which decides the team membership, and the `role`
  * it assigns, which sets the member's level when there is one. The Argos user
- * it points to is linked once, at creation, and never follows a later email
- * change: the account belongs to the person, not to the team.
+ * it points to is linked at creation and never follows a later email change:
+ * the account belongs to the person, not to the team. It only moves to the
+ * account the team's SAML signs the email in to, when that is another one.
  */
 export class TeamScimUser extends Model {
   static override tableName = "team_scim_users";
@@ -55,9 +56,9 @@ export class TeamScimUser extends Model {
   familyName!: string | null;
   active!: boolean;
   /**
-   * Whether this provisioning created the Argos account, rather than linking
-   * one that already existed. Only then may the team's IdP sign in to it
-   * without the person proving they own it.
+   * Whether the team's IdP created the Argos account, through SCIM or SAML,
+   * rather than linking one that already existed. Only then may that IdP sign
+   * in to it without the person proving they own it.
    */
   userCreated!: boolean;
   role!: z.infer<typeof TeamUserLevelSchema> | null;

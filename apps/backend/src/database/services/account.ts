@@ -5,11 +5,13 @@ import { invariant } from "@argos/util/invariant";
 import { slugify } from "@argos/util/slug";
 import type { PartialModelRow, TransactionOrKnex } from "objection";
 
+import { ARGOS_ACTOR } from "@/audit-log/record";
 import { generateAuthEmailCode, verifyAuthEmailCode } from "@/auth/email";
 import { sendEmailTemplate } from "@/email/send-email-template";
 import { sendNotification } from "@/notification";
 import { getSlugFromEmail, sanitizeEmail } from "@/util/email";
 import { boom } from "@/util/error";
+import { redisLock } from "@/util/redis";
 import type { RequestLocation } from "@/util/request-location";
 
 import { Account } from "../models/Account";
@@ -25,7 +27,11 @@ import { transaction } from "../transaction";
 import { Model } from "../util/model";
 import { getPartialModelUpdate } from "../util/update";
 import { checkIsTeamDomainEmail } from "./team-domain";
-import { recordMembersJoined } from "./team-member";
+import {
+  changeTeamMembershipLevel,
+  deleteTeamMembership,
+  recordMembersJoined,
+} from "./team-member";
 import { claimEmail, releaseUnverifiedPrimaryEmail } from "./user-email";
 
 const RESERVED_SLUGS = [
@@ -144,6 +150,116 @@ export async function getOrCreateUserByVerifiedEmail(
 }
 
 /**
+ * Run alone, for an email, what gives it an account and links that account to
+ * a team. The account is committed before the link: in between, another run
+ * would not see whose it is, and would create a second one.
+ */
+export function lockEmailProvisioning<T>(
+  email: string,
+  task: () => Promise<T>,
+): Promise<T> {
+  return redisLock.acquire(["provision-email", email], task);
+}
+
+/**
+ * Find the team's SCIM record of an email when it tracks another account than
+ * the user's, locked.
+ */
+async function findScimUserToMove(args: {
+  trx: TransactionOrKnex;
+  teamId: string;
+  email: string;
+  userId: string;
+}) {
+  const { trx, teamId, email, userId } = args;
+  return (
+    TeamScimUser.query(trx)
+      .where({ teamId })
+      .whereRaw(`lower(coalesce("email", "userName")) = ?`, [email])
+      // SCIM may already track the user, under this email or another.
+      .whereNotExists(
+        TeamScimUser.query(trx).alias("tracked").where({ teamId, userId }),
+      )
+      .orderBy("id")
+      .first()
+      .forUpdate()
+  );
+}
+
+/**
+ * Make the user SAML signs in a member of the team.
+ *
+ * When the team's SCIM tracks another account for their email, theirs replaces
+ * it, in the SCIM record and in the team: deactivating the person has to remove
+ * the account they use.
+ */
+async function joinTeamFromSaml(args: {
+  team: Pick<Team, "id" | "defaultUserLevel">;
+  email: string;
+  userId: string;
+  /** Whether this login created the user, rather than linking an existing one. */
+  userCreated: boolean;
+  ssoSubject: string;
+  ssoVerifiedAt: string;
+}) {
+  const { team, email, userId, userCreated, ssoSubject, ssoVerifiedAt } = args;
+  const teamId = team.id;
+  await transaction(async (trx) => {
+    // Locked before the memberships, as `updateScimUser` does.
+    const scimUser = await findScimUserToMove({ trx, teamId, email, userId });
+    const replacedMember = scimUser
+      ? await TeamUser.query(trx)
+          .select("id", "userLevel")
+          .findOne({ teamId, userId: scimUser.userId })
+      : undefined;
+    const level =
+      replacedMember?.userLevel ?? scimUser?.role ?? team.defaultUserLevel;
+
+    // Even a user created just now may be a member: creating it accepts the
+    // invites pending for its email.
+    const existing = await TeamUser.query(trx)
+      .select("id")
+      .findOne({ teamId, userId });
+    await TeamUser.query(trx)
+      .insert({ teamId, userId, userLevel: level, ssoSubject, ssoVerifiedAt })
+      .onConflict(["teamId", "userId"])
+      .merge(["ssoSubject", "ssoVerifiedAt", "updatedAt"]);
+    if (!existing) {
+      await recordMembersJoined({
+        trx,
+        // Argos adds them at sign-in, on their behalf.
+        actor: { type: "argos", user: { id: userId } },
+        memberships: [{ teamId, userId, level }],
+        method: "sso",
+      });
+    } else if (scimUser?.role || replacedMember?.userLevel === "owner") {
+      // A member keeps their own level, as when SCIM links one, unless the IdP
+      // assigns a role or the team could lose its last owner.
+      await changeTeamMembershipLevel({
+        teamId,
+        userId,
+        level,
+        actor: ARGOS_ACTOR,
+        trx,
+      });
+    }
+
+    if (scimUser) {
+      await scimUser.$query(trx).patch({ userId, userCreated });
+    }
+    if (replacedMember) {
+      // Last, since a team can't lose its only member.
+      await deleteTeamMembership({
+        teamId,
+        teamUserId: replacedMember.id,
+        actor: ARGOS_ACTOR,
+        trx,
+      });
+    }
+  });
+}
+
+/**
  * Join SSO teams if needed.
  */
 export async function joinSSOTeams(input: {
@@ -227,64 +343,45 @@ export async function getOrCreateUserAccountFromSaml(input: {
     return { type: "login", account: teamUser.user.account, creation: false };
   }
 
-  const { user, account, creation } = await getOrCreateUserByVerifiedEmail(
-    email,
-    { assertedByTeamId: teamId },
-  );
-  // The IdP is configured by the team, so it vouches for whatever email its
-  // admin wants: trusting it with an account that already exists would let any
-  // team sign in as anyone. Such an account is only linked once its owner has
-  // proven it is theirs — by confirming the link while signed in to it — or
-  // when this team's SCIM created it and still provisions them as a member.
-  const isProvisioned = await checkIsScimProvisionedMember({
-    teamId,
-    userId: user.id,
-  });
-  if (!creation && !isProvisioned) {
-    if (user.id !== input.signedInUserId) {
-      throw boom(
-        403,
-        `An Argos account already uses ${email}. Log in to it the way you usually do, then sign in with SAML again to link it.`,
-        { code: "SAML_ACCOUNT_LINK_REQUIRED" },
-      );
+  return lockEmailProvisioning(email, async () => {
+    const { user, account, creation } = await getOrCreateUserByVerifiedEmail(
+      email,
+      { assertedByTeamId: teamId },
+    );
+    // The IdP is configured by the team, so it vouches for whatever email its
+    // admin wants: trusting it with an account that already exists would let any
+    // team sign in as anyone. Such an account is only linked once its owner has
+    // proven it is theirs — by confirming the link while signed in to it — or
+    // when this team's SCIM created it and still provisions them as a member.
+    if (
+      !creation &&
+      !(await checkIsScimProvisionedMember({ teamId, userId: user.id }))
+    ) {
+      if (user.id !== input.signedInUserId) {
+        throw boom(
+          403,
+          `An Argos account already uses ${email}. Log in to it the way you usually do, then sign in with SAML again to link it.`,
+          { code: "SAML_ACCOUNT_LINK_REQUIRED" },
+        );
+      }
+      // Being signed in is not consent on its own: any page can send a
+      // signed-in user through a team's IdP, and the callback page exchanges
+      // the code without asking.
+      if (!input.linkConfirmed) {
+        return { type: "confirm-link" };
+      }
     }
-    // Being signed in is not consent on its own: any page can send a
-    // signed-in user through a team's IdP, and the callback page exchanges
-    // the code without asking.
-    if (!input.linkConfirmed) {
-      return { type: "confirm-link" };
-    }
-  }
 
-  // Even a user created just now may be a member: creating it accepts the
-  // invites pending for its email.
-  await transaction(async (trx) => {
-    const existing = await TeamUser.query(trx)
-      .select("id")
-      .findOne({ teamId: team.id, userId: user.id });
-    await TeamUser.query(trx)
-      .insert({
-        teamId: team.id,
-        userId: user.id,
-        userLevel: team.defaultUserLevel,
-        ssoSubject: input.ssoSubject,
-        ssoVerifiedAt: now,
-      })
-      .onConflict(["teamId", "userId"])
-      .merge(["ssoSubject", "ssoVerifiedAt", "updatedAt"]);
-    if (!existing) {
-      await recordMembersJoined({
-        trx,
-        // Argos adds them at sign-in, on their behalf.
-        actor: { type: "argos", user: { id: user.id } },
-        memberships: [
-          { teamId: team.id, userId: user.id, level: team.defaultUserLevel },
-        ],
-        method: "sso",
-      });
-    }
+    await joinTeamFromSaml({
+      team,
+      email,
+      userId: user.id,
+      userCreated: creation,
+      ssoSubject: input.ssoSubject,
+      ssoVerifiedAt: now,
+    });
+    return { type: "login", account, creation };
   });
-  return { type: "login", account, creation };
 }
 
 /**

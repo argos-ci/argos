@@ -2,10 +2,18 @@ import request from "supertest";
 
 import { getCallbackCookieName } from "@/auth/callback-binding";
 import { createSamlAuthCode } from "@/auth/saml";
+import { createSession } from "@/auth/session";
+import { SESSION_COOKIE_NAME } from "@/auth/session-cookie";
 import type { Account } from "@/database/models";
 
 import { createTestApp } from "../test-util";
 import router from "./auth";
+
+/** Sign the user in, and return the cookie of their browser. */
+export async function createSessionCookie(userId: string): Promise<string> {
+  const { rawToken } = await createSession({ userId, method: "email" });
+  return `${SESSION_COOKIE_NAME}=${rawToken}`;
+}
 
 /**
  * What the callback page does with the code the ACS endpoint hands it, once
