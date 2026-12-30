@@ -10,7 +10,7 @@ import { Page, PageContainer } from "@/ui/Layout";
 
 import { NotFound } from "../NotFound";
 import {
-  getProjectURL,
+  getTestInsightsURL,
   useProjectParams,
   type ProjectParams,
 } from "./ProjectParams";
@@ -78,7 +78,7 @@ function PageContent(props: { params: ProjectParams; testCaseId: string }) {
       <TestCaseDetails
         testCase={testCase}
         repository={project.repository}
-        testInsightsURL={`${getProjectURL(params)}/test-insights`}
+        testInsightsURL={getTestInsightsURL(params)}
         outcome={outcome}
         onOutcomeChange={setOutcome}
         isUpdating={outcome !== deferredOutcome}

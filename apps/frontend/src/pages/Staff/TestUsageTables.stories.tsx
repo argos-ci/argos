@@ -15,6 +15,14 @@ function framework(name: string, testResultCount: number, msPerTest: number) {
   };
 }
 
+function project(name: string, balanced = false) {
+  return {
+    __typename: "StaffTestUsageProject" as const,
+    project: { __typename: "Project" as const, id: name, name },
+    balanced,
+  };
+}
+
 function usage(input: {
   id: string;
   typename: "Team" | "User";
@@ -22,6 +30,7 @@ function usage(input: {
   name: string | null;
   plan: string | null;
   frameworks: ReturnType<typeof framework>[];
+  projects: ReturnType<typeof project>[];
 }): AccountTestUsage {
   const sum = (key: "testResultCount" | "testDurationMs") =>
     input.frameworks.reduce((total, framework) => total + framework[key], 0);
@@ -46,6 +55,7 @@ function usage(input: {
     testResultCount: sum("testResultCount"),
     testDurationMs: sum("testDurationMs"),
     frameworks: input.frameworks,
+    projects: input.projects,
   };
 }
 
@@ -60,6 +70,11 @@ const usages: AccountTestUsage[] = [
       framework("vitest", 1_284_310, 42),
       framework("playwright", 96_540, 5_800),
     ],
+    projects: [
+      project("storefront", true),
+      project("customer-relationship-management-dashboard-e2e", true),
+      project("api"),
+    ],
   }),
   usage({
     id: "2",
@@ -68,6 +83,7 @@ const usages: AccountTestUsage[] = [
     name: "Globex",
     plan: "Pro",
     frameworks: [framework("playwright", 184_220, 3_100)],
+    projects: [project("web", true)],
   }),
   usage({
     id: "3",
@@ -76,6 +92,7 @@ const usages: AccountTestUsage[] = [
     name: null,
     plan: "Hobby",
     frameworks: [framework("vitest", 12_404, 18)],
+    projects: [project("blog")],
   }),
   usage({
     id: "4",
@@ -84,8 +101,12 @@ const usages: AccountTestUsage[] = [
     name: "Initech",
     plan: null,
     frameworks: [framework("playwright", 312, 9_400)],
+    // Its only project was deleted.
+    projects: [],
   }),
 ];
+
+const EMPTY_MESSAGE = "No test result in this period.";
 
 const meta = {
   title: "Pages/Staff/TestUsageTables",
@@ -106,18 +127,20 @@ export const Summary: Story = {
 };
 
 export const Accounts: Story = {
-  render: () => <TestUsageTable usages={usages} />,
+  render: () => <TestUsageTable usages={usages} emptyMessage={EMPTY_MESSAGE} />,
 };
 
 export const OneFramework: Story = {
-  render: () => <TestUsageTable usages={usages.slice(1, 2)} />,
+  render: () => (
+    <TestUsageTable usages={usages.slice(1, 2)} emptyMessage={EMPTY_MESSAGE} />
+  ),
 };
 
 export const NoTestResult: Story = {
   render: () => (
     <div className="flex flex-col gap-4">
       <TestUsageSummary usages={[]} />
-      <TestUsageTable usages={[]} />
+      <TestUsageTable usages={[]} emptyMessage={EMPTY_MESSAGE} />
     </div>
   ),
 };

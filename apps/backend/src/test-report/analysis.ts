@@ -583,6 +583,9 @@ export const REPRESENTATIVE_RUN_SQL = `(
   AND coalesce("unrunTestCount", 0) = 0
 )`;
 
+/** Whether a row of `test_runs` balanced at least some of its shards. */
+export const BALANCED_RUN_SQL = `(balancing IN ('on', 'mixed'))`;
+
 /**
  * The duration of a run's fastest shard: its `durationMs` is its slowest's.
  * Takes the column holding the run's id, written into the SQL as is: a literal
