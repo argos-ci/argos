@@ -62,27 +62,25 @@ export async function getSiblingBuilds(input: {
     .orderBy("builds.name")
     .orderBy("builds.id", "desc");
 
-  return (
-    Build.query()
-      .whereIn("builds.id", latestPerName)
-      // Told apart by name, not by id: siblings are the commit's *other*
-      // suites. Dropping this build's name rather than this build drops its
-      // own earlier runs with it — a re-run of one suite is the same suite,
-      // and offering it as somewhere else to go would list the same word twice
-      // and put a switcher on every build of every re-run commit. Scoped to
-      // its project: the same name in another project is another suite.
-      .whereNot((qb) => {
-        qb.where("builds.projectId", build.projectId).where(
-          "builds.name",
-          build.name,
-        );
-      })
-      // This build's own project first — the reviewer is already there — then
-      // a stable order across the others.
-      .orderByRaw(`("builds"."projectId" = ?) desc`, [build.projectId])
-      .orderBy("builds.projectId")
-      .orderBy("builds.name")
-  );
+  return Build.query()
+    .whereIn("builds.id", latestPerName)
+    // Told apart by name, not by id: siblings are the commit's *other*
+    // suites. Dropping this build's name rather than this build drops its
+    // own earlier runs with it — a re-run of one suite is the same suite,
+    // and offering it as somewhere else to go would list the same word twice
+    // and put a switcher on every build of every re-run commit. Scoped to
+    // its project: the same name in another project is another suite.
+    .whereNot((qb) => {
+      qb.where("builds.projectId", build.projectId).where(
+        "builds.name",
+        build.name,
+      );
+    })
+    // This build's own project first — the reviewer is already there — then
+    // a stable order across the others.
+    .orderByRaw(`("builds"."projectId" = ?) desc`, [build.projectId])
+    .orderBy("builds.projectId")
+    .orderBy("builds.name");
 }
 
 /**
