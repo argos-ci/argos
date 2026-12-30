@@ -269,22 +269,26 @@ What the mode changes, enforced by the config (`ARGOS_TARGET=prod-ro`):
   (Resend, Stripe, GitHub/GitLab/Google/Slack apps…) must be absent — the
   database grants make Postgres read-only, these keep everything else
   side-effect free;
+- encrypted columns are never written, and read as ciphertext: this machine
+  doesn't have the production encryption key;
 - the worker refuses to run, and migrations / `knex-scripts` throw;
 - Redis and RabbitMQ must be local (sessions, rate limits and enqueued jobs
   stay on your machine);
 - conversely, a `DATABASE_URL` pointing at AWS **without** `ARGOS_TARGET=prod-ro`
   refuses to boot, so the guardrails cannot be forgotten.
 
-**Sign in with an email code** (of an email that exists in production). Resend
-is absent, so the email is never sent — read the code from your local Redis:
+**Sign in with GitHub**, or with an email code (of an email that exists in
+production). Resend is absent, so the email is never sent — read the code from
+your local Redis:
 
 ```sh
 docker compose exec redis redis-cli -n 1 GET "email_verification:<your-email>"
 ```
 
-GitHub/GitLab/Google login would write dev-app OAuth tokens over the
-production rows, and production passkeys are bound to the `argos-ci.com` RP id,
-so neither works here — email code is the only supported method.
+Signing in with GitHub keeps the token production stores, so what needs your own
+GitHub token (listing your installations and repositories) doesn't work here.
+GitLab and Google sign-in have no credentials in this mode, and production
+passkeys are bound to the `argos-ci.com` RP id.
 
 ## ✅ Testing your changes
 
