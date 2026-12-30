@@ -53,6 +53,18 @@ export function checkHasSubscriptionStatus(
 }
 
 /**
+ * Whether staff can grant the team a plan. Argos stops reading the subscription
+ * of a team on a granted plan while its provider keeps charging for it, so a
+ * team that pays, or will once its trial ends, is refused. A trial without a
+ * payment method charges nothing and is canceled by the grant.
+ */
+export function checkCanGrantPlanOverStatus(
+  status: string | null | undefined,
+): boolean {
+  return status === "trialing" || !checkHasSubscriptionStatus(status);
+}
+
+/**
  * The statuses of a running trial, with or without a payment method.
  */
 export const TRIALING_SUBSCRIPTION_STATUSES = [

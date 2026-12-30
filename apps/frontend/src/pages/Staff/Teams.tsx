@@ -17,6 +17,7 @@ import {
 } from "@/gql/graphql";
 import { Button } from "@/ui/Button";
 import { useDialogValueState } from "@/ui/Dialog";
+import { FilterSelect } from "@/ui/FilterSelect";
 import { Heading } from "@/ui/Heading";
 import {
   Page,
@@ -46,9 +47,12 @@ import {
   type PricedPlan,
 } from "./pricing";
 import { StaffAccessRestricted } from "./StaffAccessRestricted";
+import {
+  StaffTeamActionDialog,
+  type StaffTeamAction,
+} from "./StaffTeamActionDialog";
 import { StaffTeamActionsMenu } from "./StaffTeamActionsMenu";
 import { StaffTeamCell } from "./StaffTeamCell";
-import { StaffTrialDialog, type StaffTrialMode } from "./StaffTrialDialog";
 import { SubscriptionLabel } from "./SubscriptionLabel";
 
 const StaffTeamsQuery = graphql(`
@@ -56,6 +60,7 @@ const StaffTeamsQuery = graphql(`
     $after: Int!
     $first: Int!
     $search: String
+    $planName: String
     $interval: PlanInterval
     $status: AccountSubscriptionStatus
     $orderBy: StaffTeamOrderBy!
@@ -64,6 +69,7 @@ const StaffTeamsQuery = graphql(`
       after: $after
       first: $first
       search: $search
+      planName: $planName
       interval: $interval
       status: $status
       orderBy: $orderBy
@@ -80,6 +86,7 @@ const StaffTeamsQuery = graphql(`
         subscriptionStatus
         stripeCustomerId
         staff {
+          sponsored
           owners {
             id
             email
@@ -111,6 +118,16 @@ const StaffTeamsQuery = graphql(`
           ...AccountAvatarFragment
         }
       }
+    }
+  }
+`);
+
+const StaffPlansQuery = graphql(`
+  query StaffTeams_staffPlans {
+    staffPlans {
+      id
+      name
+      displayName
     }
   }
 `);
@@ -590,9 +607,9 @@ function StaffTeamRow(props: {
   isLast: boolean;
   isOpened: boolean;
   toggleMembers: () => void;
-  onTrial: (mode: StaffTrialMode) => void;
+  onAction: (action: StaffTeamAction) => void;
 }) {
-  const { team, index, isLast, isOpened, toggleMembers, onTrial } = props;
+  const { team, index, isLast, isOpened, toggleMembers, onAction } = props;
   const billing = getTeamBilling(team);
   const {
     data: membersData,
@@ -655,7 +672,7 @@ function StaffTeamRow(props: {
             <StaffTeamActionsMenu
               team={team}
               owners={team.staff.owners}
-              onTrial={onTrial}
+              onAction={onAction}
               triggerVariant="ghost"
             />
           </div>
@@ -706,9 +723,9 @@ function StaffTeamsTable(props: {
     isRefreshing,
   } = props;
   const isBusy = useDelayedFlag(isRefreshing, BUSY_DELAY_MS);
-  const trialDialog = useDialogValueState<{
+  const actionDialog = useDialogValueState<{
     team: TeamItem;
-    mode: StaffTrialMode;
+    action: StaffTeamAction;
   } | null>(null);
 
   return (
@@ -810,27 +827,39 @@ function StaffTeamsTable(props: {
                     [team.id]: !state[team.id],
                   }));
                 }}
-                onTrial={(mode) => trialDialog.open({ team, mode })}
+                onAction={(action) => actionDialog.open({ team, action })}
               />
             ))}
           </tbody>
         </table>
       </div>
-      {trialDialog.value ? (
+      {actionDialog.value ? (
         <Modal
-          open={trialDialog.isOpen}
-          onOpenChange={trialDialog.onOpenChange}
+          open={actionDialog.isOpen}
+          onOpenChange={actionDialog.onOpenChange}
         >
-          <StaffTrialDialog
-            teamAccountId={trialDialog.value.team.id}
-            teamName={
-              trialDialog.value.team.name || trialDialog.value.team.slug
-            }
-            mode={trialDialog.value.mode}
-          />
+          <StaffTeamActionDialog {...actionDialog.value} />
         </Modal>
       ) : null}
     </div>
+  );
+}
+
+function PlanFilterSelect(props: {
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  const { data } = useQuery(StaffPlansQuery);
+  return (
+    <FilterSelect
+      aria-label="Plan"
+      allLabel="All plans"
+      options={(data?.staffPlans ?? []).map((plan) => ({
+        value: plan.name,
+        label: plan.displayName,
+      }))}
+      {...props}
+    />
   );
 }
 
@@ -844,6 +873,7 @@ function StaffTeamsList() {
   const [sortKey, setSortKey] = useState<SortKey>("createdAt");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [page, setPage] = useState(1);
+  const [planFilter, setPlanFilter] = useQueryState("plan", parseAsString);
   const [intervalFilter, setIntervalFilter] = useQueryState(
     "interval",
     parseAsStringEnum<IntervalFilter>([...INTERVAL_FILTER_KEYS]).withDefault(
@@ -865,6 +895,7 @@ function StaffTeamsList() {
       after: (page - 1) * PAGE_SIZE,
       first: PAGE_SIZE,
       search: normalizedSearch || null,
+      planName: planFilter,
       interval: INTERVAL_FILTERS[intervalFilter].interval,
       status: statusFilter === STATUS_FILTER_ALL ? null : statusFilter,
       orderBy: ORDER_BY[sortKey][sortDirection],
@@ -927,6 +958,13 @@ function StaffTeamsList() {
           </PageHeaderHeadline>
         </PageHeaderContent>
         <PageHeaderActions className="items-center">
+          <PlanFilterSelect
+            value={planFilter}
+            onChange={(value) => {
+              setPage(1);
+              setPlanFilter(value);
+            }}
+          />
           <Select
             value={intervalFilter}
             onValueChange={(value) => {

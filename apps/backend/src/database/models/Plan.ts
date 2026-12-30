@@ -14,6 +14,8 @@ const PRO_PLAN_NAME = "pro";
 const ENTERPRISE_PLAN_NAMES = new Set(["enterprise", "Entreprise Annual"]);
 /** The plan staff grant a team evaluating Enterprise. */
 const ENTERPRISE_TRIAL_PLAN_NAME = "enterprise-trial";
+/** The plan staff grant a team Argos sponsors, such as an open source one. */
+const SPONSOR_PLAN_NAME = "sponsor";
 
 export class Plan extends Model {
   static override tableName = "plans";
@@ -92,5 +94,14 @@ export class Plan extends Model {
    */
   static checkIsEnterpriseTrialPlan(plan: Plan) {
     return plan.name === ENTERPRISE_TRIAL_PLAN_NAME;
+  }
+
+  static async getSponsorPlan(): Promise<Plan | null> {
+    const plan = await Plan.query().findOne({ name: SPONSOR_PLAN_NAME });
+    return plan ?? null;
+  }
+
+  static checkIsSponsorPlan(plan: Plan) {
+    return plan.name === SPONSOR_PLAN_NAME;
   }
 }

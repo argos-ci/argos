@@ -21,6 +21,8 @@ import { FormTextInput } from "@/ui/FormTextInput";
 import { Loader } from "@/ui/Loader";
 import { toast } from "@/ui/Toaster";
 
+import { STAFF_TEAM_QUERIES } from "./team-queries";
+
 const StaffTrialDialogQuery = graphql(`
   query StaffTrialDialog_team($id: ID!) {
     teamById(id: $id) {
@@ -61,9 +63,6 @@ export type StaffTrialMode = "start" | "extend";
 
 /** The length of the trial a team takes out on its own. */
 const DEFAULT_DAYS = 14;
-
-/** The mutations only answer the status; the row's plan and usage move too. */
-const REFETCH_QUERIES = ["StaffTeams_staffTeams"];
 
 type Inputs = { days: number };
 
@@ -175,14 +174,14 @@ function StaffTrialForm(props: {
       await client.mutate({
         mutation: ExtendStaffTrialMutation,
         variables: { input },
-        refetchQueries: REFETCH_QUERIES,
+        refetchQueries: STAFF_TEAM_QUERIES,
       });
       toast.success(`Trial of ${teamName} extended by ${data.days} days`);
     } else {
       await client.mutate({
         mutation: StartStaffTrialMutation,
         variables: { input },
-        refetchQueries: REFETCH_QUERIES,
+        refetchQueries: STAFF_TEAM_QUERIES,
       });
       toast.success(`${teamName} is on a ${data.days}-day trial`);
     }

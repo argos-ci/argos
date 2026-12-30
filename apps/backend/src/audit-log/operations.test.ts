@@ -159,6 +159,7 @@ const NOT_AUDITED: Record<string, string> = {
   "graphql:setStaffCancellationContact": "staff, kept in team_outreach",
   "graphql:setStaffEnterpriseOfferContact": "staff, kept in team_outreach",
   "graphql:setStaffEnterpriseRenewalContact": "staff, kept in team_outreach",
+  "graphql:setStaffTeamSponsorship": "staff",
   "graphql:setTeamAvatar": "cosmetic",
   "graphql:setTeamStaffContact": "staff, kept in team_outreach",
   "graphql:startStaffTrial": "staff",
