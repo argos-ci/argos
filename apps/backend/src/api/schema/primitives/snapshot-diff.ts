@@ -117,7 +117,8 @@ export const SnapshotDiffSchema = z
     }),
     status: SnapshotDiffStatusSchema,
     score: z.number().nullable().meta({
-      description: "Similarity score between snapshots",
+      description:
+        "How much the snapshot changed, from 0 (unchanged) to 1. For an image, the share of the image that changed. For a text file, 1 as soon as the files differ. Null until the comparison is done, and when there is nothing to compare: an added or a removed snapshot.",
     }),
     group: z.string().nullable().meta({
       description: "Grouping key for the snapshot diff",
