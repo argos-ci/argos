@@ -172,18 +172,16 @@ async function findScimUserToMove(args: {
   userId: string;
 }) {
   const { trx, teamId, email, userId } = args;
-  return (
-    TeamScimUser.query(trx)
-      .where({ teamId })
-      .whereRaw(`lower(coalesce("email", "userName")) = ?`, [email])
-      // SCIM may already track the user, under this email or another.
-      .whereNotExists(
-        TeamScimUser.query(trx).alias("tracked").where({ teamId, userId }),
-      )
-      .orderBy("id")
-      .first()
-      .forUpdate()
-  );
+  return TeamScimUser.query(trx)
+    .where({ teamId })
+    .whereRaw(`lower(coalesce("email", "userName")) = ?`, [email])
+    // SCIM may already track the user, under this email or another.
+    .whereNotExists(
+      TeamScimUser.query(trx).alias("tracked").where({ teamId, userId }),
+    )
+    .orderBy("id")
+    .first()
+    .forUpdate();
 }
 
 /**
