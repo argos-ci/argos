@@ -1,9 +1,12 @@
 import {
+  checkCanGrantPlanOverStatus,
   checkHasSubscriptionStatus,
   checkIsTrialingSubscriptionStatus,
 } from "@argos/schemas/subscription-status";
 import {
   ExternalLinkIcon,
+  HeartHandshakeIcon,
+  HeartOffIcon,
   HourglassIcon,
   MailIcon,
   MoreVerticalIcon,
@@ -20,7 +23,7 @@ import {
 } from "@/ui/menu-kit";
 
 import { getAccountURL } from "../Account/AccountParams";
-import type { StaffTrialMode } from "./StaffTrialDialog";
+import type { StaffTeamAction } from "./StaffTeamActionDialog";
 import { useCopyOwnerEmails } from "./useCopyOwnerEmails";
 
 /** What staff can do with a team, from its row in the directory or its page. */
@@ -29,16 +32,18 @@ export function StaffTeamActionsMenu(props: {
     slug: string;
     name?: string | null;
     subscriptionStatus?: string | null;
+    staff: { sponsored: boolean };
   };
   owners: readonly { email: string | null }[];
-  onTrial: (mode: StaffTrialMode) => void;
+  onAction: (action: StaffTeamAction) => void;
   triggerVariant: "ghost" | "secondary";
 }) {
-  const { team, owners, onTrial, triggerVariant } = props;
+  const { team, owners, onAction, triggerVariant } = props;
   const isTrialing = checkIsTrialingSubscriptionStatus(team.subscriptionStatus);
   // The rule the start mutation enforces: a trial over a live subscription
   // would leave the team with two in Stripe.
   const hasSubscription = checkHasSubscriptionStatus(team.subscriptionStatus);
+  const canSponsor = checkCanGrantPlanOverStatus(team.subscriptionStatus);
   const copyOwnerEmails = useCopyOwnerEmails(owners);
   const label = `${team.name || team.slug} actions`;
 
@@ -75,7 +80,10 @@ export function StaffTeamActionsMenu(props: {
         </MenuItem>
         <MenuSeparator />
         {isTrialing ? (
-          <MenuItem icon={<HourglassIcon />} onAction={() => onTrial("extend")}>
+          <MenuItem
+            icon={<HourglassIcon />}
+            onAction={() => onAction({ type: "trial", mode: "extend" })}
+          >
             Extend trial…
           </MenuItem>
         ) : (
@@ -87,9 +95,31 @@ export function StaffTeamActionsMenu(props: {
                 <MenuItemTooltip content="The team already has a subscription" />
               ) : null
             }
-            onAction={() => onTrial("start")}
+            onAction={() => onAction({ type: "trial", mode: "start" })}
           >
             Start trial…
+          </MenuItem>
+        )}
+        {team.staff.sponsored ? (
+          <MenuItem
+            icon={<HeartOffIcon />}
+            variant="danger"
+            onAction={() => onAction({ type: "sponsor", mode: "disable" })}
+          >
+            Disable sponsor plan…
+          </MenuItem>
+        ) : (
+          <MenuItem
+            icon={<HeartHandshakeIcon />}
+            disabled={!canSponsor}
+            suffix={
+              canSponsor ? null : (
+                <MenuItemTooltip content="The team already has a subscription" />
+              )
+            }
+            onAction={() => onAction({ type: "sponsor", mode: "enable" })}
+          >
+            Enable sponsor plan…
           </MenuItem>
         )}
       </Menu>

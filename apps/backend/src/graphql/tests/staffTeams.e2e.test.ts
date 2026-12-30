@@ -14,6 +14,7 @@ const StaffTeamsQuery = `
     $after: Int!
     $first: Int!
     $search: String
+    $planName: String
     $interval: PlanInterval
     $status: AccountSubscriptionStatus
     $orderBy: StaffTeamOrderBy!
@@ -22,6 +23,7 @@ const StaffTeamsQuery = `
       after: $after
       first: $first
       search: $search
+      planName: $planName
       interval: $interval
       status: $status
       orderBy: $orderBy
@@ -56,6 +58,7 @@ async function queryTeams(
     after?: number;
     first?: number;
     search?: string | null;
+    planName?: string | null;
     interval?: "month" | "year" | null;
     status?: string | null;
     orderBy?: string;
@@ -78,6 +81,7 @@ async function queryTeams(
         after: 0,
         first: 100,
         search: null,
+        planName: null,
         interval: null,
         status: null,
         orderBy: "NAME_ASC",
@@ -338,6 +342,51 @@ describe("GraphQL staffTeams", () => {
 
       expect(getSlugs(res)).not.toContain("interval-unsubscribed");
     });
+  });
+
+  it("keeps only the teams on the requested plan, granted or subscribed", async () => {
+    const viewer = await createViewer({ staff: true });
+    const [granted, paid] = await Promise.all([
+      factory.Plan.create({ name: "granted-plan" }),
+      factory.Plan.create({ name: "paid-plan" }),
+    ]);
+    const createSubscribedTeam = async (
+      slug: string,
+      input: { status: "active" | "canceled"; forcedPlanId?: string },
+    ) => {
+      const { status, forcedPlanId = null } = input;
+      const account = await factory.TeamAccount.create({ slug, forcedPlanId });
+      const subscriber = await factory.User.create();
+      await factory.Subscription.create({
+        accountId: account.id,
+        planId: paid.id,
+        subscriberId: subscriber.id,
+        status,
+        startDate: addDays(new Date(), -5).toISOString(),
+      });
+    };
+    await factory.TeamAccount.create({ slug: "plan-none" });
+    await factory.TeamAccount.create({
+      slug: "plan-granted",
+      forcedPlanId: granted.id,
+    });
+    await createSubscribedTeam("plan-paid", { status: "active" });
+    await createSubscribedTeam("plan-left", { status: "canceled" });
+    // The granted plan wins over the subscription still running under it.
+    await createSubscribedTeam("plan-both", {
+      status: "active",
+      forcedPlanId: granted.id,
+    });
+
+    const onGranted = await queryTeams(viewer, { planName: "granted-plan" });
+    expect(getSlugs(onGranted).toSorted()).toEqual([
+      "plan-both",
+      "plan-granted",
+    ]);
+
+    const onPaid = await queryTeams(viewer, { planName: "paid-plan" });
+    expect(getSlugs(onPaid)).toEqual(["plan-paid"]);
+    expect(onPaid.body.data.staffTeams.pageInfo.totalCount).toBe(1);
   });
 
   describe("filtering by subscription state", () => {

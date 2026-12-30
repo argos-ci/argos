@@ -1,5 +1,8 @@
 import { ADD_ONS } from "@argos/schemas/add-ons";
-import { checkHasSubscriptionStatus } from "@argos/schemas/subscription-status";
+import {
+  checkCanGrantPlanOverStatus,
+  checkHasSubscriptionStatus,
+} from "@argos/schemas/subscription-status";
 import { addDays, diffInCalendarDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 import { captureException } from "@sentry/node";
@@ -15,6 +18,7 @@ import {
   UserEmail,
 } from "@/database/models";
 import type { AccountSubscriptionStatus } from "@/database/models/Account";
+import { RUNNING_SUBSCRIPTION_STATUSES } from "@/database/models/Subscription";
 import { getStaffEnterprise } from "@/database/services/enterprise-offer";
 import {
   getInvoicedAmount,
@@ -34,6 +38,7 @@ import {
 } from "@/database/services/team-outreach";
 import { formatDiscordLink, notifyDiscord } from "@/discord";
 import {
+  cancelStripeSubscription,
   createStripeTrialSubscription,
   extendStripeTrial,
   getCustomerIdFromUserAccount,
@@ -145,10 +150,8 @@ function assertStaffTrialDays(args: { from: Date; days: number }) {
   }
 }
 
-/** The team a staff trial mutation acts on. */
-async function getStaffTrialTeamAccount(
-  teamAccountId: string,
-): Promise<Account> {
+/** The team a staff mutation on its plan acts on. */
+async function getStaffTeamAccount(teamAccountId: string): Promise<Account> {
   const teamAccount = await Account.query()
     .findById(teamAccountId)
     .throwIfNotFound();
@@ -160,9 +163,10 @@ async function getStaffTrialTeamAccount(
 
 /**
  * Tell Discord, where every other subscription event of the team lands, that
- * staff changed its trial — Stripe's own events do not say who did it.
+ * staff changed its plan or its trial: Stripe's own events do not say who did
+ * it.
  */
-async function notifyStaffTrial(args: {
+async function notifyStaffPlanChange(args: {
   teamAccount: Account;
   staffEmail: string | null;
   action: string;
@@ -176,6 +180,43 @@ async function notifyStaffTrial(args: {
   }).catch((error) => {
     captureException(error);
   });
+}
+
+async function grantSponsorPlan(teamAccount: Account): Promise<void> {
+  const manager = teamAccount.$getSubscriptionManager();
+  const [sponsorPlan, status, trial] = await Promise.all([
+    Plan.getSponsorPlan(),
+    manager.getSubscriptionStatus(),
+    manager.getActiveSubscription(),
+  ]);
+
+  // Reads as `active` on a granted plan too, so it never replaces one.
+  if (!checkCanGrantPlanOverStatus(status)) {
+    throw badUserInput("This team already has a subscription.");
+  }
+  if (!sponsorPlan) {
+    throw badUserInput("The sponsor plan is missing from the database.");
+  }
+
+  // Left running, the trial would convert and charge the sponsored team as soon
+  // as its customer has a card, which can be added for another team.
+  if (trial) {
+    invariant(trial.stripeSubscriptionId, "a trial is a Stripe subscription");
+    await cancelStripeSubscription(trial.stripeSubscriptionId);
+  }
+
+  await teamAccount.$query().patch({ forcedPlanId: sponsorPlan.id });
+}
+
+async function revokeSponsorPlan(teamAccount: Account): Promise<void> {
+  const grantedPlan = teamAccount.forcedPlanId
+    ? await Plan.query().findById(teamAccount.forcedPlanId)
+    : null;
+  if (!grantedPlan || !Plan.checkIsSponsorPlan(grantedPlan)) {
+    throw badUserInput("This team is not on the sponsor plan.");
+  }
+
+  await teamAccount.$query().patch({ forcedPlanId: null });
 }
 
 /**
@@ -218,8 +259,8 @@ const AMOUNT_ORDERINGS: Partial<
 };
 
 /**
- * Narrow a batch of teams to an interval and a subscription state, then order
- * them by what they bill.
+ * Narrow a batch of teams to a plan, an interval and a subscription state, then
+ * order them by what they bill.
  *
  * Teams that bill nothing sort below every billed one whichever way the column
  * runs — ascending, they would otherwise fill the first page with rows that
@@ -230,12 +271,20 @@ function filterAndOrderAccounts(input: {
   billings: Map<string, AccountBilling>;
   statuses: Map<string, AccountSubscriptionStatus | null>;
   orderBy: IStaffTeamOrderBy;
+  planName: string | null;
   interval: IPlanInterval | null;
   status: IAccountSubscriptionStatus | null;
 }): Account[] {
-  const { accounts, billings, statuses, orderBy, interval, status } = input;
+  const { accounts, billings, statuses, orderBy, planName, interval, status } =
+    input;
 
   let candidates = accounts;
+
+  if (planName) {
+    candidates = candidates.filter(
+      (account) => billings.get(account.id)?.plan?.name === planName,
+    );
+  }
 
   if (interval) {
     candidates = candidates.filter(
@@ -251,8 +300,8 @@ function filterAndOrderAccounts(input: {
 
   const amountOrdering = AMOUNT_ORDERINGS[orderBy];
 
-  // An interval filter under a column ordering: the narrowing above preserves
-  // the order the database already applied, so there is nothing to sort.
+  // A filter under a column ordering: the narrowing above preserves the order
+  // the database already applied, so there is nothing to sort.
   if (!amountOrdering) {
     return candidates;
   }
@@ -687,6 +736,8 @@ export const typeDefs = gql`
     subscription at all, which is most of a trial pipeline.
     """
     plan: Plan
+    "Whether staff granted the team the sponsor plan."
+    sponsored: Boolean!
     """
     What the plan costs per billing period, in the subscription's currency, as
     Stripe states it. Null when Stripe has nothing to state: a granted plan, a
@@ -752,6 +803,12 @@ export const typeDefs = gql`
     teamAccountId: ID!
     "Days added to the end of the running trial."
     days: Int!
+  }
+
+  input SetStaffTeamSponsorshipInput {
+    teamAccountId: ID!
+    "True to grant the sponsor plan, false to take it back."
+    sponsored: Boolean!
   }
 
   "How the team directory can be ordered."
@@ -1052,9 +1109,8 @@ export const typeDefs = gql`
     """
     List all teams (staff only).
 
-    Ordering, search and the interval filter are applied here rather than on the
-    client: the directory is unbounded, and every row it returns costs a billing
-    lookup.
+    Ordering, search and the filters are applied here rather than on the client:
+    the directory is unbounded, and every row it returns costs a billing lookup.
     """
     staffTeams(
       after: Int! = 0
@@ -1065,6 +1121,11 @@ export const typeDefs = gql`
       email addresses of the team's members.
       """
       search: String
+      """
+      Keeps only teams on a plan of that name, granted plans included. Teams with
+      no plan are dropped.
+      """
+      planName: String
       "Keeps only teams billed on that interval. Teams with no plan are dropped."
       interval: PlanInterval
       """
@@ -1074,6 +1135,11 @@ export const typeDefs = gql`
       status: AccountSubscriptionStatus
       orderBy: StaffTeamOrderBy! = NAME_ASC
     ): StaffTeamConnection!
+    """
+    The plans teams are on, granted or subscribed to, one per name and in
+    alphabetical order (staff only). What \`staffTeams\` can be narrowed to.
+    """
+    staffPlans: [Plan!]!
     "List teams created within the last \`days\` days, newest first (staff only)"
     staffTrialPipeline(days: Int! = 30): [Team!]!
     """
@@ -1145,6 +1211,12 @@ export const typeDefs = gql`
     startStaffTrial(input: StartStaffTrialInput!): Team!
     "Push back the end of a team's running trial (staff only)."
     extendStaffTrial(input: ExtendStaffTrialInput!): Team!
+    """
+    Grant a team the sponsor plan, or take it back (staff only). A team with a
+    paid subscription is refused, and a trial without a payment method is
+    canceled.
+    """
+    setStaffTeamSponsorship(input: SetStaffTeamSponsorshipInput!): Team!
   }
 `;
 
@@ -1196,6 +1268,14 @@ export const resolvers: IResolvers = {
         account.id,
       );
       return billing.plan;
+    },
+    sponsored: async (account, _args, ctx) => {
+      if (account.forcedPlanId === null) {
+        return false;
+      }
+      const plan = await ctx.loaders.Plan.load(account.forcedPlanId);
+      invariant(plan, "granted plan not found");
+      return Plan.checkIsSponsorPlan(plan);
     },
     flatPrice: async (account, _args, ctx) => {
       const billing = await ctx.loaders.AccountBillingByAccountId.load(
@@ -1403,7 +1483,7 @@ export const resolvers: IResolvers = {
     staffTeams: async (_root, args, ctx) => {
       assertStaff(ctx);
 
-      const { after, orderBy, interval, status } = args;
+      const { after, orderBy, planName, interval, status } = args;
       const first = Math.min(args.first, MAX_STAFF_TEAMS_PAGE_SIZE);
 
       if (first < 1 || after < 0) {
@@ -1467,16 +1547,32 @@ export const resolvers: IResolvers = {
               }
             });
           }
+          // Only spares pricing the teams that cannot be on the plan: which
+          // plan a team is on is still decided by its billing, below.
+          if (planName) {
+            const planIds = Plan.query().select("id").where("name", planName);
+            builder.where((where) => {
+              where
+                .whereIn("accounts.forcedPlanId", planIds.clone())
+                .orWhereIn(
+                  "accounts.id",
+                  Subscription.query()
+                    .select("accountId")
+                    .whereIn("planId", planIds.clone())
+                    .whereIn("status", RUNNING_SUBSCRIPTION_STATUSES),
+                );
+            });
+          }
         });
 
       const dbOrdering = DB_ORDERINGS[orderBy];
 
-      // Ordering by an amount, or narrowing to an interval or a subscription
-      // state, cannot be decided from a column: each one is derived, so every
-      // candidate has to be resolved rather than just the page. The orderings
-      // the database can apply on its own take the cheap path below, where only
-      // the page it returns is ever resolved.
-      if (!dbOrdering || interval || status) {
+      // Ordering by an amount, or narrowing to a plan, an interval or a
+      // subscription state, cannot be decided from a column: each one is
+      // derived, so every candidate has to be resolved rather than just the
+      // page. The orderings the database can apply on its own take the cheap
+      // path below, where only the page it returns is ever resolved.
+      if (!dbOrdering || planName || interval || status) {
         // Ordered here too when the database can: the filters below preserve
         // the order they are given, so a column ordering under a filter stays
         // the ordering that was asked for.
@@ -1487,10 +1583,12 @@ export const resolvers: IResolvers = {
         });
 
         // Only what the request actually needs: a state filter costs a
-        // subscription lookup, an interval filter and the amount orderings cost
-        // a pricing pass, and neither pays for the other.
+        // subscription lookup, a plan or interval filter and the amount
+        // orderings cost a pricing pass, and neither pays for the other.
         const needsBilling =
-          Boolean(interval) || Boolean(AMOUNT_ORDERINGS[orderBy]);
+          Boolean(planName) ||
+          Boolean(interval) ||
+          Boolean(AMOUNT_ORDERINGS[orderBy]);
         const [billings, statuses] = await Promise.all([
           needsBilling
             ? getAccountBillings(accounts)
@@ -1505,15 +1603,23 @@ export const resolvers: IResolvers = {
           billings,
           statuses,
           orderBy,
+          planName: planName ?? null,
           interval: interval ?? null,
           status: status ?? null,
         });
+        const results = ordered.slice(after, after + first);
+
+        // The rows read the billing they were narrowed or ordered on, instead
+        // of pricing the page a second time.
+        for (const { id } of results) {
+          const billing = billings.get(id);
+          if (billing) {
+            ctx.loaders.AccountBillingByAccountId.prime(id, billing);
+          }
+        }
 
         return paginateResult({
-          result: {
-            total: ordered.length,
-            results: ordered.slice(after, after + first),
-          },
+          result: { total: ordered.length, results },
           after,
           first,
         });
@@ -1525,6 +1631,25 @@ export const resolvers: IResolvers = {
       ]);
 
       return paginateResult({ result: { total, results }, after, first });
+    },
+    staffPlans: async (_root, _args, ctx) => {
+      assertStaff(ctx);
+
+      const plans = await Plan.query()
+        .distinctOn("name")
+        .whereIn(
+          "id",
+          Account.query().select("forcedPlanId").whereNotNull("teamId"),
+        )
+        .orWhereIn(
+          "id",
+          Subscription.query()
+            .select("planId")
+            .whereIn("status", RUNNING_SUBSCRIPTION_STATUSES),
+        );
+      return plans.toSorted((left, right) =>
+        left.displayName.localeCompare(right.displayName),
+      );
     },
     staffRevenueMonthTeams: async (_root, args, ctx) => {
       assertStaff(ctx);
@@ -1751,7 +1876,7 @@ export const resolvers: IResolvers = {
 
       const { teamAccountId, days } = args.input;
       assertStaffTrialDays({ from: new Date(), days });
-      const teamAccount = await getStaffTrialTeamAccount(teamAccountId);
+      const teamAccount = await getStaffTeamAccount(teamAccountId);
 
       // The rule checkout applies, so the menu that offers this and the guard
       // that honors it agree.
@@ -1789,7 +1914,7 @@ export const resolvers: IResolvers = {
         days,
       });
 
-      await notifyStaffTrial({
+      await notifyStaffPlanChange({
         teamAccount,
         staffEmail: ctx.auth.user.email,
         action: `Trial of ${days} days started`,
@@ -1801,7 +1926,7 @@ export const resolvers: IResolvers = {
       assertStaff(ctx);
 
       const { teamAccountId, days } = args.input;
-      const teamAccount = await getStaffTrialTeamAccount(teamAccountId);
+      const teamAccount = await getStaffTeamAccount(teamAccountId);
       const subscription = await teamAccount
         .$getSubscriptionManager()
         .getActiveSubscription();
@@ -1821,10 +1946,30 @@ export const resolvers: IResolvers = {
         days,
       });
 
-      await notifyStaffTrial({
+      await notifyStaffPlanChange({
         teamAccount,
         staffEmail: ctx.auth.user.email,
         action: `Trial extended by ${days} days`,
+      });
+
+      return teamAccount.$query();
+    },
+    setStaffTeamSponsorship: async (_root, args, ctx) => {
+      assertStaff(ctx);
+
+      const { teamAccountId, sponsored } = args.input;
+      const teamAccount = await getStaffTeamAccount(teamAccountId);
+
+      if (sponsored) {
+        await grantSponsorPlan(teamAccount);
+      } else {
+        await revokeSponsorPlan(teamAccount);
+      }
+
+      await notifyStaffPlanChange({
+        teamAccount,
+        staffEmail: ctx.auth.user.email,
+        action: `Sponsor plan ${sponsored ? "enabled" : "disabled"}`,
       });
 
       return teamAccount.$query();

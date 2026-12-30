@@ -537,6 +537,56 @@ staffTest(
 );
 
 staffTest(
+  "staff sponsor a team, find it by its plan and stop sponsoring it",
+  async ({ page }, testInfo) => {
+    const prefix = `sponsor-${getUniqueTestIdentifier(testInfo)}`;
+    await PlanModel.query().insert({
+      name: "sponsor",
+      includedScreenshots: 1_000_000,
+      usageBased: false,
+      githubSsoIncluded: true,
+      fineGrainedAccessControlIncluded: true,
+      samlIncluded: true,
+      interval: "month",
+    });
+    await Promise.all([
+      createTeamAccount({ slug: `${prefix}-tyrell`, name: "Tyrell" }),
+      createTeamAccount({ slug: `${prefix}-wonka`, name: "Wonka" }),
+    ]);
+
+    await page.goto(`/staff/teams?search=${prefix}`);
+    await expect(page.getByText("Showing 1-2 of 2 teams")).toBeVisible();
+    await page.getByRole("button", { name: "Tyrell actions" }).click();
+    await page.getByRole("option", { name: "Enable sponsor plan…" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Enable sponsor plan" })
+      .getByRole("button", { name: "Enable" })
+      .click();
+    await expect(page.getByText("Sponsor plan enabled")).toBeVisible();
+    await expect(page.getByRole("row", { name: /Tyrell/ })).toContainText(
+      "Sponsor",
+    );
+
+    await page.getByRole("combobox", { name: "Plan" }).click();
+    await page.getByRole("option", { name: "Sponsor", exact: true }).click();
+    await expect(page.getByText("Showing 1-1 of 1 teams")).toBeVisible();
+    await expect(page.getByRole("row", { name: /Tyrell/ })).toBeVisible();
+
+    await page.goto(`/staff/teams/${prefix}-tyrell`);
+    await expect(page.getByText("Sponsor, billed by the month")).toBeVisible();
+    await page.getByRole("button", { name: "Tyrell actions" }).click();
+    await screenshot(page, "staff-team-sponsored-menu");
+    await page.getByRole("option", { name: "Disable sponsor plan…" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Disable sponsor plan" })
+      .getByRole("button", { name: "Disable" })
+      .click();
+    await expect(page.getByText("Sponsor plan disabled")).toBeVisible();
+    await expect(page.getByText("Sponsor, billed by the month")).toBeHidden();
+  },
+);
+
+staffTest(
   "staff teams show the table is busy while re-sorting",
   async ({ page, pipelineTeams }) => {
     await page.goto("/staff/teams");

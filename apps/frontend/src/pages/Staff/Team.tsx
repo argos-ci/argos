@@ -59,8 +59,11 @@ import {
   type PricedPlan,
 } from "./pricing";
 import { StaffAccessRestricted } from "./StaffAccessRestricted";
+import {
+  StaffTeamActionDialog,
+  type StaffTeamAction,
+} from "./StaffTeamActionDialog";
 import { StaffTeamActionsMenu } from "./StaffTeamActionsMenu";
-import { StaffTrialDialog, type StaffTrialMode } from "./StaffTrialDialog";
 import { SubscriptionLabel } from "./SubscriptionLabel";
 import { StripeCustomerLink } from "./tool-links";
 import { useCopyOwnerEmails } from "./useCopyOwnerEmails";
@@ -136,6 +139,7 @@ const StaffTeamQuery = graphql(`
           buildsCount
           screenshotsCount
           firstComparisonAt
+          sponsored
           trialEndsAt
           flatPrice
           includedScreenshots
@@ -313,7 +317,7 @@ function TeamHeader(props: { team: StaffTeam }) {
   const { team } = props;
   const owners = getOwners(team);
   const copyOwnerEmails = useCopyOwnerEmails(owners);
-  const trialDialog = useDialogValueState<StaffTrialMode | null>(null);
+  const actionDialog = useDialogValueState<StaffTeamAction | null>(null);
   const name = team.name || team.slug;
 
   return (
@@ -361,21 +365,17 @@ function TeamHeader(props: { team: StaffTeam }) {
           <StaffTeamActionsMenu
             team={team}
             owners={owners}
-            onTrial={trialDialog.open}
+            onAction={actionDialog.open}
             triggerVariant="secondary"
           />
         </PageHeaderActions>
       </PageHeader>
-      {trialDialog.value ? (
+      {actionDialog.value ? (
         <Modal
-          open={trialDialog.isOpen}
-          onOpenChange={trialDialog.onOpenChange}
+          open={actionDialog.isOpen}
+          onOpenChange={actionDialog.onOpenChange}
         >
-          <StaffTrialDialog
-            teamAccountId={team.id}
-            teamName={name}
-            mode={trialDialog.value}
-          />
+          <StaffTeamActionDialog team={team} action={actionDialog.value} />
         </Modal>
       ) : null}
     </>
