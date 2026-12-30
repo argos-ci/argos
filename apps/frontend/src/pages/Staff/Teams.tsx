@@ -17,7 +17,7 @@ import {
 } from "@/gql/graphql";
 import { Button } from "@/ui/Button";
 import { useDialogValueState } from "@/ui/Dialog";
-import { FilterSelect } from "@/ui/FilterSelect";
+import { FilterSelect, type FilterOption } from "@/ui/FilterSelect";
 import { Heading } from "@/ui/Heading";
 import {
   Page,
@@ -27,11 +27,9 @@ import {
   PageHeaderContent,
   PageHeaderHeadline,
 } from "@/ui/Layout";
-import { ListBox, ListBoxItem, ListBoxItemLabel } from "@/ui/ListBox";
 import { Loader } from "@/ui/Loader";
 import { Modal } from "@/ui/Modal";
 import { PageLoader } from "@/ui/PageLoader";
-import { Select, SelectButton } from "@/ui/Select";
 import { SortHeader, type SortDirection } from "@/ui/SortHeader";
 import { TextInput, TextInputGroup, TextInputIcon } from "@/ui/TextInput";
 import { Time } from "@/ui/Time";
@@ -250,10 +248,6 @@ function useDelayedFlag(active: boolean, delay: number): boolean {
   return raised;
 }
 
-const INTERVAL_FILTER_KEYS = ["all", "month", "year"] as const;
-
-type IntervalFilter = (typeof INTERVAL_FILTER_KEYS)[number];
-
 /**
  * How the directory can be narrowed by billing interval.
  *
@@ -262,16 +256,10 @@ type IntervalFilter = (typeof INTERVAL_FILTER_KEYS)[number];
  * apart in the same column. Narrowing to one interval is what makes them
  * comparable, and sorting on them meaningful.
  */
-const INTERVAL_FILTERS: Record<
-  IntervalFilter,
-  { label: string; interval: PlanInterval | null }
-> = {
-  all: { label: "All intervals", interval: null },
-  month: { label: "Monthly", interval: PlanInterval.Month },
-  year: { label: "Yearly", interval: PlanInterval.Year },
-};
-
-const STATUS_FILTER_ALL = "all";
+const INTERVAL_FILTERS: FilterOption<PlanInterval>[] = [
+  { value: PlanInterval.Month, label: "Monthly" },
+  { value: PlanInterval.Year, label: "Yearly" },
+];
 
 /**
  * The subscription states the directory can be narrowed to.
@@ -281,7 +269,7 @@ const STATUS_FILTER_ALL = "all";
  * through to the ways a subscription ends. `trialing_with_payment_method` is
  * spelled out here where there is room for it, unlike in the column.
  */
-const STATUS_FILTERS: { value: AccountSubscriptionStatus; label: string }[] = [
+const STATUS_FILTERS: FilterOption<AccountSubscriptionStatus>[] = [
   { value: AccountSubscriptionStatus.Trialing, label: "Trialing" },
   {
     value: AccountSubscriptionStatus.TrialingWithPaymentMethod,
@@ -299,18 +287,6 @@ const STATUS_FILTERS: { value: AccountSubscriptionStatus; label: string }[] = [
     label: "Incomplete expired",
   },
 ];
-
-const STATUS_FILTER_KEYS = [
-  STATUS_FILTER_ALL,
-  ...STATUS_FILTERS.map((status) => status.value),
-] as const;
-
-type StatusFilter = (typeof STATUS_FILTER_KEYS)[number];
-
-function getStatusFilterLabel(filter: StatusFilter): string {
-  const status = STATUS_FILTERS.find((item) => item.value === filter);
-  return status ? status.label : "All statuses";
-}
 
 /**
  * The server's ordering for each column and direction.
@@ -876,16 +852,11 @@ function StaffTeamsList() {
   const [planFilter, setPlanFilter] = useQueryState("plan", parseAsString);
   const [intervalFilter, setIntervalFilter] = useQueryState(
     "interval",
-    parseAsStringEnum<IntervalFilter>([...INTERVAL_FILTER_KEYS]).withDefault(
-      "all",
-    ),
+    parseAsStringEnum(INTERVAL_FILTERS.map((option) => option.value)),
   );
-
   const [statusFilter, setStatusFilter] = useQueryState(
     "status",
-    parseAsStringEnum<StatusFilter>([...STATUS_FILTER_KEYS]).withDefault(
-      STATUS_FILTER_ALL,
-    ),
+    parseAsStringEnum(STATUS_FILTERS.map((option) => option.value)),
   );
 
   const normalizedSearch = deferredSearch.trim();
@@ -896,8 +867,8 @@ function StaffTeamsList() {
       first: PAGE_SIZE,
       search: normalizedSearch || null,
       planName: planFilter,
-      interval: INTERVAL_FILTERS[intervalFilter].interval,
-      status: statusFilter === STATUS_FILTER_ALL ? null : statusFilter,
+      interval: intervalFilter,
+      status: statusFilter,
       orderBy: ORDER_BY[sortKey][sortDirection],
     },
   });
@@ -965,48 +936,26 @@ function StaffTeamsList() {
               setPlanFilter(value);
             }}
           />
-          <Select
+          <FilterSelect
+            aria-label="Billing interval"
+            allLabel="All intervals"
+            options={INTERVAL_FILTERS}
             value={intervalFilter}
-            onValueChange={(value) => {
+            onChange={(value) => {
               setPage(1);
               setIntervalFilter(value);
             }}
-          >
-            {/* On the trigger rather than on `Select`, whose own `aria-label`
-                lands on a wrapper with no role and names nothing. */}
-            <SelectButton aria-label="Billing interval" className="text-sm">
-              {INTERVAL_FILTERS[intervalFilter].label}
-            </SelectButton>
-            <ListBox>
-              {INTERVAL_FILTER_KEYS.map((key) => (
-                <ListBoxItem key={key} value={key}>
-                  <ListBoxItemLabel>
-                    {INTERVAL_FILTERS[key].label}
-                  </ListBoxItemLabel>
-                </ListBoxItem>
-              ))}
-            </ListBox>
-          </Select>
-          <Select
+          />
+          <FilterSelect
+            aria-label="Subscription status"
+            allLabel="All statuses"
+            options={STATUS_FILTERS}
             value={statusFilter}
-            onValueChange={(value) => {
+            onChange={(value) => {
               setPage(1);
               setStatusFilter(value);
             }}
-          >
-            <SelectButton aria-label="Subscription status" className="text-sm">
-              {getStatusFilterLabel(statusFilter)}
-            </SelectButton>
-            <ListBox>
-              {STATUS_FILTER_KEYS.map((key) => (
-                <ListBoxItem key={key} value={key}>
-                  <ListBoxItemLabel>
-                    {getStatusFilterLabel(key)}
-                  </ListBoxItemLabel>
-                </ListBoxItem>
-              ))}
-            </ListBox>
-          </Select>
+          />
           <TextInputGroup className="w-72">
             <TextInputIcon>
               <SearchIcon />
