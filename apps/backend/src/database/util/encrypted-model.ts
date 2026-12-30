@@ -3,6 +3,8 @@ import { captureException } from "@sentry/node";
 import { Model } from "objection";
 import type { DatabaseJsonOptions, Pojo } from "objection";
 
+import config from "@/config";
+
 import {
   decrypt,
   encrypt,
@@ -42,10 +44,16 @@ export class EncryptedModel extends Model {
 
   override $formatDatabaseJson(json: Pojo): Pojo {
     json = super.$formatDatabaseJson(json);
+    // Local development against production data has no production key: signing
+    // in with GitHub would replace the token production stores with one that
+    // production can't read.
+    const isReadOnly = config.get("target") === "prod-ro";
     for (const { attr, encrypt } of getModelClass(
       this,
     ).getEncryptedAttributes()) {
-      if (typeof json[attr] === "string") {
+      if (isReadOnly) {
+        delete json[attr];
+      } else if (typeof json[attr] === "string") {
         json[attr] = encrypt(json[attr]);
       }
     }

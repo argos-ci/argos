@@ -1,6 +1,7 @@
 import { invariant } from "@argos/util/invariant";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
+import config from "@/config";
 import { knex } from "@/database/knex";
 import {
   Account,
@@ -13,6 +14,7 @@ import {
 import { factory, setupDatabase } from "@/database/testing";
 
 import { decrypt } from "./encrypt";
+import { getOrCreateGhAccount } from "./github";
 
 async function readStored(
   table: string,
@@ -114,4 +116,33 @@ test("integration and invite secrets are stored encrypted", async () => {
     expect(decrypt(stored), `${table}.${column}`).toBe(clear);
     expect(await read(), `${table}.${column}`).toBe(clear);
   }
+});
+
+test("signing in locally on production data keeps the stored token", async () => {
+  await setupDatabase();
+  const profile = { githubId: 1, login: "jane", type: "user" as const };
+  const { id } = await getOrCreateGhAccount({
+    ...profile,
+    accessToken: "gho_production",
+  });
+  const stored = await readStored("github_accounts", { id }, "accessToken");
+
+  const initialKey = config.get("encryption.key");
+  const initialTarget = config.get("target");
+  onTestFinished(() => {
+    config.set("encryption.key", initialKey);
+    config.set("target", initialTarget);
+  });
+  config.set("encryption.key", "b".repeat(64));
+  config.set("target", "prod-ro");
+  const account = await getOrCreateGhAccount({
+    ...profile,
+    accessToken: "gho_local",
+    lastLoggedAt: new Date().toISOString(),
+  });
+
+  expect(account.lastLoggedAt).not.toBeNull();
+  expect(await readStored("github_accounts", { id }, "accessToken")).toBe(
+    stored,
+  );
 });
