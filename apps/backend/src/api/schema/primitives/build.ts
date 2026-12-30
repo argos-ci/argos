@@ -25,8 +25,14 @@ import { GitCommitShaSchema } from "./git";
 import { PageParamsSchema } from "./pagination";
 
 export const BuildListParamsSchema = PageParamsSchema.extend({
-  head: z.string().min(1).optional(),
-  headSha: GitCommitShaSchema.optional(),
+  head: z.string().min(1).optional().meta({
+    description:
+      "Only return the builds of this exact branch. To list the builds of a pull request, pass its head branch.",
+  }),
+  headSha: GitCommitShaSchema.optional().meta({
+    description:
+      "Only return the builds whose head commit is this full SHA: the head commit of the pull request, or the commit of the build outside a pull request.",
+  }),
   search: z.string().min(1).optional().meta({
     description:
       "Search builds by name, branch (substring) or commit (prefix).",
@@ -50,7 +56,7 @@ export const BuildListParamsSchema = PageParamsSchema.extend({
     })
     .meta({
       description:
-        "Only return the latest builds created, unique by name and commit.",
+        "Only return the latest build of each name, among the builds the other filters match.",
     }),
 });
 
@@ -143,10 +149,12 @@ export const BuildSchema = z
       description: "The base reference of the build",
     }),
     status: BuildAggregatedStatusSchema.meta({
-      description: "The status of the build",
+      description:
+        'The review outcome ("accepted" or "rejected") if there is one, otherwise the conclusion, otherwise where processing stands. "no-changes" and "accepted" pass. "changes-detected" waits for a review, except on an auto-approved build, which passes. "pending" waits for uploads or for its turn, "progress" is being compared, "expired" was still pending after 2 hours, "error" could not be compared, and "aborted" was stopped because the account could take no more screenshots.',
     }),
     conclusion: BuildConclusionSchema.nullable().meta({
-      description: "The conclusion of the build",
+      description:
+        "What the comparison found, whatever the review says. Null until the comparison is done.",
     }),
     stats: BuildStatsSchema.nullable().meta({
       description: "Stats of the diffs present in the build",

@@ -24,7 +24,7 @@ export const listBuildsOperation = {
   operationId: "listBuilds",
   summary: "List a project's builds",
   description:
-    "List the builds of a project, most recent first. Results are paginated. Use `search` to match builds by name, branch or commit, `author` to keep the builds of one pull request author, and `distinctName` to return only the latest build per name and commit.",
+    "List the builds of a project, most recent first. Results are paginated. Use `search` to match builds by name, branch or commit, `author` to keep the builds of one pull request author, and `distinctName` to return only the latest build of each name.",
   tags: ["Builds"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
