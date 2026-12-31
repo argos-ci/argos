@@ -142,6 +142,10 @@ export const BuildSchema = z
       description:
         'How Argos compared the build: "check" against a baseline, "reference" auto-approved (built on an auto-approved branch), "orphan" with no baseline found, "skipped" with nothing compared and always green. Null until Argos compares the build.',
     }),
+    subset: z.boolean().meta({
+      description:
+        'Whether the build uploaded only some of the snapshots. The ones it left out count as "removed" in `stats` but need no review, and the build is not eligible as a baseline.',
+    }),
     head: BuildGitReferenceSchema.meta({
       description: "The head reference of the build",
     }),
@@ -259,6 +263,7 @@ export async function serializeBuilds(
       number: build.number,
       name: build.name,
       type: build.type,
+      subset: build.subset,
       head: {
         sha: getBuildCommitSha(build, compareScreenshotBucket),
         branch: compareScreenshotBucket.branch,

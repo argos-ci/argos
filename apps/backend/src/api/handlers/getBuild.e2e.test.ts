@@ -118,6 +118,7 @@ describe("getBuild", () => {
           number: build.number,
           name: "default",
           type: null,
+          subset: false,
           status: "no-changes",
           url: "http://localhost:3000/acme/web/builds/1",
           notification: {

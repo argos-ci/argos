@@ -87,6 +87,7 @@ describe("finalizeBuilds", () => {
                 number: 1,
                 name: "default",
                 type: null,
+                subset: false,
                 status: "no-changes",
                 url: "http://localhost:3000/awesome-team/awesome-project/builds/1",
                 notification: {
@@ -160,6 +161,7 @@ describe("finalizeBuilds", () => {
             number: 1,
             name: "default",
             type: null,
+            subset: false,
             status: "no-changes",
             url: "http://localhost:3000/awesome-team/awesome-project/builds/1",
             notification: {
