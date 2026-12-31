@@ -12,6 +12,10 @@ import { job as buildNotificationJob } from "@/build-notification";
 import { partialBuildJob } from "@/build/partial";
 import { commitJob } from "@/commit/job";
 import config from "@/config";
+import {
+  billIncreaseAlertJob,
+  enqueueBillIncreaseAlerts,
+} from "@/database/services/bill-increase-alert";
 import { purgeClosedAccounts } from "@/database/services/closed-account";
 import {
   enqueueMonthlyReports,
@@ -181,9 +185,17 @@ scheduleCron("monthly-report", "0 8 * * *", async () => {
   await enqueueMonthlyReports();
 });
 
+scheduleCron("bill-increase-alert", "30 8 * * *", async () => {
+  if (!checkIsStripeConfigured()) {
+    return;
+  }
+  await enqueueBillIncreaseAlerts();
+});
+
 createJobWorker(
   automationActionRunJob,
   automationEmailConfirmationJob,
+  billIncreaseAlertJob,
   buildJob,
   buildNotificationJob,
   commitJob,

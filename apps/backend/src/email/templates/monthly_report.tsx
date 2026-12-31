@@ -17,7 +17,7 @@ import {
   Signature,
 } from "../components";
 import { defineEmailTemplate } from "../template";
-import { formatAmount } from "../util";
+import { formatAmount, formatCount } from "../util";
 
 const baseUrl = config.get("server.url");
 
@@ -452,8 +452,6 @@ const numericCellStyle = {
   textAlign: "right" as const,
   whiteSpace: "nowrap" as const,
 };
-
-const { format: formatCount } = new Intl.NumberFormat("en-US");
 
 const { format: formatCompact } = new Intl.NumberFormat("en-US", {
   notation: "compact",

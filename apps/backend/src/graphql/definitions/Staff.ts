@@ -26,6 +26,7 @@ import {
 } from "@/database/services/period-amount";
 import {
   getAccountBillings,
+  getRunningPeriod,
   type AccountBilling,
 } from "@/database/services/period-usage";
 import { getStaffAcquisition } from "@/database/services/staff-acquisition";
@@ -1245,11 +1246,6 @@ export const typeDefs = gql`
     setStaffTeamForcedPlan(input: SetStaffTeamForcedPlanInput!): Team!
   }
 `;
-
-/** The billing period still running, or undefined while none is billed. */
-function getRunningPeriod(billing: AccountBilling) {
-  return billing.periodUsage?.billingPeriods.find((period) => !period.closed);
-}
 
 export const resolvers: IResolvers = {
   Team: {

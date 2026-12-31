@@ -20,6 +20,7 @@ import {
   getScreenshotTotals,
   type ScreenshotTotals,
 } from "./period-usage";
+import { pushForUsageBasedTeams } from "./usage-based-teams";
 
 /**
  * Closed months the months to come are projected from, weighted 3, 2 and 1
@@ -45,9 +46,6 @@ const MAX_REPORT_DELAY = 3 * 24 * 60 * 60 * 1000;
  * that out.
  */
 const MIN_REPORTED_SCREENSHOTS = 20_000;
-
-/** Accounts read per page when enqueueing the reports. */
-const ACCOUNT_BATCH_SIZE = 100;
 
 /**
  * Slack allowed when matching the months of a yearly plan against its term, on
@@ -404,57 +402,9 @@ export const monthlyReportJob = createJob<string>(
 );
 
 /**
- * A page of the teams on a usage-based Stripe plan, the ones the
- * monthly report is for, in id order after `after`. Only teams: the choice to
- * receive it is kept on each recipient's membership.
- */
-async function getMonthlyReportAccountIds(
-  after: string | null,
-): Promise<string[]> {
-  const query = Account.query()
-    .select("accounts.id")
-    .whereNotNull("accounts.teamId")
-    .whereNull("accounts.forcedPlanId")
-    .whereExists(
-      Subscription.query()
-        .joinRelated("plan")
-        .whereColumn("subscriptions.accountId", "accounts.id")
-        .where("subscriptions.provider", "stripe")
-        .whereIn("subscriptions.status", ["active", "past_due"])
-        .whereRaw("?? < now()", "subscriptions.startDate")
-        .where((query) =>
-          query
-            .whereNull("subscriptions.endDate")
-            .orWhereRaw("?? >= now()", "subscriptions.endDate"),
-        )
-        .where("plan.usageBased", true),
-    )
-    .orderBy("accounts.id")
-    .limit(ACCOUNT_BATCH_SIZE);
-  if (after !== null) {
-    query.where("accounts.id", ">", after);
-  }
-  const accounts = await query;
-  return accounts.map((account) => account.id);
-}
-
-/**
- * Enqueue the monthly report of every usage-based account, a page at a time. Each
- * account is its own job, so a large or failing one does not hold the others
- * back, and the work spreads across workers.
+ * Enqueue the monthly report of every usage-based account. Only teams: the
+ * choice to receive it is kept on each recipient's membership.
  */
 export async function enqueueMonthlyReports() {
-  let after: string | null = null;
-  for (;;) {
-    const accountIds = await getMonthlyReportAccountIds(after);
-    const last = accountIds.at(-1);
-    if (last === undefined) {
-      return;
-    }
-    await monthlyReportJob.push(...accountIds);
-    if (accountIds.length < ACCOUNT_BATCH_SIZE) {
-      return;
-    }
-    after = last;
-  }
+  await pushForUsageBasedTeams(monthlyReportJob);
 }

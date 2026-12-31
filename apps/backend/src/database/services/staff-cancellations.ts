@@ -3,20 +3,13 @@ import type { QueryBuilder } from "objection";
 import { classifyInvoice, getInvoiceRevenue, toEuros } from "@/stripe/revenue";
 
 import {
+  CYCLE_BILLING_REASONS,
   Plan,
   RUNNING_SUBSCRIPTION_STATUSES,
   StripeInvoice,
   Subscription,
   UNPAID_INVOICE_STATUSES,
 } from "../models";
-
-/**
- * The invoices that state what a subscription costs per cycle.
- *
- * A proration from a plan change or a threshold bill is a fraction of a cycle,
- * and reading the last one of those would understate what the team paid.
- */
-const CYCLE_BILLING_REASONS = ["subscription_create", "subscription_cycle"];
 
 const MONTH_MS = (365.25 / 12) * 24 * 3600 * 1000;
 
