@@ -166,6 +166,32 @@ describe("GET /projects/{owner}/{project}/events", () => {
     });
   });
 
+  test("flags the events skipped by maxAgeMs", async ({ addEvent, read }) => {
+    const start = await read({});
+    const maxAgeMs = "60000";
+    await addEvent({ secondsAgo: 120 });
+
+    // Nothing is young enough to read: everything after the cursor is skipped.
+    const caughtUp = await read({ cursor: start.body.cursor, maxAgeMs });
+    expect(caughtUp.body).toMatchObject({ events: [], truncated: true });
+
+    const recent = await addEvent({ secondsAgo: 30 });
+    const late = await read({ cursor: start.body.cursor, maxAgeMs });
+    expect(late.body).toMatchObject({
+      events: [{ id: recent.id }],
+      truncated: true,
+    });
+
+    // A reader that kept up skips nothing.
+    const next = await read({ cursor: caughtUp.body.cursor, maxAgeMs });
+    expect(next.body).toMatchObject({
+      events: [{ id: recent.id }],
+      truncated: false,
+    });
+    const idle = await read({ cursor: next.body.cursor, maxAgeMs });
+    expect(idle.body).toMatchObject({ events: [], truncated: false });
+  });
+
   test("hides who reviewed from project tokens", async ({
     account,
     project,

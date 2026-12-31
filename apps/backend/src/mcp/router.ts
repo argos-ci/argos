@@ -7,8 +7,9 @@
  * - `GET /` — humans and non-MCP clients are redirected to the documentation.
  * - `GET /.well-known/oauth-protected-resource` — RFC 9728 metadata pointing
  *   MCP clients at the Authorization Server (the OAuth discovery handshake).
- * - `GET /.well-known/mcp/server-card.json` — SEP-1649 Server Card for
- *   pre-connection discovery.
+ * - `GET /server-card` — the Server Card, for pre-connection discovery, and
+ *   `GET /.well-known/ai-catalog.json`, the AI Catalog that lists it.
+ *   `GET /.well-known/mcp/server-card.json` serves its draft format.
  * - `GET /.well-known/openai-apps-challenge` — proves to OpenAI that we own
  *   this host, for the Argos CI listing in the ChatGPT plugin directory.
  *
@@ -45,7 +46,12 @@ import {
 import { asyncHandler } from "../web/util";
 import { createMcpRateLimiter, getMcpRateLimitKey, mcpCors } from "./http";
 import { createMcpServer } from "./server";
-import { getServerCard, MCP_DOCS_URL } from "./server-card";
+import {
+  MCP_DOCS_URL,
+  serveAiCatalog,
+  serveDraftServerCard,
+  serveServerCard,
+} from "./server-card";
 
 const router: Router = Router();
 
@@ -63,11 +69,9 @@ router.get("/.well-known/oauth-authorization-server", (_req, res) => {
   res.json(getAuthorizationServerMetadata());
 });
 
-// SEP-1649 MCP Server Card: pre-connection discovery of the endpoint,
-// transport and OAuth entry point.
-router.get("/.well-known/mcp/server-card.json", (_req, res) => {
-  res.json(getServerCard());
-});
+router.get("/server-card", serveServerCard);
+router.get("/.well-known/ai-catalog.json", serveAiCatalog);
+router.get("/.well-known/mcp/server-card.json", serveDraftServerCard);
 
 // Public token from the OpenAI plugins portal (Smooth Code organization,
 // "Argos CI" plugin). Not a secret: OpenAI only checks that we serve it.
@@ -158,13 +162,13 @@ const requireAuthentication: RequestHandler = (req, res, next) => {
   next();
 };
 
-const createServerForRequest: McpServerFactory = ({ requestInfo }) => {
+const createServerForRequest: McpServerFactory = ({ era, requestInfo }) => {
   invariant(requestInfo, "MCP server created outside of an HTTP request");
   // `requireAuthentication` runs first and rejects any request without a
   // resolvable bearer, so the header is guaranteed to be present here.
   const authorization = requestInfo.headers.get("authorization");
   invariant(authorization, "authenticated MCP request without a bearer token");
-  return createMcpServer({ authorization });
+  return createMcpServer({ authorization, era });
 };
 
 /**

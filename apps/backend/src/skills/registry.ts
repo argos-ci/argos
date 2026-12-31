@@ -1,9 +1,9 @@
 /**
  * Argos publishes its agent skills from the public `argos-ci/argos-javascript`
- * repo. Both the well-known discovery index (for `npx skills add`) and the MCP
- * resources point at the repo's raw files — the skill content is never copied
- * into the backend, so there is a single source of truth. We track `main`, so
- * an edit to a skill goes live as soon as it merges.
+ * repo, the single source of truth: the well-known discovery index (for
+ * `npx skills add`) redirects to the repo's raw files, and the MCP server
+ * serves the copy held here in memory. We track `main`, so an edit to a skill
+ * goes live once the cache expires.
  */
 import { parse as parseYaml } from "yaml";
 
@@ -19,16 +19,19 @@ const TREE_URL = `https://api.github.com/repos/${SKILLS_REPO}/git/trees/${SKILLS
 
 const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
 
+/** How long the stale value is served before a failed refresh is retried. */
+const RETRY_DELAY = 60 * 1000; // 1 minute
+
 export interface Skill {
   /** Directory name and skill identifier, e.g. `argos-pr-review`. */
   name: string;
   /** One-line summary, from the SKILL.md frontmatter. */
   description: string;
   /**
-   * Every installable file, relative to the skill directory, `SKILL.md` first,
-   * e.g. `["SKILL.md", "references/baseline.md"]`.
+   * The content of every installable file, by path relative to the skill
+   * directory, `SKILL.md` first, then e.g. `references/baseline.md`.
    */
-  files: string[];
+  files: ReadonlyMap<string, Buffer>;
 }
 
 /** Legacy (v0.1.0) discovery index, the digest-free format `npx skills` reads. */
@@ -69,12 +72,22 @@ function parseFrontmatter(content: string): {
   }
 }
 
-async function fetchText(url: string): Promise<string | null> {
+/**
+ * Fetch one skill file. A failure fails the whole load, so that a skill
+ * missing a file is never cached: the last good value is served instead.
+ */
+async function fetchSkillFile(name: string, file: string): Promise<Buffer> {
+  const url = getSkillFileUrl(name, file);
   const response = await fetch(url);
-  return response.ok ? response.text() : null;
+  if (!response.ok) {
+    throw new Error(
+      `Failed to load ${url}: GitHub returned ${response.status}`,
+    );
+  }
+  return Buffer.from(await response.arrayBuffer());
 }
 
-/** Enumerate the skills in the repo and resolve each one's metadata. */
+/** Enumerate the skills in the repo and load their files. */
 async function loadSkills(): Promise<Skill[]> {
   const response = await fetch(TREE_URL, {
     headers: { Accept: "application/vnd.github+json" },
@@ -105,29 +118,35 @@ async function loadSkills(): Promise<Skill[]> {
   }
 
   const resolved = await Promise.all(
-    [...filesByName].map(async ([name, files]) => {
-      if (!files.some((file) => file.toLowerCase() === "skill.md")) {
+    [...filesByName].map(async ([name, paths]) => {
+      if (!paths.includes("SKILL.md")) {
         return null;
       }
-      const content = await fetchText(`${RAW_BASE}/${name}/SKILL.md`);
-      const frontmatter = content ? parseFrontmatter(content) : null;
+      const [manifest, others] = await Promise.all([
+        fetchSkillFile(name, "SKILL.md"),
+        Promise.all(
+          paths
+            .filter((path) => path !== "SKILL.md")
+            .sort()
+            .map(
+              async (path) => [path, await fetchSkillFile(name, path)] as const,
+            ),
+        ),
+      ]);
+      const frontmatter = parseFrontmatter(manifest.toString("utf8"));
       if (!frontmatter?.description) {
         return null;
       }
-      // SKILL.md first, then the remaining files in a stable order.
-      const rest = files
-        .filter((file) => file.toLowerCase() !== "skill.md")
-        .sort();
       return {
         name,
         description: frontmatter.description,
-        files: ["SKILL.md", ...rest],
+        files: new Map([["SKILL.md", manifest], ...others]),
       } satisfies Skill;
     }),
   );
 
   return resolved
-    .filter((skill): skill is Skill => skill !== null)
+    .filter((skill) => skill !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -147,6 +166,7 @@ export async function getSkills(): Promise<Skill[]> {
     })
     .catch((error: unknown) => {
       if (cache) {
+        cache = { ...cache, expiresAt: Date.now() + RETRY_DELAY };
         return cache.skills; // serve stale on error
       }
       throw error;
@@ -163,7 +183,7 @@ export function buildDiscoveryIndex(skills: Skill[]): DiscoveryIndex {
     skills: skills.map(({ name, description, files }) => ({
       name,
       description,
-      files,
+      files: [...files.keys()],
     })),
   };
 }

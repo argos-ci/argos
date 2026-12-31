@@ -10,7 +10,7 @@ import {
 import {
   ProtocolError,
   ProtocolErrorCode,
-  type McpServer,
+  type ServerExtension,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
@@ -19,8 +19,6 @@ import { AccountSlug, ProjectName } from "@/api/schema/primitives/project";
 import { MAX_EVENTS_PER_PAGE } from "@/event/feed";
 
 import { formatApiError, getFromApi } from "./dispatch";
-
-export const EVENTS_EXTENSION_ID = "io.modelcontextprotocol/events";
 
 /** Error codes the extension defines (SEP-3415). */
 const EventsErrorCode = {
@@ -57,7 +55,8 @@ const PollEventsParamsSchema = z
   .object({
     name: z.string(),
     arguments: z.unknown().optional(),
-    cursor: z.string().nullable(),
+    // The extension makes an absent cursor the same as a null one.
+    cursor: z.string().nullish(),
     maxAgeMs: z.number().int().min(0).optional(),
     maxEvents: z.number().int().min(1).optional(),
   })
@@ -117,7 +116,7 @@ async function pollEvents(
       Math.min(params.maxEvents ?? MAX_EVENTS_PER_PAGE, MAX_EVENTS_PER_PAGE),
     ),
   });
-  if (params.cursor !== null) {
+  if (typeof params.cursor === "string") {
     query.set("cursor", params.cursor);
     // A replay floor only applies to a cursor: without one, polling starts
     // now.
@@ -150,23 +149,21 @@ async function pollEvents(
   };
 }
 
-/**
- * Serve `events/list` and `events/poll` on a server. The capability itself is
- * declared with the others (see `MCP_SERVER_CAPABILITIES`), so the Server
- * Card lists it too.
- */
-export function registerEventsExtension(
-  mcp: McpServer,
-  authorization: string,
-): void {
-  mcp.server.setRequestHandler(
-    "events/list",
-    { params: ListEventsParamsSchema },
-    () => ({ resultType: "complete", events: EVENT_DEFINITIONS }),
-  );
-  mcp.server.setRequestHandler(
-    "events/poll",
-    { params: PollEventsParamsSchema },
-    (params) => pollEvents(params, authorization),
-  );
+/** Serves `events/list` and `events/poll` to one caller. */
+export function createEventsExtension(authorization: string): ServerExtension {
+  return {
+    id: "io.modelcontextprotocol/events",
+    setup: (ctx) => {
+      ctx.setRequestHandler(
+        "events/list",
+        { params: ListEventsParamsSchema },
+        () => ({ resultType: "complete", events: EVENT_DEFINITIONS }),
+      );
+      ctx.setRequestHandler(
+        "events/poll",
+        { params: PollEventsParamsSchema },
+        (params) => pollEvents(params, authorization),
+      );
+    },
+  };
 }

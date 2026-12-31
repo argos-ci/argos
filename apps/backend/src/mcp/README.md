@@ -85,7 +85,31 @@ access checks are the API's own, and maps each item to an `EventOccurrence`
 (`id` → `eventId`, `type` → `name`). Only the `poll` delivery mode is
 offered: `push` needs a stream held open per subscription, which the
 stateless transport does not keep, and `webhook` overlaps the webhooks teams
-configure in their settings.
+configure in their settings. The extension is defined for the 2026-07-28
+revision and later, so a 2025-era client neither sees nor reaches it.
+
+The SDK's own `EventsExtension` does not fit: it hands a check the caller's name
+rather than the request, whose bearer the API needs, keeps a lease per poller in
+the memory of one process, and drops the events stored before a payload schema
+changed.
+
+## Skills
+
+The server implements the skills extension (`io.modelcontextprotocol/skills`,
+SEP-2640) in `skills.ts`, on the SDK's `SkillsExtension`. It serves the skills
+`npx skills add` installs (`src/skills/registry.ts`): `skills/list` and
+`skills/get` describe each skill with the digest of its files, which clients
+read as `skill://<skill>/<file>` resources. A skill breaking the
+[Agent Skills](https://agentskills.io/specification) rules, such as a
+description over 1024 characters, is left out of `skills/list` with a warning
+in the logs, because clients refuse it. Its files stay readable as resources.
+
+## Caching
+
+2026-07-28 results carry a `ttlMs` and a `cacheScope`. The tools, the skills and
+the server's description are the same for every caller, so they go out as
+`public` for five minutes (`cache.ts`). A tool whose presence depends on the
+caller would have to drop that hint on `tools/list`.
 
 ## Authentication and audience
 
@@ -117,15 +141,21 @@ same information in a `User-Agent` `agent/<name>` token instead.
 
 ## Discovery
 
-`GET /.well-known/mcp/server-card.json` on the MCP origin serves the canonical
-[SEP-1649 Server Card](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127)
-(`server-card.ts`): endpoint, transport and OAuth entry point for
-pre-connection discovery. Its `serverInfo` and `capabilities` are the same
-`MCP_SERVER_INFO` and `MCP_SERVER_CAPABILITIES` objects the server hands to the
-SDK, and the e2e test checks the card against what a live client sees on both
-protocol eras, so the card cannot drift from the running server.
-The marketing site serves a copy at
-`argos-ci.com/.well-known/mcp/server-card.json`.
+`server-card.ts` builds what clients read before they connect:
+
+- `GET /server-card` on the MCP origin: the
+  [Server Card](https://github.com/modelcontextprotocol/ext-server-card)
+  (SEP-2127), with the server's name, version and endpoint.
+- `GET /.well-known/ai-catalog.json` on the MCP and app origins: the AI Catalog
+  that leads to the card. `argos-ci.com/.well-known/*` redirects to the app
+  origin.
+- `GET /.well-known/mcp/server-card.json` on both: the card in its draft format,
+  which directories and scanners still look for.
+
+They are built from the `MCP_SERVER_INFO` and `MCP_SERVER_CAPABILITIES` objects
+the server hands to the SDK, and the e2e test checks the cards against what a
+live client sees on both protocol eras, so they cannot drift from the running
+server.
 
 ## Local development
 

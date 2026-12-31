@@ -9,7 +9,7 @@
  * `/.well-known/agent-skills/index.json` first, then `/.well-known/skills/…`,
  * and for the legacy index format fetches each file from
  * `<well-known>/<name>/<file>`. We answer both prefixes and redirect the files
- * to `raw.githubusercontent.com`, so the skill content is never copied here.
+ * to `raw.githubusercontent.com`.
  * (`argos-ci.com` reaches this via its `/.well-known/*` → app redirect.)
  */
 import cors from "cors";
@@ -40,7 +40,7 @@ export function installSkillsRoutes(router: Router): void {
       const skill = (await getSkills()).find((s) => s.name === name);
       // Only redirect files the skill actually declares, so this can't be used
       // as an open redirect or to path-traverse into the repo.
-      if (!skill || !skill.files.includes(file)) {
+      if (!skill || !skill.files.has(file)) {
         res.sendStatus(404);
         return;
       }

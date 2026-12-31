@@ -18,7 +18,10 @@ export type ProjectEventsPage = {
   events: ProjectEvent[];
   /** Pass it back to read the events that come after. */
   cursor: string;
-  /** Whether events after the given cursor were purged before being read. */
+  /**
+   * Whether the read started later than the given cursor: the events in between
+   * were purged, or are older than `maxAgeMs`.
+   */
   truncated: boolean;
   hasMore: boolean;
 };
@@ -114,6 +117,10 @@ export async function listProjectEvents(args: {
   const events = rows.slice(0, limit);
   const hasMore = rows.length > limit;
   const last = events.at(-1);
+  // The first event this read could return, or past the head when they are all
+  // older than the floor. Ids are allocated in sequence: a gap between it and
+  // the cursor means the events in between were purged, or are too old.
+  const firstId = ageFloor ? (floorId ?? headCursor + 1n) : oldest;
   // A full read up to the head moves the cursor there even when nothing in
   // this project matched, so a quiet project's cursor keeps up.
   const next =
@@ -126,10 +133,8 @@ export async function listProjectEvents(args: {
   return {
     events,
     cursor: String(next),
-    // Ids are allocated in sequence: a gap between the cursor and the oldest
-    // event left means the events in between were purged.
     truncated:
-      args.cursor !== undefined && oldest !== null && oldest > cursor + 1n,
+      args.cursor !== undefined && firstId !== null && firstId > cursor + 1n,
     hasMore,
   };
 }

@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 import {
   Client,
   StreamableHTTPClientTransport,
+  type ClientOptions,
 } from "@modelcontextprotocol/client";
 import express from "express";
 import request from "supertest";
@@ -118,11 +119,7 @@ async function createOAuthAccessToken(input: {
   return tokens.accessToken;
 }
 
-async function connectClient(
-  url: URL,
-  token: string,
-  options: ConstructorParameters<typeof Client>[1],
-) {
+async function connectClient(url: URL, token: string, options: ClientOptions) {
   const client = new Client({ name: "test-client", version: "0.0.0" }, options);
   await client.connect(
     new StreamableHTTPClientTransport(url, {
@@ -247,7 +244,39 @@ describe("MCP server", () => {
     expect(res.body.authorization_servers).toHaveLength(1);
   });
 
-  test("serves the server card", async () => {
+  test("serves the server card the AI catalog lists", async () => {
+    const catalog = await request(app)
+      .get("/.well-known/ai-catalog.json")
+      .expect(200);
+    expect(catalog.type).toBe("application/ai-catalog+json");
+    const [entry] = catalog.body.entries;
+    expect(entry.url).toBe(`${getMcpResourceUrl()}/server-card`);
+
+    const res = await request(app)
+      .get("/server-card")
+      .set("Origin", "https://client.example")
+      .expect(200);
+    expect(res.type).toBe(entry.type);
+    expect(res.headers).toMatchObject({
+      "access-control-allow-origin": "*",
+      "cache-control": "public, max-age=3600",
+    });
+    expect(res.body).toMatchObject({
+      name: "com.argos-ci/argos",
+      remotes: [{ type: "streamable-http", url: getMcpResourceUrl() }],
+    });
+    // Beyond 100 characters, clients refuse the card.
+    expect(res.body.description.length).toBeLessThanOrEqual(100);
+
+    const etag = res.headers["etag"];
+    invariant(etag, "server card without an ETag");
+    await request(app)
+      .get("/server-card")
+      .set("If-None-Match", etag)
+      .expect(304);
+  });
+
+  test("still serves the draft server card", async () => {
     const cardRes = await request(app)
       .get("/.well-known/mcp/server-card.json")
       .expect(200);
@@ -586,25 +615,88 @@ describe("MCP server", () => {
   });
 });
 
-describe.for([
-  // Opens with the `initialize` handshake.
-  { era: "2025-11-25", versionNegotiation: undefined },
-  // Never initializes: every request carries its protocol version. Pinned,
-  // the client cannot fall back to the handshake.
-  { era: "2026-07-28", versionNegotiation: { mode: { pin: "2026-07-28" } } },
-] as const)("an MCP client on $era", ({ era, versionNegotiation }) => {
-  const options = versionNegotiation ? { versionNegotiation } : {};
+/** Opens with the `initialize` handshake. */
+const LEGACY: ClientOptions = {};
 
-  // The card is advisory (SEP-1649): what it declares must match what the
-  // server actually reports to a client.
+/**
+ * Never initializes: every request carries its protocol version. Pinned, the
+ * client cannot fall back to the handshake.
+ */
+const MODERN: ClientOptions = {
+  versionNegotiation: { mode: { pin: "2026-07-28" } },
+};
+
+describe.for([
+  { era: "2025-11-25", options: LEGACY },
+  { era: "2026-07-28", options: MODERN },
+])("an MCP client on $era", ({ era, options }) => {
+  // The card is advisory: what it declares must match what the server actually
+  // reports to a client.
   test("sees what the server card declares", async ({ mcpUrl, patToken }) => {
     const client = await connectClient(mcpUrl, patToken, options);
     try {
       expect(client.getNegotiatedProtocolVersion()).toBe(era);
-      const card = (await request(app).get("/.well-known/mcp/server-card.json"))
-        .body;
-      expect(client.getServerVersion()).toEqual(card.serverInfo);
-      expect(client.getServerCapabilities()).toEqual(card.capabilities);
+      const card = (await request(app).get("/server-card")).body;
+      expect(client.getServerVersion()).toMatchObject({
+        title: card.title,
+        version: card.version,
+      });
+      const draft = (
+        await request(app).get("/.well-known/mcp/server-card.json")
+      ).body;
+      expect(client.getServerVersion()).toEqual(draft.serverInfo);
+      expect(client.getServerCapabilities()).toEqual({
+        ...draft.capabilities,
+        extensions: {
+          "io.modelcontextprotocol/skills": {},
+          // The extension is defined for 2026-07-28 and later only.
+          ...(era === "2026-07-28" && { "io.modelcontextprotocol/events": {} }),
+        },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("lists and calls the tools", async ({ mcpUrl, patToken }) => {
+    const client = await connectClient(mcpUrl, patToken, options);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(["getMe", "listBuilds"]),
+      );
+      const result = await client.callTool({ name: "getMe", arguments: {} });
+      expect(result.isError).toBeUndefined();
+      expect(result.structuredContent).toMatchObject({ slug: "jane-doe" });
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+test("lets a client share what every caller gets the same way", async ({
+  mcpUrl,
+  patToken,
+}) => {
+  const client = await connectClient(mcpUrl, patToken, MODERN);
+  try {
+    const tools = await client.request(
+      { method: "tools/list", params: {} },
+      z.looseObject({}),
+    );
+    expect(tools).toMatchObject({ ttlMs: 300_000, cacheScope: "public" });
+  } finally {
+    await client.close();
+  }
+});
+
+describe("MCP events", () => {
+  test("does not exist before 2026-07-28", async ({ mcpUrl, patToken }) => {
+    const client = await connectClient(mcpUrl, patToken, LEGACY);
+    try {
+      await expect(
+        client.request({ method: "events/list", params: {} }, z.unknown()),
+      ).rejects.toMatchObject({ code: -32601 });
     } finally {
       await client.close();
     }
@@ -615,7 +707,7 @@ describe.for([
     patToken,
     project,
   }) => {
-    const client = await connectClient(mcpUrl, patToken, options);
+    const client = await connectClient(mcpUrl, patToken, MODERN);
     try {
       const list = await client.request(
         { method: "events/list", params: {} },
@@ -656,7 +748,7 @@ describe.for([
       }: {
         name?: string;
         project?: string;
-        cursor: string | null;
+        cursor?: string | null;
       }) =>
         client.request(
           {
@@ -664,7 +756,7 @@ describe.for([
             params: {
               name,
               arguments: { owner: "jane-doe", project },
-              cursor,
+              ...(cursor !== undefined && { cursor }),
             },
           },
           PollResultSchema,
@@ -672,6 +764,8 @@ describe.for([
 
       const start = await poll({ cursor: null });
       expect(start.events).toEqual([]);
+      // Leaving the cursor out means the same as null.
+      expect(await poll({})).toEqual(start);
 
       const event = await factory.ProjectEvent.create({
         projectId: project.id,
@@ -693,21 +787,6 @@ describe.for([
       await expect(
         poll({ project: "unknown", cursor: null }),
       ).rejects.toMatchObject({ code: -32023 });
-    } finally {
-      await client.close();
-    }
-  });
-
-  test("lists and calls the tools", async ({ mcpUrl, patToken }) => {
-    const client = await connectClient(mcpUrl, patToken, options);
-    try {
-      const { tools } = await client.listTools();
-      expect(tools.map((tool) => tool.name)).toEqual(
-        expect.arrayContaining(["getMe", "listBuilds"]),
-      );
-      const result = await client.callTool({ name: "getMe", arguments: {} });
-      expect(result.isError).toBeUndefined();
-      expect(result.structuredContent).toMatchObject({ slug: "jane-doe" });
     } finally {
       await client.close();
     }

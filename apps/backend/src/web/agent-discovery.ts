@@ -8,8 +8,9 @@
  *   documentation, status and OAuth metadata.
  * - `/.well-known/oauth-protected-resource` (RFC 9728): the REST API's
  *   Protected Resource Metadata (the API origin serves the canonical copy).
- * - `/.well-known/mcp/server-card.json` (SEP-1649): the MCP Server Card (the
- *   MCP origin serves the canonical copy).
+ * - `/.well-known/ai-catalog.json`: the AI Catalog, which lists the Server Card
+ *   of the MCP server.
+ * - `/.well-known/mcp/server-card.json`: the draft format of that card.
  * - `/auth.md`: the agent-registration recipe (`argos-ci.com/auth.md` proxies
  *   it), pointed at by `agent_auth.skill` in the authorization server metadata.
  *
@@ -20,12 +21,18 @@
 import cors from "cors";
 import { Router } from "express";
 
-import { getServerCard, MCP_DOCS_URL } from "@/mcp/server-card";
+import {
+  MCP_DOCS_URL,
+  serveAiCatalog,
+  serveDraftServerCard,
+  SERVER_CARD_MEDIA_TYPE,
+} from "@/mcp/server-card";
 import { getAuthMd } from "@/oauth/auth-md";
 import {
   getApiResourceUrl,
   getMcpProtectedResourceMetadataUrl,
   getMcpResourceUrl,
+  getMcpServerCardUrl,
   getProtectedResourceMetadata,
   getProtectedResourceMetadataUrl,
 } from "@/oauth/metadata";
@@ -55,10 +62,7 @@ function getApiCatalog() {
         anchor: mcpUrl,
         "service-doc": [{ href: MCP_DOCS_URL, type: "text/html" }],
         "service-meta": [
-          {
-            href: `${mcpUrl}/.well-known/mcp/server-card.json`,
-            type: "application/json",
-          },
+          { href: getMcpServerCardUrl(), type: SERVER_CARD_MEDIA_TYPE },
           {
             href: getMcpProtectedResourceMetadataUrl(),
             type: "application/json",
@@ -86,10 +90,8 @@ export function installAgentDiscoveryRoutes(router: Router): void {
     res.json(getProtectedResourceMetadata());
   });
 
-  wellKnown.get("/mcp/server-card.json", (_req, res) => {
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.json(getServerCard());
-  });
+  wellKnown.get("/ai-catalog.json", serveAiCatalog);
+  wellKnown.get("/mcp/server-card.json", serveDraftServerCard);
 
   router.use("/.well-known", wellKnown);
 
