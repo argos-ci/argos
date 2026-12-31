@@ -1,90 +1,88 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { Build, ScreenshotBucket } from "@/database/models";
+import type { Build, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
 import { MonitoringStrategy } from ".";
 
-describe("MonitoringStrategy.getBaseScreenshotBucket", () => {
-  let sourceBuild: Build;
-  let matchedBuild: Build;
+describe("MonitoringStrategy.getBase", () => {
+  let project: Project;
+  let approvedBuild: Build;
+
+  async function createBuild(
+    attributes?: Partial<Build>,
+    review: "approved" | "rejected" | null = "approved",
+  ) {
+    const build = await factory.Build.create({
+      projectId: project.id,
+      mode: "monitoring",
+      type: "check",
+      name: "default",
+      ...attributes,
+    });
+    if (review) {
+      await factory.BuildReview.create({ buildId: build.id, state: review });
+    }
+    return build;
+  }
+
+  async function getBaseBucketId() {
+    const build = await createBuild(
+      { jobStatus: "progress", type: null },
+      null,
+    );
+    const { baseBucket } = await MonitoringStrategy.getBase(build, null);
+    return baseBucket && "id" in baseBucket ? baseBucket.id : null;
+  }
 
   beforeEach(async () => {
     await setupDatabase();
-    const project = await factory.Project.create();
-    const [
-      firstApproved,
-      lastApproved,
-      approvedWithOtherMode,
-      approvedWithOtherName,
-      nonApproved,
-      source,
-    ] = await factory.Build.createMany(6, [
-      {
-        projectId: project.id,
-        mode: "monitoring",
-        jobStatus: "complete",
-        name: "default",
-      },
-      {
-        projectId: project.id,
-        mode: "monitoring",
-        jobStatus: "complete",
-        name: "default",
-      },
-      {
-        projectId: project.id,
-        mode: "ci",
-        jobStatus: "complete",
-        name: "default",
-      },
-      {
-        projectId: project.id,
-        mode: "monitoring",
-        jobStatus: "complete",
-        name: "other",
-      },
-      {
-        projectId: project.id,
-        mode: "monitoring",
-        jobStatus: "complete",
-        name: "default",
-      },
-      // The source build
-      {
-        projectId: project.id,
-        mode: "monitoring",
-        jobStatus: "complete",
-        name: "default",
-      },
-    ]);
-    await Promise.all(
-      [
-        firstApproved,
-        lastApproved,
-        approvedWithOtherName,
-        approvedWithOtherMode,
-      ].map((build) =>
-        factory.BuildReview.create({
-          buildId: build!.id,
-          state: "approved",
-        }),
-      ),
-    );
-    await factory.BuildReview.create({
-      buildId: nonApproved!.id,
-      state: "rejected",
-    });
-    sourceBuild = source!;
-    matchedBuild = lastApproved!;
+    project = await factory.Project.create();
+    await createBuild({ type: "orphan" });
+    approvedBuild = await createBuild();
   });
 
-  it("picks the latest approved builds of the same name", async () => {
-    const ctx = await MonitoringStrategy.getContext(sourceBuild);
-    const { baseBucket } = await MonitoringStrategy.getBase(sourceBuild, ctx);
-    expect(
-      baseBucket instanceof ScreenshotBucket &&
-        baseBucket.id === matchedBuild.compareScreenshotBucketId,
-    ).toBe(true);
+  it("picks the latest approved build", async () => {
+    expect(await getBaseBucketId()).toBe(
+      approvedBuild.compareScreenshotBucketId,
+    );
+  });
+
+  it("picks an approved orphan", async () => {
+    const orphan = await createBuild({ type: "orphan" });
+    expect(await getBaseBucketId()).toBe(orphan.compareScreenshotBucketId);
+  });
+
+  it.each<{
+    title: string;
+    attributes?: Partial<Build>;
+    review?: "rejected" | null;
+  }>([
+    { title: "in another mode", attributes: { mode: "ci" } },
+    { title: "with another name", attributes: { name: "other" } },
+    { title: "marked as a subset", attributes: { subset: true } },
+    { title: "that was skipped", attributes: { type: "skipped" } },
+    { title: "that was rejected", review: "rejected" },
+    {
+      title: "that is an orphan without a review",
+      attributes: { type: "orphan" },
+      review: null,
+    },
+  ])("ignores a build $title", async ({ attributes, review }) => {
+    await createBuild(attributes, review);
+    expect(await getBaseBucketId()).toBe(
+      approvedBuild.compareScreenshotBucketId,
+    );
+  });
+
+  it("ignores a build whose tests failed", async () => {
+    const bucket = await factory.ScreenshotBucket.create({
+      projectId: project.id,
+      valid: false,
+    });
+    await createBuild({ compareScreenshotBucketId: bucket.id });
+    expect(await getBaseBucketId()).toBe(
+      approvedBuild.compareScreenshotBucketId,
+    );
   });
 });

@@ -59,7 +59,7 @@ type QueryBaseBucketOptions = {
  * Columns are qualified with the `builds` table so the query can safely be
  * used both as a sub-query and joined to other relations.
  */
-function queryEligibleBaselineBuilds(args: {
+export function queryEligibleBaselineBuilds(args: {
   projectId: string;
   name: string;
   mode: BuildMode;

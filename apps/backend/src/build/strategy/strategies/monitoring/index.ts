@@ -1,17 +1,23 @@
 import { Build } from "@/database/models";
 
 import { BuildStrategy, GetBaseResult } from "../../types";
+import { queryEligibleBaselineBuilds } from "../ci/query";
 
 async function getBase(build: Build): GetBaseResult {
-  const lastApprovedBuild = await Build.query()
+  // `approved` stays off: it also accepts orphans and merged pull requests,
+  // while a monitoring build becomes a baseline only through a review.
+  const lastApprovedBuild = await queryEligibleBaselineBuilds({
+    projectId: build.projectId,
+    name: build.name,
+    mode: "monitoring",
+  })
     .withGraphFetched("compareScreenshotBucket")
-    .where("projectId", build.projectId)
-    .where("name", build.name)
-    .where("mode", "monitoring")
-    .where("jobStatus", "complete")
-    .whereNot("id", build.id)
+    .joinRelated("compareScreenshotBucket")
+    .where("compareScreenshotBucket.complete", true)
+    .where("compareScreenshotBucket.valid", true)
+    .whereNot("builds.id", build.id)
     .whereExists(Build.acceptedReviewQuery())
-    .orderBy("id", "desc")
+    .orderBy("builds.id", "desc")
     .first();
 
   if (!lastApprovedBuild) {
