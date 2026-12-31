@@ -537,52 +537,70 @@ staffTest(
 );
 
 staffTest(
-  "staff sponsor a team, find it by its plan and stop sponsoring it",
+  "staff force a plan on a team, find it by that plan, change and remove it",
   async ({ page }, testInfo) => {
-    const prefix = `sponsor-${getUniqueTestIdentifier(testInfo)}`;
-    await PlanModel.query().insert({
-      name: "sponsor",
-      includedScreenshots: 1_000_000,
-      usageBased: false,
-      githubSsoIncluded: true,
-      fineGrainedAccessControlIncluded: true,
-      samlIncluded: true,
-      interval: "month",
-    });
+    const id = getUniqueTestIdentifier(testInfo);
+    const prefix = `forced-${id}`;
+    const createPlan = (name: string, includedScreenshots: number) =>
+      PlanModel.query().insert({
+        name,
+        includedScreenshots,
+        usageBased: false,
+        githubSsoIncluded: true,
+        fineGrainedAccessControlIncluded: true,
+        samlIncluded: true,
+        interval: "month",
+      });
     await Promise.all([
+      createPlan(`partner ${id}`, 1_000_000),
+      createPlan(`open source ${id}`, 100_000),
       createTeamAccount({ slug: `${prefix}-tyrell`, name: "Tyrell" }),
       createTeamAccount({ slug: `${prefix}-wonka`, name: "Wonka" }),
     ]);
 
     await page.goto(`/staff/teams?search=${prefix}`);
     await expect(page.getByText("Showing 1-2 of 2 teams")).toBeVisible();
+    const tyrell = page.getByRole("row", { name: /Tyrell/ });
     await page.getByRole("button", { name: "Tyrell actions" }).click();
-    await page.getByRole("option", { name: "Enable sponsor plan…" }).click();
-    await page
-      .getByRole("alertdialog", { name: "Enable sponsor plan" })
-      .getByRole("button", { name: "Enable" })
-      .click();
-    await expect(page.getByText("Sponsor plan enabled")).toBeVisible();
-    await expect(page.getByRole("row", { name: /Tyrell/ })).toContainText(
-      "Sponsor",
-    );
+    await page.getByRole("option", { name: "Force plan…" }).click();
+    const forceDialog = page.getByRole("dialog", { name: "Force plan" });
+    await forceDialog.getByRole("combobox", { name: "Plan" }).click();
+    await page.getByRole("option", { name: `Partner ${id}` }).click();
+    await forceDialog.getByRole("button", { name: "Force plan" }).click();
+    await expect(page.getByText("Plan forced")).toBeVisible();
+    await expect(tyrell).toContainText(`Partner ${id}`);
+    await expect(forceDialog).toBeHidden();
 
     await page.getByRole("combobox", { name: "Plan" }).click();
-    await page.getByRole("option", { name: "Sponsor", exact: true }).click();
+    await page.getByRole("option", { name: "Any forced plan" }).click();
     await expect(page.getByText("Showing 1-1 of 1 teams")).toBeVisible();
-    await expect(page.getByRole("row", { name: /Tyrell/ })).toBeVisible();
+    await expect(tyrell).toBeVisible();
 
     await page.goto(`/staff/teams/${prefix}-tyrell`);
-    await expect(page.getByText("Sponsor, billed by the month")).toBeVisible();
+    await expect(page.getByText(`Partner ${id}, forced`)).toBeVisible();
+    await expect(page.getByText("1,000,000 / period")).toBeVisible();
     await page.getByRole("button", { name: "Tyrell actions" }).click();
-    await screenshot(page, "staff-team-sponsored-menu");
-    await page.getByRole("option", { name: "Disable sponsor plan…" }).click();
+    await screenshot(page, "staff-team-forced-plan-menu", {
+      replacements: { [` ${id}`]: "", [prefix]: "forced" },
+    });
+    await page.getByRole("option", { name: "Change forced plan…" }).click();
+    const changeDialog = page.getByRole("dialog", {
+      name: "Change forced plan",
+    });
+    await changeDialog.getByRole("combobox", { name: "Plan" }).click();
+    await page.getByRole("option", { name: `Open source ${id}` }).click();
+    await changeDialog.getByRole("button", { name: "Change plan" }).click();
+    await expect(page.getByText("Forced plan changed")).toBeVisible();
+    await expect(page.getByText(`Open source ${id}, forced`)).toBeVisible();
+
+    await page.getByRole("button", { name: "Tyrell actions" }).click();
+    await page.getByRole("option", { name: "Remove forced plan…" }).click();
     await page
-      .getByRole("alertdialog", { name: "Disable sponsor plan" })
-      .getByRole("button", { name: "Disable" })
+      .getByRole("alertdialog", { name: "Remove forced plan" })
+      .getByRole("button", { name: "Remove" })
       .click();
-    await expect(page.getByText("Sponsor plan disabled")).toBeVisible();
-    await expect(page.getByText("Sponsor, billed by the month")).toBeHidden();
+    await expect(page.getByText("Forced plan removed")).toBeVisible();
+    await expect(page.getByText(`Open source ${id}, forced`)).toBeHidden();
   },
 );
 

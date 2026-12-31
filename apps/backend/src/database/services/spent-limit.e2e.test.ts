@@ -100,6 +100,17 @@ describe("spent limit", () => {
           });
         });
 
+        describe("on a forced usage-based plan", () => {
+          beforeEach(async () => {
+            await account.$query().patchAndFetch({ forcedPlanId: plan.id });
+          });
+
+          it("returns false, with no subscription to charge", async () => {
+            const isOverLimit = await checkIsBlockedBySpendLimit(account);
+            expect(isOverLimit).toBe(false);
+          });
+        });
+
         describe("without `blockWhenSpendLimitIsReached` set to false", () => {
           beforeEach(async () => {
             await account.$query().patchAndFetch({

@@ -1,15 +1,15 @@
 import {
-  checkCanGrantPlanOverStatus,
+  checkCanForcePlan,
   checkHasSubscriptionStatus,
   checkIsTrialingSubscriptionStatus,
 } from "@argos/schemas/subscription-status";
 import {
   ExternalLinkIcon,
-  HeartHandshakeIcon,
-  HeartOffIcon,
+  GiftIcon,
   HourglassIcon,
   MailIcon,
   MoreVerticalIcon,
+  Trash2Icon,
 } from "lucide-react";
 
 import { Button } from "@/ui/Button";
@@ -23,6 +23,7 @@ import {
 } from "@/ui/menu-kit";
 
 import { getAccountURL } from "../Account/AccountParams";
+import type { ForcedPlan } from "./StaffForcedPlanDialog";
 import type { StaffTeamAction } from "./StaffTeamActionDialog";
 import { useCopyOwnerEmails } from "./useCopyOwnerEmails";
 
@@ -32,7 +33,8 @@ export function StaffTeamActionsMenu(props: {
     slug: string;
     name?: string | null;
     subscriptionStatus?: string | null;
-    staff: { sponsored: boolean };
+    hasForcedPlan: boolean;
+    staff: { plan?: ForcedPlan | null };
   };
   owners: readonly { email: string | null }[];
   onAction: (action: StaffTeamAction) => void;
@@ -43,7 +45,9 @@ export function StaffTeamActionsMenu(props: {
   // The rule the start mutation enforces: a trial over a live subscription
   // would leave the team with two in Stripe.
   const hasSubscription = checkHasSubscriptionStatus(team.subscriptionStatus);
-  const canSponsor = checkCanGrantPlanOverStatus(team.subscriptionStatus);
+  const canForcePlan = checkCanForcePlan(team);
+  // The plan staff read is the forced one when there is one.
+  const forcedPlan = (team.hasForcedPlan && team.staff.plan) || null;
   const copyOwnerEmails = useCopyOwnerEmails(owners);
   const label = `${team.name || team.slug} actions`;
 
@@ -100,28 +104,27 @@ export function StaffTeamActionsMenu(props: {
             Start trial…
           </MenuItem>
         )}
-        {team.staff.sponsored ? (
+        <MenuItem
+          icon={<GiftIcon />}
+          disabled={!canForcePlan}
+          suffix={
+            canForcePlan ? null : (
+              <MenuItemTooltip content="The team already has a subscription" />
+            )
+          }
+          onAction={() => onAction({ type: "forcePlan", forcedPlan })}
+        >
+          {forcedPlan ? "Change forced plan…" : "Force plan…"}
+        </MenuItem>
+        {forcedPlan ? (
           <MenuItem
-            icon={<HeartOffIcon />}
+            icon={<Trash2Icon />}
             variant="danger"
-            onAction={() => onAction({ type: "sponsor", mode: "disable" })}
+            onAction={() => onAction({ type: "removeForcedPlan", forcedPlan })}
           >
-            Disable sponsor plan…
+            Remove forced plan…
           </MenuItem>
-        ) : (
-          <MenuItem
-            icon={<HeartHandshakeIcon />}
-            disabled={!canSponsor}
-            suffix={
-              canSponsor ? null : (
-                <MenuItemTooltip content="The team already has a subscription" />
-              )
-            }
-            onAction={() => onAction({ type: "sponsor", mode: "enable" })}
-          >
-            Enable sponsor plan…
-          </MenuItem>
-        )}
+        ) : null}
       </Menu>
     </MenuRoot>
   );

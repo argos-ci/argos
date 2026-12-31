@@ -100,8 +100,27 @@ describe("getAccountPeriodUsages", () => {
       plan: expect.objectContaining({ id: usageBasedPlan.id }),
       flatPrice: null,
       addOns: [],
-      // Nothing is counted against a quota on a plan that is not billed.
+      // Past its quota, a usage-based plan bills, which a forced one never does.
       includedScreenshots: null,
+      periodUsage: null,
+    });
+  });
+
+  it("reports the quota of a forced flat plan, which rejects the builds past it", async () => {
+    const flatPlan = await factory.Plan.create({
+      usageBased: false,
+      includedScreenshots: 100_000,
+    });
+    await account.$query().patch({ forcedPlanId: flatPlan.id });
+    const forcedAccount = await account.$query();
+
+    const usages = await getAccountBillings([forcedAccount]);
+
+    expect(usages.get(forcedAccount.id)).toEqual({
+      plan: expect.objectContaining({ id: flatPlan.id }),
+      flatPrice: null,
+      addOns: [],
+      includedScreenshots: 100_000,
       periodUsage: null,
     });
   });

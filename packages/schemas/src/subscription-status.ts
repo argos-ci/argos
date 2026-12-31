@@ -53,15 +53,22 @@ export function checkHasSubscriptionStatus(
 }
 
 /**
- * Whether staff can grant the team a plan. Argos stops reading the subscription
- * of a team on a granted plan while its provider keeps charging for it, so a
- * team that pays, or will once its trial ends, is refused. A trial without a
- * payment method charges nothing and is canceled by the grant.
+ * Whether staff can force a team onto a plan. Argos stops reading the
+ * subscription of a team on a forced plan while its provider keeps charging for
+ * it, so a team that pays, or will once its trial ends, is refused. A trial
+ * without a payment method charges nothing and is canceled instead.
  */
-export function checkCanGrantPlanOverStatus(
-  status: string | null | undefined,
-): boolean {
-  return status === "trialing" || !checkHasSubscriptionStatus(status);
+export function checkCanForcePlan(team: {
+  /** Its status then reads `active`, with no subscription behind it. */
+  hasForcedPlan: boolean;
+  subscriptionStatus?: string | null;
+}): boolean {
+  const { hasForcedPlan, subscriptionStatus } = team;
+  return (
+    hasForcedPlan ||
+    subscriptionStatus === "trialing" ||
+    !checkHasSubscriptionStatus(subscriptionStatus)
+  );
 }
 
 /**

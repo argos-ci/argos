@@ -1,15 +1,17 @@
 import { checkIsTrialingSubscriptionStatus } from "@argos/schemas/subscription-status";
 
 import {
-  StaffSponsorDialog,
-  type StaffSponsorMode,
-} from "./StaffSponsorDialog";
+  StaffForcePlanDialog,
+  StaffRemoveForcedPlanDialog,
+  type ForcedPlan,
+} from "./StaffForcedPlanDialog";
 import { StaffTrialDialog, type StaffTrialMode } from "./StaffTrialDialog";
 
 /** An action of the team menu that a dialog confirms. */
 export type StaffTeamAction =
   | { type: "trial"; mode: StaffTrialMode }
-  | { type: "sponsor"; mode: StaffSponsorMode };
+  | { type: "forcePlan"; forcedPlan: ForcedPlan | null }
+  | { type: "removeForcedPlan"; forcedPlan: ForcedPlan };
 
 /**
  * Rendered by the page, not by the menu: a team can leave the filtered
@@ -32,14 +34,21 @@ export function StaffTeamActionDialog(props: {
   switch (action.type) {
     case "trial":
       return <StaffTrialDialog {...teamProps} mode={action.mode} />;
-    case "sponsor":
+    case "forcePlan":
       return (
-        <StaffSponsorDialog
+        <StaffForcePlanDialog
           {...teamProps}
-          mode={action.mode}
+          forcedPlan={action.forcedPlan}
           isTrialing={checkIsTrialingSubscriptionStatus(
             team.subscriptionStatus,
           )}
+        />
+      );
+    case "removeForcedPlan":
+      return (
+        <StaffRemoveForcedPlanDialog
+          {...teamProps}
+          forcedPlan={action.forcedPlan}
         />
       );
   }

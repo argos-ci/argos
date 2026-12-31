@@ -761,8 +761,9 @@ export class Account extends Model {
         getActiveSubscription(),
       ]);
 
-      // For non-usage based plans, there is no additional cost.
-      if (!usageBased) {
+      // For non-usage based plans, there is no additional cost. A forced plan has
+      // none either, usage based or not: it has no subscription to charge.
+      if (!usageBased || this.forcedPlanId !== null) {
         return 0;
       }
 
