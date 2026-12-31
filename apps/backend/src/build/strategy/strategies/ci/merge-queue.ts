@@ -2,6 +2,7 @@ import { invariant } from "@argos/util/invariant";
 
 import {
   Build,
+  BuildMergeQueueGhPullRequest,
   ScreenshotBucket,
   type BuildScreenshotBucket,
 } from "@/database/models";
@@ -17,9 +18,14 @@ export async function getCIMergeQueueBase(
   args: GetCIBaseArgs,
 ): Promise<GetBaseResult> {
   const { build, compareScreenshotBucket } = args;
+  const targetPullRequestIds = await getTargetPullRequestIds(build);
   const [ciBase, lastApprovedOrNoChangesBuilds] = await Promise.all([
     getCIBase(args),
-    getLastApprovedOrNoChangesBuilds({ build, compareScreenshotBucket }),
+    getLastApprovedOrNoChangesBuilds({
+      build,
+      compareScreenshotBucket,
+      targetPullRequestIds,
+    }),
   ]);
 
   // If there is no last approved build or no-changes,
@@ -31,6 +37,7 @@ export async function getCIMergeQueueBase(
   const initialBaseBucket = await getInitialBaseBucket({
     build,
     compareScreenshotBucket,
+    targetPullRequestIds,
     ciBaseBucket: ciBase.baseBucket,
     lastApprovedOrNoChangesBuilds,
   });
@@ -63,9 +70,9 @@ export async function getCIMergeQueueBase(
 async function getLastApprovedOrNoChangesBuilds(args: {
   build: Build;
   compareScreenshotBucket: BuildScreenshotBucket;
+  targetPullRequestIds: string[];
 }): Promise<Build[]> {
-  const { build, compareScreenshotBucket } = args;
-  const targetPullRequestIds = await getTargetPullRequestIds(build);
+  const { build, compareScreenshotBucket, targetPullRequestIds } = args;
 
   const latestBuildIdsQuery = Build.query()
     .select("builds.id")
@@ -93,10 +100,12 @@ async function getLastApprovedOrNoChangesBuilds(args: {
       }
     })
     .where((qb) => {
-      qb.whereExists(Build.acceptedReviewQuery()).orWhere(
-        "builds.conclusion",
-        "no-changes",
-      );
+      // A merge queue build has no changes when its baseline already has the
+      // approved ones: it would hide the build they were approved on.
+      qb.whereExists(Build.acceptedReviewQuery()).orWhere({
+        "builds.conclusion": "no-changes",
+        "builds.mergeQueue": false,
+      });
     })
     .distinctOn("builds.githubPullRequestId")
     .orderBy("builds.githubPullRequestId")
@@ -127,12 +136,14 @@ async function getTargetPullRequestIds(build: Build): Promise<string[]> {
 async function getInitialBaseBucket(args: {
   build: Build;
   compareScreenshotBucket: BuildScreenshotBucket;
+  targetPullRequestIds: string[];
   ciBaseBucket: ScreenshotBucket | VirtualScreenshotBucket | null;
   lastApprovedOrNoChangesBuilds: Build[];
 }): Promise<ScreenshotBucket> {
   const {
     build,
     compareScreenshotBucket,
+    targetPullRequestIds,
     ciBaseBucket,
     lastApprovedOrNoChangesBuilds,
   } = args;
@@ -141,6 +152,7 @@ async function getInitialBaseBucket(args: {
     const recentlyMergedBucket = await getRecentMergedBucket({
       build,
       compareScreenshotBucket,
+      targetPullRequestIds,
       baseBucket: ciBaseBucket,
     });
 
@@ -163,9 +175,11 @@ async function getInitialBaseBucket(args: {
 async function getRecentMergedBucket(args: {
   build: Build;
   compareScreenshotBucket: BuildScreenshotBucket;
+  targetPullRequestIds: string[];
   baseBucket: ScreenshotBucket;
 }) {
-  const { build, compareScreenshotBucket, baseBucket } = args;
+  const { build, compareScreenshotBucket, targetPullRequestIds, baseBucket } =
+    args;
   const recentlyMergedBuild = await Build.query()
     .withGraphFetched("compareScreenshotBucket")
     .joinRelated("compareScreenshotBucket")
@@ -178,6 +192,15 @@ async function getRecentMergedBucket(args: {
     .where("builds.mergeQueue", true)
     .where("builds.createdAt", ">", baseBucket.createdAt)
     .where("builds.conclusion", "no-changes")
+    // A pull request can leave the queue: the group it was tested in is then
+    // never merged, and its changes are not in the current one.
+    .whereNotExists(
+      BuildMergeQueueGhPullRequest.query()
+        .joinRelated("githubPullRequest")
+        .whereRaw('build_merge_queue_gh_pull_requests."buildId" = builds.id')
+        .whereNotIn("githubPullRequest.id", targetPullRequestIds)
+        .whereRaw('"githubPullRequest".merged is not true'),
+    )
     .orderBy("builds.id", "desc")
     .first();
 
