@@ -62,6 +62,7 @@ const test = base.extend<{
       projectId: serializeProject.id,
       name: "storybook",
       type: "check",
+      subset: true,
       baseScreenshotBucketId: serializeBuckets.base.id,
       compareScreenshotBucketId: serializeBuckets.compare.id,
       prHeadCommit: "c".repeat(40),
@@ -221,6 +222,7 @@ describe("api/schema/primitives/build", () => {
         number: serializeBuildFixture.number,
         name: "storybook",
         type: "check",
+        subset: true,
         head: {
           sha: "c".repeat(40),
           branch: "feature/login",

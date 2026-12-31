@@ -466,6 +466,7 @@ describe("api v2", () => {
             number: 1,
             name: "current",
             type: null,
+            subset: false,
             status: "pending",
             notification: {
               context: "argos/current",
@@ -573,6 +574,7 @@ describe("api v2", () => {
             number: 1,
             name: "current",
             type: null,
+            subset: false,
             status: "pending",
             notification: {
               context: "argos/current",
@@ -724,6 +726,7 @@ describe("api v2", () => {
               number: 1,
               name: "current",
               type: null,
+              subset: false,
               status: "pending",
               notification: {
                 context: "argos/current",
