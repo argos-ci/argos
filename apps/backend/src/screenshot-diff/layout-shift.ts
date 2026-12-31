@@ -1,6 +1,9 @@
-import type { ScreenshotDiffLayoutShift } from "@/database/models";
+import type {
+  ScreenshotDiff,
+  ScreenshotDiffLayoutShift,
+} from "@/database/models";
 
-type Rect = { x: number; y: number; width: number; height: number };
+export type Rect = { x: number; y: number; width: number; height: number };
 type Segment = ScreenshotDiffLayoutShift["segments"][number];
 type Move = Segment & { dx: number; baseX: number };
 
@@ -172,4 +175,19 @@ export function getLayoutShiftRegions(
         ? { ...shift.alignment, maskFileId: alignedFileId }
         : null,
   };
+}
+
+/**
+ * What a diff's layout shift draws, or null. Hiding pixels with no outline to
+ * draw in their place would take them off the screen with nothing to say so:
+ * the mask is then shown whole.
+ */
+export function getShownLayoutShift(
+  screenshotDiff: Pick<ScreenshotDiff, "layoutShift" | "alignedFileId">,
+) {
+  const { layoutShift, alignedFileId } = screenshotDiff;
+  const regions = layoutShift
+    ? getLayoutShiftRegions(layoutShift, alignedFileId)
+    : null;
+  return regions?.moves.length ? regions : null;
 }

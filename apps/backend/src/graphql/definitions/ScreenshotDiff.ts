@@ -4,7 +4,7 @@ import gqlTag from "graphql-tag";
 import type { ScreenshotDiff } from "@/database/models";
 import { getStartDateFromPeriod } from "@/metrics/test";
 import { getDiffConfigOrigin } from "@/screenshot-diff/diff/config";
-import { getLayoutShiftRegions } from "@/screenshot-diff/layout-shift";
+import { getShownLayoutShift } from "@/screenshot-diff/layout-shift";
 import { getCdnUrl, getPublicFileUrl } from "@/storage";
 
 import {
@@ -167,19 +167,6 @@ const statusResolver: IScreenshotDiffResolvers["status"] = async (
 
   return diffStatus as IScreenshotDiffStatus;
 };
-
-/**
- * What a diff's layout shift draws, or null. Hiding pixels with no outline to
- * draw in their place would take them off the screen with nothing to say so:
- * the mask is then shown whole.
- */
-function getShownLayoutShift(screenshotDiff: ScreenshotDiff) {
-  const { layoutShift, alignedFileId } = screenshotDiff;
-  const regions = layoutShift
-    ? getLayoutShiftRegions(layoutShift, alignedFileId)
-    : null;
-  return regions?.moves.length ? regions : null;
-}
 
 const GRAPHQL_DIFF_CONFIG_SOURCES = {
   screenshot: IDiffConfigSource.Screenshot,

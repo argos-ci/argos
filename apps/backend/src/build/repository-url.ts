@@ -54,7 +54,8 @@ function getRepositoryUrl(project: Project): string | null {
 }
 
 /**
- * Get the web URL of a pull request of the repository backing a project.
+ * Get the web URL of a pull request of the repository backing a project, a
+ * merge request on GitLab.
  *
  * Same expectations as {@link getRepositoryUrl}. GitHub and Origin spell the
  * path the same way.
@@ -67,7 +68,8 @@ export function getPullRequestUrl(
   if (!repositoryUrl) {
     return null;
   }
-  return `${repositoryUrl}/pull/${pullRequest.number}`;
+  const path = project.gitlabProjectId ? "-/merge_requests" : "pull";
+  return `${repositoryUrl}/${path}/${pullRequest.number}`;
 }
 
 /**

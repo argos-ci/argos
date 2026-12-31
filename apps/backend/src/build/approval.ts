@@ -9,7 +9,7 @@ import {
   type ScreenshotBucket,
 } from "@/database/models";
 
-import { queryBuildLineage } from "./lineage";
+import { queryPreviousBuildsWithChanges } from "./lineage";
 
 type GetPreviousDiffApprovalIdsArgs = GetPreviousFilesApprovalQueryArgs;
 
@@ -122,18 +122,14 @@ type GetPreviousFilesApprovalQueryArgs = PreviousBuildsScope & {
 };
 
 /**
- * Query for the builds of the same lineage (see {@link queryBuildLineage})
- * that precede the given build and detected changes. These are the builds
- * whose approvals can be reapplied to the current build.
+ * Query for the ids of the builds whose approvals can be reapplied to the
+ * current build (see {@link queryPreviousBuildsWithChanges}).
  */
 function getPreviousBuildsQuery(args: {
   build: Build;
   compareBucket: ScreenshotBucket;
 }) {
-  return queryBuildLineage(args)
-    .select("builds.id")
-    .where("builds.createdAt", "<", args.build.createdAt)
-    .where("builds.conclusion", "changes-detected");
+  return queryPreviousBuildsWithChanges(args).select("builds.id");
 }
 
 /**

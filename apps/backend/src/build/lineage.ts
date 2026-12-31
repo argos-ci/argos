@@ -45,6 +45,16 @@ export function queryBuildLineage(args: LineageArgs) {
 }
 
 /**
+ * The builds of the lineage that precede the given build and detected changes:
+ * the ones whose reviews say something about its own changes.
+ */
+export function queryPreviousBuildsWithChanges(args: LineageArgs) {
+  return queryBuildLineage(args)
+    .where("builds.createdAt", "<", args.build.createdAt)
+    .where("builds.conclusion", "changes-detected");
+}
+
+/**
  * The build to look at instead of this one, when there is one: the latest run
  * of the most recent commit of its lineage.
  *
