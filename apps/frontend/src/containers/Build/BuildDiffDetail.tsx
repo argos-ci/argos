@@ -1865,11 +1865,11 @@ function BuildSnapshotsDiff(props: {
       if (viewMode === "changes" && !isDiffOverlayVisible) {
         return (
           <>
-            <div className="flex shrink-0 justify-center">{base.header}</div>
+            <div className="flex shrink-0 justify-center">{head.header}</div>
             <Snapshot
-              id={base.id}
-              url={base.url}
-              contentType={base.contentType}
+              id={head.id}
+              url={head.url}
+              contentType={head.contentType}
             />
           </>
         );
