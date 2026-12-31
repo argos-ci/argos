@@ -175,6 +175,8 @@ export function useAcknowledgeMarkedDiff(
      * navigate to one of them.
      */
     resolveNextDiffOnAck?: boolean;
+    /** Only show the review dialog, for diffs marked from the overview. */
+    stayOnPage?: boolean;
   },
 ) {
   const getDiffStatus = useGetDiffEvaluationStatus();
@@ -208,6 +210,7 @@ export function useAcknowledgeMarkedDiff(
     if (reviewStatus === "complete") {
       reviewDialog.show();
     } else if (
+      !options?.stayOnPage &&
       nextDiff &&
       checkDiffCanBeReviewed(nextDiff.status, { isSubsetBuild })
     ) {

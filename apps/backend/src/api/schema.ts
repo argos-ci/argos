@@ -31,6 +31,12 @@ import {
 } from "./handlers/automationRules";
 import { listAutomationRuleRunsOperation } from "./handlers/automationRuns";
 import {
+  createBuildExplanationOperation,
+  deleteBuildExplanationOperation,
+  listBuildExplanationsOperation,
+  updateBuildExplanationOperation,
+} from "./handlers/buildExplanations";
+import {
   addBuildReviewersOperation,
   listBuildReviewersOperation,
   removeBuildReviewersOperation,
@@ -237,7 +243,7 @@ export const zodSchema = {
       name: "Reviews",
       parent: "Visual testing",
       description:
-        "Submit, list, and dismiss reviews to approve or reject the changes captured in a build, and request reviewers.",
+        "Submit, list, and dismiss reviews to approve or reject the changes captured in a build, request reviewers, and explain why changes happened.",
       "x-page-icon": "clipboard-check",
     },
     {
@@ -594,6 +600,15 @@ export const zodSchema = {
     "/projects/{owner}/{project}/builds/{buildNumber}/reviews/{reviewId}/dismiss":
       {
         post: dismissReviewOperation,
+      },
+    "/projects/{owner}/{project}/builds/{buildNumber}/explanations": {
+      get: listBuildExplanationsOperation,
+      post: createBuildExplanationOperation,
+    },
+    "/projects/{owner}/{project}/builds/{buildNumber}/explanations/{explanationId}":
+      {
+        patch: updateBuildExplanationOperation,
+        delete: deleteBuildExplanationOperation,
       },
     "/projects/{owner}/{project}/builds/{buildNumber}/comments": {
       get: listBuildCommentsOperation,

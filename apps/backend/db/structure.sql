@@ -731,6 +731,58 @@ ALTER SEQUENCE public.builds_id_seq OWNED BY public.builds.id;
 
 
 --
+-- Name: change_explanation_diffs; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.change_explanation_diffs (
+    "changeExplanationId" bigint NOT NULL,
+    "screenshotDiffId" bigint NOT NULL
+);
+
+
+ALTER TABLE public.change_explanation_diffs OWNER TO postgres;
+
+--
+-- Name: change_explanations; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.change_explanations (
+    id bigint NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "buildId" bigint NOT NULL,
+    "userId" bigint NOT NULL,
+    agent character varying(255),
+    verdict text NOT NULL,
+    reason text NOT NULL,
+    CONSTRAINT change_explanations_verdict_check CHECK ((verdict = ANY (ARRAY['expected'::text, 'unexpected'::text, 'unsure'::text])))
+);
+
+
+ALTER TABLE public.change_explanations OWNER TO postgres;
+
+--
+-- Name: change_explanations_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.change_explanations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.change_explanations_id_seq OWNER TO postgres;
+
+--
+-- Name: change_explanations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: postgres
+--
+
+ALTER SEQUENCE public.change_explanations_id_seq OWNED BY public.change_explanations.id;
+
+
+--
 -- Name: closed_accounts; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -4258,6 +4310,13 @@ ALTER TABLE ONLY public.builds ALTER COLUMN id SET DEFAULT nextval('public.build
 
 
 --
+-- Name: change_explanations id; Type: DEFAULT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.change_explanations ALTER COLUMN id SET DEFAULT nextval('public.change_explanations_id_seq'::regclass);
+
+
+--
 -- Name: closed_accounts id; Type: DEFAULT; Schema: public; Owner: postgres
 --
 
@@ -4941,6 +5000,22 @@ ALTER TABLE ONLY public.build_shards
 
 ALTER TABLE ONLY public.builds
     ADD CONSTRAINT builds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: change_explanation_diffs change_explanation_diffs_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.change_explanation_diffs
+    ADD CONSTRAINT change_explanation_diffs_pkey PRIMARY KEY ("changeExplanationId", "screenshotDiffId");
+
+
+--
+-- Name: change_explanations change_explanations_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.change_explanations
+    ADD CONSTRAINT change_explanations_pkey PRIMARY KEY (id);
 
 
 --
@@ -6471,6 +6546,20 @@ CREATE INDEX builds_runid_index ON public.builds USING btree ("runId");
 
 
 --
+-- Name: change_explanation_diffs_screenshotdiffid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX change_explanation_diffs_screenshotdiffid_index ON public.change_explanation_diffs USING btree ("screenshotDiffId");
+
+
+--
+-- Name: change_explanations_buildid_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX change_explanations_buildid_index ON public.change_explanations USING btree ("buildId");
+
+
+--
 -- Name: closed_accounts_createdat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7812,6 +7901,38 @@ ALTER TABLE ONLY public.builds
 
 ALTER TABLE ONLY public.builds
     ADD CONSTRAINT builds_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id);
+
+
+--
+-- Name: change_explanation_diffs change_explanation_diffs_changeexplanationid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.change_explanation_diffs
+    ADD CONSTRAINT change_explanation_diffs_changeexplanationid_foreign FOREIGN KEY ("changeExplanationId") REFERENCES public.change_explanations(id) ON DELETE CASCADE;
+
+
+--
+-- Name: change_explanation_diffs change_explanation_diffs_screenshotdiffid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.change_explanation_diffs
+    ADD CONSTRAINT change_explanation_diffs_screenshotdiffid_foreign FOREIGN KEY ("screenshotDiffId") REFERENCES public.screenshot_diffs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: change_explanations change_explanations_buildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.change_explanations
+    ADD CONSTRAINT change_explanations_buildid_foreign FOREIGN KEY ("buildId") REFERENCES public.builds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: change_explanations change_explanations_userid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.change_explanations
+    ADD CONSTRAINT change_explanations_userid_foreign FOREIGN KEY ("userId") REFERENCES public.users(id);
 
 
 --
@@ -9250,4 +9371,5 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026122
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261228120000_screenshot-diff-word-changes.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261230212705_add_oauth_client_metadata_expires_at.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261231193720_bill-increase-alert.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261231200000_change-explanations.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20270102120000_test-run-billing.js', 1, NOW());

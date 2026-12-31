@@ -11,6 +11,8 @@ export * from "./BuildNotificationSubscription";
 export * from "./BuildRequestedReviewer";
 export * from "./BuildReview";
 export * from "./BuildShard";
+export * from "./ChangeExplanation";
+export * from "./ChangeExplanationDiff";
 export * from "./ClosedAccount";
 export * from "./Deployment";
 export * from "./DeploymentAlias";

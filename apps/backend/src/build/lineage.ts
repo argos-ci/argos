@@ -2,7 +2,7 @@ import { raw } from "objection";
 
 import { Build, type ScreenshotBucket } from "@/database/models";
 
-type LineageArgs = {
+export type LineageArgs = {
   build: Build;
   /** The build's compare bucket, which carries its name and branch. */
   compareBucket: ScreenshotBucket;
@@ -46,7 +46,7 @@ export function queryBuildLineage(args: LineageArgs) {
 
 /**
  * The builds of the lineage that precede the given build and detected changes:
- * the ones whose reviews say something about its own changes.
+ * the ones whose reviews and explanations say something about its own changes.
  */
 export function queryPreviousBuildsWithChanges(args: LineageArgs) {
   return queryBuildLineage(args)

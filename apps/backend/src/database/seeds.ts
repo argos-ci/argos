@@ -14,6 +14,11 @@ import { Account } from "./models/Account";
 import { AuditTrail } from "./models/AuditTrail";
 import { Build } from "./models/Build";
 import { BuildReview } from "./models/BuildReview";
+import {
+  ChangeExplanation,
+  type ChangeExplanationVerdict,
+} from "./models/ChangeExplanation";
+import { ChangeExplanationDiff } from "./models/ChangeExplanationDiff";
 import { Comment } from "./models/Comment";
 import { Commit } from "./models/Commit";
 import { Deployment } from "./models/Deployment";
@@ -2200,6 +2205,37 @@ const realWorldScreenshots: RealWorldScreenshot[] = [
   },
 ];
 
+/** Leaves `docs/README.md` out, so a change has no explanation. */
+const realWorldExplanations: {
+  verdict: ChangeExplanationVerdict;
+  reason: string;
+  names: string[];
+}[] = [
+  {
+    verdict: "expected",
+    reason:
+      "The analytics redesign (#142) reads revenue from the new `metrics` API, so the KPI figures and the last two days of the chart change.",
+    names: ["dashboard/overview.png", "dashboard/overview.mobile.png"],
+  },
+  {
+    verdict: "expected",
+    reason: "New snapshots: this pull request adds the tests that take them.",
+    names: ["team/members.png", "reports/test-summary.md"],
+  },
+  {
+    verdict: "unsure",
+    reason:
+      "The plan cards are 1 px lower. Nothing here touches the marketing pages: the cause may be the new `line-height` in `tokens.css`.",
+    names: ["marketing/pricing.png"],
+  },
+  {
+    verdict: "unexpected",
+    reason:
+      "The marketplace is no longer captured. This pull request turns the `integrations` flag off, and `integrations.spec.ts` skips the page without it.",
+    names: ["integrations/marketplace.png"],
+  },
+];
+
 const getBaseKey = (s: RealWorldScreenshot) =>
   `${REALWORLD_PREFIX}/base/${s.name}`;
 const getCompareKey = (s: RealWorldScreenshot) =>
@@ -2439,6 +2475,29 @@ export async function createStackedPullRequestsScenario(input: {
   return { bottomBuild, middleBuild };
 }
 
+/** Explains changes of a build, as a coding agent acting for `userId` does. */
+async function explainChanges(input: {
+  buildId: string;
+  userId: string;
+  verdict: ChangeExplanationVerdict;
+  reason: string;
+  screenshotDiffIds: string[];
+  createdAt: string;
+}): Promise<void> {
+  const { screenshotDiffIds, ...props } = input;
+  const explanation = await ChangeExplanation.query().insertAndFetch({
+    ...props,
+    agent: "claude-code",
+    updatedAt: props.createdAt,
+  });
+  await ChangeExplanationDiff.query().insert(
+    screenshotDiffIds.map((screenshotDiffId) => ({
+      changeExplanationId: explanation.id,
+      screenshotDiffId,
+    })),
+  );
+}
+
 /**
  * Creates a realistic CI build with real metadata, polished screenshots and a
  * couple of non-screenshot files (Playwright traces and markdown snapshots). It
@@ -2447,8 +2506,10 @@ export async function createStackedPullRequestsScenario(input: {
  */
 async function createRealWorldBuildScenario(input: {
   projectId: string;
+  /** Who the agent explaining the changes acts for. */
+  explainedByUserId: string;
 }): Promise<Build> {
-  const { projectId } = input;
+  const { projectId, explainedByUserId } = input;
   const { createdAt } = realWorldBuild;
 
   const bucketBase = {
@@ -2613,7 +2674,7 @@ async function createRealWorldBuildScenario(input: {
     compareScreenshots.map((screenshot) => [screenshot.name, screenshot.id]),
   );
 
-  await ScreenshotDiff.query().insert(
+  const diffs = await ScreenshotDiff.query().insertAndFetch(
     realWorldScreenshots.map((screenshot) => {
       // A diff image only exists for "changed" image screenshots; text diffs
       // (markdown) carry a full-mismatch score but no diff file.
@@ -2648,6 +2709,20 @@ async function createRealWorldBuildScenario(input: {
   );
 
   await concludeBuild({ build, notify: false });
+
+  for (const { names, ...explanation } of realWorldExplanations) {
+    await explainChanges({
+      ...explanation,
+      buildId: build.id,
+      userId: explainedByUserId,
+      createdAt,
+      screenshotDiffIds: diffs.flatMap((diff, index) =>
+        names.includes(realWorldScreenshots[index]?.name ?? "")
+          ? [diff.id]
+          : [],
+      ),
+    });
+  }
 
   return build;
 }
@@ -3112,6 +3187,7 @@ export async function seed() {
 
   await createRealWorldBuildScenario({
     projectId: bigProject.id,
+    explainedByUserId: greg.user.id,
   });
 
   // Its own project: the scenario owns build 1 and its buckets, which would

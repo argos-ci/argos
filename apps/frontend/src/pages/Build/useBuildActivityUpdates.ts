@@ -48,8 +48,21 @@ const BuildReviewChangedSubscription = graphql(`
   }
 `);
 
+const BuildExplanationsChangedSubscription = graphql(`
+  subscription BuildActivityUpdates_buildExplanationsChanged(
+    $buildId: ID!
+    $accountSlug: String!
+    $projectName: String!
+  ) {
+    buildExplanationsChanged(buildId: $buildId) {
+      id
+      ...BuildExplanations_Build
+    }
+  }
+`);
+
 /**
- * Keeps the build's comments and reviews live, for everything on the page that
+ * Keeps the build's comments, reviews and explanations live, for everything on the page that
  * shows them: the activity feeds, the pins and the build's status.
  */
 export function useBuildActivityUpdates(buildId: string) {
@@ -71,6 +84,10 @@ export function useBuildActivityUpdates(buildId: string) {
         commentId: event.comment.id,
       });
     },
+  });
+  // The event carries the build, so the normalized cache updates it in place.
+  useSubscription(BuildExplanationsChangedSubscription, {
+    variables: { buildId, accountSlug, projectName },
   });
   // A submitted review is inserted into the build's list. A dismissal needs no
   // handling: the normalized cache merges it in place by review id.

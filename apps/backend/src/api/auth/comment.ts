@@ -10,7 +10,7 @@ import { Comment, type ProjectPermission } from "@/database/models";
 import { resolveCommentMediaVersionId } from "@/media/version";
 import { boom } from "@/util/error";
 
-import { loadBuildForAuth } from "./build";
+import { loadBuildForAuth, type BuildRouteParams } from "./build";
 import { loadMediaForAuth, type MediaRouteParams } from "./media";
 import { loadTestForAuth, type TestRouteParams } from "./test";
 
@@ -20,7 +20,7 @@ import { loadTestForAuth, type TestRouteParams } from "./test";
  * single implementation, so the implementations take this union.
  */
 export type CommentRouteParams =
-  | { owner: string; project: string; buildNumber: number }
+  | BuildRouteParams
   | TestRouteParams
   | MediaRouteParams;
 

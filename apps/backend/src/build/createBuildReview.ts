@@ -31,6 +31,7 @@ import { sendNotification } from "@/notification";
 import { getProjectNotificationRecipients } from "@/project/members";
 import { boom } from "@/util/error";
 
+import { createInvalidDiffIdsError } from "./invalid-diff-ids";
 import { getViewerPendingReview } from "./pendingReview";
 import { publishReviewChange } from "./reviewEvents";
 
@@ -77,12 +78,6 @@ function getBuildNotificationType(
 }
 
 /**
- * Number of offending ids named in the error message. A client can send
- * hundreds of them, and the first few are enough to debug from.
- */
-const MAX_REPORTED_INVALID_DIFF_IDS = 10;
-
-/**
  * Check that every reviewed screenshot diff belongs to the build being
  * reviewed.
  *
@@ -123,16 +118,11 @@ async function assertSnapshotReviewsBelongToBuild(input: {
 
   const buildDiffIds = new Set(buildDiffs.map((diff) => diff.id));
   const invalidIds = diffIds.filter((id) => !buildDiffIds.has(id));
-  const reportedIds = invalidIds.slice(0, MAX_REPORTED_INVALID_DIFF_IDS);
-  const omittedCount = invalidIds.length - reportedIds.length;
-  const malformedIdHint = invalidIds.some((id) => !isValidPgBigInt(id))
-    ? " Snapshot ids are numeric: send a snapshot's `id`, not its `test.id` or `change.id`."
-    : "";
 
-  throw boom(
-    400,
-    `Some reviewed screenshot diffs do not belong to build ${build.number}: ${reportedIds.join(", ")}${omittedCount > 0 ? ` and ${omittedCount} more` : ""}.${malformedIdHint}`,
-  );
+  throw createInvalidDiffIdsError({
+    problem: `Some reviewed screenshot diffs do not belong to build ${build.number}`,
+    invalidIds,
+  });
 }
 
 export async function createBuildReview(input: {
