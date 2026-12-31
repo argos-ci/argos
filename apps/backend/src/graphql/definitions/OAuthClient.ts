@@ -7,7 +7,7 @@ import { createAuthorizationCode } from "@/oauth/authorization-code";
 import { getClientByClientId, validateRedirectUri } from "@/oauth/clients";
 import { getClientKnownApp } from "@/oauth/known-apps";
 import { checkIsKnownResource } from "@/oauth/known-resource";
-import { normalizeResource } from "@/oauth/metadata";
+import { getOAuthIssuer, normalizeResource } from "@/oauth/metadata";
 import {
   getRequestedScopes,
   isOAuthScope,
@@ -71,6 +71,8 @@ export const typeDefs = gql`
     scopes: [OAuthConsentScope!]!
     "Whether the requested redirect_uri is registered for this client."
     redirectValid: Boolean!
+    "Issuer to send back to the client as \`iss\` (RFC 9207), refusals included."
+    issuer: String!
   }
 
   input AuthorizeOAuthConsentInput {
@@ -139,6 +141,7 @@ export const resolvers: IResolvers = {
         client,
         scopes,
         redirectValid: validateRedirectUri(client, args.redirectUri),
+        issuer: getOAuthIssuer(),
       };
     },
   },
@@ -237,6 +240,7 @@ export const resolvers: IResolvers = {
 
       const url = new URL(redirectUri);
       url.searchParams.set("code", code);
+      url.searchParams.set("iss", getOAuthIssuer());
       if (state) {
         url.searchParams.set("state", state);
       }

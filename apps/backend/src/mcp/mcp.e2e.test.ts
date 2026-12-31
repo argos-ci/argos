@@ -25,7 +25,7 @@ import { hashToken } from "@/database/services/crypto";
 import { factory, setupDatabase } from "@/database/testing";
 import * as discord from "@/discord";
 import { getApiResourceUrl, getMcpResourceUrl } from "@/oauth/metadata";
-import type { OAuthScope } from "@/oauth/scopes";
+import { API_SCOPE_LIST, type OAuthScope } from "@/oauth/scopes";
 import { issueTokens } from "@/oauth/tokens";
 
 import { mcpRouter } from "./router";
@@ -199,9 +199,18 @@ describe("MCP server", () => {
   }) => {
     const res = await rpc(null, "tools/list");
     expect(res.status).toBe(401);
-    expect(res.headers["www-authenticate"]).toContain(
-      '/.well-known/oauth-protected-resource"',
+    // No `error`: the request carried no token to find fault with.
+    expect(res.headers["www-authenticate"]).toBe(
+      `Bearer resource_metadata="${getMcpResourceUrl()}/.well-known/oauth-protected-resource", scope="${API_SCOPE_LIST.join(" ")}"`,
     );
+  });
+
+  test("responds 401 invalid_token to a token it does not know", async ({
+    user: _user,
+  }) => {
+    const res = await rpc("not-a-token", "tools/list");
+    expect(res.status).toBe(401);
+    expect(res.headers["www-authenticate"]).toContain('error="invalid_token"');
   });
 
   test("rejects project tokens", async ({ project: _project }) => {

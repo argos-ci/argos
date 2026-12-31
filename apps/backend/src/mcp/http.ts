@@ -9,6 +9,7 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 import type { AuthOAuthPayload, AuthPATPayload } from "@/auth/payload";
 import config from "@/config";
+import { serializeScopes, type OAuthScope } from "@/oauth/scopes";
 import { createRedisStore } from "@/util/rate-limit";
 
 // Permissive CORS is intentional: MCP endpoints are public APIs consumed by
@@ -28,6 +29,24 @@ export const mcpCors = cors({
     "If-None-Match",
   ],
 });
+
+/**
+ * The `WWW-Authenticate` value that starts the authorization flow of an MCP
+ * client, or has it ask the user for a missing scope. `error` is for a request
+ * that carried a token (RFC 6750 §3.1): without one, `null`.
+ */
+export function getBearerChallenge(input: {
+  error: "invalid_token" | "insufficient_scope" | null;
+  resourceMetadataUrl: string;
+  scopes: readonly OAuthScope[];
+}): string {
+  const params = [
+    ...(input.error ? [`error="${input.error}"`] : []),
+    `resource_metadata="${input.resourceMetadataUrl}"`,
+    `scope="${serializeScopes(input.scopes)}"`,
+  ];
+  return `Bearer ${params.join(", ")}`;
+}
 
 /** The rate-limit budget of a user's credential. */
 export function getMcpRateLimitKey(

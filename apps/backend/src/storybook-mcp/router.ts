@@ -30,7 +30,12 @@ import {
   type ResolvedDeployment,
 } from "@/deployment/resolve";
 import logger from "@/logger";
-import { createMcpRateLimiter, getMcpRateLimitKey, mcpCors } from "@/mcp/http";
+import {
+  createMcpRateLimiter,
+  getBearerChallenge,
+  getMcpRateLimitKey,
+  mcpCors,
+} from "@/mcp/http";
 import {
   acceptsStorybookMcpResource,
   getAuthorizationServerMetadata,
@@ -281,12 +286,14 @@ const requireAuthorization: RequestHandler = (req, res, next) => {
         : null;
   if (challenge || error.statusCode === 401) {
     const { host } = getTarget(req);
-    const params = [
-      ...(challenge ? [`error="${challenge}"`] : []),
-      `resource_metadata="${getStorybookMcpProtectedResourceMetadataUrl(host)}"`,
-      `scope="${DEPLOYMENTS_READ_SCOPE}"`,
-    ];
-    res.set("WWW-Authenticate", `Bearer ${params.join(", ")}`);
+    res.set(
+      "WWW-Authenticate",
+      getBearerChallenge({
+        error: challenge,
+        resourceMetadataUrl: getStorybookMcpProtectedResourceMetadataUrl(host),
+        scopes: [DEPLOYMENTS_READ_SCOPE],
+      }),
+    );
   }
   res.status(error.statusCode).json({ error: error.message });
 };

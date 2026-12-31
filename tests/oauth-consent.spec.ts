@@ -6,6 +6,7 @@ import {
   OAUTH_SCOPE_LIST,
   serializeScopes,
 } from "../apps/backend/src/oauth/scopes";
+import { invariant } from "../packages/util/src/invariant";
 import { loggedTest } from "./logged-test";
 import { ensureTeamOwner, getUniqueTestIdentifier, screenshot } from "./util";
 
@@ -43,6 +44,20 @@ consentTest("oauth consent screen", async ({ page, authorizeUrl }) => {
     page.getByRole("radio", { name: "Read and write" }),
   ).toBeChecked();
   await screenshot(page, "oauth-consent");
+
+  // A client that read our metadata rejects a refusal without the issuer.
+  const metadata = await page.request.get(
+    "/.well-known/oauth-authorization-server",
+  );
+  const { issuer } = await metadata.json();
+  const cancelHref = await page
+    .getByRole("link", { name: "Cancel" })
+    .getAttribute("href");
+  invariant(cancelHref, "Cancel does not link back to the client");
+  expect(Object.fromEntries(new URL(cancelHref).searchParams)).toEqual({
+    error: "access_denied",
+    iss: issuer,
+  });
 
   await page.getByRole("radio", { name: "Custom" }).click();
   // Every scope resource must render a titled group — a resource missing from
