@@ -48,6 +48,7 @@ export class OAuthClient extends Model {
           verified: { type: "boolean" },
           createdByUserId: { type: ["string", "null"] },
           registrationAccessTokenHash: { type: ["string", "null"] },
+          metadataExpiresAt: { type: ["string", "null"] },
         },
       },
     ],
@@ -69,6 +70,11 @@ export class OAuthClient extends Model {
   verified!: boolean;
   createdByUserId!: string | null;
   registrationAccessTokenHash!: string | null;
+  /**
+   * When to read the metadata document of the client again. Null for a client
+   * that is not identified by one.
+   */
+  metadataExpiresAt!: string | null;
 
   static override get jsonAttributes() {
     return ["redirectUris", "grantTypes", "responseTypes"];

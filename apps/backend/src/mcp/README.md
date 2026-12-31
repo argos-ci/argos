@@ -116,8 +116,8 @@ caller would have to drop that hint on `tools/list`.
 - Requests without a valid PAT/OAuth bearer get `401` +
   `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource", scope="…"`,
   plus `error="invalid_token"` when they carried a bearer. It triggers the MCP
-  client authorization flow (discovery → Dynamic Client Registration →
-  consent).
+  client authorization flow (discovery → metadata document or Dynamic Client
+  Registration → consent, see `src/oauth/README.md`).
 - The MCP server is its own OAuth resource (RFC 8707 audience,
   `getMcpResourceUrl()`). It accepts tokens bound to the MCP resource or to
   the REST API resource; the public REST API keeps accepting only its own

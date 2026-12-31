@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { invariant } from "@argos/util/invariant";
+import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -17,18 +19,21 @@ import {
   getAuthorizationServerMetadata,
   getMcpResourceUrl,
 } from "@/oauth/metadata";
+import { mountOAuthServer } from "@/oauth/router";
 import { API_SCOPE_LIST } from "@/oauth/scopes";
 import { issueTokens, revokeGrant, rotateRefreshToken } from "@/oauth/tokens";
 
 import { apolloServer, createApolloMiddleware } from "../apollo";
 import { expectNoGraphQLError } from "../testing";
-import { createApolloServerApp } from "./util";
+import { createApolloServerApp, type MockedViewer } from "./util";
 
 const REGISTERED_REDIRECT = "http://localhost/callback";
 // Loopback callback with an ephemeral port (RFC 8252): must still match.
 const ACTUAL_REDIRECT = "http://localhost:52123/callback";
 
-function createTestClient() {
+function createTestClient(
+  overrides?: Pick<OAuthClient, "clientId" | "metadataExpiresAt">,
+) {
   return OAuthClient.query().insertAndFetch({
     clientId: "test-client",
     clientName: "Test Client",
@@ -38,6 +43,7 @@ function createTestClient() {
     tokenEndpointAuthMethod: "none",
     isFirstParty: false,
     verified: false,
+    ...overrides,
   });
 }
 
@@ -144,6 +150,105 @@ describe("OAuth authorization flow", () => {
     expect(auth.clientId).toBe(client.clientId);
     expect([...auth.oauthScopes].sort()).toEqual(["profile", "projects:read"]);
     expect(auth.scope.map((a) => a.id)).toEqual([userAccount.id]);
+  });
+
+  it("connects a client identified by a metadata document", async () => {
+    const userAccount = await factory.UserAccount.create();
+    const { user } = await userAccount.$fetchGraph("user");
+    invariant(user, "The account has no user");
+    const client = await createTestClient({
+      clientId: "https://app.example.com/oauth/client.json",
+      // The document is read by the consent page only.
+      metadataExpiresAt: new Date(0).toISOString(),
+    });
+    const app = await createApolloServerApp(
+      apolloServer,
+      createApolloMiddleware,
+      { user, account: userAccount },
+    );
+    const router = express.Router();
+    mountOAuthServer(router);
+    app.use(router);
+
+    const codeVerifier = "s".repeat(64);
+    const consent = await request(app)
+      .post("/graphql")
+      .send({
+        query: AuthorizeMutation,
+        variables: {
+          input: {
+            clientId: client.clientId,
+            redirectUri: ACTUAL_REDIRECT,
+            scopes: ["profile"],
+            accountIds: [userAccount.id],
+            codeChallenge: createHash("sha256")
+              .update(codeVerifier)
+              .digest("base64url"),
+            codeChallengeMethod: "S256",
+          },
+        },
+      });
+    expectNoGraphQLError(consent);
+    const exchange = {
+      grant_type: "authorization_code",
+      client_id: client.clientId,
+      redirect_uri: ACTUAL_REDIRECT,
+      code_verifier: codeVerifier,
+      code: new URL(
+        consent.body.data.authorizeOAuthConsent.redirectUri,
+      ).searchParams.get("code"),
+    };
+
+    // Credentials Argos cannot check are refused, not ignored.
+    const authenticated = await request(app)
+      .post("/oauth/token")
+      .type("form")
+      .send({ ...exchange, client_assertion: "jwt" });
+    expect(authenticated.status).toBe(401);
+    expect(authenticated.body.error).toBe("invalid_client");
+
+    const tokens = await request(app)
+      .post("/oauth/token")
+      .type("form")
+      .send(exchange);
+    expect(tokens.status).toBe(200);
+    const auth = await getAuthPayloadFromOAuthAccessToken(
+      tokens.body.access_token,
+    );
+    expect(auth.clientId).toBe(client.clientId);
+  });
+
+  it("reads a metadata document for a signed-in user only", async () => {
+    const userAccount = await factory.UserAccount.create();
+    const { user } = await userAccount.$fetchGraph("user");
+    invariant(user, "The account has no user");
+    const queryConsent = async (viewer: MockedViewer | null) =>
+      request(
+        await createApolloServerApp(
+          apolloServer,
+          createApolloMiddleware,
+          viewer,
+        ),
+      )
+        .post("/graphql")
+        .send({
+          query: ConsentInfoQuery,
+          variables: {
+            // Refused before any request, so the test makes none.
+            clientId: "https://127.0.0.1/client.json",
+            redirectUri: ACTUAL_REDIRECT,
+            scope: "",
+          },
+        });
+
+    const anonymous = await queryConsent(null);
+    expect(anonymous.body.errors[0].extensions.code).toBe("UNAUTHENTICATED");
+
+    const signedIn = await queryConsent({ user, account: userAccount });
+    expect(signedIn.body.errors[0]).toMatchObject({
+      message: expect.stringContaining("is not a URL Argos can read"),
+      extensions: { code: "BAD_USER_INPUT" },
+    });
   });
 
   it.each([

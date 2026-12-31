@@ -88,12 +88,42 @@ first-party public client `argos-cli` (no secret), seeded by migration
 
 ## MCP clients
 
-MCP clients discover everything from the metadata documents and register via
-DCR. On a `401`, the RS returns
+MCP clients discover everything from the metadata documents. On a `401`, the RS
+returns
 `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource", scope="…"`.
+A client then identifies itself in one of two ways.
+
 Well-known agents (Claude, Codex, Grok Build, VS Code, …) are matched against the
 curated `known-apps.ts` registry to earn the verified badge + official logo;
 self-asserted metadata never confers verification on its own.
+
+### Client ID Metadata Documents
+
+The `client_id` is the https URL of a JSON document describing the client
+([draft](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)),
+which the MCP specification recommends since 2026-07-28. Clients that support it
+use it as soon as the AS metadata says `client_id_metadata_document_supported`.
+
+- `client-metadata.ts` reads and validates the document. The URL is chosen by a
+  stranger, so it only connects to public addresses, follows no redirect and
+  reads at most 16 KB.
+- `resolveConsentClient` reads it when a **signed-in** user opens the consent
+  page, and stores it in `oauth_clients` until `metadataExpiresAt`: what
+  `Cache-Control` says, between 5 minutes and a day. When the host is down, the
+  page says so.
+- Everything after uses the stored client: approving, so the user approves what
+  the page showed, and `POST /oauth/token` and `/oauth/revoke`, which are open to
+  anyone. Existing connections keep working when the host is down.
+- Only public clients are supported (`none`, with PKCE). `private_key_jwt` is
+  not.
+- Only the owner of a host publishes documents on it, so the host of the
+  `client_id` is what earns the verified badge. The consent page shows it, along
+  with the host the authorization leads to.
+
+### Dynamic Client Registration
+
+Deprecated by the MCP specification, and kept for the clients that do not
+publish a document.
 
 Registration is anonymous. Hosted connectors (claude.ai, ChatGPT, Grok Build's
 cloud agents) register one client per user from a few shared egress IPs, so its per-IP

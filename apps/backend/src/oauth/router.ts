@@ -9,6 +9,7 @@ import { OAuthClient } from "@/database/models";
 import { createRedisStore } from "@/util/rate-limit";
 
 import { consumeAuthorizationCode } from "./authorization-code";
+import { checkIsMetadataClientId } from "./client-metadata";
 import {
   createDynamicClient,
   getClientByClientId,
@@ -103,6 +104,18 @@ async function authenticateClient(
   const client = await getClientByClientId(clientId);
   if (!client) {
     return { ok: false, description: "Unknown client." };
+  }
+  // Argos accepts metadata document clients as public ones only. Ignoring the
+  // credentials of one would let it believe they were checked.
+  if (
+    checkIsMetadataClientId(clientId) &&
+    (clientSecret || req.body?.client_assertion)
+  ) {
+    return {
+      ok: false,
+      description:
+        "Clients identified by a metadata document authenticate with PKCE only.",
+    };
   }
   if (
     isConfidentialClient(client) &&

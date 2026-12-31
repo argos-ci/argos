@@ -1,3 +1,6 @@
+import { isLoopbackHostname } from "@argos/util/url";
+import type { Dispatcher } from "undici";
+
 import { OAuthClient, OAuthGrant } from "@/database/models";
 import {
   generateRandomString,
@@ -6,10 +9,16 @@ import {
 } from "@/database/services/crypto";
 import logger from "@/logger";
 
+import {
+  checkIsMetadataClientId,
+  fetchClientMetadata,
+} from "./client-metadata";
 import { resolveKnownApp } from "./known-apps";
 
 /**
- * Look up a client by its public `client_id`.
+ * Look up a client by its public `client_id`. One identified by a metadata
+ * document is known once a user opened its consent page: only
+ * `resolveConsentClient` reads the document.
  */
 export async function getClientByClientId(
   clientId: string,
@@ -17,11 +26,41 @@ export async function getClientByClientId(
   return (await OAuthClient.query().findOne({ clientId })) ?? null;
 }
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
+/**
+ * The client a user is asked to authorize. When its `client_id` is the URL of a
+ * metadata document, the document is read, unless the stored copy is recent.
+ *
+ * Call it for a signed-in user only: it requests a URL the caller chose.
+ */
+export async function resolveConsentClient(
+  clientId: string,
+  dispatcher?: Dispatcher,
+): Promise<OAuthClient | null> {
+  const client = await getClientByClientId(clientId);
+  if (!checkIsMetadataClientId(clientId)) {
+    return client;
+  }
+  if (
+    client?.metadataExpiresAt &&
+    new Date(client.metadataExpiresAt) > new Date()
+  ) {
+    return client;
+  }
 
-function normalizeHost(hostname: string): string {
-  // URL strips the brackets from IPv6 hosts (`[::1]` -> `::1`).
-  return hostname.toLowerCase();
+  const metadata = await fetchClientMetadata(clientId, dispatcher);
+  const values = { ...metadata, ...resolveClientVerification(metadata) };
+  // Updated in place: the grants of its users hang off the row.
+  return OAuthClient.query()
+    .insert({
+      ...values,
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "none",
+      isFirstParty: false,
+    })
+    .onConflict("clientId")
+    .merge([...Object.keys(values), "updatedAt"])
+    .returning("*");
 }
 
 /**
@@ -46,14 +85,11 @@ export function redirectUriMatches(
   } catch {
     return false;
   }
-  const rHost = normalizeHost(r.hostname);
-  const aHost = normalizeHost(a.hostname);
   const isLoopback =
     r.protocol === "http:" &&
     a.protocol === "http:" &&
-    LOOPBACK_HOSTS.has(rHost) &&
-    LOOPBACK_HOSTS.has(aHost) &&
-    rHost === aHost;
+    isLoopbackHostname(r.hostname) &&
+    r.hostname === a.hostname;
   return (
     isLoopback &&
     r.pathname === a.pathname &&
@@ -197,7 +233,8 @@ const ABANDONED_CLIENT_TTL = 24 * 60 * 60 * 1000;
 const PURGE_BATCH_SIZE = 1000;
 
 /**
- * Delete the dynamically-registered clients nobody authorized within a day.
+ * Delete the clients nobody authorized within a day of registering, or of the
+ * last time their metadata document was read: a user can be approving it.
  *
  * Registration is anonymous and its rate limit is sized for hosted connectors,
  * so this is what bounds what a registration flood leaves behind. A day is
@@ -210,7 +247,7 @@ const PURGE_BATCH_SIZE = 1000;
 export async function purgeAbandonedClients(
   now: Date = new Date(),
 ): Promise<number> {
-  const registeredBefore = new Date(
+  const seenBefore = new Date(
     now.getTime() - ABANDONED_CLIENT_TTL,
   ).toISOString();
   let purged = 0;
@@ -224,7 +261,7 @@ export async function purgeAbandonedClients(
           .select("id")
           .where("isFirstParty", false)
           .whereNull("createdByUserId")
-          .where("createdAt", "<", registeredBefore)
+          .where("updatedAt", "<", seenBefore)
           .whereNotExists(
             OAuthGrant.query()
               .select(1)
