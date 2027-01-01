@@ -6,7 +6,12 @@ import {
   type Build,
 } from "../apps/backend/src/database/models";
 import { loggedTest } from "./logged-test";
-import { ensureTeamOwner, screenshot } from "./util";
+import {
+  ensureTeamOwner,
+  pickDisplayOption,
+  screenshot,
+  waitForDiffListToSettle,
+} from "./util";
 
 async function getDiffIds(build: Build, namePattern: string) {
   const diffs = await ScreenshotDiff.query()
@@ -18,6 +23,23 @@ async function getDiffIds(build: Build, namePattern: string) {
   return diffs.map((diff) => diff.id);
 }
 
+/** Explains the added snapshots as expected, and a change as unexpected. */
+async function explainBuild(input: { build: Build; userId: string }) {
+  const explanation = { ...input, agent: "claude-code" };
+  await createChangeExplanation({
+    ...explanation,
+    verdict: "expected",
+    reason: "New snapshots: the bear page is now tested on every screen size.",
+    screenshotDiffIds: await getDiffIds(input.build, "bear-%"),
+  });
+  await createChangeExplanation({
+    ...explanation,
+    verdict: "unexpected",
+    reason: "The page is taller. Nothing in `layout.css` should move it.",
+    screenshotDiffIds: await getDiffIds(input.build, "dummy-375x1440.png"),
+  });
+}
+
 function getExplanation(page: Page, text: string) {
   return page.getByRole("main").getByRole("listitem").filter({ hasText: text });
 }
@@ -27,24 +49,7 @@ loggedTest(
   async ({ page, auth, team, project, builds }) => {
     await ensureTeamOwner({ team: team.team, user: auth.user });
     const build = builds.diffDetectedBuild;
-    const explanation = {
-      build,
-      userId: auth.user.id,
-      agent: "claude-code",
-    };
-    await createChangeExplanation({
-      ...explanation,
-      verdict: "expected",
-      reason:
-        "New snapshots: the bear page is now tested on every screen size.",
-      screenshotDiffIds: await getDiffIds(build, "bear-%"),
-    });
-    await createChangeExplanation({
-      ...explanation,
-      verdict: "unexpected",
-      reason: "The page is taller. Nothing in `layout.css` should move it.",
-      screenshotDiffIds: await getDiffIds(build, "dummy-375x1440.png"),
-    });
+    await explainBuild({ build, userId: auth.user.id });
 
     await page.goto(
       `/${team.account.slug}/${project.name}/builds/${build.number}/overview`,
@@ -64,7 +69,9 @@ loggedTest(
 
     // An agent goes on explaining while the reviewer has the page open.
     await createChangeExplanation({
-      ...explanation,
+      build,
+      userId: auth.user.id,
+      agent: "claude-code",
       verdict: "unsure",
       reason: "The page is shorter. Cause not found.",
       screenshotDiffIds: await getDiffIds(build, "dummy-375x720.png"),
@@ -78,5 +85,61 @@ loggedTest(
     await expect(sidebar.getByText("The page is taller")).toBeVisible();
     await expect(sidebar.getByText("Unexpected")).toBeVisible();
     await screenshot(page, "build-snapshot-explanation");
+  },
+);
+
+loggedTest(
+  "the snapshots are listed by explanation",
+  async ({ page, auth, team, project, builds }) => {
+    await ensureTeamOwner({ team: team.team, user: auth.user });
+    const build = builds.diffDetectedBuild;
+    await page.goto(
+      `/${team.account.slug}/${project.name}/builds/${build.number}/overview`,
+    );
+    const list = page.getByTestId("diff-list-scroller");
+    await expect(
+      list.getByRole("button", { name: /^Framework test failures/ }),
+    ).toBeVisible();
+
+    // Without an explanation, there is nothing to group by.
+    await page.getByRole("button", { name: "Display options" }).click();
+    await expect(page.getByRole("option", { name: "Test" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "Explanation" })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press("Escape");
+
+    await explainBuild({ build, userId: auth.user.id });
+    await expect(getExplanation(page, "The page is taller")).toBeVisible();
+
+    await pickDisplayOption(page, "Names");
+    await pickDisplayOption(page, "Explanation");
+    const headers = list.locator("button");
+    await expect(headers).toContainText([
+      "Framework test failures",
+      "Unexpected",
+      "No explanation",
+      "Expected",
+    ]);
+
+    // A change stays with its explanation once reviewed.
+    const expected = headers.filter({ hasText: "New snapshots" });
+    const rows = list.locator("[role='button'][data-index]");
+    await rows.filter({ hasText: "bear-320x1024.jpg" }).click();
+    await expect(
+      page.getByRole("heading", { name: "bear-320x1024.jpg" }),
+    ).toBeVisible();
+    await page.keyboard.press("y");
+    await expect(
+      page.getByRole("button", { name: /^Submit review\s*1\s*\/\s*16$/ }),
+    ).toBeVisible();
+    await expect(expected).toContainText(/\/ 8$/);
+    await waitForDiffListToSettle(page);
+    await screenshot(page, "build-snapshot-list-by-explanation");
+
+    // The choice outlives the page, and so does the open snapshot's row.
+    await page.reload();
+    await expect(expected).toBeVisible();
+    await expect(list.locator("[aria-current]")).toBeInViewport();
   },
 );

@@ -1,6 +1,7 @@
 import { invariant } from "@argos/util/invariant";
 
 import { graphql, type DocumentType } from "@/gql";
+import { ChangeExplanationVerdict } from "@/gql/graphql";
 
 import { getBuildOverviewURL, useBuildParams } from "../BuildParams";
 import { useCanReviewBuild } from "../BuildReviewability";
@@ -37,6 +38,23 @@ const _BuildFragment = graphql(`
 
 export type ExplainedBuild = DocumentType<typeof _BuildFragment>;
 export type BuildExplanation = ExplainedBuild["explanations"]["items"][number];
+
+/**
+ * Arrange explanations for a reviewer: what needs a look, the changes nobody
+ * explained (null), then what was explained as expected.
+ */
+export function arrangeExplanations<Item>(
+  items: readonly Item[],
+  getVerdict: (item: Item) => ChangeExplanationVerdict,
+): (Item | null)[] {
+  const checkIsExpected = (item: Item) =>
+    getVerdict(item) === ChangeExplanationVerdict.Expected;
+  return [
+    ...items.filter((item) => !checkIsExpected(item)),
+    null,
+    ...items.filter(checkIsExpected),
+  ];
+}
 
 /**
  * Get the URL of the earlier build an explanation carried over from, null when

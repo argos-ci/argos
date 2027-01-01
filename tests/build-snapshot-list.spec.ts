@@ -1,13 +1,8 @@
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 import { createJourneyScenario } from "../apps/backend/src/database/seeds";
 import { loggedTest } from "./logged-test";
-import { screenshot, waitForDiffListToSettle } from "./util";
-
-async function pickDisplayOption(page: Page, name: string) {
-  await page.getByRole("button", { name: "Display options" }).click();
-  await page.getByRole("option", { name, exact: true }).click();
-}
+import { pickDisplayOption, screenshot, waitForDiffListToSettle } from "./util";
 
 loggedTest(
   "lists the snapshots by test, as screenshots or names",

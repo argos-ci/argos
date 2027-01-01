@@ -78,6 +78,7 @@ import {
   useGetDiffStatus,
 } from "./BuildReviewState";
 import { EvaluationStatus } from "./EvaluationStatus";
+import { ExplanationGroupLabel } from "./explanations/ExplanationGroupLabel";
 import { getBrowserLabel } from "./metadata/browser/browserLabels";
 import { FilterStateContext } from "./metadata/filters/FilterState";
 import { resolveDiffMetadata } from "./metadata/utils";
@@ -200,8 +201,9 @@ function getRows(
   groups: DiffListGroup[],
   expandedGroups: ReadonlySet<string>,
   results: DiffResult[],
-  searchMode: boolean,
+  options: { searchMode: boolean; stacksSimilarDiffs: boolean },
 ): ListRow[] {
+  const { searchMode, stacksSimilarDiffs } = options;
   const rows: ListRow[] = [];
   const nonEmptyGroups = groups.filter((group) => group.diffs.length > 0);
   nonEmptyGroups.forEach((group, groupIndex) => {
@@ -220,10 +222,8 @@ function getRows(
       return;
     }
 
-    // Listed by test, similar diffs are not stacked: they mostly come from
-    // other tests.
     const stackSizes = new Map<string, number>();
-    if (!searchMode && group.type === "status") {
+    if (!searchMode && stacksSimilarDiffs) {
       for (const diff of group.diffs) {
         if (diff.group) {
           stackSizes.set(diff.group, (stackSizes.get(diff.group) ?? 0) + 1);
@@ -334,11 +334,12 @@ function ListHeader(props: {
   onClick: ComponentPropsWithRef<"button">["onClick"];
   item: ListHeaderRow;
   activeIndex: number;
-  testStatuses: ReadonlyMap<string, DiffGroupName>;
+  /** Where the group's diffs stand, null when its name says it. */
+  status: DiffGroupName | null;
   /** Set on a phone: how far the review of the group went. */
   review: { reviewed: number; total: number } | null;
 }) {
-  const { style, onClick, item, activeIndex, testStatuses, review } = props;
+  const { style, onClick, item, activeIndex, status, review } = props;
   const borderB = item.borderBottom ? "border-b-thin" : "";
   const isPhone = useIsPhoneLayout();
   if (isPhone) {
@@ -359,7 +360,7 @@ function ListHeader(props: {
             !item.expanded && "-rotate-90",
           )}
         />
-        <ListHeaderLabel group={item.group} testStatuses={testStatuses} />
+        <ListHeaderLabel group={item.group} status={status} />
         <div className="text-low shrink-0 text-xs tabular-nums">
           {review && review.total > 0
             ? `${review.reviewed} / ${review.total} reviewed`
@@ -384,7 +385,7 @@ function ListHeader(props: {
           !item.expanded && "-rotate-90",
         )}
       />
-      <ListHeaderLabel group={item.group} testStatuses={testStatuses} />
+      <ListHeaderLabel group={item.group} status={status} />
       <Badge className="shrink-0">
         {activeIndex !== -1 ? <>{activeIndex + 1} / </> : null}
         {item.count}
@@ -395,9 +396,19 @@ function ListHeader(props: {
 
 function ListHeaderLabel(props: {
   group: DiffListGroup;
-  testStatuses: ReadonlyMap<string, DiffGroupName>;
+  status: DiffGroupName | null;
 }) {
-  const { group, testStatuses } = props;
+  const { group, status } = props;
+  return (
+    <>
+      {status ? <DiffStatusIndicator group={status} /> : null}
+      <ListHeaderName group={group} />
+    </>
+  );
+}
+
+function ListHeaderName(props: { group: DiffListGroup }) {
+  const { group } = props;
   switch (group.type) {
     case "status": {
       const def = getDiffGroupDefinition(group.name);
@@ -410,33 +421,29 @@ function ListHeaderLabel(props: {
         </>
       );
     }
-    case "test": {
-      const status = testStatuses.get(group.name);
-      invariant(status, "every test group has a status");
+    case "test":
       return (
-        <>
-          <DiffStatusIndicator group={status} />
-          {/* The title keeps the room it needs, the path takes what is left:
-              its basis is 0, so it truncates first. */}
-          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            {group.test ? (
-              <>
-                <Truncable className="text-default min-w-0 text-sm font-medium">
-                  {group.test.title}
-                </Truncable>
-                {group.test.prefix ? (
-                  <span className="text-low min-w-0 flex-1 truncate text-xs">
-                    {group.test.prefix}
-                  </span>
-                ) : null}
-              </>
-            ) : (
-              <div className="text-low text-sm font-medium">No test</div>
-            )}
-          </div>
-        </>
+        // The title keeps the room it needs, the path takes what is left: its
+        // basis is 0, so it truncates first.
+        <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          {group.test ? (
+            <>
+              <Truncable className="text-default min-w-0 text-sm font-medium">
+                {group.test.title}
+              </Truncable>
+              {group.test.prefix ? (
+                <span className="text-low min-w-0 flex-1 truncate text-xs">
+                  {group.test.prefix}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <div className="text-low text-sm font-medium">No test</div>
+          )}
+        </div>
       );
-    }
+    case "explanation":
+      return <ExplanationGroupLabel explanation={group.explanation} />;
     default:
       assertNever(group);
   }
@@ -523,8 +530,8 @@ function DiffStatusIndicator(props: { group: DiffGroupName }) {
 /**
  * The status a row shows. Listed by status, the section says where a diff
  * stands, so a card only adds what a reviewed diff was, while a name, which
- * has nothing else beside it, always shows its diff's status. Listed by test,
- * nothing else on the row says where the diff stands.
+ * has nothing else beside it, always shows its diff's status. Listed another
+ * way, nothing else on the row says where the diff stands.
  */
 function getRowStatus(input: {
   diff: Diff;
@@ -534,7 +541,7 @@ function getRowStatus(input: {
   isSubsetBuild: boolean;
 }): DiffGroupName | null {
   const { diff, status, grouping, display, isSubsetBuild } = input;
-  if (grouping === "test") {
+  if (grouping !== "status") {
     return getDiffListStatus(diff, status, { isSubsetBuild });
   }
   const reviewed =
@@ -856,6 +863,7 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
     hasNoResults,
     isSubsetBuild,
     grouping,
+    stacksSimilarDiffs,
     diffs,
   } = useBuildDiffState();
   const pickDiff = useEventCallback((diff: Diff) => {
@@ -868,8 +876,9 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
   const display: SnapshotRowFormat = isPhone ? "rows" : storedDisplay;
   const filterState = use(FilterStateContext);
   const rows = useMemo(
-    () => getRows(groups, expanded, results, searchMode),
-    [groups, expanded, results, searchMode],
+    () =>
+      getRows(groups, expanded, results, { searchMode, stacksSimilarDiffs }),
+    [groups, expanded, results, searchMode, stacksSimilarDiffs],
   );
   const containerRef = useRef<HTMLDivElement>(null);
   const getDiffIndex = useEventCallback((diff: Diff | null) => {
@@ -901,19 +910,19 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
     return reviews;
   }, [groups, getDiffStatus, isSubsetBuild, display]);
 
-  // Per test rather than in the header, which renders on every scroll.
-  const testStatuses = useMemo(() => {
+  // Per group rather than in the header, which renders on every scroll.
+  const groupStatuses = useMemo(() => {
     const statuses = new Map<string, DiffGroupName>();
     for (const group of groups) {
-      if (group.type === "test") {
-        const groupStatuses = new Set(
+      if (group.type !== "status") {
+        const diffStatuses = new Set(
           group.diffs.map((diff) => {
             const status = getListStatus(diff);
             invariant(status, "a listed diff has a status");
             return status;
           }),
         );
-        statuses.set(group.name, getFirstListedStatus(groupStatuses));
+        statuses.set(group.name, getFirstListedStatus(diffStatuses));
       }
     }
     return statuses;
@@ -1156,7 +1165,7 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
                     <ListHeader
                       key={virtualRow.key}
                       item={item}
-                      testStatuses={testStatuses}
+                      status={groupStatuses.get(item.name) ?? null}
                       review={groupReviews.get(item.name) ?? null}
                       activeIndex={
                         activeDiff ? item.group.diffs.indexOf(activeDiff) : -1

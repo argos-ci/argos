@@ -22,6 +22,7 @@ import {
   ExplanationVerdictChip,
 } from "./ExplanationParts";
 import {
+  arrangeExplanations,
   useGetChangesReview,
   useGetExplanationSourceHref,
   type BuildExplanation,
@@ -111,12 +112,9 @@ export function ExplanationsCard(props: {
   repoUrl: string | null;
 }) {
   const { explanations, unexplained, onApprove, repoUrl } = props;
-  const { expected = [], toLookAt = [] } = Object.groupBy(
+  const entries = arrangeExplanations(
     explanations,
-    ({ item }) =>
-      item.explanation.verdict === ChangeExplanationVerdict.Expected
-        ? "expected"
-        : "toLookAt",
+    ({ item }) => item.explanation.verdict,
   );
   return (
     <Panel elevation={0} className="pb-1!">
@@ -124,34 +122,29 @@ export function ExplanationsCard(props: {
         <PanelTitle icon={MessageSquareTextIcon}>Explanations</PanelTitle>
       </PanelHeader>
       <ul className="divide-y-thin flex flex-col px-4">
-        {toLookAt.map((entry) => (
-          <ExplanationRow
-            key={entry.item.explanation.id}
-            {...entry}
-            onApprove={null}
-            repoUrl={repoUrl}
-          />
-        ))}
-        {unexplained ? (
-          <ChangesRow
-            title={
-              <span className="text-sm">
-                {formatCount(unexplained.diffs.length, "change")}{" "}
-                {unexplained.diffs.length === 1 ? "has" : "have"} no explanation
-              </span>
-            }
-            changes={unexplained}
-            onApprove={null}
-          />
-        ) : null}
-        {expected.map((entry) => (
-          <ExplanationRow
-            key={entry.item.explanation.id}
-            {...entry}
-            onApprove={onApprove}
-            repoUrl={repoUrl}
-          />
-        ))}
+        {entries.map((entry) =>
+          entry ? (
+            <ExplanationRow
+              key={entry.item.explanation.id}
+              {...entry}
+              onApprove={onApprove}
+              repoUrl={repoUrl}
+            />
+          ) : unexplained ? (
+            <ChangesRow
+              key="unexplained"
+              title={
+                <span className="text-sm">
+                  {formatCount(unexplained.diffs.length, "change")}{" "}
+                  {unexplained.diffs.length === 1 ? "has" : "have"} no
+                  explanation
+                </span>
+              }
+              changes={unexplained}
+              onApprove={null}
+            />
+          ) : null,
+        )}
       </ul>
     </Panel>
   );
@@ -159,7 +152,7 @@ export function ExplanationsCard(props: {
 
 function ExplanationRow(
   props: ExplanationEntry & {
-    onApprove: ((diffIds: string[]) => void) | null;
+    onApprove: (diffIds: string[]) => void;
     repoUrl: string | null;
   },
 ) {
@@ -176,7 +169,9 @@ function ExplanationRow(
         </>
       }
       changes={changes}
-      onApprove={onApprove}
+      onApprove={
+        verdict === ChangeExplanationVerdict.Expected ? onApprove : null
+      }
     >
       <ExplanationReason reason={reason} repoUrl={repoUrl} />
       <ExplanationAuthor item={item} sourceHref={sourceHref} />
