@@ -288,14 +288,16 @@ describe("getBuildSummary", () => {
       ],
       pageInfo: { total: 2, page: 1, perPage: 20 },
     });
-    expect(summary.groups[1].example).toEqual({
+    // The links are signed again on each request, so they differ between pages.
+    const example = {
       baseUrl: expect.stringContaining("base-pricing"),
       headUrl: expect.stringContaining("new-pricing"),
       diffUrl: expect.stringContaining(MASK_KEY),
-    });
+    };
+    expect(summary.groups[1].example).toEqual(example);
 
     const secondPage = await getSummary(build, "?perPage=1&page=2");
-    expect(secondPage.groups).toEqual([summary.groups[1]]);
+    expect(secondPage.groups).toEqual([{ ...summary.groups[1], example }]);
     expect(secondPage.pageInfo).toEqual({ total: 2, page: 2, perPage: 1 });
   });
 
