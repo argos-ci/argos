@@ -2,3 +2,14 @@ app.argos-ci.com, api.argos-ci.com {
 	tls internal
 	reverse_proxy web:4001
 }
+
+# Stands in for Resend: every email is sent.
+http://email {
+	header Content-Type application/json
+	respond `{"id":"dast"}`
+}
+
+# Stands in for S3: no file exists.
+http://screenshots.s3.invalid {
+	respond 404
+}
