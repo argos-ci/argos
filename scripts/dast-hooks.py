@@ -31,6 +31,8 @@ FALSE_POSITIVES = [
     ("40038", OAUTH_LOGIN),
     # Proxy Disclosure: Caddy, which stands in for the load balancer.
     ("40025", r"https://(app|api)\.argos-ci\.com.*"),
+    # Strict-Transport-Security: the answer that opens the WebSocket.
+    ("10035", APP + r"/graphql"),
 ]
 
 
@@ -41,6 +43,16 @@ def zap_started(zap, target):
         zap.alertFilter.add_global_alert_filter(
             rule, FALSE_POSITIVE, url=url, urlisregex="true", enabled="true"
         )
+    # Cookie No HttpOnly Flag: the app's scripts read this one.
+    zap.alertFilter.add_global_alert_filter(
+        "10010", FALSE_POSITIVE, parameter="argos_logged_in", enabled="true"
+    )
+    # Apollo Client adds its name and version to each operation, and the API
+    # reads neither: a rule that compares two answers takes another request's
+    # write for its own doing. The GraphQL scan attacks the variables called
+    # `name`, on other URLs.
+    for name in ["name", "version"]:
+        zap.ascan.add_excluded_param(name, url="https://app.argos-ci.com/graphql")
     set_header(zap, APP + "/.*", "Cookie", "argos_session=" + os.environ["SESSION"])
     # The app sends this header with every GraphQL request, and the API requires
     # it on a cookie-authenticated one (middlewares/csrf.ts).
