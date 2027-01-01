@@ -1,8 +1,11 @@
 #!/bin/bash
 #
-# Runs OWASP ZAP against the production image, signed in: the web app (with
-# its AJAX spider), the REST API from its OpenAPI specification and the
-# GraphQL API from its schema. Writes the reports to <output-dir>.
+# Runs OWASP ZAP against the production image, signed in: the web app (with a
+# browser clicking through it), the GraphQL API and the REST API (with a valid
+# request for each operation, apps/backend/src/dast). Writes the reports to
+# <output-dir>. Its summary.txt counts the requests the app answered before the
+# attack, and <scan>-coverage.txt lists the others: an attack on a refused
+# request tests little behind the refusal.
 #
 # Usage: scripts/dast-scan.sh <image> <output-dir>
 #
@@ -27,6 +30,17 @@ CADDY=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20
 root="$(cd "$(dirname "$0")/.." && pwd)"
 prefix="argos-dast-$$"
 source "$root/scripts/image-stack.sh"
+app+=(
+  # Resolves the names of the scan's network alone. The app would pass the
+  # attack on to Stripe, GitHub and the others it calls.
+  --dns 127.0.0.1
+  # What most requests need to go through (scripts/dast-Caddyfile).
+  -e RESEND_BASE_URL=http://email
+  -e AWS_ENDPOINT_URL=http://s3.invalid -e AWS_SCREENSHOTS_BUCKET=screenshots
+  -e AWS_ACCESS_KEY_ID=dast -e AWS_SECRET_ACCESS_KEY=dast
+  # The server the OpenAPI specification names.
+  -e API_BASE_URL=https://api.argos-ci.com
+)
 
 if [ "${1:-}" = "--pull" ]; then
   docker pull --quiet "$ZAP" >/dev/null &
@@ -47,15 +61,14 @@ stack_start "$image"
 # Into the reports, not the log: the web process logs every request ZAP made.
 trap 'docker logs "$prefix-web" >"$out/web-process.log" 2>&1
   docker rm -f "$prefix-tls" "$prefix-zap" >/dev/null 2>&1; stack_cleanup' EXIT
-# The rate limits would answer most of the scan with 429. `API_BASE_URL` is
-# the server the OpenAPI specification names.
+# The rate limits would answer most of the scan with 429.
 stack_web "$image" --network-alias web \
-  -e APP_RATE_LIMIT=1000000 -e API_RATE_LIMIT=1000000 \
-  -e API_BASE_URL=https://api.argos-ci.com
+  -e APP_RATE_LIMIT=1000000 -e API_RATE_LIMIT=1000000
 stack_worker "$image"
 
 docker run -d --name "$prefix-tls" --network "$prefix" \
   --network-alias app.argos-ci.com --network-alias api.argos-ci.com \
+  --network-alias email --network-alias screenshots.s3.invalid \
   -v "$root/scripts/dast-Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY" >/dev/null
 tls_ready() {
   docker exec "$prefix-tls" \
@@ -65,30 +78,36 @@ wait_for 60 tls_ready || fail "Caddy did not proxy to the web process" tls
 
 # seed <name>: a user, team, project, session and personal API key of its
 # own for each scan, so an attack that deletes or revokes one leaves the
-# next scan signed in. Sets `session` and `api_key`.
+# next scan signed in. For an API, writes the requests to attack to
+# <name>-openapi.json.
 seed() {
-  local credentials
-  credentials=$(docker run --rm "${app[@]}" -w /app/apps/backend "$image" \
-    node dist/database/bin/seed-dast.js "$1" | sed -n 's/^DAST_CREDENTIALS //p')
-  [ -n "$credentials" ] || fail "seed-dast.js printed no credentials"
-  session=$(jq -r .sessionToken <<<"$credentials")
-  api_key=$(jq -r .apiKey <<<"$credentials")
+  local seeded
+  seeded=$(docker run --rm "${app[@]}" -w /app/apps/backend "$image" \
+    node dist/database/bin/seed-dast.js "$1" | sed -n 's/^DAST_SEED //p')
+  [ -n "$seeded" ] || fail "seed-dast.js printed no credentials"
+  session=$(jq -r .sessionToken <<<"$seeded")
+  api_key=$(jq -r .apiKey <<<"$seeded")
+  project_api_key=$(jq -r .projectApiKey <<<"$seeded")
+  project_id=$(jq -r .projectId <<<"$seeded")
+  project_path=$(jq -r .projectPath <<<"$seeded")
+  [ "$1" = web ] || jq .openapi <<<"$seeded" >"$out/$1-openapi.json"
 }
 
-# signed_in <scan>: whether the credentials of <scan> still work, to tell a
-# scan that stayed signed in from one that lost them halfway (to a logout, a
-# revoked API key or a deleted user).
+# signed_in <scan>: whether the credentials of <scan> still reach its project,
+# to tell a scan that kept its access from one that lost it halfway (to a
+# logout, a revoked API key or a deleted project). By id for the browser, which
+# submits every form and renames the project.
 signed_in() {
   if [ "$1" = rest ]; then
     curl -fsS -o /dev/null -H "Host: api.argos-ci.com" \
       -H "X-Forwarded-Proto: https" -H "Authorization: Bearer $api_key" \
-      "$web/v2/accounts/dast-rest-team"
+      "$web/v2/projects/$project_path"
   else
     curl -fsS -H "Host: app.argos-ci.com" -H "X-Forwarded-Proto: https" \
       -H "Cookie: argos_session=$session" -H "X-Argos-CSRF: 1" \
-      -H "Content-Type: application/json" -H "apollo-require-preflight: true" \
-      --data '{"query":"{ me { id } }"}' "$web/graphql" |
-      jq -e '.data.me.id != null'
+      -H "Content-Type: application/json" \
+      --data "{\"query\":\"{ projectById(id: $project_id) { id } }\"}" "$web/graphql" |
+      jq -e '.data.projectById.id != null'
   fi >/dev/null 2>&1 && echo yes || echo no
 }
 
@@ -97,44 +116,26 @@ zap_options=(
   # ZAP's session database keeps every request and response. Its recovery
   # log doubles what it writes, and the disk fills before the scan ends.
   -config database.recoverylog=false
-  # By default ZAP sends the schema as one query per leaf field, nested up to
-  # ten levels, each twice: inline and with variables. On our schema that is
-  # hours of requests before the attack starts, and gigabytes of responses.
-  # One query per root field still gives every argument to the attack.
-  -config graphql.querySplitType=ROOT_FIELD
-  -config graphql.argsType=INLINE
-  -config graphql.maxQueryDepth=3
-  -config graphql.maxAdditionalQueryDepth=2
-  # The header the app sends with every GraphQL request, which the API
-  # requires on a cookie-authenticated one (middlewares/csrf.ts). Without it,
-  # every request ZAP writes itself is a 403.
-  -config "replacer.full_list(0).description=csrf"
-  -config "replacer.full_list(0).enabled=true"
-  -config "replacer.full_list(0).matchtype=REQ_HEADER"
-  -config "replacer.full_list(0).matchstr=X-Argos-CSRF"
-  -config "replacer.full_list(0).regex=false"
-  -config "replacer.full_list(0).replacement=1"
 )
 
-# zap <name> <attack minutes> <minutes> <host> <auth header> <auth value>
-#     <script> <args...>
-# ZAP sends the credentials to <host> alone: the AJAX spider follows the
-# sign-in links to GitHub, GitLab and Google.
+# zap <name> <attack minutes> <minutes> <script> <args...>
+# dast-hooks.py adds the credentials to the requests.
 # ZAP stops its attack after <attack minutes> and still writes its reports.
-# That cap leaves out what ZAP does before (the spiders, the GraphQL schema),
+# That cap leaves out what ZAP does before (the spiders, the import),
 # so <minutes> stops a run stuck there, with no report: keep it the larger.
 # Exit codes 0 to 2 are a finished scan (pass, fail, warn), 3 is ZAP failing.
 zap() {
-  local name="$1" attack="$2" minutes="$3" host="$4" header="$5" value="$6"
-  shift 6
+  local name="$1" attack="$2" minutes="$3"
+  shift 3
   echo "ZAP $name"
   # The DOM XSS rule runs a browser per scan thread: with a thread per core
   # and Docker's 64 MB of shared memory, they take ZAP down.
   docker run -d --name "$prefix-zap" --network "$prefix" \
     -v "$out:/zap/wrk:rw" --shm-size=2g \
     -v "$root/scripts/dast-hooks.py:/zap/hooks.py:ro" \
-    -e ZAP_AUTH_HEADER="$header" -e ZAP_AUTH_HEADER_VALUE="$value" \
-    -e ZAP_AUTH_HEADER_SITE="$host" -e PYTHONUNBUFFERED=1 \
+    -e SCAN_NAME="$name" -e SESSION="$session" -e API_KEY="$api_key" \
+    -e PROJECT_API_KEY="$project_api_key" -e TEAM="${project_path%/*}" \
+    -e PYTHONUNBUFFERED=1 \
     "$ZAP" "$@" -I \
     -r "$name.html" -J "$name.json" -w "$name.md" \
     --hook=/zap/hooks.py \
@@ -150,7 +151,8 @@ zap() {
   status=$(docker inspect -f '{{.State.ExitCode}}' "$prefix-zap")
   docker rm "$prefix-zap" >/dev/null
   ((status <= 2)) || fail "ZAP $name failed (exit $status), see $name.log"
-  echo "$name: signed in at the end: $(signed_in "$name")" >>"$out/summary.txt"
+  echo "$name: $(head -1 "$out/$name-coverage.txt")," \
+    "signed in at the end: $(signed_in "$name")" >>"$out/summary.txt"
 }
 
 {
@@ -159,43 +161,23 @@ zap() {
   echo "ZAP: $(docker run --rm "$ZAP" sh -c 'ls /zap/zap-*.jar' | sed 's|.*/zap-||; s|\.jar||')"
 } >"$out/summary.txt"
 
+# First: the made-up ids of the API scans are those of its rows, which they can
+# neither read nor delete (SAMPLE_ID in apps/backend/src/dast/values.ts).
 seed web
-zap web 15 30 app.argos-ci.com Cookie "argos_session=$session; argos_logged_in=1" \
+zap web 15 30 \
   zap-full-scan.py -t https://app.argos-ci.com/ -j -m 10
 
 seed graphql
-# Production turns introspection off.
-docker run --rm "${app[@]}" -w /app/apps/backend "$image" \
-  node dist/graphql/bin/print-schema.js >"$out/schema.gql"
-zap graphql 90 120 app.argos-ci.com Cookie "argos_session=$session" \
-  zap-api-scan.py -t https://app.argos-ci.com/graphql -f graphql --schema /zap/wrk/schema.gql
+zap graphql 90 120 \
+  zap-api-scan.py -t /zap/wrk/graphql-openapi.json -f openapi
 
 seed rest
-# ZAP reads OpenAPI up to 3.1, and drops the servers of a 3.2 document.
-curl -fsS -H "Host: api.argos-ci.com" -H "X-Forwarded-Proto: https" \
-  "$web/v2/openapi.yaml" |
-  sed 's/^openapi: 3\.2\.0$/openapi: 3.1.0/' >"$out/openapi.yaml"
-grep -qx "openapi: 3.1.0" "$out/openapi.yaml" ||
-  fail "openapi.yaml changed version: update its rewrite"
-# The OpenAPI import fills path parameters from ZAP's form handler, or with
-# placeholders ("owner", "project") the API answers 401 and 404 before any of
-# its code runs. These name what `seed rest` created; build 6 has changes.
-i=0
-for field in owner=dast-rest-team accountSlug=dast-rest-team \
-  project=dast-project buildNumber=6; do
-  zap_options+=(
-    -config "formhandler.fields.field($i).fieldId=${field%%=*}"
-    -config "formhandler.fields.field($i).value=${field#*=}"
-    -config "formhandler.fields.field($i).enabled=true"
-  )
-  i=$((i + 1))
-done
-zap rest 45 60 api.argos-ci.com Authorization "Bearer $api_key" \
-  zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi
+zap rest 45 60 \
+  zap-api-scan.py -t /zap/wrk/rest-openapi.json -f openapi
 
 running web || fail "web exited during the scan, see web-process.log"
 
-# Out of scope: the third-party pages the AJAX spider reached. A false
+# Out of scope: the third-party pages the browser reached. A false
 # positive (scripts/dast-hooks.py) keeps its risk and gets "False Positive" as
 # its confidence: counted apart.
 echo "Alerts on app.argos-ci.com and api.argos-ci.com, by risk:" >>"$out/summary.txt"
@@ -204,4 +186,8 @@ jq -rs '[.[].site[] | select(.["@host"] | endswith(".argos-ci.com")) | .alerts[]
       else .riskdesc | split(" ")[0] end]
   | group_by(.) | map("  \(.[0]): \(length)") | .[]' \
   "$out"/{web,graphql,rest}.json >>"$out/summary.txt"
+# Confirms or rules out an injection alert: ZAP only compares answers, which also
+# change when another request writes, while an unescaped quote breaks the query.
+echo "SQL syntax errors in the database: $(docker logs "$prefix-postgres" 2>&1 |
+  grep -cE "ERROR: +(syntax error at|unterminated )")" >>"$out/summary.txt"
 echo "dast-scan: reports in $out"

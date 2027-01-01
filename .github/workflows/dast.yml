@@ -41,7 +41,7 @@ jobs:
 
       # No ASSETS_BASE_URL, unlike the release: the asset CDN only holds
       # released builds, so the app serves this build's own assets for the
-      # AJAX spider to run it.
+      # scan's browser to run it.
       - name: Build image
         run: >-
           docker buildx build --target runtime
@@ -79,7 +79,7 @@ jobs:
             ```
             aws s3 cp --recursive s3://${{ env.BUCKET }}/${{ steps.upload.outputs.prefix }}/ /tmp/${{ steps.upload.outputs.prefix }}/
             ```
-            Start with `summary.txt` (alerts by risk), then open `web.html`, `graphql.html` and `rest.html` in a browser.
+            Start with `summary.txt` (what each scan covered, alerts by risk), then open `web.html`, `graphql.html` and `rest.html` in a browser.
 
       - name: Notify failure
         if: failure()
