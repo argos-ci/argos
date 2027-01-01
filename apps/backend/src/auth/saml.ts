@@ -467,8 +467,20 @@ function getStringLocation(location: string | object) {
   return locationValue ?? null;
 }
 
+function readIdpMetadata(xml: string) {
+  try {
+    return samlify.IdentityProvider({ metadata: xml });
+  } catch (cause) {
+    throw boom(
+      400,
+      "Invalid IdP metadata. Copy the XML again from your identity provider.",
+      { cause },
+    );
+  }
+}
+
 export function parseIdpMetadataXml(xml: string) {
-  const idp = samlify.IdentityProvider({ metadata: xml });
+  const idp = readIdpMetadata(xml);
   const redirectSso = getStringLocation(
     idp.entityMeta.getSingleSignOnService("redirect"),
   );

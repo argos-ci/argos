@@ -25,18 +25,15 @@ export function jsonErrorHandler(): ErrorRequestHandler {
               ? error.code
               : 500;
 
-      const message =
-        error instanceof Error ? error.message : "Internal Server Error";
-
-      const code =
-        error instanceof Error && "code" in error ? error.code : undefined;
-
       res.status(statusCode);
       res.send({
-        error: {
-          message,
-          code,
-        },
+        error:
+          error instanceof Error && statusCode < 500
+            ? {
+                message: error.message,
+                code: "code" in error ? error.code : undefined,
+              }
+            : { message: "Internal Server Error" },
       });
     } else {
       next(error);

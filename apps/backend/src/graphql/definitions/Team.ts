@@ -2239,7 +2239,11 @@ export const resolvers: IResolvers = {
         );
       }
 
-      return parseIdpMetadataXml(args.input.metadataXml);
+      try {
+        return parseIdpMetadataXml(args.input.metadataXml);
+      } catch (error) {
+        throw toGraphQLError(error);
+      }
     },
     setMonthlyReportSubscription: async (_root, args, ctx) => {
       if (!ctx.auth) {

@@ -1,5 +1,5 @@
 import { checkIsOctokitServerError } from "@/github/error";
-import { isHttp2GoAwayCode0Error } from "@/util/error";
+import { getErrorStatusCode, isHttp2GoAwayCode0Error } from "@/util/error";
 
 /**
  * Check if an error is part of normal operation, with nothing for us to fix.
@@ -12,13 +12,8 @@ export function isExpectedError(error: unknown): error is Error {
 
   // A client error (4xx). Except 413 "Payload Too Large": we always want to be
   // notified when a request body exceeds the configured limit.
-  if (
-    "statusCode" in error &&
-    typeof error.statusCode === "number" &&
-    error.statusCode >= 400 &&
-    error.statusCode < 500 &&
-    error.statusCode !== 413
-  ) {
+  const statusCode = getErrorStatusCode(error);
+  if (statusCode >= 400 && statusCode < 500 && statusCode !== 413) {
     return true;
   }
 

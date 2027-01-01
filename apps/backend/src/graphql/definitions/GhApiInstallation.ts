@@ -1,6 +1,5 @@
 import gqlTag from "graphql-tag";
 
-import { GithubInstallation } from "@/database/models/GithubInstallation";
 import {
   checkInstallationUsesProxy,
   getInstallationOctokit,
@@ -8,7 +7,10 @@ import {
 } from "@/github";
 
 import type { IResolvers } from "../__generated__/resolver-types";
-import { checkUserAdministersLightInstallation } from "../services/github";
+import {
+  checkUserAdministersLightInstallation,
+  getInstallationByGithubId,
+} from "../services/github";
 import { forbidden, notFound, unauthenticated } from "../util";
 
 const { gql } = gqlTag;
@@ -55,12 +57,11 @@ export const resolvers: IResolvers = {
       }
       const reposPerPage = Math.min(args.reposPerPage || 100, 100);
       const ghRepositories = await (async () => {
-        const installation = await GithubInstallation.query().findOne({
-          githubId: args.installationId,
-          deleted: false,
-        });
+        const installation = await getInstallationByGithubId(
+          args.installationId,
+        );
 
-        if (!installation) {
+        if (installation.deleted) {
           throw notFound("Installation not found");
         }
 

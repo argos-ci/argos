@@ -43,6 +43,7 @@ import {
   getProtectedResourceMetadata,
 } from "@/oauth/metadata";
 import { API_SCOPE_LIST } from "@/oauth/scopes";
+import { getErrorStatusCode } from "@/util/error";
 
 import { asyncHandler } from "../web/util";
 import {
@@ -121,6 +122,9 @@ async function resolveCaller(req: Request): Promise<Caller> {
     }
     return { authenticated: true, rateLimitKey: getMcpRateLimitKey(auth) };
   } catch (error) {
+    if (getErrorStatusCode(error) >= 500) {
+      throw error;
+    }
     return {
       authenticated: false,
       error: error instanceof Error ? error.message : "Authentication required",

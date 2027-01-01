@@ -105,7 +105,9 @@ describe("GET /auth/slack/login", () => {
         expect(location.host).toBe("slack.com");
         expect(res.headers["set-cookie"]).toEqual(
           expect.arrayContaining([
-            expect.stringContaining(`slack_accountId=${teamAccount.id};`),
+            expect.stringMatching(
+              new RegExp(`^slack_accountId=${teamAccount.id};.*samesite=lax`),
+            ),
             expect.stringContaining("slack_accountId.sig="),
           ]),
         );

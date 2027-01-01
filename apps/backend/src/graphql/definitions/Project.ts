@@ -10,7 +10,6 @@ import { isUniqueViolationError } from "@/database/error";
 import {
   Account,
   Build,
-  GithubInstallation,
   GitlabProject,
   OriginRepository,
   Project,
@@ -69,6 +68,7 @@ import {
 } from "@/gitlab";
 import {
   checkUserCanUseInstallation,
+  getInstallationByGithubId,
   getOrCreateGithubRepository,
 } from "@/graphql/services/github";
 import { checkOriginEnabled } from "@/origin/access";
@@ -572,9 +572,7 @@ async function importGithubProject(props: {
     throw forbidden();
   }
 
-  const installation = await GithubInstallation.query()
-    .findOne({ githubId: props.installationId })
-    .throwIfNotFound();
+  const installation = await getInstallationByGithubId(props.installationId);
 
   const canUseInstallation = await checkUserCanUseInstallation({
     userAccount: props.creator.account,
@@ -1360,9 +1358,9 @@ export const resolvers: IResolvers = {
         auth: ctx.auth,
       }).then((project) => project.$fetchGraph("account"));
 
-      const installation = await GithubInstallation.query()
-        .findOne({ githubId: args.input.installationId })
-        .throwIfNotFound();
+      const installation = await getInstallationByGithubId(
+        args.input.installationId,
+      );
 
       const canUseInstallation = await checkUserCanUseInstallation({
         userAccount: ctx.auth.account,

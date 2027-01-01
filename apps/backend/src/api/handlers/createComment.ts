@@ -12,6 +12,7 @@ import {
   CommentAnchorSchema as StoredCommentAnchorSchema,
   type CommentAnchor,
 } from "@/database/models/Comment";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 import { boom } from "@/util/error";
 
 import {
@@ -170,10 +171,12 @@ async function resolveBuildCommentOptions(input: {
 
   let screenshotDiffId: string | null = null;
   if (requestBody.screenshotDiffId) {
-    const diff = await ScreenshotDiff.query().findOne({
-      id: requestBody.screenshotDiffId,
-      buildId: build.id,
-    });
+    const diff = isValidPgBigInt(requestBody.screenshotDiffId)
+      ? await ScreenshotDiff.query().findOne({
+          id: requestBody.screenshotDiffId,
+          buildId: build.id,
+        })
+      : null;
     if (!diff) {
       throw boom(404, "Screenshot diff not found");
     }

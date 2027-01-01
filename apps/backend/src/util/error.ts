@@ -71,6 +71,21 @@ export function boom(
   return new HTTPError(statusCode, message, options);
 }
 
+/**
+ * The HTTP status an error asks for, 500 when it names none. Read from the
+ * property: Objection's errors carry one too.
+ *
+ * From 500 on, the message is ours (a query, an address): send the client a
+ * generic one.
+ */
+export function getErrorStatusCode(error: unknown): number {
+  return error instanceof Error &&
+    "statusCode" in error &&
+    typeof error.statusCode === "number"
+    ? error.statusCode
+    : 500;
+}
+
 export function isHttp2GoAwayCode0Error(error: unknown): boolean {
   return hasHttp2GoAwayCode0Error(error, new Set());
 }

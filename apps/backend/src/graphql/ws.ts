@@ -9,6 +9,7 @@ import {
   validateSubscriptionArgs,
   type ExecutionArgs,
   type ExecutionResult,
+  type GraphQLError,
 } from "graphql";
 import { useServer } from "graphql-ws/use/ws";
 import { WebSocketServer } from "ws";
@@ -17,6 +18,7 @@ import config from "@/config";
 import parentLogger from "@/logger";
 
 import { getWebSocketContext } from "./context";
+import { formatError, getUnexpectedError } from "./format-error";
 import { createLoaders } from "./loaders";
 import {
   operationParseOptions,
@@ -89,6 +91,17 @@ async function subscribe(
   );
 }
 
+/** Apollo formats and reports the errors of the HTTP transport alone. */
+function formatErrors(errors: readonly GraphQLError[]) {
+  return errors.map((error) => {
+    const unexpected = getUnexpectedError(error);
+    if (unexpected) {
+      logger.error({ error: unexpected }, error.message);
+    }
+    return formatError(error.toJSON(), error);
+  });
+}
+
 /**
  * Attach a graphql-ws WebSocket server to the HTTP server so GraphQL
  * subscriptions are served over `/graphql` — the same path as queries and
@@ -108,6 +121,14 @@ export function createGraphQLWebSocketServer(httpServer: Server): void {
         validate(operationSchema, document, validationRules),
       context: (ctx) => getWebSocketContext(ctx.extra.request),
       subscribe,
+      onNext: (_ctx, _id, _payload, _args, { data, errors }) =>
+        errors
+          ? {
+              ...(data !== undefined && { data }),
+              errors: formatErrors(errors),
+            }
+          : undefined,
+      onError: (_ctx, _id, _payload, errors) => formatErrors(errors),
       onConnect: (ctx) => {
         const { origin } = ctx.extra.request.headers;
         if (!isAllowedOrigin(origin)) {
