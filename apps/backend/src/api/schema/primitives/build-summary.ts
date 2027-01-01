@@ -3,9 +3,7 @@ import { truncate } from "@argos/util/string";
 import { pick } from "lodash-es";
 import { z } from "zod";
 
-import { getBaseBuild } from "@/build/base-build";
 import { getBuildCommitSha } from "@/build/commit";
-import { getBuildPullRequests } from "@/build/pull-requests";
 import {
   findIdenticalBuild,
   getChangeGroups,
@@ -17,7 +15,7 @@ import { getChangesDetails, MAX_MOVES } from "@/screenshot-diff/change-details";
 import { MAX_REGIONS } from "@/screenshot-diff/mask-regions";
 import { MAX_TEXT_DIFF_LINES } from "@/screenshot-diff/text-diff";
 
-import { BuildGitReferenceSchema, BuildSchema, serializeBuild } from "./build";
+import { BuildDetailSchema, serializeBuildDetail } from "./build-detail";
 import { BuildReviewSchema, serializeBuildReviews } from "./buildReview";
 import { GitCommitShaSchema } from "./git";
 import { getMetricsPeriodStartDate } from "./metrics";
@@ -45,23 +43,6 @@ const RectSchema = z.object({
   width: z.int(),
   height: z.int(),
 });
-
-const BuildSummaryPullRequestSchema = z
-  .object({
-    number: z.int().meta({
-      description: "Number of the pull request, or of the GitLab merge request",
-    }),
-    title: z.string().nullable().meta({
-      description: "Null when Argos does not know it, as on GitLab",
-    }),
-    url: z.url().nullable().meta({
-      description: "Null when the project has no repository linked",
-    }),
-  })
-  .meta({
-    description: "Pull request a build is for",
-    id: "BuildSummaryPullRequest",
-  });
 
 const BuildSummaryDiffSchema = z
   .object({
@@ -150,7 +131,7 @@ const BuildSummaryGroupSchema = z
     id: "BuildSummaryGroup",
   });
 
-const buildShape = BuildSchema.shape;
+const buildShape = BuildDetailSchema.shape;
 
 export const BuildSummarySchema = z
   .object({
@@ -163,21 +144,8 @@ export const BuildSummarySchema = z
     conclusion: buildShape.conclusion,
     stats: buildShape.stats,
     head: buildShape.head,
-    base: BuildGitReferenceSchema.extend({
-      build: z
-        .object({ number: buildShape.number, url: buildShape.url })
-        .nullable()
-        .meta({
-          description:
-            "The build the snapshots were compared to. Null when the baseline was put together from several builds.",
-        }),
-    })
-      .nullable()
-      .meta({ description: "The baseline of the build" }),
-    pullRequests: z.array(BuildSummaryPullRequestSchema).meta({
-      description:
-        "The pull request the build is for: one at most, several for a merge queue group, none for a branch",
-    }),
+    base: buildShape.base,
+    pullRequests: buildShape.pullRequests,
     identicalBuild: z
       .object({
         number: buildShape.number,
@@ -320,27 +288,19 @@ export async function serializeBuildSummary(
   { build, project }: { build: Build; project: Project },
   { page, perPage }: z.infer<typeof BuildSummaryParamsSchema>,
 ): Promise<BuildSummary> {
-  const [
-    serializedBuild,
-    baseBuild,
-    pullRequests,
-    identicalBuild,
-    metadataChanges,
-    { groups, total },
-  ] = await Promise.all([
-    serializeBuild(build),
-    getBaseBuild(build),
-    getBuildPullRequests(build, project),
-    serializeIdenticalBuild(build),
-    getMetadataChanges(build),
-    getChangeGroups(build, { page, perPage }).then(async (changes) => ({
-      groups: await serializeGroups(changes, { build, project }),
-      total: changes.total,
-    })),
-  ]);
+  const [buildDetail, identicalBuild, metadataChanges, { groups, total }] =
+    await Promise.all([
+      serializeBuildDetail({ build, project }),
+      serializeIdenticalBuild(build),
+      getMetadataChanges(build),
+      getChangeGroups(build, { page, perPage }).then(async (changes) => ({
+        groups: await serializeGroups(changes, { build, project }),
+        total: changes.total,
+      })),
+    ]);
 
   return {
-    ...pick(serializedBuild, [
+    ...pick(buildDetail, [
       "number",
       "url",
       "name",
@@ -350,15 +310,9 @@ export async function serializeBuildSummary(
       "conclusion",
       "stats",
       "head",
+      "base",
+      "pullRequests",
     ]),
-    base: serializedBuild.base && {
-      ...serializedBuild.base,
-      build: baseBuild && {
-        number: baseBuild.number,
-        url: await baseBuild.getUrl(),
-      },
-    },
-    pullRequests,
     identicalBuild,
     metadataChanges,
     groups,

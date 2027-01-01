@@ -134,7 +134,9 @@ describe("getBuild", () => {
           base: {
             branch: "main",
             sha: "a".repeat(40),
+            build: null,
           },
+          pullRequests: [],
           head: {
             branch: "feature/login",
             sha: "c".repeat(40),
@@ -150,6 +152,59 @@ describe("getBuild", () => {
             unchanged: 2,
           },
         });
+      });
+  });
+
+  test("links the build to its pull request and its baseline build", async ({
+    project,
+    buckets,
+    build,
+  }) => {
+    const githubAccount = await factory.GithubAccount.create({
+      login: "acme-inc",
+    });
+    const repository = await factory.GithubRepository.create({
+      name: "website",
+      githubAccountId: githubAccount.id,
+    });
+    const pullRequest = await factory.PullRequest.create({
+      number: 12,
+      title: "Redesign the login",
+      githubRepositoryId: repository.id,
+    });
+    const [baseBuild] = await Promise.all([
+      factory.Build.create({
+        projectId: project.id,
+        compareScreenshotBucketId: buckets.base.id,
+        type: "reference",
+      }),
+      project.$query().patch({ githubRepositoryId: repository.id }),
+      build.$query().patch({
+        githubPullRequestId: pullRequest.id,
+        prNumber: pullRequest.number,
+      }),
+    ]);
+
+    await request(app)
+      .get(`/projects/acme/web/builds/${build.number}`)
+      .set("Authorization", "Bearer the-awesome-token")
+      .expect(200)
+      .expect((res) => {
+        expect(res.body.base).toEqual({
+          branch: "main",
+          sha: "a".repeat(40),
+          build: {
+            number: baseBuild.number,
+            url: `http://localhost:3000/acme/web/builds/${baseBuild.number}`,
+          },
+        });
+        expect(res.body.pullRequests).toEqual([
+          {
+            number: 12,
+            title: "Redesign the login",
+            url: "https://github.com/acme-inc/website/pull/12",
+          },
+        ]);
       });
   });
 

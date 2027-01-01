@@ -2,11 +2,11 @@ import z from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
 import { loadBuildForAuth, VIEW_BUILD_ACCESS } from "../auth/build";
+import { BuildNumber } from "../schema/primitives/build";
 import {
-  BuildNumber,
-  BuildSchema,
-  serializeBuild,
-} from "../schema/primitives/build";
+  BuildDetailSchema,
+  serializeBuildDetail,
+} from "../schema/primitives/build-detail";
 import { AccountSlug, ProjectName } from "../schema/primitives/project";
 import {
   forbidden,
@@ -22,7 +22,7 @@ export const getBuildOperation = {
   operationId: "getBuild",
   summary: "Get a build",
   description:
-    "Retrieve a single build by its number within a project, including its status and metadata.",
+    "Retrieve a single build by its number within a project, including its status, its metadata, its pull requests and its baseline build. Use `getBuildSummary` to see what changed in it.",
   tags: ["Builds"],
   security: anyTokenOrOAuthAuth(["projects:read"]),
   requestParams: {
@@ -35,7 +35,7 @@ export const getBuildOperation = {
   responses: {
     "200": {
       description: "Build",
-      content: { "application/json": { schema: BuildSchema } },
+      content: { "application/json": { schema: BuildDetailSchema } },
     },
     "400": invalidParameters,
     "401": unauthorized,
@@ -47,11 +47,11 @@ export const getBuildOperation = {
 
 export const getBuild: CreateAPIHandler = ({ get }) => {
   get("/projects/{owner}/{project}/builds/{buildNumber}", async (req, res) => {
-    const { build } = await loadBuildForAuth(
+    const { build, project } = await loadBuildForAuth(
       req.ctx.auth(),
       req.ctx.params,
       VIEW_BUILD_ACCESS,
     );
-    res.send(await serializeBuild(build));
+    res.send(await serializeBuildDetail({ build, project }));
   });
 };
