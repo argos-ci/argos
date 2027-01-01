@@ -32,7 +32,10 @@ describe("build", () => {
   describe("createBuild", () => {
     let project: Project;
 
-    function createMainBuild(buildProject: Project) {
+    function createMainBuild(
+      buildProject: Project,
+      overrides?: Partial<Parameters<typeof createBuild>[0]>,
+    ) {
       return createBuild({
         project: buildProject,
         authSource: "project-token",
@@ -54,6 +57,7 @@ describe("build", () => {
         mergeQueue: false,
         subset: false,
         commitDetails: null,
+        ...overrides,
       });
     }
 
@@ -303,31 +307,20 @@ describe("build", () => {
 
     it("rejects mergeQueuePrNumbers when mergeQueue is false", async () => {
       await expect(
-        createBuild({
-          project,
-          authSource: "project-token",
-          prHeadCommit: null,
-          prNumber: null,
-          argosSdk: "@argos-ci/core@3.2.0",
-          baseBranch: "main",
-          baseCommit: null,
-          commit: "7c96c8120dc539201c9ef3e2db8a1671585ac69e",
-          branch: "main",
-          runAttempt: null,
-          runId: null,
-          ciProvider: "github-actions",
-          mode: "ci",
-          buildName: null,
-          parallel: null,
-          parentCommits: null,
-          skipped: null,
-          mergeQueue: false,
-          mergeQueuePrNumbers: [1, 2],
-          subset: false,
-          commitDetails: null,
-        }),
+        createMainBuild(project, { mergeQueuePrNumbers: [1, 2] }),
       ).rejects.toThrow(
         "`mergeQueue` must be `true` when `mergeQueuePrNumbers` is provided",
+      );
+    });
+
+    it("rejects mergeQueuePrNumbers on a project without a GitHub repository", async () => {
+      await expect(
+        createMainBuild(project, {
+          mergeQueue: true,
+          mergeQueuePrNumbers: [1, 2],
+        }),
+      ).rejects.toThrow(
+        "`mergeQueuePrNumbers` requires a project linked to a GitHub repository",
       );
     });
   });

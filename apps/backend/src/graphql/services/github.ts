@@ -11,6 +11,7 @@ import {
   GithubRepository,
   TeamUser,
 } from "@/database/models";
+import { PG_INTEGER_MAX } from "@/database/util/biginteger";
 import { checkOctokitErrorStatus, getTokenOctokit, Octokit } from "@/github";
 
 import { notFound } from "../util";
@@ -144,6 +145,24 @@ export async function checkUserHasAccessToInstallation(
     octokit.apps.listInstallationsForAuthenticatedUser,
   );
   return result.some((installation) => installation.id === ghInstallationId);
+}
+
+/**
+ * The installation GitHub knows by this id, or a `NOT_FOUND` error: what is
+ * not an integer names none, and Postgres refuses it.
+ */
+export async function getInstallationByGithubId(
+  githubId: string,
+): Promise<GithubInstallation> {
+  const id = Number(githubId);
+  const installation =
+    Number.isInteger(id) && Math.abs(id) <= PG_INTEGER_MAX
+      ? await GithubInstallation.query().findOne({ githubId: id })
+      : null;
+  if (!installation) {
+    throw notFound("Installation not found");
+  }
+  return installation;
 }
 
 /**

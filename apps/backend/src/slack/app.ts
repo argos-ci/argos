@@ -39,7 +39,11 @@ function setAccountIdInCookies(
     secure: true,
     keys: [config.get("slack.stateSecret")],
   });
-  cookies.set("slack_accountId", accountId, { signed: true });
+  cookies.set("slack_accountId", accountId, {
+    signed: true,
+    // Not "strict": Slack redirects back to where it is read.
+    sameSite: "lax",
+  });
 }
 
 /**

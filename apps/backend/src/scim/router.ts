@@ -18,6 +18,7 @@ import { safeParseBearerFromHeader } from "@/auth/auth-header";
 import config from "@/config";
 import type { Team, TeamScimToken } from "@/database/models";
 import logger from "@/logger";
+import { getErrorStatusCode } from "@/util/error";
 import { createRedisStore } from "@/util/rate-limit";
 import { asyncHandler } from "@/web/util";
 
@@ -362,14 +363,6 @@ router.use((_req, _res, next) => {
   next(new ScimError(404, "Resource not found."));
 });
 
-function getStatusCode(error: unknown): number {
-  return error instanceof Error &&
-    "statusCode" in error &&
-    typeof error.statusCode === "number"
-    ? error.statusCode
-    : 500;
-}
-
 const errorHandler: ErrorRequestHandler = (
   error: unknown,
   _req,
@@ -379,7 +372,7 @@ const errorHandler: ErrorRequestHandler = (
   if (res.headersSent) {
     return;
   }
-  const status = getStatusCode(error);
+  const status = getErrorStatusCode(error);
   if (status >= 500) {
     logger.error({
       error,

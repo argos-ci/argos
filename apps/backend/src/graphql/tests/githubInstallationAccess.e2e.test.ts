@@ -156,6 +156,33 @@ const test = base.extend<{
   },
 });
 
+test("answers not found for an installation id that is not an integer", async ({
+  fixture,
+}) => {
+  const { owner, outsider, outsiderProject } = fixture;
+  const installationId = "not-a-number";
+  const repository = { owner: "victim-org", repo: "secret-infra" };
+  const responses = await Promise.all([
+    send(owner, RepositoriesQuery, { installationId }),
+    send(owner, RepositoriesQuery, { installationId: "99999999999" }),
+    send(owner, ImportGithubProjectMutation, {
+      input: {
+        accountSlug: owner.teamAccount.slug,
+        installationId,
+        ...repository,
+      },
+    }),
+    send(outsider, LinkGithubRepositoryMutation, {
+      input: { projectId: outsiderProject.id, installationId, ...repository },
+    }),
+  ]);
+  for (const res of responses) {
+    expect(res.body.errors).toMatchObject([
+      { message: "Installation not found", extensions: { code: "NOT_FOUND" } },
+    ]);
+  }
+});
+
 describe("ghApiInstallationRepositories", () => {
   test("lists a light installation's repositories to an admin of its team", async ({
     fixture,

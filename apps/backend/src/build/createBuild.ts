@@ -63,6 +63,14 @@ export async function createBuild(params: {
     );
   }
 
+  const { githubRepositoryId } = params.project;
+  if (mergeQueuePrNumbers.length > 0 && !githubRepositoryId) {
+    throw boom(
+      400,
+      "`mergeQueuePrNumbers` requires a project linked to a GitHub repository. Link one in the project settings.",
+    );
+  }
+
   const commitSha = getBuildCommitSha(
     { prHeadCommit: params.prHeadCommit },
     { commit: params.commit },
@@ -80,11 +88,11 @@ export async function createBuild(params: {
         if (!params.prNumber) {
           return null;
         }
-        if (!params.project.githubRepositoryId) {
+        if (!githubRepositoryId) {
           return null;
         }
         return getOrCreatePullRequest({
-          githubRepositoryId: params.project.githubRepositoryId,
+          githubRepositoryId,
           number: params.prNumber,
         });
       })(),
@@ -120,11 +128,9 @@ export async function createBuild(params: {
         });
       })(),
       (async () => {
-        if (mergeQueuePrNumbers.length === 0) {
+        if (!githubRepositoryId) {
           return [];
         }
-        const { githubRepositoryId } = params.project;
-        invariant(githubRepositoryId, "Checked before");
         return Promise.all(
           mergeQueuePrNumbers.map((number) =>
             getOrCreatePullRequest({

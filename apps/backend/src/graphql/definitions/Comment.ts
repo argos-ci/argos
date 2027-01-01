@@ -42,6 +42,7 @@ import {
   subscribeUserToCommentThread,
   unsubscribeUserFromCommentThread,
 } from "@/database/services/comment-notification-subscription";
+import { isValidPgBigInt } from "@/database/util/biginteger";
 import { resolveCommentMediaVersionId } from "@/media/version";
 
 import {
@@ -618,10 +619,12 @@ export const resolvers: IResolvers = {
       if (input.screenshotDiffId) {
         // Only check the diff belongs to this build — a non-existent id would
         // fail the insert anyway, but a diff from another build would not.
-        const diff = await ScreenshotDiff.query().findOne({
-          id: input.screenshotDiffId,
-          buildId: build.id,
-        });
+        const diff = isValidPgBigInt(input.screenshotDiffId)
+          ? await ScreenshotDiff.query().findOne({
+              id: input.screenshotDiffId,
+              buildId: build.id,
+            })
+          : null;
         if (!diff) {
           throw notFound("Screenshot diff not found");
         }

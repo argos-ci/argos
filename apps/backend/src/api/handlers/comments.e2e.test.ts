@@ -164,6 +164,17 @@ describe("createComment", () => {
     expect(res.body.anchor).toEqual({ type: "point", x: 0.5, y: 0.5 });
   });
 
+  test("answers 404 for a malformed screenshot diff id", async ({
+    build,
+    scopedPatToken,
+  }) => {
+    await request(app)
+      .post(`/projects/acme/web/builds/${build.number}/comments`)
+      .set(auth(scopedPatToken))
+      .send({ body: "Which one?", screenshotDiffId: "not-a-number" })
+      .expect(404);
+  });
+
   test("anchors a comment to an area", async ({
     build,
     screenshotDiffs,

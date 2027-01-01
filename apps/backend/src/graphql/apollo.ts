@@ -11,10 +11,15 @@ import logger from "@/logger";
 import { HTTPError } from "@/util/error";
 
 import { getContext, type Context } from "./context";
+import { formatError, getUnexpectedError } from "./format-error";
 import { operationParseOptions, OperationLimitsRule } from "./operation-limits";
 import { schema } from "./schema";
 
 const apolloSentryPlugin: ApolloServerPlugin<Context> = {
+  // `didEncounterErrors` is not called for these.
+  contextCreationDidFail: async ({ error }) => {
+    logger.error({ error }, "GraphQL context creation failed");
+  },
   requestDidStart: async () => {
     return {
       didEncounterErrors: async (ctx) => {
@@ -68,6 +73,17 @@ const apolloSentryPlugin: ApolloServerPlugin<Context> = {
               path: error.path,
             });
             Sentry.captureException(error);
+            const unexpected = getUnexpectedError(error);
+            if (unexpected) {
+              logger.error(
+                {
+                  error: unexpected,
+                  operationName: ctx.operationName,
+                  reportToSentry: false, // Captured above, with the query
+                },
+                error.message,
+              );
+            }
           });
         }
       },
@@ -88,6 +104,7 @@ const ignoreDisconnectPlugin: ApolloServerPlugin<Context> = {
 
 export const apolloServer = new ApolloServer<Context>({
   schema,
+  formatError,
   plugins: [ignoreDisconnectPlugin, apolloSentryPlugin],
   validationOptions: { hideSuggestions: true },
   parseOptions: operationParseOptions,

@@ -17,7 +17,7 @@ import {
 import logger from "@/logger";
 import { getProtectedResourceMetadataUrl } from "@/oauth/metadata";
 import { isExpectedError } from "@/sentry/expected-error";
-import { boom, HTTPError } from "@/util/error";
+import { boom, getErrorStatusCode, HTTPError } from "@/util/error";
 import { asyncHandler } from "@/web/util";
 
 import {
@@ -200,12 +200,7 @@ export const errorHandler: ErrorRequestHandler = (
       ? DetailsSchema.safeParse(error.details).data
       : undefined;
 
-  const statusCode =
-    error instanceof Error &&
-    "statusCode" in error &&
-    typeof error.statusCode === "number"
-      ? error.statusCode
-      : 500;
+  const statusCode = getErrorStatusCode(error);
 
   const message =
     error instanceof Error ? error.message : "Internal server error";
@@ -231,8 +226,6 @@ export const errorHandler: ErrorRequestHandler = (
     );
   }
 
-  // A server error's message is ours (a query, a stack frame): it goes to
-  // the logs, not to the client.
   res.status(statusCode).json({
     error: statusCode >= 500 ? "Internal server error" : message,
     details,

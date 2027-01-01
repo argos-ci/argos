@@ -167,9 +167,9 @@ const CommonRequestBodySchema = z.object({
   mergeQueue: z.boolean().nullish().meta({
     description: "Whether the build has been created in a merge queue",
   }),
-  mergeQueuePrNumbers: z.array(z.number().int().min(1)).min(1).nullish().meta({
+  mergeQueuePrNumbers: z.array(GitPRNumberSchema).min(1).nullish().meta({
     description:
-      "Pull request numbers aggregated by the merge queue build. Requires `mergeQueue` to be `true`.",
+      "Pull request numbers aggregated by the merge queue build. Requires `mergeQueue` to be `true` and a project linked to a GitHub repository.",
   }),
   subset: z
     .boolean()
