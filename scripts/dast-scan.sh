@@ -186,4 +186,8 @@ jq -rs '[.[].site[] | select(.["@host"] | endswith(".argos-ci.com")) | .alerts[]
       else .riskdesc | split(" ")[0] end]
   | group_by(.) | map("  \(.[0]): \(length)") | .[]' \
   "$out"/{web,graphql,rest}.json >>"$out/summary.txt"
+# Confirms or rules out an injection alert: ZAP only compares answers, which also
+# change when another request writes, while an unescaped quote breaks the query.
+echo "SQL syntax errors in the database: $(docker logs "$prefix-postgres" 2>&1 |
+  grep -cE "ERROR: +(syntax error at|unterminated )")" >>"$out/summary.txt"
 echo "dast-scan: reports in $out"
