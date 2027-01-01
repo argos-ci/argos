@@ -12,6 +12,7 @@ import {
   planAutomationRuns,
 } from "@/automation/triggerAutomation";
 import type { AutomationMessage } from "@/automation/types/events";
+import { getBaseBuild } from "@/build/base-build";
 import { gitProviders } from "@/build/strategy/strategies/ci/base";
 import { knex, transaction } from "@/database";
 import {
@@ -257,20 +258,6 @@ async function recordLandedFixes(
         .whereNull("landedAt");
     }
   }
-}
-
-/**
- * The build whose screenshots the build's diffs compare with: on a reference
- * branch, the previous reference build.
- */
-async function getBaseBuild(build: Build): Promise<ComparedBuild | null> {
-  if (!build.baseScreenshotBucketId) {
-    return null;
-  }
-  const baseBuild = await Build.query()
-    .findOne({ compareScreenshotBucketId: build.baseScreenshotBucketId })
-    .withGraphFetched("compareScreenshotBucket");
-  return baseBuild ?? null;
 }
 
 /**

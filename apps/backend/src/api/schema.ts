@@ -62,6 +62,7 @@ import {
 import { getAccountAnalyticsOperation } from "./handlers/getAccountAnalytics";
 import { getAuthProjectOperation } from "./handlers/getAuthProject";
 import { getBuildOperation } from "./handlers/getBuild";
+import { getBuildSummaryOperation } from "./handlers/getBuildSummary";
 import {
   getBuildCommentOperation,
   getMediaCommentOperation,
@@ -560,6 +561,9 @@ export const zodSchema = {
     },
     "/projects/{owner}/{project}/builds/{buildNumber}": {
       get: getBuildOperation,
+    },
+    "/projects/{owner}/{project}/builds/{buildNumber}/summary": {
+      get: getBuildSummaryOperation,
     },
     "/projects/{owner}/{project}/builds/{buildNumber}/diffs": {
       get: listBuildDiffsOperation,

@@ -24,7 +24,7 @@ export const PageParamsSchema = z
     id: "PageParams",
   });
 
-const PageInfoSchema = z
+export const PageInfoSchema = z
   .object({
     total: z.number().meta({
       description: "Total number of items",

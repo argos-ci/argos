@@ -2,7 +2,10 @@ import { z } from "zod";
 import { ZodOpenApiOperationObject } from "zod-openapi";
 
 import { ScreenshotDiff } from "@/database/models";
-import { sortScreenshotDiffsForBuild } from "@/database/services/screenshot-diffs";
+import {
+  sortScreenshotDiffsForBuild,
+  whereScreenshotDiffNeedsReview,
+} from "@/database/services/screenshot-diffs";
 
 import { loadBuildForAuth, VIEW_BUILD_ACCESS } from "../auth/build";
 import { BuildNumber } from "../schema/primitives/build";
@@ -103,27 +106,7 @@ export const listBuildDiffs: CreateAPIHandler = ({ get }) => {
         );
 
       if (needsReview) {
-        diffsQuery.where((qb) => {
-          qb.where((changedQuery) => {
-            changedQuery
-              .whereNotNull("screenshot_diffs.score")
-              .where("screenshot_diffs.score", ">", 0)
-              .where("screenshot_diffs.ignored", false);
-          }).orWhere((addedQuery) => {
-            addedQuery
-              .whereNull("screenshot_diffs.baseScreenshotId")
-              .whereNotNull("screenshot_diffs.compareScreenshotId")
-              .where(
-                "compareScreenshot.name",
-                "!~",
-                ScreenshotDiff.screenshotFailureRegexp.source,
-              );
-          });
-
-          if (!build.subset) {
-            qb.orWhereNull("screenshot_diffs.compareScreenshotId");
-          }
-        });
+        whereScreenshotDiffNeedsReview(diffsQuery, build);
       }
 
       const diffs = await sortScreenshotDiffsForBuild(diffsQuery).page(

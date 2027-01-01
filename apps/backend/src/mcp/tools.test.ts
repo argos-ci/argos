@@ -49,6 +49,7 @@ describe("buildMcpTools", () => {
         "getAutomationRule",
         "getBuild",
         "getBuildComment",
+        "getBuildSummary",
         "getMe",
         "getMedia",
         "getMediaComment",

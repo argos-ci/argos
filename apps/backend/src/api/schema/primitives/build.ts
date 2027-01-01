@@ -101,7 +101,7 @@ export const BuildIdSchema = z.string().meta({
   id: "BuildId",
 });
 
-const BuildGitReferenceSchema = z
+export const BuildGitReferenceSchema = z
   .object({
     sha: GitCommitShaSchema.meta({
       description: "The commit SHA",
