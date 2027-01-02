@@ -84,6 +84,7 @@ loggedTest(
     });
     await expect(sidebar.getByText("The page is taller")).toBeVisible();
     await expect(sidebar.getByText("Unexpected")).toBeVisible();
+    await waitForDiffListToSettle(page);
     await screenshot(page, "build-snapshot-explanation");
   },
 );
