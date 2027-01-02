@@ -78,7 +78,7 @@ import {
   useGetDiffStatus,
 } from "./BuildReviewState";
 import { EvaluationStatus } from "./EvaluationStatus";
-import { ExplanationGroupLabel } from "./explanations/ExplanationGroupLabel";
+import { ExplanationVerdictChip } from "./explanations/ExplanationParts";
 import { getBrowserLabel } from "./metadata/browser/browserLabels";
 import { FilterStateContext } from "./metadata/filters/FilterState";
 import { resolveDiffMetadata } from "./metadata/utils";
@@ -443,7 +443,15 @@ function ListHeaderName(props: { group: DiffListGroup }) {
         </div>
       );
     case "explanation":
-      return <ExplanationGroupLabel explanation={group.explanation} />;
+      return (
+        <div className="flex flex-1 items-center">
+          {group.verdict ? (
+            <ExplanationVerdictChip verdict={group.verdict} />
+          ) : (
+            <span className="text-low text-sm font-medium">No explanation</span>
+          )}
+        </div>
+      );
     default:
       assertNever(group);
   }

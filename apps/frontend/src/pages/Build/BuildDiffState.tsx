@@ -25,7 +25,7 @@ import {
   type DiffGroupName,
 } from "@/containers/Build/BuildDiffGroup";
 import { DocumentType, graphql } from "@/gql";
-import { ScreenshotDiffStatus } from "@/gql/graphql";
+import { ChangeExplanationVerdict, ScreenshotDiffStatus } from "@/gql/graphql";
 import { useEventCallback } from "@/ui/useEventCallback";
 
 import {
@@ -37,7 +37,7 @@ import {
 import { useBuildReviewState } from "./BuildReviewState";
 import { EvaluationStatus } from "./EvaluationStatus";
 import {
-  arrangeExplanations,
+  VERDICT_ORDER,
   type BuildExplanation,
 } from "./explanations/explanations";
 import {
@@ -243,7 +243,7 @@ export type DiffListGroup =
       type: "explanation";
       name: string;
       /** Null for the group of the changes nobody explained. */
-      explanation: BuildExplanation["explanation"] | null;
+      verdict: ChangeExplanationVerdict | null;
     });
 
 /**
@@ -771,10 +771,10 @@ function groupDiffsByTest(
 }
 
 /**
- * Groups the changes by what explains them, arranged for a reviewer. The other
- * diffs keep their status groups, around them.
+ * Groups the changes by the verdict of what explains them. The other diffs keep
+ * their status groups, around them.
  *
- * Like the tests, an explanation does not move as its diffs are marked.
+ * Like in a test, a diff does not move as it is marked.
  */
 function groupDiffsByExplanation(
   diffs: Diff[],
@@ -811,17 +811,23 @@ function groupDiffsByExplanation(
     changes,
     (diff) => explanationByDiffId.get(diff.id) ?? null,
   );
-  const changeGroups = arrangeExplanations(
-    context.explanations.map(({ explanation }) => explanation),
-    (explanation) => explanation.verdict,
-  ).flatMap((explanation) => {
-    const diffs = changesByExplanation.get(explanation);
-    return diffs
+  const changeGroups = VERDICT_ORDER.flatMap((verdict) => {
+    // One explanation after the other, so the changes with the same cause are
+    // reviewed in a row.
+    const explanations = verdict
+      ? context.explanations
+          .map(({ explanation }) => explanation)
+          .filter((explanation) => explanation.verdict === verdict)
+      : [null];
+    const diffs = explanations.flatMap(
+      (explanation) => changesByExplanation.get(explanation) ?? [],
+    );
+    return diffs.length > 0
       ? [
           {
             type: "explanation" as const,
-            name: explanation ? `explanation:${explanation.id}` : "unexplained",
-            explanation,
+            name: verdict ? `explanation:${verdict}` : "unexplained",
+            verdict,
             diffs,
             defaultExpanded: true,
           },

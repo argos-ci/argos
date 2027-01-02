@@ -40,21 +40,15 @@ export type ExplainedBuild = DocumentType<typeof _BuildFragment>;
 export type BuildExplanation = ExplainedBuild["explanations"]["items"][number];
 
 /**
- * Arrange explanations for a reviewer: what needs a look, the changes nobody
- * explained (null), then what was explained as expected.
+ * The order a reviewer goes through verdicts: what needs a look, the changes
+ * nobody explained (null), then what was explained as expected.
  */
-export function arrangeExplanations<Item>(
-  items: readonly Item[],
-  getVerdict: (item: Item) => ChangeExplanationVerdict,
-): (Item | null)[] {
-  const checkIsExpected = (item: Item) =>
-    getVerdict(item) === ChangeExplanationVerdict.Expected;
-  return [
-    ...items.filter((item) => !checkIsExpected(item)),
-    null,
-    ...items.filter(checkIsExpected),
-  ];
-}
+export const VERDICT_ORDER = [
+  ChangeExplanationVerdict.Unexpected,
+  ChangeExplanationVerdict.Unsure,
+  null,
+  ChangeExplanationVerdict.Expected,
+] as const;
 
 /**
  * Get the URL of the earlier build an explanation carried over from, null when

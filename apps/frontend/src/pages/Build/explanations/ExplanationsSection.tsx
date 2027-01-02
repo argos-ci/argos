@@ -22,9 +22,9 @@ import {
   ExplanationVerdictChip,
 } from "./ExplanationParts";
 import {
-  arrangeExplanations,
   useGetChangesReview,
   useGetExplanationSourceHref,
+  VERDICT_ORDER,
   type BuildExplanation,
   type ChangesReview,
   type ExplainedBuild,
@@ -112,24 +112,24 @@ export function ExplanationsCard(props: {
   repoUrl: string | null;
 }) {
   const { explanations, unexplained, onApprove, repoUrl } = props;
-  const entries = arrangeExplanations(
-    explanations,
-    ({ item }) => item.explanation.verdict,
-  );
   return (
     <Panel elevation={0} className="pb-1!">
       <PanelHeader className="mb-1">
         <PanelTitle icon={MessageSquareTextIcon}>Explanations</PanelTitle>
       </PanelHeader>
       <ul className="divide-y-thin flex flex-col px-4">
-        {entries.map((entry) =>
-          entry ? (
-            <ExplanationRow
-              key={entry.item.explanation.id}
-              {...entry}
-              onApprove={onApprove}
-              repoUrl={repoUrl}
-            />
+        {VERDICT_ORDER.map((verdict) =>
+          verdict ? (
+            explanations
+              .filter(({ item }) => item.explanation.verdict === verdict)
+              .map((entry) => (
+                <ExplanationRow
+                  key={entry.item.explanation.id}
+                  {...entry}
+                  onApprove={onApprove}
+                  repoUrl={repoUrl}
+                />
+              ))
           ) : unexplained ? (
             <ChangesRow
               key="unexplained"

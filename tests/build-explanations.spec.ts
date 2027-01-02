@@ -110,7 +110,15 @@ loggedTest(
     await page.keyboard.press("Escape");
 
     await explainBuild({ build, userId: auth.user.id });
-    await expect(getExplanation(page, "The page is taller")).toBeVisible();
+    await createChangeExplanation({
+      build,
+      userId: auth.user.id,
+      agent: "claude-code",
+      verdict: "expected",
+      reason: "The page is shorter since its footer moved.",
+      screenshotDiffIds: await getDiffIds(build, "dummy-375x720.png"),
+    });
+    await expect(getExplanation(page, "The page is shorter")).toBeVisible();
 
     await pickDisplayOption(page, "Names");
     await pickDisplayOption(page, "Explanation");
@@ -122,8 +130,8 @@ loggedTest(
       "Expected",
     ]);
 
-    // A change stays with its explanation once reviewed.
-    const expected = headers.filter({ hasText: "New snapshots" });
+    // A change stays in its group once reviewed.
+    const expected = headers.filter({ hasText: /^Expected/ });
     const rows = list.locator("[role='button'][data-index]");
     await rows.filter({ hasText: "bear-320x1024.jpg" }).click();
     await expect(
@@ -133,7 +141,7 @@ loggedTest(
     await expect(
       page.getByRole("button", { name: /^Submit review\s*1\s*\/\s*16$/ }),
     ).toBeVisible();
-    await expect(expected).toContainText(/\/ 8$/);
+    await expect(expected).toContainText(/\/ 9$/);
     await waitForDiffListToSettle(page);
     await screenshot(page, "build-snapshot-list-by-explanation");
 
