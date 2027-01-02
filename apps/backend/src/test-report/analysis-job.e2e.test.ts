@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
+import config from "@/config";
 import { factory, setupDatabase } from "@/database/testing";
 import logger from "@/logger";
 import { setupRedis } from "@/util/redis/testing";
@@ -21,7 +22,12 @@ describe("testRunAnalysisJob", () => {
     await setupDatabase();
   });
 
-  test("stores the coverage of a run and the time balancing saved", async () => {
+  afterEach(() => {
+    config.set("testReports.billingStartDate", "");
+  });
+
+  test("stores the coverage of a run, the time balancing saved and its billing verdict", async () => {
+    config.set("testReports.billingStartDate", "2026-12-14T00:00:00Z");
     const project = await factory.Project.create();
     await createIngestedTestRun({
       projectId: project.id,
@@ -77,6 +83,7 @@ describe("testRunAnalysisJob", () => {
       ],
       duplicateTestCount: 0,
       unrunTestCount: 0,
+      billingVerdict: "first_runs",
     });
   });
 });

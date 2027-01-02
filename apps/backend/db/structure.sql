@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict ljk5bZsgl80AW44YKY7hUUrqIvLVegzNMYmDOVsXvEiZJvmwLKffH4BhytJTQtJ
+\restrict WyvWxKgW9CjWfU6d34JvNzExcKQMGrqODdkqc4ssPYGlLtIJ3Oa73L0rHFsYaF2
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -456,6 +456,21 @@ ALTER SEQUENCE public.automation_runs_id_seq OWNER TO postgres;
 
 ALTER SEQUENCE public.automation_runs_id_seq OWNED BY public.automation_runs.id;
 
+
+--
+-- Name: billable_test_run_usage; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.billable_test_run_usage (
+    "testRunId" bigint NOT NULL,
+    "projectId" bigint NOT NULL,
+    suite character varying(255),
+    "ranAt" timestamp with time zone NOT NULL,
+    "testDurationMs" bigint NOT NULL
+);
+
+
+ALTER TABLE public.billable_test_run_usage OWNER TO postgres;
 
 --
 -- Name: build_merge_queue_gh_pull_requests; Type: TABLE; Schema: public; Owner: postgres
@@ -3644,7 +3659,9 @@ CREATE TABLE public.test_runs (
     "duplicateTestCount" integer,
     "unrunTestCount" integer,
     "shardSplits" jsonb,
+    "billingVerdict" text,
     CONSTRAINT test_runs_balancing_check CHECK ((balancing = ANY (ARRAY['on'::text, 'off'::text, 'mixed'::text]))),
+    CONSTRAINT "test_runs_billingVerdict_check" CHECK (("billingVerdict" = ANY (ARRAY['billable'::text, 'not_balanced'::text, 'first_runs'::text, 'low_gain'::text]))),
     CONSTRAINT test_runs_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'complete'::text])))
 );
 
@@ -4852,6 +4869,14 @@ ALTER TABLE ONLY public.automation_rules
 
 ALTER TABLE ONLY public.automation_runs
     ADD CONSTRAINT automation_runs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: billable_test_run_usage billable_test_run_usage_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.billable_test_run_usage
+    ADD CONSTRAINT billable_test_run_usage_pkey PRIMARY KEY ("testRunId");
 
 
 --
@@ -6264,6 +6289,13 @@ CREATE INDEX automation_runs_waituntil_index ON public.automation_runs USING btr
 
 
 --
+-- Name: billable_test_run_usage_projectid_ranat_index; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX billable_test_run_usage_projectid_ranat_index ON public.billable_test_run_usage USING btree ("projectId", "ranAt");
+
+
+--
 -- Name: build_notification_subscriptions_userid_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -7639,6 +7671,14 @@ ALTER TABLE ONLY public.automation_runs
 
 
 --
+-- Name: billable_test_run_usage billable_test_run_usage_projectid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.billable_test_run_usage
+    ADD CONSTRAINT billable_test_run_usage_projectid_foreign FOREIGN KEY ("projectId") REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: build_merge_queue_gh_pull_requests build_merge_queue_gh_pull_requests_buildid_foreign; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -8858,7 +8898,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ljk5bZsgl80AW44YKY7hUUrqIvLVegzNMYmDOVsXvEiZJvmwLKffH4BhytJTQtJ
+\unrestrict WyvWxKgW9CjWfU6d34JvNzExcKQMGrqODdkqc4ssPYGlLtIJ3Oa73L0rHFsYaF2
 
 -- Knex migrations
 
@@ -9210,3 +9250,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026122
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261228120000_screenshot-diff-word-changes.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261230212705_add_oauth_client_metadata_expires_at.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261231193720_bill-increase-alert.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20270102120000_test-run-billing.js', 1, NOW());

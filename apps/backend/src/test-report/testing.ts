@@ -101,7 +101,8 @@ export async function createIngestedTestRun(input: {
 
 /**
  * An analyzed run of two shards: the slowest one, and one of `fastestShardMs`,
- * as long as the slowest unless told otherwise.
+ * as long as the slowest unless told otherwise. Each only ran tests, one after
+ * the other.
  */
 export async function createAnalyzedTestRun(
   values: Partial<TestRun> & {
@@ -126,9 +127,15 @@ export async function createAnalyzedTestRun(
       testRunId: testRun.id,
       index: 1,
       durationMs: values.durationMs,
+      testDurationMs: values.durationMs,
       ...counts,
     },
-    { testRunId: testRun.id, index: 2, durationMs: fastestShardMs },
+    {
+      testRunId: testRun.id,
+      index: 2,
+      durationMs: fastestShardMs,
+      testDurationMs: fastestShardMs,
+    },
   ]);
   return testRun;
 }

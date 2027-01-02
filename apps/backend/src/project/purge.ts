@@ -56,9 +56,9 @@ const TEST_RUN_BATCH_SIZE = 10;
  * A deleted project loses its builds, screenshots, diffs, tests, comments,
  * media, deployments and test reports, with the files nothing else
  * references, in storage too. While its account lives, the project row stays with its screenshot
- * buckets, emptied of branches and commits, its audit trail and its test result
- * usage: they hold the usage the account was billed for. A deleted account
- * loses those too.
+ * buckets, emptied of branches and commits, its audit trail, its test result
+ * usage and its billable test runs, emptied of suites: they hold the usage the
+ * account was billed for. A deleted account loses those too.
  *
  * Works in short transactions until its time is up. Every step deletes what is
  * left, so the next run picks up where this one stopped.
@@ -197,8 +197,8 @@ async function purgeProject(
     }
     await transaction(async (trx) => {
       await AuditTrail.query(trx).where("projectId", projectId).delete();
-      // Takes the rows that cascade from it: events, test result usage, and
-      // token and webhook links.
+      // Takes the rows that cascade from it: events, test result usage,
+      // billable test runs, and token and webhook links.
       await Project.query(trx).deleteById(projectId);
     });
   } else {
@@ -206,6 +206,19 @@ async function purgeProject(
       .whereNotNull("commit")
       .pluck("id");
     if (!(await forEachChunk(deadline, bucketIds, BATCH_SIZE, clearBuckets))) {
+      return false;
+    }
+    const billableTestRunIds = await projectRows("billable_test_run_usage")
+      .whereNotNull("suite")
+      .pluck("testRunId");
+    if (
+      !(await forEachChunk(
+        deadline,
+        billableTestRunIds,
+        BATCH_SIZE,
+        clearBillableTestRuns,
+      ))
+    ) {
       return false;
     }
     await Project.query()
@@ -263,6 +276,13 @@ async function clearBuckets(ids: string[]): Promise<void> {
   await ScreenshotBucket.query()
     .whereIn("id", ids)
     .patch({ branch: null, commit: null, name: null });
+}
+
+/** Keep the billed time of test runs, and drop the suite the customer named. */
+async function clearBillableTestRuns(testRunIds: string[]): Promise<void> {
+  await knex("billable_test_run_usage")
+    .whereIn("testRunId", testRunIds)
+    .update({ suite: null });
 }
 
 /**

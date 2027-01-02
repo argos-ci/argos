@@ -2,6 +2,7 @@ import { TestRun, TestRunShard } from "@/database/models";
 import { createJob } from "@/job-core";
 
 import { analyzeTestRun, type AnalyzedShard } from "./analysis";
+import { countBillableTestRun } from "./billing";
 import { getUsualDurations } from "./durations";
 import { normalizeTestReport } from "./normalize";
 import { readReport } from "./storage";
@@ -55,6 +56,7 @@ export const testRunAnalysisJob = createJob<string>(
           usualDurations: await getUsualDurations(shards),
         }),
       );
+      await countBillableTestRun(testRun, shards);
     },
   },
   { timeout: 5 * 60 * 1000 },
