@@ -89,6 +89,7 @@ function AcceptButton(props: {
       <ToolbarButton
         variant={isActive ? "success" : undefined}
         iconOnly
+        aria-label="Accept"
         aria-pressed={isActive}
         onClick={toggle}
         disabled={props.disabled}
@@ -122,6 +123,7 @@ function RejectButton(props: {
       <ToolbarButton
         variant={isActive ? "danger" : undefined}
         iconOnly
+        aria-label="Reject"
         aria-pressed={isActive}
         onClick={toggle}
         disabled={props.disabled}

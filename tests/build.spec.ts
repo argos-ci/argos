@@ -357,7 +357,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`,
     );
     await page.getByRole("button", { name: "Submit review" }).click();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
 
     // Two more builds ran on the same commit and nobody has reviewed them, so
     // finishing this one hands the reviewer straight to the next.
@@ -434,9 +434,8 @@ loggedTest(
       .click();
     // Marking the build's only change opens the review dialog on its own. That
     // dialog hosts a review form outside the page's children — it has to reach
-    // the same next-build prompt the header popover does. IconButtons carry no
-    // accessible name, so the thumb icon locates the button.
-    await page.locator("button:has(.lucide-thumbs-up)").first().click();
+    // the same next-build prompt the header popover does.
+    await page.getByRole("button", { name: "Accept", exact: true }).click();
     const reviewDialog = page.getByRole("dialog", {
       name: "Submit your review",
     });
@@ -478,7 +477,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`,
     );
     await page.getByRole("button", { name: "Submit review" }).click();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
 
     const dialog = page.getByRole("dialog", { name: "Review the next build" });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
@@ -582,7 +581,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`,
     );
     await page.getByRole("button", { name: "Submit review" }).click();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
 
     const dialog = page.getByRole("dialog", {
       name: "Review the latest build",
@@ -642,7 +641,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`,
     );
     await page.getByRole("button", { name: "Submit review" }).click();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
 
     // The latest build has no changes: the prompt falls back to the commit's
     // suites still awaiting a review.
@@ -671,7 +670,7 @@ loggedTest(
       `/${team.account.slug}/${project.name}/builds/${defaultBuild.number}`,
     );
     await page.getByRole("button", { name: "Submit review" }).click();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
 
     const dialog = page.getByRole("dialog", { name: "Nothing left to review" });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
@@ -929,12 +928,10 @@ loggedTest(
       .first()
       .click();
 
-    // `aria-pressed` narrows it to the toolbar's own accept button: a diff
-    // list header carries the same thumb once its whole group is accepted, and
-    // it comes first in the document.
-    const acceptButton = page.locator(
-      "button[aria-pressed]:has(.lucide-thumbs-up)",
-    );
+    const acceptButton = page.getByRole("button", {
+      name: "Accept",
+      exact: true,
+    });
 
     // Marking a snapshot takes the reviewer to the next one, which is why a
     // mistake is always noticed from somewhere else: undo has to put the mark

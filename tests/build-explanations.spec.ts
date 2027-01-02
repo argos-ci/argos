@@ -84,6 +84,7 @@ loggedTest(
     });
     await expect(sidebar.getByText("The page is taller")).toBeVisible();
     await expect(sidebar.getByText("Unexpected")).toBeVisible();
+    await waitForDiffListToSettle(page);
     await screenshot(page, "build-snapshot-explanation");
   },
 );
@@ -122,7 +123,7 @@ loggedTest(
 
     await pickDisplayOption(page, "Names");
     await pickDisplayOption(page, "Explanation");
-    const headers = list.locator("button");
+    const headers = list.locator("button[aria-expanded]");
     await expect(headers).toContainText([
       "Framework test failures",
       "Unexpected",
@@ -141,9 +142,15 @@ loggedTest(
     await expect(
       page.getByRole("button", { name: /^Submit review\s*1\s*\/\s*16$/ }),
     ).toBeVisible();
-    await expect(expected).toContainText(/\/ 9$/);
+    await expect(expected.locator("..")).toContainText(/\/ 9$/);
     await waitForDiffListToSettle(page);
     await screenshot(page, "build-snapshot-list-by-explanation");
+
+    // The others with the same verdict are approved at once.
+    await list.getByRole("button", { name: "Approve 8 left" }).click();
+    await expect(
+      page.getByRole("button", { name: /^Submit review\s*9\s*\/\s*16$/ }),
+    ).toBeVisible();
 
     // The choice outlives the page, and so does the open snapshot's row.
     await page.reload();

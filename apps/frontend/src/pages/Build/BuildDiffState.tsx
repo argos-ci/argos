@@ -866,7 +866,7 @@ function groupDiffs(
   }
 }
 
-function findDiffGroup(
+export function findDiffGroup(
   groups: DiffListGroup[],
   diff: Diff | null,
 ): DiffListGroup | null {

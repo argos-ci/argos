@@ -48,6 +48,8 @@ import { NoScreenshotsBuildEmptyState } from "@/containers/Build/BuildEmptyState
 import { useBuildHotkey } from "@/containers/Build/BuildHotkeys";
 import { DiffStatusIcon } from "@/containers/Build/DiffStatusIcon";
 import { useIsPhoneLayout } from "@/containers/Build/PhoneLayout";
+import { useProjectPermission } from "@/containers/Project/PermissionsContext";
+import { ProjectPermission } from "@/gql/graphql";
 import { Badge } from "@/ui/Badge";
 import { Button, ButtonIcon } from "@/ui/Button";
 import { Heading } from "@/ui/Heading";
@@ -63,10 +65,11 @@ import { Truncable } from "@/ui/Truncable";
 import { useEventCallback } from "@/ui/useEventCallback";
 import { useLiveRef } from "@/ui/useLiveRef";
 
+import { ApproveGroupButton } from "./ApproveGroupButton";
 import {
-  checkDiffCanBeReviewed,
   Diff,
   DiffResult,
+  findDiffGroup,
   getFirstListedStatus,
   useBuildDiffState,
   useSearchModeState,
@@ -79,6 +82,12 @@ import {
 } from "./BuildReviewState";
 import { EvaluationStatus } from "./EvaluationStatus";
 import { ExplanationVerdictChip } from "./explanations/ExplanationParts";
+import {
+  checkIsGroupApprovable,
+  useGroupReviews,
+  useToggleGroupApproval,
+  type GroupReview,
+} from "./GroupReviews";
 import { getBrowserLabel } from "./metadata/browser/browserLabels";
 import { FilterStateContext } from "./metadata/filters/FilterState";
 import { resolveDiffMetadata } from "./metadata/utils";
@@ -306,90 +315,94 @@ function getPhoneRowVariant(diff: Diff): string | null {
   return label || null;
 }
 
-function getGroupReview(
-  diffs: readonly (Diff | null)[],
-  getDiffStatus: (diffId: string | null) => EvaluationStatus | null,
-  context: { isSubsetBuild: boolean },
-): { reviewed: number; total: number } | null {
-  let reviewed = 0;
-  let total = 0;
-  for (const diff of diffs) {
-    if (!diff || !checkDiffCanBeReviewed(diff.status, context)) {
-      continue;
-    }
-    const status = getDiffStatus(diff.id);
-    if (status === null) {
-      return null;
-    }
-    total += 1;
-    if (status !== EvaluationStatus.Pending) {
-      reviewed += 1;
-    }
-  }
-  return { reviewed, total };
-}
-
 function ListHeader(props: {
-  style: React.HTMLProps<HTMLButtonElement>["style"];
+  style: React.CSSProperties;
   onClick: ComponentPropsWithRef<"button">["onClick"];
   item: ListHeaderRow;
   activeIndex: number;
   /** Where the group's diffs stand, null when its name says it. */
   status: DiffGroupName | null;
-  /** Set on a phone: how far the review of the group went. */
-  review: { reviewed: number; total: number } | null;
+  /** How far the review of the group went, null with nothing to review. */
+  review: GroupReview | null;
+  /** Null for a group that is not approved at once. */
+  approveButton: React.ReactNode;
 }) {
-  const { style, onClick, item, activeIndex, status, review } = props;
+  const { style, onClick, item, activeIndex, status, review, approveButton } =
+    props;
   const borderB = item.borderBottom ? "border-b-thin" : "";
   const isPhone = useIsPhoneLayout();
   if (isPhone) {
     return (
-      <button
-        type="button"
-        aria-expanded={item.expanded}
+      <div
         className={clsx(
           borderB,
-          "bg-subtle active:bg-ui border-t-thin z-10 flex w-full items-center gap-2 pr-4 pl-3.5 text-left select-none focus:outline-hidden",
+          "bg-subtle active:bg-ui border-t-thin z-10 flex w-full items-center gap-2 pl-3.5 select-none",
+          approveButton ? "pr-2" : "pr-4",
         )}
         style={style}
-        onClick={onClick}
       >
+        <ListHeaderToggle expanded={item.expanded} onClick={onClick}>
+          <ChevronDownIcon
+            className={clsx(
+              "text-low size-4 shrink-0 transition",
+              !item.expanded && "-rotate-90",
+            )}
+          />
+          <ListHeaderLabel group={item.group} status={status} />
+        </ListHeaderToggle>
+        <div className="text-low pointer-events-none shrink-0 text-xs tabular-nums">
+          {review
+            ? `${review.reviewable.length - review.pending.length} / ${review.reviewable.length} reviewed`
+            : item.count}
+        </div>
+        {approveButton}
+      </div>
+    );
+  }
+  return (
+    <div
+      className={clsx(
+        borderB,
+        "bg-app hover:bg-subtle has-focus-visible:bg-subtle border-t-thin z-10 flex w-full items-center gap-1.5 pr-2 select-none",
+      )}
+      style={style}
+    >
+      <ListHeaderToggle expanded={item.expanded} onClick={onClick}>
         <ChevronDownIcon
           className={clsx(
-            "text-low size-4 shrink-0 transition",
+            "text-low m-0.75 -mr-0.75 size-2.5 shrink-0 opacity-0 transition group-hover/sidebar:opacity-100 group-focus-visible/list-header-toggle:opacity-100",
             !item.expanded && "-rotate-90",
           )}
         />
         <ListHeaderLabel group={item.group} status={status} />
-        <div className="text-low shrink-0 text-xs tabular-nums">
-          {review && review.total > 0
-            ? `${review.reviewed} / ${review.total} reviewed`
-            : item.count}
-        </div>
-      </button>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className={clsx(
-        borderB,
-        "group/list-header bg-app hover:bg-subtle focus-visible:bg-subtle border-t-thin z-10 flex w-full cursor-default items-center gap-1.5 pr-2 text-left select-none focus:outline-hidden",
-      )}
-      style={style}
-      onClick={onClick}
-    >
-      <ChevronDownIcon
-        className={clsx(
-          "text-low m-0.75 -mr-0.75 size-2.5 shrink-0 opacity-0 transition group-hover/sidebar:opacity-100 group-focus-visible/list-header:opacity-100",
-          !item.expanded && "-rotate-90",
-        )}
-      />
-      <ListHeaderLabel group={item.group} status={status} />
-      <Badge className="shrink-0">
+      </ListHeaderToggle>
+      {approveButton}
+      <Badge className="pointer-events-none shrink-0">
         {activeIndex !== -1 ? <>{activeIndex + 1} / </> : null}
         {item.count}
       </Badge>
+    </div>
+  );
+}
+
+/**
+ * Opens and closes a group. Pressed from anywhere on the header: it spreads
+ * under what sits next to it, which lets the pointer through unless it is a
+ * control of its own.
+ */
+function ListHeaderToggle(props: {
+  expanded: boolean;
+  onClick: ComponentPropsWithRef<"button">["onClick"];
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={props.expanded}
+      onClick={props.onClick}
+      className="group/list-header-toggle flex min-w-0 flex-1 cursor-default items-center gap-[inherit] self-stretch text-left before:absolute before:inset-0 before:-z-1 focus:outline-hidden"
+    >
+      {props.children}
     </button>
   );
 }
@@ -423,22 +436,23 @@ function ListHeaderName(props: { group: DiffListGroup }) {
     }
     case "test":
       return (
-        // The title keeps the room it needs, the path takes what is left: its
-        // basis is 0, so it truncates first.
-        <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        // The title keeps the room it needs, the path takes what is left. With
+        // too little to be read, it wraps out of the line instead of showing a
+        // slice of a letter.
+        <div className="flex h-lh min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 overflow-hidden text-sm">
           {group.test ? (
             <>
-              <Truncable className="text-default min-w-0 text-sm font-medium">
+              <Truncable className="text-default max-w-full min-w-0 font-medium">
                 {group.test.title}
               </Truncable>
               {group.test.prefix ? (
-                <span className="text-low min-w-0 flex-1 truncate text-xs">
+                <span className="text-low min-w-8 flex-1 truncate text-xs">
                   {group.test.prefix}
                 </span>
               ) : null}
             </>
           ) : (
-            <div className="text-low text-sm font-medium">No test</div>
+            <div className="text-low font-medium">No test</div>
           )}
         </div>
       );
@@ -903,20 +917,19 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
   const getListStatus = useGetDiffListStatus();
 
   // Per group rather than in the header, which renders on every scroll.
-  const groupReviews = useMemo(() => {
-    const reviews = new Map<string, { reviewed: number; total: number }>();
-    if (display === "rows") {
-      for (const group of groups) {
-        const review = getGroupReview(group.diffs, getDiffStatus, {
-          isSubsetBuild,
-        });
-        if (review) {
-          reviews.set(group.name, review);
-        }
+  const groupReviews = useGroupReviews();
+  const toggleGroupApproval = useToggleGroupApproval(groupReviews);
+  const canReview = useProjectPermission(ProjectPermission.Review);
+  const acceptGroupHotkey = useBuildHotkey(
+    "acceptGroup",
+    () => {
+      const activeGroup = findDiffGroup(groups, activeDiff);
+      if (activeGroup) {
+        toggleGroupApproval(activeGroup);
       }
-    }
-    return reviews;
-  }, [groups, getDiffStatus, isSubsetBuild, display]);
+    },
+    { enabled: canReview },
+  );
 
   // Per group rather than in the header, which renders on every scroll.
   const groupStatuses = useMemo(() => {
@@ -1168,16 +1181,35 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
               }
 
               switch (item.type) {
-                case "header":
+                case "header": {
+                  const activeIndex = activeDiff
+                    ? item.group.diffs.indexOf(activeDiff)
+                    : -1;
+                  const review = groupReviews.get(item.name) ?? null;
                   return (
                     <ListHeader
                       key={virtualRow.key}
                       item={item}
                       status={groupStatuses.get(item.name) ?? null}
-                      review={groupReviews.get(item.name) ?? null}
-                      activeIndex={
-                        activeDiff ? item.group.diffs.indexOf(activeDiff) : -1
+                      review={review}
+                      approveButton={
+                        review &&
+                        canReview &&
+                        checkIsGroupApprovable(item.group) ? (
+                          <ApproveGroupButton
+                            total={review.reviewable.length}
+                            pending={review.pending.length}
+                            approved={review.approved}
+                            hotkeyKeys={
+                              activeIndex !== -1
+                                ? acceptGroupHotkey.displayKeys
+                                : []
+                            }
+                            onPress={() => toggleGroupApproval(item.group)}
+                          />
+                        ) : null
                       }
+                      activeIndex={activeIndex}
                       onClick={() => {
                         toggleGroup(item.name);
                       }}
@@ -1198,6 +1230,7 @@ const InternalBuildDiffList = memo((props: BuildDiffListProps) => {
                       }}
                     />
                   );
+                }
                 case "item":
                 case "group-item": {
                   // Only a stack of cards draws the status of its group.

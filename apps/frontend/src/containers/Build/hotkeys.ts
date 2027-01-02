@@ -344,6 +344,12 @@ const hotkeyGroups = [
         description: "Mark individual change as rejected",
         envs: ["build"],
       },
+      acceptGroup: {
+        keys: [SHIFT, "KeyY"],
+        displayKeys: [SHIFT, "Y"],
+        description: "Mark whole group as accepted",
+        envs: ["build"],
+      },
       ignoreChange: {
         keys: ["KeyI"],
         displayKeys: ["I"],
