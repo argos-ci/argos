@@ -8,6 +8,7 @@ import { Toaster } from "@/ui/Toaster";
 
 import { EvaluationStatus } from "./EvaluationStatus";
 import {
+  showGroupMarkToast,
   showReviewMarkToast,
   type ReviewMarkToastProps,
 } from "./ReviewMarkToast";
@@ -84,4 +85,27 @@ export const LongName: Story = {
     subject:
       "chromium/settings/notifications/email-preferences-dark-mode-1280x720.png",
   },
+};
+
+function GroupMarkToastStory(props: { approved: boolean }) {
+  const { approved } = props;
+  useEffect(() => {
+    showGroupMarkToast({ count: 4, approved, onUndo: () => {} });
+  }, [approved]);
+  return <OverlayStage />;
+}
+
+const playGroupMark: Story["play"] = async ({ canvasElement }) => {
+  const body = within(canvasElement.ownerDocument.body);
+  await expect(await body.findByRole("button", { name: "Undo" })).toBeVisible();
+};
+
+export const GroupApproved: Story = {
+  render: () => <GroupMarkToastStory approved />,
+  play: playGroupMark,
+};
+
+export const GroupMarksRemoved: Story = {
+  render: () => <GroupMarkToastStory approved={false} />,
+  play: playGroupMark,
 };

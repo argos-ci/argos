@@ -329,7 +329,7 @@ test("review-request-reviewers.png", async ({ open, save }) => {
 test("review-popover.png", async ({ open, save }) => {
   const page = await open(seed.ada, WINDOW);
   await openSnapshot(page, "product.png");
-  const accept = page.locator("button:has(.lucide-thumbs-up)").last();
+  const accept = page.getByRole("button", { name: "Accept", exact: true });
   const submit = page.getByRole("button", { name: /^Submit review/ });
   await accept.click();
   await expect(submit).toContainText("1/8");

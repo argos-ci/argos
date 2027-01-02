@@ -24,7 +24,9 @@ loggedTest(
     await pickDisplayOption(page, "Test");
     // Both tests changed, so they come by name; each one's snapshots in the
     // order the test took them, the unchanged ones among them.
-    await expect(list.getByRole("button")).toContainText([
+    await expect(
+      list.locator("button[aria-expanded], [role='button'][data-index]"),
+    ).toContainText([
       "shows the account settings",
       "account/settings.png",
       "complete a purchase",

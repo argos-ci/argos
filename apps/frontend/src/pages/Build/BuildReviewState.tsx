@@ -33,6 +33,7 @@ import {
 import { BuildParams } from "./BuildParams";
 import { useReviewDialog } from "./BuildReviewDialog";
 import { EvaluationStatus } from "./EvaluationStatus";
+import { dismissGroupMarkToast } from "./ReviewMarkToast";
 
 type BuildReviewStateValue = {
   /**
@@ -175,8 +176,6 @@ export function useAcknowledgeMarkedDiff(
      * navigate to one of them.
      */
     resolveNextDiffOnAck?: boolean;
-    /** Only show the review dialog, for diffs marked from the overview. */
-    stayOnPage?: boolean;
   },
 ) {
   const getDiffStatus = useGetDiffEvaluationStatus();
@@ -210,7 +209,6 @@ export function useAcknowledgeMarkedDiff(
     if (reviewStatus === "complete") {
       reviewDialog.show();
     } else if (
-      !options?.stayOnPage &&
       nextDiff &&
       checkDiffCanBeReviewed(nextDiff.status, { isSubsetBuild })
     ) {
@@ -249,11 +247,19 @@ export function useAcknowledgeMarkedDiff(
     diffs,
   ]);
 
-  const planAck = useEventCallback(() => {
+  /**
+   * Takes the diff to move on to when the caller knows it, null to stay on the
+   * one in view.
+   */
+  const planAck = useEventCallback((nextDiff?: Diff | null) => {
     diffStatusesRef.current = diffStatuses;
-    nextDiffRef.current = resolveNextDiffOnAck
-      ? null
-      : getNextDiffThroughJourney();
+    if (nextDiff !== undefined) {
+      nextDiffRef.current = nextDiff;
+    } else {
+      nextDiffRef.current = resolveNextDiffOnAck
+        ? null
+        : getNextDiffThroughJourney();
+    }
   });
 
   // Snapshot the next diff to review *now* — before marking re-sorts the list —
@@ -287,23 +293,18 @@ export function useBuildReviewSummary(): Record<
     if (!diffStatuses) {
       return null;
     }
-    return Object.entries(diffStatuses).reduce<
-      Record<EvaluationStatus, Diff[]>
-    >(
-      (summary, [diffId, status]) => {
-        const diff = diffs.find((diff) => diff.id === diffId);
-        if (!diff) {
-          return summary;
-        }
+    const summary: Record<EvaluationStatus, Diff[]> = {
+      [EvaluationStatus.Accepted]: [],
+      [EvaluationStatus.Rejected]: [],
+      [EvaluationStatus.Pending]: [],
+    };
+    for (const diff of diffs) {
+      const status = diffStatuses[diff.id];
+      if (status) {
         summary[status].push(diff);
-        return summary;
-      },
-      {
-        [EvaluationStatus.Accepted]: [],
-        [EvaluationStatus.Rejected]: [],
-        [EvaluationStatus.Pending]: [],
-      },
-    );
+      }
+    }
+    return summary;
   }, [diffStatuses, diffs]);
 }
 
@@ -604,6 +605,8 @@ function useReviewMarkHistory(args: {
 
   const applyStatuses = useEventCallback(
     (statuses: Record<Diff["id"], EvaluationStatus>) => {
+      // Its Undo takes back the last marking, which is about to be another one.
+      dismissGroupMarkToast();
       argsRef.current.setDiffStatuses((diffStatuses) => ({
         ...diffStatuses,
         ...statuses,
@@ -674,6 +677,7 @@ function useReviewMarkHistory(args: {
   });
 
   const clearHistory = useEventCallback(() => {
+    dismissGroupMarkToast();
     const stacks = getStacks();
     stacks.undo.length = 0;
     stacks.redo.length = 0;

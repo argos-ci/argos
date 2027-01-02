@@ -443,8 +443,9 @@ Specs in `tests/*.spec.ts` run against the built app.
 - Screenshot with `screenshot()` from `tests/util.ts`. It neutralizes
   `data-visual-test="transparent"` content (`<Time>`); pass `replacements` for
   other unstable text.
-- Locate icon-only buttons by their lucide class
-  (`button:has(.lucide-thumbs-up)`): tooltips give them no accessible name.
+- Locate an icon-only button by its `aria-label`, or by its lucide class
+  (`button:has(.lucide-flag)`) when it has none: a tooltip gives it no
+  accessible name.
 - The documentation's screenshots come from `tests/docs-screenshots/`. When a
   change alters a screen they show, offer to retake them with the
   `/docs-screenshots` skill.

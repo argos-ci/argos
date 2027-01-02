@@ -53,9 +53,7 @@ function ConnectedExplanationsCard(props: ExplanationsSectionProps) {
   const getSourceHref = useGetExplanationSourceHref(build);
   const getReview = useGetChangesReview(build);
   const reviewAPI = useBuildReviewAPI();
-  const [checkIsPending, acknowledge] = useAcknowledgeMarkedDiff({
-    stayOnPage: true,
-  });
+  const [checkIsPending, acknowledge] = useAcknowledgeMarkedDiff();
   const diffsById = useMemo(
     () => new Map(allDiffs.map((diff) => [diff.id, diff])),
     [allDiffs],
@@ -68,7 +66,7 @@ function ConnectedExplanationsCard(props: ExplanationsSectionProps) {
     }
     invariant(reviewAPI, "A build under review has a review state");
     reviewAPI.markDiffs(diffIds, EvaluationStatus.Accepted);
-    acknowledge();
+    acknowledge(null);
   };
 
   const getChangesProps = (diffIds: string[]): ChangesProps => ({

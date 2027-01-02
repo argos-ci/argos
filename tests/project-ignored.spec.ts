@@ -360,7 +360,7 @@ loggedTest(
     await page.goto(
       `/${team.account.slug}/${project.name}/builds/${build.number}/${diff.id}`,
     );
-    await page.locator("button:has(.lucide-thumbs-up)").click();
+    await page.getByRole("button", { name: "Accept", exact: true }).click();
     const card = await openSnapshot(page, approved.name, "Accepted");
 
     // The thick ring says which snapshot is being looked at. Asserted on the

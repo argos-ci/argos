@@ -1,7 +1,8 @@
 import { assertNever } from "@argos/util/assertNever";
-import { Redo2Icon, Undo2Icon } from "lucide-react";
+import { EraserIcon, Redo2Icon, ThumbsUpIcon, Undo2Icon } from "lucide-react";
 
 import { toast } from "@/ui/Toaster";
+import { formatCount } from "@/util/intl";
 
 import { EvaluationStatus } from "./EvaluationStatus";
 
@@ -54,6 +55,50 @@ export function showReviewMarkToast(props: ReviewMarkToastProps) {
       description: takesBackRejection
         ? "Any note you left explaining the rejection stays on the snapshot."
         : undefined,
+    },
+  );
+}
+
+type GroupMarkToastProps = {
+  /** How many snapshots of the group were marked. */
+  count: number;
+  /** Whether they were approved, or their marks removed. */
+  approved: boolean;
+  onUndo: () => void;
+};
+
+/**
+ * The toast of the last group that was marked. Each has an id of its own: one
+ * shown again under the id of a toast that is closing closes with it.
+ */
+let groupMarkToastId: string | number | null = null;
+
+/** Close the toast of the last group marked, whose Undo no longer applies. */
+export function dismissGroupMarkToast() {
+  if (groupMarkToastId !== null) {
+    toast.dismiss(groupMarkToastId);
+    groupMarkToastId = null;
+  }
+}
+
+/**
+ * Confirm that a whole group was marked at once, with a way back. The next
+ * marking closes it.
+ */
+export function showGroupMarkToast(props: GroupMarkToastProps) {
+  const { count, approved, onUndo } = props;
+  dismissGroupMarkToast();
+  groupMarkToastId = toast.message(
+    approved
+      ? `${formatCount(count, "snapshot")} approved`
+      : `${formatCount(count, "mark")} removed`,
+    {
+      icon: approved ? (
+        <ThumbsUpIcon className="text-success-low size-4" />
+      ) : (
+        <EraserIcon className="text-low size-4" />
+      ),
+      action: { label: "Undo", onClick: onUndo },
     },
   );
 }
