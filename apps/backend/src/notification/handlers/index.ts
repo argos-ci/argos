@@ -2,6 +2,7 @@ import type { NotificationHandler } from "../workflow-types";
 import * as account_inactivity from "./account_inactivity";
 import * as automation_email from "./automation_email";
 import * as automation_summary_email from "./automation_summary_email";
+import * as bill_increase from "./bill_increase";
 import * as comment_added from "./comment_added";
 import * as comment_mention from "./comment_mention";
 import * as comment_reaction from "./comment_reaction";
@@ -32,6 +33,7 @@ export const notificationHandlers = [
   account_inactivity.handler,
   automation_email.handler,
   automation_summary_email.handler,
+  bill_increase.handler,
   comment_added.handler,
   comment_replied.handler,
   comment_reaction.handler,

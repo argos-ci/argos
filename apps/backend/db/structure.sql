@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict GlNta0IjmMWDqXucXdVPTzGYLqUi66sP2KbaWWZ6DCT7Te9SJcZNADV7OggghPj
+\restrict ljk5bZsgl80AW44YKY7hUUrqIvLVegzNMYmDOVsXvEiZJvmwLKffH4BhytJTQtJ
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -149,6 +149,7 @@ CREATE TABLE public.accounts (
     "avatarKey" text,
     "inactivityWarnedAt" timestamp with time zone,
     "deletedAt" timestamp with time zone,
+    "lastBillIncreaseAlertAt" timestamp with time zone,
     CONSTRAINT "accounts_lastPlanLimitAlertLevel_check" CHECK (("lastPlanLimitAlertLevel" = ANY (ARRAY['warning'::text, 'rejected'::text]))),
     CONSTRAINT accounts_only_one_owner CHECK ((num_nonnulls("userId", "teamId") = 1))
 );
@@ -8857,7 +8858,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict GlNta0IjmMWDqXucXdVPTzGYLqUi66sP2KbaWWZ6DCT7Te9SJcZNADV7OggghPj
+\unrestrict ljk5bZsgl80AW44YKY7hUUrqIvLVegzNMYmDOVsXvEiZJvmwLKffH4BhytJTQtJ
 
 -- Knex migrations
 
@@ -9208,3 +9209,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026122
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261222130000_subscription-current-period-end.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261228120000_screenshot-diff-word-changes.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261230212705_add_oauth_client_metadata_expires_at.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261231193720_bill-increase-alert.js', 1, NOW());

@@ -5,6 +5,17 @@ import { timestampsSchema } from "../util/schemas";
 export const COUNTED_INVOICE_STATUSES = ["paid", "open"];
 
 /**
+ * The invoices that state what a subscription costs per cycle.
+ *
+ * A proration from a plan change or a threshold bill is a fraction of a cycle,
+ * and reading the last one of those would understate what the team paid.
+ */
+export const CYCLE_BILLING_REASONS = [
+  "subscription_create",
+  "subscription_cycle",
+];
+
+/**
  * Finalized and still owed. "open" is also where a bill sits during Stripe's
  * payment retries; "uncollectible" is where Stripe leaves it once they are
  * exhausted.

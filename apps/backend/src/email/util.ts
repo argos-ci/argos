@@ -44,6 +44,9 @@ export async function emailToText(rendered: {
   );
 }
 
+/** A count, the way emails state how many screenshots or builds. */
+export const { format: formatCount } = new Intl.NumberFormat("en-US");
+
 /**
  * An amount of money in whole units of its currency, the way emails state
  * overage and spend limits.

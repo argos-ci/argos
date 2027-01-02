@@ -222,6 +222,7 @@ export class Account extends Model {
           lastOverageAlertThreshold: { type: ["integer", "null"] },
           lastPlanLimitAlertLevel: { type: ["string", "null"] },
           lastPlanLimitAlertAt: { type: ["string", "null"] },
+          lastBillIncreaseAlertAt: { type: ["string", "null"] },
           lastMonthlyReportAt: { type: ["string", "null"] },
           avatarKey: { type: ["string", "null"] },
           inactivityWarnedAt: { type: ["string", "null"] },
@@ -265,6 +266,8 @@ export class Account extends Model {
    */
   lastPlanLimitAlertLevel!: PlanLimitAlertLevel | null;
   lastPlanLimitAlertAt!: string | null;
+  /** When the team was last told its next invoice heads for well above the past ones. */
+  lastBillIncreaseAlertAt!: string | null;
   /** When the owners were last sent the monthly report. */
   lastMonthlyReportAt!: string | null;
   /**

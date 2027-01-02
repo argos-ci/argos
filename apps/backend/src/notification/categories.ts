@@ -54,7 +54,7 @@ export const notificationCategoryMetadata: Record<
   billing: {
     label: "Billing",
     description:
-      "Plan limit, spend limit and overage alerts for accounts you own.",
+      "Plan limit, spend limit, overage and bill increase alerts for accounts you own.",
     configurable: true,
   },
   project: {

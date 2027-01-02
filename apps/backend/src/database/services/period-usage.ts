@@ -284,6 +284,11 @@ export function getProjectedAdditionalScreenshotCost(input: {
   return Math.max(currentCost, Math.min(projectedCost, blockingSpendLimit));
 }
 
+/** The billing period still running, or undefined while none is billed. */
+export function getRunningPeriod(billing: AccountBilling) {
+  return billing.periodUsage?.billingPeriods.find((period) => !period.closed);
+}
+
 /**
  * What a period comes to before Stripe invoices it: the plan, the add-ons and
  * the overage. The flat price is the caller's, since each one settles a
@@ -473,6 +478,51 @@ async function getMediaUnits(
   }
 
   return unitsByAccountId;
+}
+
+/**
+ * Screenshots billed to each project of an account over one window, counted as
+ * `getScreenshotTotals` counts the account's: from its buckets, and from the
+ * units of its media uploads. A project that uploaded nothing is left out.
+ */
+export async function getProjectScreenshotCounts(input: {
+  accountId: string;
+  from: Date;
+  to: Date;
+}): Promise<{ projectId: string; name: string; count: number }[]> {
+  const from = input.from.toISOString();
+  const to = input.to.toISOString();
+  const projectIds = knex("projects")
+    .select("id")
+    .where({ accountId: input.accountId });
+  const usage = knex
+    .select("sb.projectId", "sb.screenshotCount as units")
+    .from("screenshot_buckets as sb")
+    .whereIn("sb.projectId", projectIds)
+    .whereRaw(`${BUCKET_BILLED_AT} >= ?`, [from])
+    .whereRaw(`${BUCKET_BILLED_AT} < ?`, [to])
+    .unionAll(
+      knex
+        .select("mv.projectId", "mv.billedUnits")
+        .from(getBilledMediaUploadsQuery(projectIds).as("mv"))
+        .where("mv.uploadedAt", ">=", from)
+        .where("mv.uploadedAt", "<", to),
+    );
+  const rows = (await knex
+    .select("p.id", "p.name")
+    .sum("u.units as count")
+    .from(usage.as("u"))
+    .join("projects as p", "p.id", "u.projectId")
+    .groupBy("p.id", "p.name")) as unknown as {
+    id: string;
+    name: string;
+    count: string | null;
+  }[];
+  return rows.map((row) => ({
+    projectId: row.id,
+    name: row.name,
+    count: Number(row.count),
+  }));
 }
 
 /**
