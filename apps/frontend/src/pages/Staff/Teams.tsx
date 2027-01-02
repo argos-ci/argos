@@ -109,7 +109,7 @@ const StaffTeamsQuery = graphql(`
               endsAt
               closed
               screenshotsCount
-              additionalScreenshotsCost
+              additionalUsageCost
               invoicedAmount
             }
           }

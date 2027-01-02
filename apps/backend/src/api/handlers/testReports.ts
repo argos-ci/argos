@@ -11,7 +11,7 @@ import {
   type TestRunInput,
 } from "@/test-report/create";
 import { checkIsSupportedCtrfVersion } from "@/test-report/ctrf";
-import { getTestRunDurationsJson } from "@/test-report/durations";
+import { getTestDurationsAnswerJson } from "@/test-report/durations";
 import { testReportJob } from "@/test-report/job";
 import {
   checkReportUploaded,
@@ -400,13 +400,17 @@ const DurationsResponseSchema = z.object({
     description:
       "The expected duration of each file or test in milliseconds, keyed by the hex SHA-256 of `JSON.stringify([variant, file, titlePath])`, as test reports name them (`variant` is null without one, a file's `titlePath` is empty). It is the mean of the runs that passed on their first attempt over the last 14 days, up to the first request for the suite on this commit. A test missing from it has no such run: count it as the median. `null` when Argos doesn't serve durations: keep the runner's own sharding.",
   }),
+  message: z.string().optional().meta({
+    description:
+      "Why `durations` is `null`, to print in the CI logs, when the account has reached its spend limit or used the test minutes its plan includes.",
+  }),
 });
 
 export const getTestDurationsOperation = {
   operationId: "getTestDurations",
   summary: "Get test durations",
   description:
-    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. The first request of a suite on a commit sets its durations, so balancing starts on the commit after the first report. Every later request on the commit gets the same ones: all shards compute the same split, and a job run again with a new nonce gets the tests it ran.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
+    "Get the expected duration of each file or test of a project, to split a run's shards by duration.\n\nSend the `name` and `parallel.nonce` of the shards' test reports: the first request or report creates the run. The first request of a suite on a commit sets its durations, so balancing starts on the commit after the first report. Every later request on the commit gets the same ones: all shards compute the same split, and a job run again with a new nonce gets the tests it ran.\n\nOnce the account reaches its spend limit, or uses the test minutes the Hobby plan includes, new commits get `null` durations until the limit is raised or the period resets. A commit keeps the answer of its first request.\n\nArgos doesn't serve durations to tokenless authentication: they name the tests of a project that may be private.",
   tags: ["Test reports"],
   security: projectTokenAuth(["builds:write"]),
   requestBody: {
@@ -456,11 +460,11 @@ export const getTestDurationsHandler: CreateAPIHandler = ({ post }) => {
       project,
       data: getTestRunInput(body, auth),
     });
-    const durations = await getTestRunDurationsJson({
+    const answer = await getTestDurationsAnswerJson({
       testRun,
       kind: body.kind,
     });
     // Cloudflare compresses the response for the client.
-    res.status(200).type("json").end(`{"durations":${durations}}`);
+    res.status(200).type("json").end(answer);
   });
 };

@@ -107,12 +107,16 @@ const StaffRevenueQuery = graphql(`
           periodEndsAt
           screenshotsCount
           includedScreenshots
+          testMinutesCount
+          includedTestMinutes
           additionalCost
           additionalPrice {
             amount
             currency
           }
           projectedScreenshotsCount
+          projectedTestMinutesCount
+          projectedAdditionalTestMinutesCount
           projectedAdditionalCost
         }
       }
@@ -136,6 +140,7 @@ const StaffRevenueMonthTeamsQuery = graphql(`
       currency
       revenue
       screenshotsCount
+      testMinutesCount
       estimatedAt
       planPrice {
         amount
@@ -336,7 +341,7 @@ function formatProjectedEuros(amount: number): string {
   return PROJECTED_PRICE_FORMAT.format(roundProjectedEuros(amount));
 }
 
-function formatProjectedScreenshots(count: number): string {
+function formatProjectedCount(count: number): string {
   return SCREENSHOTS_FORMAT.format(Math.round(count / 1000) * 1000);
 }
 
@@ -996,6 +1001,12 @@ function MonthTeamsTable(props: { teams: readonly MonthTeam[] }) {
                   {quota !== null && (
                     <div className="text-low text-xs">/ {quota}</div>
                   )}
+                  {team.testMinutesCount > 0 && (
+                    <div className="text-low text-xs">
+                      {SCREENSHOTS_FORMAT.format(team.testMinutesCount)} test
+                      min
+                    </div>
+                  )}
                 </td>
                 {/* The dates walk forward with the calendar, like the month
                     names above. */}
@@ -1281,6 +1292,15 @@ function ContractUsageCell(props: { usage: ContractUsage | null }) {
       <div className="text-low text-xs">
         / {SCREENSHOTS_FORMAT.format(usage.includedScreenshots)}
       </div>
+      {usage.testMinutesCount > 0 ? (
+        <div className="text-low text-xs">
+          {SCREENSHOTS_FORMAT.format(usage.testMinutesCount)}
+          {usage.includedTestMinutes === null
+            ? null
+            : ` / ${SCREENSHOTS_FORMAT.format(usage.includedTestMinutes)}`}{" "}
+          test min
+        </div>
+      ) : null}
     </td>
   );
 }
@@ -1415,8 +1435,8 @@ function ContractPerMonthCell(props: { contract: YearlyContract }) {
 }
 
 /**
- * Where the term lands if it carries on at the rate it has run at — the
- * screenshots it reaches by the renewal, and what the contract would then be
+ * Where the term lands if it carries on at the rate it has run at: the usage
+ * it reaches by the renewal, and what the contract would then be
  * worth.
  *
  * A straight line, which is the whole point: it is the figure a renewal is
@@ -1435,21 +1455,40 @@ function ContractAtRenewalCell(props: { usage: ContractUsage | null }) {
     return <td className="p-4" />;
   }
 
-  // An amount that survived the rounding above was billed on screenshots, so
-  // there are always some to name under it.
-  const screenshots =
-    usage.projectedScreenshotsCount - usage.includedScreenshots;
+  // An amount that survived the rounding above was billed on one of the two, so
+  // there is always something to name under it.
+  const meters = [
+    {
+      unit: "screenshots",
+      projected: usage.projectedScreenshotsCount,
+      past: usage.projectedScreenshotsCount - usage.includedScreenshots,
+    },
+    {
+      unit: "test min",
+      projected: usage.projectedTestMinutesCount,
+      past: usage.projectedAdditionalTestMinutesCount,
+    },
+  ].filter((meter) => meter.past > 0);
 
   return (
     <td className="p-4 text-right text-sm tabular-nums">
       <Hint
-        content={`${formatProjectedScreenshots(screenshots)} past the quota, ${formatProjectedScreenshots(usage.projectedScreenshotsCount)} in all, from the ${SHARE_FORMAT.format(getElapsedShare(usage))} of the term gone by.`}
+        content={`${meters
+          .map(
+            (meter) =>
+              `${formatProjectedCount(meter.past)} ${meter.unit} past the quota, ${formatProjectedCount(meter.projected)} in all`,
+          )
+          .join(
+            ". ",
+          )}, from the ${SHARE_FORMAT.format(getElapsedShare(usage))} of the term gone by.`}
       >
         {formatProjectedEuros(usage.projectedAdditionalCost)}
       </Hint>
-      <div className="text-low text-xs">
-        {COMPACT_SCREENSHOTS_FORMAT.format(screenshots)} screenshots
-      </div>
+      {meters.map((meter) => (
+        <div key={meter.unit} className="text-low text-xs">
+          {COMPACT_SCREENSHOTS_FORMAT.format(meter.past)} {meter.unit}
+        </div>
+      ))}
     </td>
   );
 }

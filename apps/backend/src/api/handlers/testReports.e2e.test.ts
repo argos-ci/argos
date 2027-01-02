@@ -11,14 +11,23 @@ import z from "zod";
 
 import config from "@/config";
 import { knex } from "@/database";
-import { TestRun, TestRunShard, type Project } from "@/database/models";
+import {
+  TestRun,
+  TestRunShard,
+  type Account,
+  type Project,
+} from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import logger from "@/logger";
 import { uploadFileWithPostUrl } from "@/storage/testing";
 import { testRunAnalysisJob } from "@/test-report/analysis-job";
 import { testReportJob } from "@/test-report/job";
 import { getTestCaseKey } from "@/test-report/normalize";
-import { createIngestedTestRun, createReportFile } from "@/test-report/testing";
+import {
+  countTestMinutes,
+  createIngestedTestRun,
+  createReportFile,
+} from "@/test-report/testing";
 import { getRedisClient } from "@/util/redis/client";
 import { setupRedis } from "@/util/redis/testing";
 
@@ -302,10 +311,10 @@ describe("getTestDurations", () => {
     titlePath: ["math", "adds"],
   });
 
-  function getDurations(body: Record<string, unknown>) {
+  function getDurations(body: Record<string, unknown>, token = "the-token") {
     return request(app)
       .post("/test-runs/durations")
-      .set("Authorization", "Bearer the-token")
+      .set("Authorization", `Bearer ${token}`)
       .send({
         framework: "vitest",
         commit,
@@ -380,6 +389,147 @@ describe("getTestDurations", () => {
       { commit: "b".repeat(40), parallel: { nonce: "run-3", total: 2 } },
       { [fileKey]: 100 },
     );
+  });
+
+  describe("on an account with a limit", () => {
+    const INCLUDED_TEST_MINUTES = 5000;
+
+    /** A token reaches the projects its own account has. */
+    async function moveProject(project: Project, account: Account) {
+      await project.$query().patch({ accountId: account.id });
+      await factory.createProjectToken({
+        projects: [project],
+        token: "moved-token",
+      });
+    }
+
+    /** Move the project to a personal account, on Hobby. */
+    async function moveToHobby(project: Project) {
+      await factory.Plan.create({
+        name: "free",
+        includedTestMinutes: INCLUDED_TEST_MINUTES,
+      });
+      await moveProject(project, await factory.UserAccount.create());
+    }
+
+    /**
+     * Move the project to a team that reached its spend limit, if it is charged
+     * for its test minutes.
+     */
+    async function moveToTeam(
+      project: Project,
+      input: {
+        additionalTestMinutePrice: number | null;
+        blockWhenSpendLimitIsReached?: boolean;
+      },
+    ) {
+      const [plan, subscriber, account] = await Promise.all([
+        factory.Plan.create({ usageBased: true }),
+        factory.User.create(),
+        factory.TeamAccount.create({
+          meteredSpendLimitByPeriod: 10,
+          blockWhenSpendLimitIsReached:
+            input.blockWhenSpendLimitIsReached ?? true,
+        }),
+      ]);
+      await factory.Subscription.create({
+        accountId: account.id,
+        planId: plan.id,
+        currency: "usd",
+        additionalScreenshotPrice: 0.003,
+        includedTestMinutes: 100,
+        additionalTestMinutePrice: input.additionalTestMinutePrice,
+        provider: "stripe",
+        stripeSubscriptionId: "sub_test_minutes",
+        subscriberId: subscriber.id,
+      });
+      await moveProject(project, account);
+      await countTestMinutes({ projectId: project.id, minutes: 1000 });
+    }
+
+    /** What a shard gets once the cache expired, minutes later in a long run. */
+    async function getAnswer(body: Record<string, unknown>) {
+      const redis = await getRedisClient();
+      await redis.flushDb();
+      const res = await getDurations(body, "moved-token").expect(200);
+      return res.body;
+    }
+
+    const rerun = { parallel: { nonce: "run-2", total: 2 } };
+    const nextCommit = {
+      commit: "b".repeat(40),
+      parallel: { nonce: "run-3", total: 2 },
+    };
+
+    test("balances every shard of a run that reaches the limit, run again included", async ({
+      project,
+    }) => {
+      await moveToHobby(project);
+      await countTestMinutes({
+        projectId: project.id,
+        minutes: INCLUDED_TEST_MINUTES - 1,
+      });
+      await ingestRun(project, { daysAgo: 0, duration: 100 });
+      const balanced = { durations: { [fileKey]: 100 } };
+
+      await expect(getAnswer({})).resolves.toEqual(balanced);
+      await countTestMinutes({ projectId: project.id, minutes: 1 });
+      await expect(getAnswer({})).resolves.toEqual(balanced);
+      await expect(getAnswer(rerun)).resolves.toEqual(balanced);
+      await expect(getAnswer(nextCommit)).resolves.toEqual({
+        durations: null,
+        message: expect.stringContaining("Hobby plan"),
+      });
+    });
+
+    test("balances again from the first commit of the next period, and no run of a limited one", async ({
+      project,
+    }) => {
+      await moveToHobby(project);
+      await countTestMinutes({
+        projectId: project.id,
+        minutes: INCLUDED_TEST_MINUTES,
+      });
+      await ingestRun(project, { daysAgo: 0, duration: 100 });
+      const limited = { durations: null, message: expect.any(String) };
+      await expect(getAnswer({})).resolves.toEqual(limited);
+
+      // A month later, what was used belongs to the period before.
+      await knex("billable_test_run_usage").update({
+        ranAt: knex.raw(`"ranAt" - interval '1 month'`),
+      });
+      await expect(getAnswer(rerun)).resolves.toEqual(limited);
+      await expect(getAnswer(nextCommit)).resolves.toEqual({
+        durations: { [fileKey]: 100 },
+      });
+    });
+
+    test("stops balancing a team that reached the spend limit pausing its builds", async ({
+      project,
+    }) => {
+      await moveToTeam(project, { additionalTestMinutePrice: 0.015 });
+      await expect(getAnswer({})).resolves.toEqual({
+        durations: null,
+        message: expect.stringContaining("spend limit"),
+      });
+    });
+
+    test("keeps balancing a team whose spend limit only sends emails", async ({
+      project,
+    }) => {
+      await moveToTeam(project, {
+        additionalTestMinutePrice: 0.015,
+        blockWhenSpendLimitIsReached: false,
+      });
+      await expect(getAnswer({})).resolves.toEqual({ durations: {} });
+    });
+
+    test("never limits a team that isn't charged for test minutes", async ({
+      project,
+    }) => {
+      await moveToTeam(project, { additionalTestMinutePrice: null });
+      await expect(getAnswer({})).resolves.toEqual({ durations: {} });
+    });
   });
 
   test("creates the run its shards report to", async ({ project }) => {

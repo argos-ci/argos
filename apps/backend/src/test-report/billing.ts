@@ -1,3 +1,7 @@
+import {
+  FREE_BALANCED_RUN_COUNT,
+  MIN_BILLABLE_GAIN,
+} from "@argos/schemas/test-minutes";
 import { invariant } from "@argos/util/invariant";
 import { sumBy } from "lodash-es";
 
@@ -17,17 +21,8 @@ import {
  */
 const COUNTING_START_DATE = new Date("2027-01-02T00:00:00.000Z");
 
-/** The balanced runs a suite gets for free, until there are enough to judge. */
-const FREE_BALANCED_RUN_COUNT = 10;
-
 /** The balanced runs of a suite its gain is measured on. */
 const GAIN_RUN_COUNT = 30;
-
-/**
- * The least gain of a suite that is billed, as a share of the time its runs
- * would take without balancing.
- */
-const MIN_BILLABLE_GAIN = 0.25;
 
 /**
  * Judge an analyzed run on its suite's last balanced runs, itself included:
@@ -84,17 +79,18 @@ async function getBillingVerdict(
 /**
  * Decide whether an analyzed run is billable, and count its test time if it is.
  * Only the first call for a run does anything: a verdict stays, even once the
- * savings it was based on are refined.
+ * savings it was based on are refined. Resolves the verdict, null on a run from
+ * before counting started.
  */
 export async function countBillableTestRun(
   testRun: TestRun,
   shards: TestRunShard[],
-): Promise<void> {
+): Promise<TestRunBillingVerdict | null> {
   if (
     new Date(testRun.createdAt) < COUNTING_START_DATE ||
     testRun.billingVerdict
   ) {
-    return;
+    return testRun.billingVerdict;
   }
   const billingVerdict = await getBillingVerdict(testRun);
   await transaction(async (trx) => {
@@ -119,28 +115,5 @@ export async function countBillableTestRun(
       }),
     });
   });
-}
-
-/**
- * The billable test minutes of an account, over the runs that started from
- * `from` to `to` (excluded). Everything that shows, limits or bills them reads
- * this total, so they agree: whole minutes, a started one left out.
- *
- * An account gets those of the projects it has now, deleted ones included, as
- * its screenshots are billed.
- */
-export async function getBillableTestMinutes(input: {
-  accountId: string;
-  from: Date;
-  to: Date;
-}): Promise<number> {
-  const usage = await knex("billable_test_run_usage as usage")
-    .join("projects", "projects.id", "usage.projectId")
-    .where("projects.accountId", input.accountId)
-    .where("usage.ranAt", ">=", input.from.toISOString())
-    .where("usage.ranAt", "<", input.to.toISOString())
-    .sum({ durationMs: "usage.testDurationMs" })
-    .first();
-  invariant(usage, "An aggregate query returned no row");
-  return Math.floor(Number(usage.durationMs ?? 0) / 60_000);
+  return billingVerdict;
 }

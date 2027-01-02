@@ -138,7 +138,7 @@ async function getBillIncrease(
     // On a trial.
     !period ||
     // Too young to read a pace off.
-    period.projectedAdditionalScreenshotCost === null
+    period.projectedAdditionalUsageCost === null
   ) {
     return null;
   }
@@ -155,12 +155,12 @@ async function getBillIncrease(
   }
 
   const averageAmount = mean(pastAmounts);
-  const projectedOverage = period.projectedAdditionalScreenshotCost;
+  const projectedOverage = period.projectedAdditionalUsageCost;
   const currentAmount = getEstimatedPeriodAmount({ flatPrice, addOns, period });
   const projectedAmount = getEstimatedPeriodAmount({
     flatPrice,
     addOns,
-    period: { additionalScreenshotCost: projectedOverage },
+    period: { additionalUsageCost: projectedOverage },
   });
   if (
     projectedAmount < MIN_PROJECTED_AMOUNT ||

@@ -60,9 +60,9 @@ export async function getSpendLimitThreshold(input: {
   }
 
   const [currentCost, previousUsageCost] = await Promise.all([
-    manager.getAdditionalScreenshotCost(),
+    manager.getAdditionalUsageCost(),
     comparePreviousUsage
-      ? manager.getAdditionalScreenshotCost({ to: "previousUsage" })
+      ? manager.getAdditionalUsageCost({ to: "previousUsage" })
       : null,
   ]);
 
@@ -100,7 +100,7 @@ export async function checkIsBlockedBySpendLimit(
     return false;
   }
 
-  const projectedCost = await manager.getProjectedAdditionalScreenshotCost();
+  const projectedCost = await manager.getProjectedAdditionalUsageCost();
   return projectedCost > account.meteredSpendLimitByPeriod;
 }
 
@@ -122,9 +122,10 @@ export async function getSpendLimitAlertData(input: {
 }) {
   const { account, threshold } = input;
   const manager = account.$getSubscriptionManager();
-  const [subscription, periodEnd] = await Promise.all([
+  const [subscription, periodEnd, countsTestMinutes] = await Promise.all([
     manager.getActiveSubscription(),
     manager.getCurrentPeriodEndDate(),
+    manager.checkIsChargedForTestMinutes(),
   ]);
   invariant(
     subscription?.currency,
@@ -135,6 +136,7 @@ export async function getSpendLimitAlertData(input: {
     accountSlug: account.slug,
     blockWhenSpendLimitIsReached: account.blockWhenSpendLimitIsReached,
     threshold,
+    countsTestMinutes,
     spendLimit: account.meteredSpendLimitByPeriod,
     isDefaultSpendLimit: checkIsDefaultSpendLimit({
       spendLimit: account.meteredSpendLimitByPeriod,

@@ -6,6 +6,7 @@ import { countBillableTestRun } from "./billing";
 import { getUsualDurations } from "./durations";
 import { normalizeTestReport } from "./normalize";
 import { readReport } from "./storage";
+import { applyTestMinutesUsage } from "./usage-update";
 
 /**
  * Analyze a complete run. Pushed by `testReportJob`, twice when two shards
@@ -56,7 +57,12 @@ export const testRunAnalysisJob = createJob<string>(
           usualDurations: await getUsualDurations(shards),
         }),
       );
-      await countBillableTestRun(testRun, shards);
+      const billingVerdict = await countBillableTestRun(testRun, shards);
+      // Again on a retry, which finds the run counted: what follows may be what
+      // failed.
+      if (billingVerdict === "billable") {
+        await applyTestMinutesUsage(testRun.projectId);
+      }
     },
   },
   { timeout: 5 * 60 * 1000 },

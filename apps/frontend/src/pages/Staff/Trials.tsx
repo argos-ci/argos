@@ -98,7 +98,7 @@ const TrialPipelineQuery = graphql(`
             from
             to
             closed
-            additionalScreenshotsCost
+            additionalUsageCost
           }
         }
         owners {
@@ -246,7 +246,7 @@ function getEstimatedPrice(team: PipelineTeam): number | null {
       const period = getBilledPeriod(periodUsage.billingPeriods);
       return (
         monthlyFlatPrice +
-        toMonthlyAmount(period?.additionalScreenshotsCost ?? 0, plan)
+        toMonthlyAmount(period?.additionalUsageCost ?? 0, plan)
       );
     }
 

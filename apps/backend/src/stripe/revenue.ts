@@ -8,11 +8,13 @@ import {
   StripeInvoiceSync,
   Subscription,
 } from "@/database/models";
+import { computeAdditionalTestMinutes } from "@/database/services/additional-test-minutes";
 import {
   getAccountBillings,
   getEstimatedPeriodAmount,
 } from "@/database/services/period-usage";
 import { getBilledMediaUploadsQuery } from "@/media/billed-uploads";
+import { getBillableTestMinutesByAccountId } from "@/test-report/billable-minutes";
 import { startOfUTCMonth } from "@/util/utc-month";
 
 import {
@@ -80,6 +82,8 @@ type StaffRevenueMonthTeam = {
    * raised on.
    */
   screenshotsCount: number;
+  /** Billable test minutes, over the same days and with the same caveat. */
+  testMinutesCount: number;
   /**
    * What the plan itself costs over a period, before any usage — null when the
    * subscription carries no amount, or when the team is no longer billed.
@@ -365,6 +369,8 @@ type BilledTeam = {
    * carries the Storybook mix the period was actually billed at.
    */
   additionalScreenshotPrice: number | null;
+  /** The same for a test minute: null on a team never charged for them. */
+  additionalTestMinutePrice: number | null;
   /** The plan's name, which is what says whether its quota is worth printing. */
   planName: string;
 };
@@ -393,6 +399,7 @@ export async function getBilledTeams(): Promise<BilledTeam[]> {
       "subscriptions.flatPrice",
       "subscriptions.includedScreenshots",
       "subscriptions.additionalScreenshotPrice",
+      "subscriptions.additionalTestMinutePrice",
       "plan.interval",
       "plan.name as planName",
       "plan.includedScreenshots as planIncludedScreenshots",
@@ -428,6 +435,7 @@ export async function getBilledTeams(): Promise<BilledTeam[]> {
     flatPrice: number | null;
     includedScreenshots: number | null;
     additionalScreenshotPrice: number | null;
+    additionalTestMinutePrice: number | null;
     planName: string;
     planIncludedScreenshots: number;
   }[];
@@ -443,6 +451,7 @@ export async function getBilledTeams(): Promise<BilledTeam[]> {
     flatPrice: row.flatPrice,
     includedScreenshots: row.includedScreenshots ?? row.planIncludedScreenshots,
     additionalScreenshotPrice: row.additionalScreenshotPrice,
+    additionalTestMinutePrice: row.additionalTestMinutePrice,
     planName: row.planName,
   }));
 }
@@ -758,6 +767,10 @@ type StaffContractUsage = {
   screenshotsCount: number;
   /** What the term includes before overage is billed. */
   includedScreenshots: number;
+  /** Billable test minutes since the term opened, charged or not. */
+  testMinutesCount: number;
+  /** What the term includes of them. Null when the contract states none. */
+  includedTestMinutes: number | null;
   /** What the overage run up so far comes to, in euros. */
   additionalCost: number;
   /**
@@ -768,7 +781,11 @@ type StaffContractUsage = {
   additionalPrice: StaffRevenuePrice;
   /** Where the count lands by the renewal, at the rate the term has run at. */
   projectedScreenshotsCount: number;
-  /** What that projected overage would come to, in euros. */
+  /** Where the test minutes land by the renewal, at the same rate. */
+  projectedTestMinutesCount: number;
+  /** Those of them charged past the included ones. */
+  projectedAdditionalTestMinutesCount: number;
+  /** What the projected overage of both would come to, in euros. */
   projectedAdditionalCost: number;
 };
 
@@ -1113,6 +1130,7 @@ async function getEstimatedBills(options: {
       currency: revenue.currency,
       revenue: options.rates.convert(revenue, now.getTime()).euros,
       screenshotsCount: period.screenshotsCount,
+      testMinutesCount: period.testMinutesCount,
       ...getPlanColumns(team),
       invoices: [],
       // The anniversary the period closes on, which is the day the cycle bills.
@@ -1182,9 +1200,9 @@ async function getContractUsages(
     }
 
     const included = billing.includedScreenshots;
-    const projectedScreenshotsCount = Math.round(
-      (period.screenshotsCount * term) / elapsed,
-    );
+    const project = (count: number) => Math.round((count * term) / elapsed);
+    const projectedScreenshotsCount = project(period.screenshotsCount);
+    const projectedTestMinutesCount = project(period.testMinutesCount);
     // Storybook screenshots are billed at their own rate, and nothing here
     // carries the split they were consumed in — so the overage already run up
     // is what states the blend, at the price the term is actually billed at.
@@ -1200,6 +1218,11 @@ async function getContractUsages(
       0,
       projectedScreenshotsCount - included,
     );
+    const projectedTestMinutes = computeAdditionalTestMinutes({
+      minutes: projectedTestMinutesCount,
+      included: billing.includedTestMinutes,
+      price: team.additionalTestMinutePrice,
+    });
     const currency = team.currency ?? REPORTING_CURRENCY;
     const priceInEuros = (amount: number) =>
       rates.convert({ amount, currency }, now).euros;
@@ -1209,13 +1232,19 @@ async function getContractUsages(
       periodEndsAt: period.endsAt,
       screenshotsCount: period.screenshotsCount,
       includedScreenshots: included,
-      additionalCost: priceInEuros(period.additionalScreenshotCost),
+      testMinutesCount: period.testMinutesCount,
+      includedTestMinutes: billing.includedTestMinutes,
+      additionalCost: priceInEuros(period.additionalUsageCost),
       additionalPrice: {
-        amount: period.additionalScreenshotCost,
+        amount: period.additionalUsageCost,
         currency,
       },
       projectedScreenshotsCount,
-      projectedAdditionalCost: priceInEuros(projectedAdditional * unitPrice),
+      projectedTestMinutesCount,
+      projectedAdditionalTestMinutesCount: projectedTestMinutes.count,
+      projectedAdditionalCost: priceInEuros(
+        projectedAdditional * unitPrice + projectedTestMinutes.cost,
+      ),
     });
   }
 
@@ -1398,11 +1427,10 @@ export async function getStaffRevenueMonthTeams(
   const accountIds = customerIds
     .map((customerId) => teamCustomers.get(customerId)?.accountId)
     .filter((accountId) => accountId !== undefined);
-  const screenshots = await getMonthlyScreenshots({
-    from: start,
-    to: end,
-    accountIds,
-  });
+  const [screenshots, testMinutes] = await Promise.all([
+    getMonthlyScreenshots({ from: start, to: end, accountIds }),
+    getBillableTestMinutesByAccountId({ from: start, to: end, accountIds }),
+  ]);
   const monthKey = getMonthKey(start);
   const billedTeamsByCustomer = new Map(
     billedTeams.map((team) => [team.stripeCustomerId, team]),
@@ -1429,6 +1457,7 @@ export async function getStaffRevenueMonthTeams(
         currency: revenue.currency,
         revenue: 0,
         screenshotsCount: screenshots.get(team.accountId)?.get(monthKey) ?? 0,
+        testMinutesCount: testMinutes.get(team.accountId) ?? 0,
         ...getPlanColumns(billedTeamsByCustomer.get(invoice.stripeCustomerId)),
         invoices: [],
         estimatedAt: null,

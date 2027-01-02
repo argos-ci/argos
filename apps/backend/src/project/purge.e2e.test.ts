@@ -31,7 +31,7 @@ import {
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
-import { getBillableTestMinutes } from "@/test-report/billing";
+import { getBillableTestMinutes } from "@/test-report/billable-minutes";
 import { createIngestedTestRun } from "@/test-report/testing";
 
 import { purgeDeletedProjects } from "./purge";

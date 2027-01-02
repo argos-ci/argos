@@ -46,6 +46,7 @@ describe("buildMcpTools", () => {
         "finalizeMedia",
         "getAccount",
         "getAccountAnalytics",
+        "getAccountTestMinutes",
         "getAccountWebhook",
         "getAutomationActionTargets",
         "getAutomationRule",

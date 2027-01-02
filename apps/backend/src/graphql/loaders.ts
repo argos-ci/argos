@@ -1155,6 +1155,7 @@ const EMPTY_ACCOUNT_BILLING: AccountBilling = {
   flatPrice: null,
   addOns: [],
   includedScreenshots: null,
+  includedTestMinutes: null,
   periodUsage: null,
 };
 

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Account, Plan, Project, Subscription } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import { countTestMinutes } from "@/test-report/testing";
 
 import {
   checkIsBlockedBySpendLimit,
@@ -212,6 +213,49 @@ describe("spent limit", () => {
           comparePreviousUsage: false,
         });
         expect(thresholdWihoutPreviousUsage).toBe(50);
+      });
+    });
+
+    describe("with charged test minutes", () => {
+      // 251 of screenshots, half the limit, and 250 of test minutes.
+      beforeEach(async () => {
+        await subscription.$query().patch({
+          includedTestMinutes: 100,
+          additionalTestMinutePrice: 0.5,
+        });
+        await countTestMinutes({
+          projectId: project.id,
+          minutes: 600,
+          ranAt: new Date(now.getTime() - 5000),
+          countedAt: new Date(now.getTime() - 3000),
+        });
+      });
+
+      it("counts them with the screenshots, as one amount", async () => {
+        await expect(
+          getSpendLimitThreshold({ account, comparePreviousUsage: true }),
+        ).resolves.toBe(100);
+        await expect(checkIsBlockedBySpendLimit(account)).resolves.toBe(true);
+      });
+
+      it("reads the previous usage before the runs counted since", async () => {
+        // Started before the last update, analyzed after it.
+        const manager = account.$getSubscriptionManager();
+        await expect(
+          manager.getAdditionalTestMinutes({ to: "previousUsage" }),
+        ).resolves.toEqual({ count: 0, cost: 0 });
+        await expect(manager.getAdditionalTestMinutes()).resolves.toEqual({
+          count: 500,
+          cost: 250,
+        });
+      });
+
+      it("leaves them out without a price", async () => {
+        await subscription.$query().patch({ additionalTestMinutePrice: null });
+        await expect(
+          getSpendLimitThreshold({ account, comparePreviousUsage: true }),
+        ).resolves.toBe(50);
+        await expect(checkIsBlockedBySpendLimit(account)).resolves.toBe(false);
       });
     });
 

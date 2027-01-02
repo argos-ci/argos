@@ -43,6 +43,8 @@ const TEST_RUN_BILLING_VERDICTS = [
 
 export type TestRunBillingVerdict = (typeof TEST_RUN_BILLING_VERDICTS)[number];
 
+export type FreeTestMinutesReason = Exclude<TestRunBillingVerdict, "billable">;
+
 /** What the tests of a shard take, on a machine of the usual speed. */
 export type ShardSplit = {
   /** The tests Argos gave it, or would have. */

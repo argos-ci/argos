@@ -53,6 +53,18 @@ const AccountDetailsSchema = z
       description:
         "Cost accrued so far this period for screenshots beyond the plan, in the subscription's currency.",
     }),
+    currentPeriodTestMinutes: z.int().meta({
+      description:
+        "Test minutes used since the start of the current period, free ones left out.",
+    }),
+    includedTestMinutes: z.int().nullable().meta({
+      description:
+        "Test minutes included in the plan for a period. `null` when the plan states none.",
+    }),
+    additionalTestMinutesCost: z.number().meta({
+      description:
+        "Cost accrued so far this period for test minutes beyond the plan, in the subscription's currency. `0` on an account that isn't charged for them.",
+    }),
     defaultUserLevel: TeamDefaultUserLevel.nullable().meta({
       description:
         "Role given to users joining through the invite link or a verified domain. `null` on a personal account.",
@@ -77,6 +89,9 @@ async function serializeAccount(
     includedScreenshots,
     consumptionRatio,
     additionalScreenshotsCost,
+    currentPeriodTestMinutes,
+    includedTestMinutes,
+    additionalTestMinutes,
   ] = await Promise.all([
     manager.getPlan(),
     manager.getCurrentPeriodStartDate(),
@@ -85,6 +100,9 @@ async function serializeAccount(
     manager.getIncludedScreenshots(),
     manager.getCurrentPeriodConsumptionRatio(),
     manager.getAdditionalScreenshotCost(),
+    manager.getCurrentPeriodTestMinutes(),
+    manager.getIncludedTestMinutes(),
+    manager.getAdditionalTestMinutes(),
   ]);
 
   let defaultUserLevel: TeamDefaultUserLevelType | null = null;
@@ -109,6 +127,9 @@ async function serializeAccount(
     includedScreenshots,
     consumptionRatio,
     additionalScreenshotsCost,
+    currentPeriodTestMinutes,
+    includedTestMinutes,
+    additionalTestMinutesCost: additionalTestMinutes.cost,
     defaultUserLevel,
   };
 }
@@ -117,7 +138,7 @@ export const getAccountOperation = {
   operationId: "getAccount",
   summary: "Get an account",
   description:
-    "Retrieve an account with its plan and current-period usage. Use it to watch screenshot consumption against the plan before it runs over.",
+    "Retrieve an account with its plan and current-period usage. Use it to watch screenshots and test minutes against the plan before they run over.",
   tags: ["Accounts"],
   security: patOrOAuthAuth(["profile"]),
   requestParams: {

@@ -8,9 +8,12 @@ import { raw, type Pojo, type RelationMappings } from "objection";
 
 import type { AuthViewer } from "@/auth/payload";
 import { getBilledMediaUploadsQuery } from "@/media/billed-uploads";
+import { getBillableTestMinutes } from "@/test-report/billable-minutes";
 
 import { computeAdditionalScreenshots } from "../services/additional-screenshots";
+import { computeAdditionalTestMinutes } from "../services/additional-test-minutes";
 import type { PlanLimitAlertLevel } from "../services/plan-limit-alert";
+import type { TestMinutesAlertLevel } from "../services/test-minutes-alert";
 import { Model } from "../util/model";
 import { timestampsSchema } from "../util/schemas";
 import { DiscordWebhook } from "./DiscordWebhook";
@@ -120,7 +123,27 @@ type AccountSubscriptionManager = {
   getAdditionalScreenshotCost(options?: {
     to?: "previousUsage";
   }): Promise<number>;
-  getProjectedAdditionalScreenshotCost(): Promise<number>;
+  /** Whole billable minutes (`src/test-report/billing.ts`). */
+  getCurrentPeriodTestMinutes(options?: {
+    to?: "previousUsage";
+  }): Promise<number>;
+  /** Null when the plan states none. */
+  getIncludedTestMinutes(): Promise<number | null>;
+  /**
+   * The minutes charged past the included ones: none on an account that is
+   * never charged for them, however many it used.
+   */
+  getAdditionalTestMinutes(options?: {
+    to?: "previousUsage";
+  }): Promise<{ count: number; cost: number }>;
+  checkIsChargedForTestMinutes(): Promise<boolean>;
+  /**
+   * What the account owes past its plan, screenshots and test minutes
+   * together: the amount its spend limit and its alerts are about.
+   */
+  getAdditionalUsageCost(options?: { to?: "previousUsage" }): Promise<number>;
+  /** The same, with the screenshots its open builds hold. */
+  getProjectedAdditionalUsageCost(): Promise<number>;
   getCurrentPeriodConsumptionRatio(): Promise<number>;
   checkIsOutOfCapacity(): Promise<"flat-rate" | "trialing" | null>;
   getIncludedScreenshots(): Promise<number>;
@@ -222,6 +245,8 @@ export class Account extends Model {
           lastOverageAlertThreshold: { type: ["integer", "null"] },
           lastPlanLimitAlertLevel: { type: ["string", "null"] },
           lastPlanLimitAlertAt: { type: ["string", "null"] },
+          lastTestMinutesAlertLevel: { type: ["string", "null"] },
+          lastTestMinutesAlertAt: { type: ["string", "null"] },
           lastBillIncreaseAlertAt: { type: ["string", "null"] },
           lastMonthlyReportAt: { type: ["string", "null"] },
           avatarKey: { type: ["string", "null"] },
@@ -266,6 +291,9 @@ export class Account extends Model {
    */
   lastPlanLimitAlertLevel!: PlanLimitAlertLevel | null;
   lastPlanLimitAlertAt!: string | null;
+  /** The same for the test minutes of a Hobby account. */
+  lastTestMinutesAlertLevel!: TestMinutesAlertLevel | null;
+  lastTestMinutesAlertAt!: string | null;
   /** When the team was last told its next invoice heads for well above the past ones. */
   lastBillIncreaseAlertAt!: string | null;
   /** When the owners were last sent the monthly report. */
@@ -805,15 +833,74 @@ export class Account extends Model {
         ),
       );
 
-    const getProjectedAdditionalScreenshotCost = memoize(async () => {
-      const [screenshots, openUploads] = await Promise.all([
+    const getCurrentPeriodTestMinutes: AccountSubscriptionManager["getCurrentPeriodTestMinutes"] =
+      memoize(async (options) => {
+        const [subscription, { startDate, endDate }] = await Promise.all([
+          getActiveSubscription(),
+          getCurrentPeriod(),
+        ]);
+        return getBillableTestMinutes({
+          accountId: this.id,
+          from: startDate,
+          to: endDate,
+          countedBefore:
+            options?.to === "previousUsage"
+              ? new Date(subscription?.usageUpdatedAt ?? startDate)
+              : null,
+        });
+      });
+
+    const getIncludedTestMinutes = memoize(async () => {
+      const [plan, subscription] = await Promise.all([
+        getPlan(),
+        getActiveSubscription(),
+      ]);
+      return (
+        subscription?.includedTestMinutes ?? plan?.includedTestMinutes ?? null
+      );
+    });
+
+    const checkIsChargedForTestMinutes = memoize(async () => {
+      const subscription = await getActiveSubscription();
+      return typeof subscription?.additionalTestMinutePrice === "number";
+    });
+
+    const getAdditionalTestMinutes: AccountSubscriptionManager["getAdditionalTestMinutes"] =
+      memoize(async (options) => {
+        const [subscription, included] = await Promise.all([
+          getActiveSubscription(),
+          getIncludedTestMinutes(),
+        ]);
+        const price = subscription?.additionalTestMinutePrice ?? null;
+        return computeAdditionalTestMinutes({
+          // Every build gets here, and most accounts are not charged.
+          minutes:
+            price === null ? 0 : await getCurrentPeriodTestMinutes(options),
+          included,
+          price,
+        });
+      });
+
+    const getAdditionalUsageCost: AccountSubscriptionManager["getAdditionalUsageCost"] =
+      memoize(async (options) => {
+        const [screenshotCost, testMinutes] = await Promise.all([
+          getAdditionalScreenshotCost(options),
+          getAdditionalTestMinutes(options),
+        ]);
+        return screenshotCost + testMinutes.cost;
+      });
+
+    const getProjectedAdditionalUsageCost = memoize(async () => {
+      const [screenshots, openUploads, testMinutes] = await Promise.all([
         getCurrentPeriodScreenshots(),
         getCurrentPeriodOpenUploads(),
+        getAdditionalTestMinutes(),
       ]);
-      return computeAdditionalScreenshotCost({
+      const screenshotCost = await computeAdditionalScreenshotCost({
         neutral: screenshots.neutral + openUploads.all - openUploads.storybook,
         storybook: screenshots.storybook + openUploads.storybook,
       });
+      return screenshotCost + testMinutes.cost;
     });
 
     const checkCanExtendTrial = memoize(async () => {
@@ -841,7 +928,12 @@ export class Account extends Model {
       getIncludedScreenshots,
       getSubscriptionStatus,
       getAdditionalScreenshotCost,
-      getProjectedAdditionalScreenshotCost,
+      getCurrentPeriodTestMinutes,
+      getIncludedTestMinutes,
+      checkIsChargedForTestMinutes,
+      getAdditionalTestMinutes,
+      getAdditionalUsageCost,
+      getProjectedAdditionalUsageCost,
       checkCanExtendTrial,
     };
 

@@ -27,6 +27,8 @@ export const handler = defineNotificationHandler({
     accountName: z.string().nullish(),
     accountSlug: z.string(),
     blockWhenSpendLimitIsReached: z.boolean(),
+    // Missing from the alerts stored before test minutes were charged.
+    countsTestMinutes: z.boolean().optional(),
     spendLimit: z.number(),
     isDefaultSpendLimit: z.boolean(),
     currency: z.enum(["usd", "eur"]),
@@ -37,6 +39,7 @@ export const handler = defineNotificationHandler({
     accountName: "Acme",
     accountSlug: "acme",
     blockWhenSpendLimitIsReached: true,
+    countsTestMinutes: true,
     spendLimit: 5000,
     isDefaultSpendLimit: true,
     currency: "usd",
@@ -47,6 +50,9 @@ export const handler = defineNotificationHandler({
   // it.
   email: (props) => {
     const { threshold, blockWhenSpendLimitIsReached: pauses, ctx } = props;
+    const usage = props.countsTestMinutes
+      ? "screenshots and test minutes"
+      : "screenshots";
     const accountName = props.accountName || props.accountSlug;
     const limit = (
       <strong>{formatAmount(props.spendLimit, props.currency)}</strong>
@@ -76,13 +82,16 @@ export const handler = defineNotificationHandler({
                 <Paragraph>
                   Your team, <strong>{accountName}</strong>, has used{" "}
                   <strong>{threshold}%</strong> of its {limit} spend limit for
-                  this billing period. The limit counts what you pay for
-                  screenshots beyond the ones your plan includes.
+                  this billing period. The limit counts what you pay for {usage}{" "}
+                  beyond the ones your plan includes.
                 </Paragraph>
                 <Paragraph>
                   {pauses ? (
                     <>
                       Once it is reached, your team&apos;s builds are paused
+                      {props.countsTestMinutes
+                        ? " and its tests are no longer balanced"
+                        : ""}{" "}
                       until the period resets on {resetDate}.
                     </>
                   ) : (
@@ -112,6 +121,13 @@ export const handler = defineNotificationHandler({
                       <strong>its new builds and uploads are rejected</strong>{" "}
                       and the CI jobs that upload screenshots to Argos fail.
                     </Paragraph>
+                    {props.countsTestMinutes ? (
+                      <Paragraph>
+                        Argos no longer balances its tests either: your test
+                        runner splits them between its shards itself, and the
+                        jobs that only run tests keep passing.
+                      </Paragraph>
+                    ) : null}
                     <Paragraph>
                       {defaultLimit}Builds resume on {resetDate}, when the
                       period resets, or as soon as you raise or remove the limit
@@ -128,7 +144,7 @@ export const handler = defineNotificationHandler({
                     <Paragraph>
                       Your team, <strong>{accountName}</strong>, has reached its{" "}
                       {limit} spend limit for this billing period. Builds keep
-                      running, so what you pay for additional screenshots keeps
+                      running, so what you pay for additional {usage} keeps
                       growing until the period resets on {resetDate}.
                     </Paragraph>
                     <Paragraph>

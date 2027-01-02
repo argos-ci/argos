@@ -1,4 +1,3 @@
-import { PLAN_LIMIT_WARNING_RATIO } from "@argos/schemas/plan-limit";
 import { assertNever } from "@argos/util/assertNever";
 import { formatDate } from "@argos/util/date-format";
 import { Section } from "react-email";
@@ -16,18 +15,15 @@ import {
   Paragraph,
   Signature,
 } from "../../email/components";
+import {
+  PLAN_LIMIT_WARNING_PERCENT,
+  UPGRADE_HOBBY_DOCS_URL,
+} from "../../email/plan-limit";
 import { defineNotificationHandler } from "../workflow-types";
 
 const baseUrl = config.get("server.url");
 
 const contactHref = "https://argos-ci.com/contact";
-
-const upgradeHobbyDocsHref =
-  "https://argos-ci.com/docs/learn/billing-and-subscription/how-to-subscribe#upgrade-a-hobby-account-to-a-pro-team";
-
-const warningPercent = new Intl.NumberFormat("en-US", {
-  style: "percent",
-}).format(PLAN_LIMIT_WARNING_RATIO);
 
 export const handler = defineNotificationHandler({
   type: "plan_limit",
@@ -98,7 +94,7 @@ export const handler = defineNotificationHandler({
                   it
                 </strong>{" "}
                 from each project’s settings (
-                <Link href={upgradeHobbyDocsHref}>this guide</Link> walks you
+                <Link href={UPGRADE_HOBBY_DOCS_URL}>this guide</Link> walks you
                 through both steps). Your first team starts with a 14-day Pro
                 trial, no credit card required.
               </Paragraph>
@@ -129,14 +125,14 @@ export const handler = defineNotificationHandler({
       switch (level) {
         case "warning": {
           return {
-            subject: `${isTeam ? `${accountName} has` : "You have"} used ${warningPercent} of ${its} ${planName} plan`,
+            subject: `${isTeam ? `${accountName} has` : "You have"} used ${PLAN_LIMIT_WARNING_PERCENT} of ${its} ${planName} plan`,
             preview: `Once usage goes over the limit, new builds will be rejected until ${resetDate}.`,
-            title: `Your ${planName} plan is at ${warningPercent}`,
+            title: `Your ${planName} plan is at ${PLAN_LIMIT_WARNING_PERCENT}`,
             intro: (
               <>
                 <Paragraph>
-                  {accountHas} used {warningPercent} of the {included} included
-                  in {its} <strong>{planName}</strong> plan.
+                  {accountHas} used {PLAN_LIMIT_WARNING_PERCENT} of the{" "}
+                  {included} included in {its} <strong>{planName}</strong> plan.
                 </Paragraph>
                 <Paragraph>
                   <strong>

@@ -50,11 +50,17 @@ const config: CodegenConfig = {
             "../../database/models/index.js#AutomationRunCancelReason",
           AutomationRunStatus:
             "../../automation/run-status.js#AutomationRunStatus",
+          FreeTestMinutesReason:
+            "../../database/models/index.js#FreeTestMinutesReason",
           SignupSource: "../../database/models/index.js#SignupSource",
+          TestBalancingLimit: "../../test-report/limit.js#TestBalancingLimit",
         },
         mappers: {
           AccountAvatar: "../../database/models/index.js#AccountAvatar",
           AccountSubscription: "../../database/models/index.js#Subscription",
+          AccountTestMinutes: "../../database/models/index.js#Account",
+          SuiteTestMinutes:
+            "../../test-report/suite-minutes.js#SuiteTestMinutes",
           AutoInvite: "../../database/services/team-domain.js#AutoInvite",
           AuditTrail: "../../database/models/index.js#AuditTrail",
           AuditLogEntry: "../../audit-log/list.js#AuditLogEntry",

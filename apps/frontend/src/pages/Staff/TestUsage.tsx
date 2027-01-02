@@ -45,6 +45,7 @@ const TestUsageQuery = graphql(`
       }
       testResultCount
       testDurationMs
+      billableTestMinutes
       frameworks {
         framework
         testResultCount
@@ -139,10 +140,10 @@ function StaffTestUsageReport() {
         <PageHeaderContent>
           <Heading>Test usage</Heading>
           <PageHeaderHeadline>
-            The test results each account ran, the unit Test insights is to be
-            priced on: each test that ran, once per repeat with its retries.
-            Skipped tests don't count. Days are UTC. Select a project to open
-            its Test insights.
+            The test results each account ran: each test that ran, once per
+            repeat with its retries. Skipped tests don't count. Billable minutes
+            leave out the runs Argos doesn't charge for. Days are UTC. Select a
+            project to open its Test insights.
           </PageHeaderHeadline>
         </PageHeaderContent>
         <PageHeaderActions className="items-center">

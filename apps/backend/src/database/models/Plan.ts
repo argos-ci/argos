@@ -27,6 +27,9 @@ export class Plan extends Model {
         properties: {
           name: { type: "string" },
           includedScreenshots: { type: "number" },
+          includedTestMinutes: {
+            anyOf: [{ type: "null" }, { type: "integer", minimum: 0 }],
+          },
           githubPlanId: { type: ["number", "null"] },
           githubMonthlyPriceCents: { type: ["number", "null"] },
           stripeProductId: { type: ["string", "null"] },
@@ -44,6 +47,11 @@ export class Plan extends Model {
 
   name!: string;
   includedScreenshots!: number;
+  /**
+   * Per period, like the screenshots. Null on a plan that states none: its test
+   * minutes are counted, and neither charged nor limited.
+   */
+  includedTestMinutes!: number | null;
   githubPlanId!: number | null;
   /**
    * The Marketplace listing's monthly price, copied here by the

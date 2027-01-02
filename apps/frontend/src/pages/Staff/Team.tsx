@@ -143,6 +143,7 @@ const StaffTeamQuery = graphql(`
           trialEndsAt
           flatPrice
           includedScreenshots
+          includedTestMinutes
           plan {
             id
             name
@@ -171,8 +172,9 @@ const StaffTeamQuery = graphql(`
               endsAt
               closed
               screenshotsCount
-              additionalScreenshotsCost
-              projectedAdditionalScreenshotsCost
+              testMinutesCount
+              additionalUsageCost
+              projectedAdditionalUsageCost
               invoicedAmount
             }
           }
@@ -632,18 +634,29 @@ function getAmountNote(
   if (period.invoicedAmount !== null) {
     return "Invoiced";
   }
-  if (period.projectedAdditionalScreenshotsCost === null) {
+  if (period.projectedAdditionalUsageCost === null) {
     return "Estimated";
   }
   const projectedAmount = getPeriodAmount(
     {
       invoicedAmount: null,
-      additionalScreenshotsCost: period.projectedAdditionalScreenshotsCost,
+      additionalUsageCost: period.projectedAdditionalUsageCost,
     },
     staff,
     plan,
   );
   return `${formatPrice(projectedAmount)} projected`;
+}
+
+function UsageCell(props: { count: number; quota: number | null }) {
+  return (
+    <Td className="text-right tabular-nums">
+      {props.count.toLocaleString()}
+      {props.quota !== null ? (
+        <div className="text-low text-xs">/ {props.quota.toLocaleString()}</div>
+      ) : null}
+    </Td>
+  );
 }
 
 function BillingPeriodsSection(props: { team: StaffTeam }) {
@@ -659,7 +672,9 @@ function BillingPeriodsSection(props: { team: StaffTeam }) {
   invariant(plan, "a team billed by usage is on a plan");
   // Pro includes the same amount everywhere, so the quota only earns a line on
   // a contract, where it was negotiated.
-  const quota = plan.name !== PRO_PLAN_NAME ? staff.includedScreenshots : null;
+  const isContract = plan.name !== PRO_PLAN_NAME;
+  const quota = isContract ? staff.includedScreenshots : null;
+  const testMinutesQuota = isContract ? staff.includedTestMinutes : null;
 
   return (
     <Section
@@ -672,6 +687,7 @@ function BillingPeriodsSection(props: { team: StaffTeam }) {
           <>
             <Th>Period</Th>
             <Th className="text-right">Screenshots</Th>
+            <Th className="text-right">Test minutes</Th>
             <Th className="text-right">Overage</Th>
             <Th className="text-right">Amount</Th>
           </>
@@ -685,17 +701,14 @@ function BillingPeriodsSection(props: { team: StaffTeam }) {
                 <div className="text-low text-xs">Running</div>
               )}
             </Td>
+            <UsageCell count={period.screenshotsCount} quota={quota} />
+            <UsageCell
+              count={period.testMinutesCount}
+              quota={testMinutesQuota}
+            />
             <Td className="text-right tabular-nums">
-              {period.screenshotsCount.toLocaleString()}
-              {quota !== null ? (
-                <div className="text-low text-xs">
-                  / {quota.toLocaleString()}
-                </div>
-              ) : null}
-            </Td>
-            <Td className="text-right tabular-nums">
-              {period.additionalScreenshotsCost > 0 ? (
-                formatPrice(period.additionalScreenshotsCost)
+              {period.additionalUsageCost > 0 ? (
+                formatPrice(period.additionalUsageCost)
               ) : (
                 <Dash />
               )}

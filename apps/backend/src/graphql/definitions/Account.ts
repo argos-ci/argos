@@ -46,6 +46,11 @@ import { uninstallSlackInstallation } from "@/slack/helpers";
 import { encodeStripeClientReferenceId } from "@/stripe";
 import { getUnpaidInvoice } from "@/stripe/unpaid-invoice";
 import { getUpcomingInvoice } from "@/stripe/upcoming-invoice";
+import {
+  getCappedTestMinutes,
+  getTestBalancingLimit,
+} from "@/test-report/limit";
+import { getSuiteTestMinutes } from "@/test-report/suite-minutes";
 import { HTTPError } from "@/util/error";
 
 import {
@@ -205,6 +210,61 @@ export const typeDefs = gql`
     units: Int!
   }
 
+  "What stops Argos from balancing the tests of an account."
+  enum TestBalancingLimit {
+    "The spend limit that pauses its builds."
+    spend_limit
+    "The test minutes its plan includes."
+    included_test_minutes
+  }
+
+  "Why test minutes are free."
+  enum FreeTestMinutesReason {
+    "Argos did not split the tests between the shards."
+    not_balanced
+    "The first balanced runs of a suite are free."
+    first_runs
+    "Balancing doesn't make the suite enough faster to be billed."
+    low_gain
+  }
+
+  type FreeTestMinutes {
+    reason: FreeTestMinutesReason!
+    testMinutes: Int!
+  }
+
+  "The test minutes of a suite over the current period of its account."
+  type SuiteTestMinutes {
+    """
+    Null, as is the suite, on the one row that adds up deleted projects and
+    those the viewer can't see.
+    """
+    project: Project
+    suite: String
+    "The ones that count toward the usage of the account."
+    testMinutes: Int!
+    "The free ones, by reason. Empty when the suite has none."
+    freeTestMinutes: [FreeTestMinutes!]!
+  }
+
+  "The test minutes of an account over its current period."
+  type AccountTestMinutes {
+    "Used so far, free ones left out."
+    used: Int!
+    "Null when the plan states none."
+    included: Int
+    "Cost of those used beyond the included ones, in the plan's currency."
+    additionalCost: Float!
+    "False on an account that pays nothing for them, however many it uses."
+    charged: Boolean!
+    "Whether Argos stops balancing past the included ones, as on Hobby."
+    capped: Boolean!
+    "The limit it reached: its runner splits the tests of new commits itself."
+    limitedBy: TestBalancingLimit
+    "By suite, those that count first, then the free ones."
+    suites: [SuiteTestMinutes!]!
+  }
+
   interface Account implements Node {
     id: ID!
     stripeCustomerId: String
@@ -212,7 +272,10 @@ export const typeDefs = gql`
     consumptionRatio: Float!
     currentPeriodScreenshots: ScreenshotsCount!
     additionalScreenshotsCost: Float!
+    "What the spend limit counts: additional screenshots and test minutes."
+    additionalUsageCost: Float!
     includedScreenshots: Int!
+    testMinutes: AccountTestMinutes!
     slug: String!
     name: String
     plan: Plan
@@ -335,6 +398,25 @@ export const typeDefs = gql`
     accountChanged(accountId: ID!): AccountChangeEvent!
   }
 `;
+
+/**
+ * The projects of an account the viewer may see, null when they may see them
+ * all. An account is reachable from any of its public projects, and what adds
+ * up its projects names every one of them, private ones included.
+ */
+async function getViewerProjectIds(
+  account: Account,
+  ctx: Context,
+): Promise<string[] | null> {
+  if (!ctx.auth) {
+    throw unauthenticated();
+  }
+  return getRestrictedVisibleProjectIds({ account, auth: ctx.auth }).catch(
+    (error: unknown) => {
+      throw toGraphQLError(error);
+    },
+  );
+}
 
 async function accountByIdResolver(
   _root: unknown,
@@ -498,6 +580,11 @@ export const commonAccountResolvers: IResolvers["Team"] = {
     const manager = account.$getSubscriptionManager();
     return manager.getAdditionalScreenshotCost();
   },
+  additionalUsageCost: async (account) => {
+    const manager = account.$getSubscriptionManager();
+    return manager.getAdditionalUsageCost();
+  },
+  testMinutes: (account) => account,
   invoices: async (account, args, ctx) => {
     await assertAccountPermission(account, ctx.auth, "billing");
     if (!account.stripeCustomerId) {
@@ -665,17 +752,7 @@ export const commonAccountResolvers: IResolvers["Team"] = {
     return ctx.loaders.GithubAccount.load(account.githubAccountId);
   },
   metrics: async (account, args, ctx) => {
-    if (!ctx.auth) {
-      throw unauthenticated();
-    }
-    // An account is reachable from any of its public projects, and its metrics
-    // list every project behind it, private ones included.
-    const visibleProjectIds = await getRestrictedVisibleProjectIds({
-      account,
-      auth: ctx.auth,
-    }).catch((error: unknown) => {
-      throw toGraphQLError(error);
-    });
+    const visibleProjectIds = await getViewerProjectIds(account, ctx);
     try {
       return await getAccountMetrics({
         accountId: account.id,
@@ -697,6 +774,34 @@ export const commonAccountResolvers: IResolvers["Team"] = {
 };
 
 export const resolvers: IResolvers = {
+  AccountTestMinutes: {
+    used: async (account) => {
+      const manager = account.$getSubscriptionManager();
+      return manager.getCurrentPeriodTestMinutes();
+    },
+    included: async (account) => {
+      const manager = account.$getSubscriptionManager();
+      return manager.getIncludedTestMinutes();
+    },
+    additionalCost: async (account) => {
+      const manager = account.$getSubscriptionManager();
+      const { cost } = await manager.getAdditionalTestMinutes();
+      return cost;
+    },
+    charged: async (account) => {
+      const manager = account.$getSubscriptionManager();
+      return manager.checkIsChargedForTestMinutes();
+    },
+    capped: async (account) => {
+      const capped = await getCappedTestMinutes(account);
+      return capped !== null;
+    },
+    limitedBy: (account) => getTestBalancingLimit(account),
+    suites: async (account, _args, ctx) => {
+      const visibleProjectIds = await getViewerProjectIds(account, ctx);
+      return getSuiteTestMinutes({ account, visibleProjectIds });
+    },
+  },
   Account: {
     __resolveType: (account) => {
       switch (account.type) {
