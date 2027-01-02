@@ -549,6 +549,12 @@ export function createConfig() {
         env: "STORYBOOK_SCREENSHOT_STRIPE_PRODUCT_ID",
         default: "prod_T1xnaWwaZSXRm3",
       },
+      testMinuteProductId: {
+        doc: "Additional test minutes Stripe product ID",
+        format: String,
+        env: "TEST_MINUTE_STRIPE_PRODUCT_ID",
+        default: "prod_VvIlfBCa1nwMMk",
+      },
     },
     redis: {
       url: {

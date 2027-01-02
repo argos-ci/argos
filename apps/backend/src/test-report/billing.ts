@@ -14,10 +14,8 @@ import {
 
 /**
  * Runs that started before are never counted, even analyzed again
- * (`bin/queue-test-run-analyses.ts`).
- *
- * Counting started before test minutes had a price: what charges them must leave
- * out those from before the offer was public.
+ * (`bin/queue-test-run-analyses.ts`). The offer is public since that day, so
+ * every counted minute is billable.
  */
 const COUNTING_START_DATE = new Date("2027-01-02T00:00:00.000Z");
 

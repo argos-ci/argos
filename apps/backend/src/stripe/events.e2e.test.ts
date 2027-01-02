@@ -16,6 +16,7 @@ import {
   TRIALING_SUBSCRIPTION_ID,
   TRIALING_SUBSCRIPTION_WITH_PAYMENT_METHOD,
 } from "./fixtures/cancel-subscription-event-payload";
+import { createTestMinuteItem } from "./fixtures/trial-subscription";
 import { handleStripeEvent, stripe } from "./index";
 
 /** A customer's subscriptions, as the auto-paginated list returns them. */
@@ -120,6 +121,44 @@ describe("handleStripeEvent", () => {
         ).resolves.toHaveLength(1);
       });
     });
+
+    it.each([
+      { metadata: { includedTestMinutes: "250000" }, included: 250_000 },
+      // Left to the plan, and reported.
+      { metadata: { includedTestMinutes: "250 000" }, included: null },
+      { metadata: {}, included: null },
+    ])(
+      "reads test minutes off a plan price with $metadata and no included screenshots",
+      async ({ metadata, included }) => {
+        const [planItem] = PAST_DUE_SUBSCRIPTION.items.data;
+        invariant(planItem, "The fixture has a plan item");
+        const object = {
+          ...PAST_DUE_SUBSCRIPTION,
+          items: {
+            data: [
+              createTestMinuteItem(0.0015),
+              { ...planItem, price: { ...planItem.price, metadata } },
+            ],
+          },
+        } as Stripe.Response<Stripe.Subscription>;
+        vi.spyOn(discord, "notifyDiscord").mockResolvedValue(undefined);
+        vi.spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(object);
+
+        await handleStripeEvent({
+          type: "customer.subscription.updated",
+          data: { object },
+        });
+
+        await expect(
+          Subscription.query().findOne({ stripeSubscriptionId: object.id }),
+        ).resolves.toMatchObject({
+          includedScreenshots: null,
+          additionalScreenshotPrice: null,
+          includedTestMinutes: included,
+          additionalTestMinutePrice: 0.0015,
+        });
+      },
+    );
 
     it("ends the past due notification with the amount due", async () => {
       const send = vi

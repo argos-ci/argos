@@ -224,7 +224,7 @@ export function getIncludedScreenshots(subscription: Subscription, plan: Plan) {
 }
 
 /** The same for the test minutes, which a plan may state no number of. */
-function getIncludedTestMinutes(subscription: Subscription, plan: Plan) {
+export function getIncludedTestMinutes(subscription: Subscription, plan: Plan) {
   return subscription.includedTestMinutes ?? plan.includedTestMinutes;
 }
 

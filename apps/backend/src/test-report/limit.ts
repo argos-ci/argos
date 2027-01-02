@@ -10,7 +10,7 @@ import { checkIsBlockedBySpendLimit } from "@/database/services/spend-limit";
 export const TEST_BALANCING_LIMITS = [
   /** The spend limit that pauses its builds. */
   "spend_limit",
-  /** The test minutes its plan includes, past which nothing is sold. */
+  /** The test minutes its plan includes, past which it can't be charged. */
   "included_test_minutes",
 ] as const;
 
@@ -37,19 +37,36 @@ export async function getCappedTestMinutes(
     : { used, included, reached: used >= included };
 }
 
+/** Stripe bills no usage of a trial: past the included minutes, it has to end. */
+export async function checkIsTrialOutOfTestMinutes(
+  account: Account,
+): Promise<boolean> {
+  const manager = account.$getSubscriptionManager();
+  const subscription = await manager.getActiveSubscription();
+  if (subscription?.status !== "trialing") {
+    return false;
+  }
+  const { count } = await manager.getAdditionalTestMinutes();
+  return count > 0;
+}
+
 /**
  * The limit an account has reached, if any. An account that isn't charged for
- * test minutes, such as an Enterprise one without a price for them, is only
- * limited on Hobby.
+ * test minutes, such as one on a flat-rate plan, is only limited on Hobby.
  */
 export async function getTestBalancingLimit(
   account: Account,
 ): Promise<TestBalancingLimit | null> {
-  const isCharged = await account
-    .$getSubscriptionManager()
-    .checkIsChargedForTestMinutes();
-  if (isCharged) {
-    return (await checkIsBlockedBySpendLimit(account)) ? "spend_limit" : null;
+  const manager = account.$getSubscriptionManager();
+  if (await manager.checkIsChargedForTestMinutes()) {
+    if (await checkIsBlockedBySpendLimit(account)) {
+      return "spend_limit";
+    }
+    const subscription = await manager.getActiveSubscription();
+    return !subscription?.paymentMethodFilled &&
+      (await checkIsTrialOutOfTestMinutes(account))
+      ? "included_test_minutes"
+      : null;
   }
   const capped = await getCappedTestMinutes(account);
   return capped?.reached ? "included_test_minutes" : null;
@@ -66,7 +83,7 @@ export function getTestBalancingLimitMessage(
     case "spend_limit":
       return "your team had reached its spend limit when the tests of this commit first ran. An owner or billing member can raise or remove it in the team's billing settings: Argos then balances the next commits.";
     case "included_test_minutes":
-      return "your account had used the test minutes its Hobby plan includes for the month when the tests of this commit first ran. Argos balances new commits again next month, or on a Pro team.";
+      return "your account had used the test minutes its plan includes when the tests of this commit first ran. Argos balances new commits again next month, or sooner on a paid plan.";
     default:
       assertNever(limitedBy);
   }

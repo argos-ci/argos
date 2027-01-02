@@ -402,6 +402,7 @@ jobs:
             STORYBOOK_SCREENSHOT_STRIPE_PRODUCT_ID=/production/storybook_screenshot_stripe_product_id
             STRIPE_API_KEY=/production/stripe_api_key
             STRIPE_WEBHOOK_SECRET=/production/stripe_webhook_secret
+            TEST_MINUTE_STRIPE_PRODUCT_ID=/production/test_minute_stripe_product_id
 
       - name: Deploy Amazon ECS task definition
         uses: aws-actions/amazon-ecs-deploy-task-definition@9063232df05ea8445e5f7a43715a5e9b8a5cfa9f # v2.6.5

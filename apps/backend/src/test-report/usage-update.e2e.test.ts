@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
+  Account,
   NotificationWorkflow,
   Subscription,
   type Project,
@@ -12,10 +13,11 @@ import { factory, setupDatabase } from "@/database/testing";
 import { notificationWorkflowJob } from "@/notification/workflow-job";
 import { stripe } from "@/stripe";
 import {
-  ENDED_TRIAL_STRIPE_SUBSCRIPTION,
+  createTestMinuteItem,
   TRIAL_STRIPE_PRODUCT_ID,
   TRIAL_STRIPE_SUBSCRIPTION_ID,
 } from "@/stripe/fixtures/trial-subscription";
+import { getSentUsage, mockStripeBillingPeriod } from "@/stripe/testing";
 import { setupRedis } from "@/util/redis/testing";
 
 import { countTestMinutes } from "./testing";
@@ -30,16 +32,10 @@ describe("applyTestMinutesUsage", () => {
   beforeEach(async () => {
     await setupDatabase();
     vi.spyOn(notificationWorkflowJob, "push").mockResolvedValue();
-    vi.spyOn(stripe.subscriptions, "retrieve").mockResolvedValue({
-      ...ENDED_TRIAL_STRIPE_SUBSCRIPTION,
-      trial_end: null,
-      items: {
-        data: ENDED_TRIAL_STRIPE_SUBSCRIPTION.items.data.map((item) => ({
-          ...item,
-          current_period_end: currentPeriodEndDate.getTime() / 1000,
-        })),
-      },
-    } as Stripe.Response<Stripe.Subscription>);
+    mockStripeBillingPeriod({
+      start: addDays(now, -10),
+      end: currentPeriodEndDate,
+    });
     vi.spyOn(stripe.billing.meterEvents, "create").mockResolvedValue(
       {} as Stripe.Response<Stripe.Billing.MeterEvent>,
     );
@@ -130,5 +126,123 @@ describe("applyTestMinutesUsage", () => {
     await runTests(project, { minutes: 5000, minutesAgo: 1 });
     await expect(getThresholds()).resolves.toEqual([]);
     expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+  });
+});
+
+describe("test minutes reported to Stripe", () => {
+  // Billed on the 31st: the period runs from February 28 to March 31, while the
+  // anniversary of its start is March 28.
+  const periodStart = new Date("2026-02-28T12:00:00.000Z");
+  const periodEnd = new Date("2026-03-31T12:00:00.000Z");
+  const INCLUDED_TEST_MINUTES = 100;
+  const TEST_MINUTE_PRICE = 0.0015;
+
+  beforeEach(async () => {
+    await setupDatabase();
+    vi.spyOn(notificationWorkflowJob, "push").mockResolvedValue();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** A project of a team whose Stripe subscription charges test minutes. */
+  async function createProject() {
+    mockStripeBillingPeriod({ start: periodStart, end: periodEnd }, [
+      createTestMinuteItem(TEST_MINUTE_PRICE),
+    ]);
+    const [account, plan, subscriber] = await Promise.all([
+      factory.TeamAccount.create(),
+      factory.Plan.create({
+        usageBased: true,
+        stripeProductId: TRIAL_STRIPE_PRODUCT_ID,
+        includedTestMinutes: INCLUDED_TEST_MINUTES,
+      }),
+      factory.User.create(),
+    ]);
+    await factory.Subscription.create({
+      accountId: account.id,
+      planId: plan.id,
+      subscriberId: subscriber.id,
+      provider: "stripe",
+      stripeSubscriptionId: TRIAL_STRIPE_SUBSCRIPTION_ID,
+      startDate: periodStart.toISOString(),
+      // Unknown, so that the period and the price come from Stripe.
+      currentPeriodEndDate: null,
+      additionalTestMinutePrice: TEST_MINUTE_PRICE,
+    });
+    return factory.Project.create({ accountId: account.id });
+  }
+
+  /** Update the usage at `now`, and return what it sent to the meter. */
+  async function reportUsage(project: Project, now: string) {
+    const sent = await getSentUsage(now, () =>
+      applyTestMinutesUsage(project.id),
+    );
+    return sent.get("test_minutes");
+  }
+
+  test.each([
+    { usage: "below", used: INCLUDED_TEST_MINUTES - 1, value: "0" },
+    { usage: "at", used: INCLUDED_TEST_MINUTES, value: "0" },
+    { usage: "above", used: INCLUDED_TEST_MINUTES + 1, value: "1" },
+  ])(
+    "sends $value with usage $usage the included minutes",
+    async ({ used, value }) => {
+      const project = await createProject();
+      await countTestMinutes({
+        projectId: project.id,
+        minutes: used,
+        ranAt: new Date("2026-03-10T12:00:00.000Z"),
+      });
+      const now = "2026-03-11T12:00:00.000Z";
+      await expect(reportUsage(project, now)).resolves.toEqual({
+        value,
+        sentAt: now,
+      });
+    },
+  );
+
+  test("counts the whole period until it closes, past the 28th", async () => {
+    const project = await createProject();
+    await countTestMinutes({
+      projectId: project.id,
+      minutes: INCLUDED_TEST_MINUTES + 50,
+      ranAt: new Date("2026-03-10T12:00:00.000Z"),
+    });
+
+    const lastDay = "2026-03-30T12:00:00.000Z";
+    await expect(reportUsage(project, lastDay)).resolves.toEqual({
+      value: "50",
+      sentAt: lastDay,
+    });
+    const nextPeriod = "2026-03-31T13:00:00.000Z";
+    await expect(reportUsage(project, nextPeriod)).resolves.toEqual({
+      value: "0",
+      sentAt: nextPeriod,
+    });
+  });
+
+  test("bills the minutes in the period they were counted over, when it closes in between", async () => {
+    const project = await createProject();
+    await countTestMinutes({
+      projectId: project.id,
+      minutes: INCLUDED_TEST_MINUTES + 50,
+      ranAt: new Date("2026-03-10T12:00:00.000Z"),
+    });
+    const countScreenshots = Account.prototype.$getScreenshotCountBetween;
+    vi.spyOn(
+      Account.prototype,
+      "$getScreenshotCountBetween",
+    ).mockImplementation(async function (this: Account, ...args) {
+      const count = await countScreenshots.apply(this, args);
+      vi.setSystemTime(new Date("2026-03-31T12:00:05.000Z"));
+      return count;
+    });
+
+    await expect(
+      reportUsage(project, "2026-03-31T11:59:58.000Z"),
+    ).resolves.toEqual({ value: "50", sentAt: "2026-03-31T11:59:59.000Z" });
   });
 });

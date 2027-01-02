@@ -36,6 +36,24 @@ function createPlanItem(currentPeriodStart: number, currentPeriodEnd: number) {
   };
 }
 
+/** The item that charges test minutes, at a price in dollars. */
+export function createTestMinuteItem(price: number) {
+  return {
+    id: "si_test_minute_test",
+    object: "subscription_item",
+    price: {
+      id: "price_test_minute_test",
+      object: "price",
+      billing_scheme: "per_unit",
+      currency: "usd",
+      metadata: { type: "test_minute" },
+      unit_amount_decimal: { toNumber: () => price * 100 },
+      product: "prod_test_minute_test",
+      tiers_mode: null,
+    },
+  };
+}
+
 /**
  * A Stripe subscription while its trial is running, as returned by a
  * `subscriptions.retrieve` before the conversion.
