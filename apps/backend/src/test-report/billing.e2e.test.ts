@@ -1,7 +1,6 @@
 import { addHours } from "@argos/util/date";
-import { afterEach, test as base, describe, expect } from "vitest";
+import { test as base, describe, expect } from "vitest";
 
-import config from "@/config";
 import { knex } from "@/database";
 import { TestRun, type Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
@@ -10,8 +9,8 @@ import { countBillableTestRun, getBillableTestMinutes } from "./billing";
 import { deleteTestRunRows } from "./purge";
 import { createAnalyzedTestRun } from "./testing";
 
-const BILLING_START = new Date("2027-02-01T00:00:00.000Z");
-const RAN_AT = new Date("2027-02-01T01:00:00.000Z");
+const COUNTING_START = new Date("2027-01-02T00:00:00.000Z");
+const RAN_AT = new Date("2027-01-02T01:00:00.000Z");
 
 /** A share of the time the run takes without balancing. Null when unknown. */
 type Gain = number | null;
@@ -42,7 +41,7 @@ function createBalancedRun(
   });
 }
 
-/** Runs from before billing started, an hour apart, the oldest first. */
+/** Runs from before counting started, an hour apart, the oldest first. */
 async function createEarlierRuns(
   project: Project,
   gains: Gain[],
@@ -51,7 +50,7 @@ async function createEarlierRuns(
   await Promise.all(
     gains.map((gain, index) =>
       createBalancedRun(project, gain, {
-        createdAt: addHours(BILLING_START, index - gains.length).toISOString(),
+        createdAt: addHours(COUNTING_START, index - gains.length).toISOString(),
         ...values,
       }),
     ),
@@ -85,15 +84,10 @@ const test = base.extend<{ project: Project }>({
   project: [
     async ({}, use) => {
       await setupDatabase();
-      config.set("testReports.billingStartDate", BILLING_START.toISOString());
       await use(await factory.Project.create());
     },
     { auto: true },
   ],
-});
-
-afterEach(() => {
-  config.set("testReports.billingStartDate", "");
 });
 
 describe("countBillableTestRun", () => {
@@ -197,21 +191,22 @@ describe("countBillableTestRun", () => {
     );
   });
 
-  test("a run that started before billing is not judged", async ({
+  test("a run that started before counting is not judged", async ({
     project,
   }) => {
     await createEarlierRuns(project, repeat(0.5, 10));
-    const [before, after] = await Promise.all([
+    const [before, first] = await Promise.all([
       createBalancedRun(project, 0.5, {
-        createdAt: addHours(BILLING_START, -1).toISOString(),
+        createdAt: new Date(COUNTING_START.getTime() - 1).toISOString(),
       }),
-      createBalancedRun(project, 0.5),
+      createBalancedRun(project, 0.5, {
+        createdAt: COUNTING_START.toISOString(),
+      }),
     ]);
-    await expect(count(before)).resolves.toBeNull();
 
-    config.set("testReports.billingStartDate", "");
-    await expect(count(after)).resolves.toBeNull();
-    await expect(getUsage()).resolves.toEqual([]);
+    await expect(count(before)).resolves.toBeNull();
+    await expect(count(first)).resolves.toBe("billable");
+    await expect(getUsage()).resolves.toMatchObject([{ testRunId: first.id }]);
   });
 
   test("a run analyzed again keeps its verdict and is counted once", async ({
@@ -291,7 +286,7 @@ describe("getBillableTestMinutes", () => {
       6,
     );
     await expect(
-      getBillableTestMinutes({ accountId, from: BILLING_START, to: RAN_AT }),
+      getBillableTestMinutes({ accountId, from: COUNTING_START, to: RAN_AT }),
     ).resolves.toBe(0);
   });
 
@@ -308,7 +303,7 @@ describe("getBillableTestMinutes", () => {
     await expect(
       getBillableTestMinutes({
         accountId: project.accountId,
-        from: BILLING_START,
+        from: COUNTING_START,
         to: addHours(RAN_AT, 1),
       }),
     ).resolves.toBe(2);

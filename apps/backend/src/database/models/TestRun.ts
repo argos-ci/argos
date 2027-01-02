@@ -170,7 +170,7 @@ export class TestRun extends Model {
   shardSplits!: ShardSplit[] | null;
   /**
    * Set once, by the first analysis (`src/test-report/billing.ts`). Null on a
-   * run that started before test minutes were billed.
+   * run that started before test minutes were counted.
    */
   billingVerdict!: TestRunBillingVerdict | null;
 

@@ -1,13 +1,21 @@
 import { invariant } from "@argos/util/invariant";
 import { sumBy } from "lodash-es";
 
-import config from "@/config";
 import { knex, transaction } from "@/database";
 import {
   TestRun,
   type TestRunBillingVerdict,
   type TestRunShard,
 } from "@/database/models";
+
+/**
+ * Runs that started before are never counted, even analyzed again
+ * (`bin/queue-test-run-analyses.ts`).
+ *
+ * Counting started before test minutes had a price: what charges them must leave
+ * out those from before the offer was public.
+ */
+const COUNTING_START_DATE = new Date("2027-01-02T00:00:00.000Z");
 
 /** The balanced runs a suite gets for free, until there are enough to judge. */
 const FREE_BALANCED_RUN_COUNT = 10;
@@ -82,10 +90,8 @@ export async function countBillableTestRun(
   testRun: TestRun,
   shards: TestRunShard[],
 ): Promise<void> {
-  const startDate = config.get("testReports.billingStartDate");
   if (
-    !startDate ||
-    new Date(testRun.createdAt) < new Date(startDate) ||
+    new Date(testRun.createdAt) < COUNTING_START_DATE ||
     testRun.billingVerdict
   ) {
     return;
@@ -116,7 +122,7 @@ export async function countBillableTestRun(
 }
 
 /**
- * The test minutes an account is billed for, over the runs that started from
+ * The billable test minutes of an account, over the runs that started from
  * `from` to `to` (excluded). Everything that shows, limits or bills them reads
  * this total, so they agree: whole minutes, a started one left out.
  *

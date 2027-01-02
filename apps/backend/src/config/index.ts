@@ -1,6 +1,5 @@
 import convict from "convict";
 import dotenv from "dotenv";
-import { z } from "zod";
 
 import {
   resolveFromPackageRoot,
@@ -55,18 +54,6 @@ convict.addFormat({
     }
   },
   coerce: toStringArray,
-});
-
-convict.addFormat({
-  name: "optional-date-time",
-  validate: (value) => {
-    if (
-      value !== "" &&
-      !z.iso.datetime({ offset: true }).safeParse(value).success
-    ) {
-      throw new Error("must be a date and time, like 2027-02-01T00:00:00Z");
-    }
-  },
 });
 
 convict.addFormat({
@@ -352,12 +339,6 @@ export function createConfig() {
         format: String,
         default: "argos-test-reports-development",
         env: "TEST_REPORTS_BUCKET_NAME",
-      },
-      billingStartDate: {
-        doc: "When test minutes start being counted and billed, like `2027-02-01T00:00:00Z`. Runs that started before are never counted, so set a date in the future: a run analyzed before this is deployed is not counted either. Empty, nothing is counted.",
-        format: "optional-date-time",
-        default: "",
-        env: "TEST_MINUTES_BILLING_START_DATE",
       },
     },
     github: {
