@@ -5,15 +5,22 @@
       "source": "argos-ci.com",
       "sourceUrl": "https://argos-ci.com",
       "sourceType": "well-known",
-      "computedHash": "3588527b013c80c027b95b6ad4e69f753632a29ff54d1618dabf83266e783175",
-      "wellKnownDigest": "sha256:6bda47f49410ae9a854c0ccedc46cad9decb09ed2646bb7f768aaa3e9fb57d1d"
+      "computedHash": "a3b45393d5a59566645d60d95971e3f69c7245b33d96cc0d4a2ecfe352f85070",
+      "wellKnownDigest": "sha256:a84e1d3d4a1d770ee90a2f3acd2020fed5d802f3afae87bdd7022f202e210c77"
+    },
+    "argos-explain-changes": {
+      "source": "argos-ci.com",
+      "sourceUrl": "https://argos-ci.com",
+      "sourceType": "well-known",
+      "computedHash": "8d2b6685e42daf64a804dc89f4f0d1262d0edb17e50e69363b7b4c468fe9768e",
+      "wellKnownDigest": "sha256:165871c79be5f5cd2e4966a90bf8cdb99a267cd7c6dcb9c211562f5ec70a9865"
     },
     "argos-pr-review": {
       "source": "argos-ci.com",
       "sourceUrl": "https://argos-ci.com",
       "sourceType": "well-known",
-      "computedHash": "a4ffab0e65dda89e8692948330fed37e06c611336847bf9d94a9dc9b1bd97e75",
-      "wellKnownDigest": "sha256:053dbd93b1646d8531e27ca5c1340930a297d983119024194eefdaec1cee1fb8"
+      "computedHash": "6843fde9fbc88646a45630d8ed9b7d4b820874fb5dbe03fe11616e59f4eaf68f",
+      "wellKnownDigest": "sha256:e8e7cdc383cff80fab1e8056f178525d507a45082dfd91f0ce519e0d634e5735"
     },
     "argos-upload": {
       "source": "argos-ci.com",
