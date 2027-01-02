@@ -39,6 +39,7 @@
       "AutomationRun",
       "Build",
       "BuildReview",
+      "ChangeExplanation",
       "Comment",
       "Deployment",
       "DiscordWebhook",

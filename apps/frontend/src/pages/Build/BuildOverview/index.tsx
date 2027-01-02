@@ -8,6 +8,7 @@ import { whitePanelsClassName } from "@/ui/PhoneUI";
 
 import { BuildDialogs } from "../BuildDialogs";
 import { useGoToFirstDiff } from "../BuildDiffState";
+import { ExplanationsSection } from "../explanations/ExplanationsSection";
 import { ReviewActivitySection } from "../sidebar/ReviewActivitySection";
 import { ReviewersSection } from "../sidebar/ReviewersSection";
 import { BuildSummary, PhoneBrowseFooter } from "./BuildSummary";
@@ -26,6 +27,7 @@ const _BuildFragment = graphql(`
       ...PullRequestCard_PullRequest
     }
     ...BuildSummary_Build
+    ...BuildExplanations_Build
     ...ImpactAnalysisSection_Build
     ...ContextSection_Build
     ...DeploymentSection_Build
@@ -61,6 +63,7 @@ export function BuildOverview(props: { build: Build; repoUrl: string | null }) {
           )}
         >
           <BuildSummary build={build} />
+          <ExplanationsSection build={build} repoUrl={repoUrl} />
           <ImpactAnalysisSection build={build} repoUrl={repoUrl} />
           <div className="flex flex-col gap-3">
             {/* The desktop keeps the pull request in the header, which a
@@ -88,6 +91,7 @@ export function BuildOverview(props: { build: Build; repoUrl: string | null }) {
         <div className="flex min-w-0 flex-1 justify-center">
           <main className="flex w-full max-w-3xl flex-col gap-10">
             <BuildSummary build={build} />
+            <ExplanationsSection build={build} repoUrl={repoUrl} />
             <ImpactAnalysisSection build={build} repoUrl={repoUrl} />
           </main>
         </div>

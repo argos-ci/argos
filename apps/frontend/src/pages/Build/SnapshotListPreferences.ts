@@ -1,7 +1,9 @@
 import { useAtom } from "jotai";
 import { atomWithStorage, createJSONStorage } from "jotai/utils";
 
-export type SnapshotGrouping = "status" | "test";
+const SNAPSHOT_GROUPINGS = ["status", "test", "explanation"] as const;
+
+export type SnapshotGrouping = (typeof SNAPSHOT_GROUPINGS)[number];
 
 export type SnapshotDisplay = "screenshots" | "names";
 
@@ -45,7 +47,10 @@ const displayAtom = atomWithStorage<SnapshotDisplay>(
 
 export function useSnapshotGrouping() {
   const [grouping, setGrouping] = useAtom(groupingAtom);
-  return [grouping === "test" ? "test" : "status", setGrouping] as const;
+  return [
+    SNAPSHOT_GROUPINGS.includes(grouping) ? grouping : "status",
+    setGrouping,
+  ] as const;
 }
 
 export function useSnapshotDisplay() {

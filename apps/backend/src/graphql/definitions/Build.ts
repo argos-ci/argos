@@ -12,6 +12,7 @@ import { getBuildImpactAnalysis } from "@/build/impact-analysis";
 import { getNewerBuild } from "@/build/lineage";
 import { getBuildPullRequestStack } from "@/build/pull-request-stack";
 import { getSiblingBuilds } from "@/build/siblings";
+import { getBuildExplanations } from "@/change-explanation/list";
 import {
   Build,
   BuildNotificationSubscription,
@@ -165,6 +166,8 @@ export const typeDefs = gql`
     commentsCount: Int!
     "Previous approved diffs from a build with the same branch"
     branchApprovedDiffs: [ID!]!
+    "Why the changes happened, as agents and people explained them, on this build or on an earlier one with an identical change"
+    explanations: BuildExplanations!
     "Project the build belongs to"
     project: Project!
     "The commit's other suites on this branch, across every project the viewer can reach: one build per name, latest run, this build's own suite excluded"
@@ -534,6 +537,10 @@ export const resolvers: IResolvers = {
         compareBucket,
         userId: ctx.auth.user.id,
       });
+    },
+    explanations: async (build, _args, ctx) => {
+      const compareBucket = await getCompareScreenshotBucket(ctx, build);
+      return getBuildExplanations({ build, compareBucket });
     },
     siblingBuilds: async (build, _args, ctx) => {
       const compareBucket = await getCompareScreenshotBucket(ctx, build);

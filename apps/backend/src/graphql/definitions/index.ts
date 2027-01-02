@@ -11,6 +11,7 @@ import * as Build from "./Build";
 import * as BuildNotificationSubscription from "./BuildNotificationSubscription";
 import * as BuildReview from "./BuildReview";
 import * as BuildReviewer from "./BuildReviewer";
+import * as ChangeExplanation from "./ChangeExplanation";
 import * as Comment from "./Comment";
 import * as Commit from "./Commit";
 import * as Connection from "./Connection";
@@ -83,6 +84,7 @@ export const definitions: { resolvers?: object; typeDefs?: DocumentNode }[] = [
   BuildNotificationSubscription,
   BuildReview,
   BuildReviewer,
+  ChangeExplanation,
   Comment,
   Commit,
   Connection,

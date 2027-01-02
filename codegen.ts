@@ -67,7 +67,11 @@ const config: CodegenConfig = {
           AutomationActionRun:
             "../../database/models/index.js#AutomationActionRun",
           Build: "../../database/models/index.js#Build",
+          BuildExplanation: "../../change-explanation/list.js#BuildExplanation",
+          BuildExplanations:
+            "../../change-explanation/list.js#BuildExplanations",
           BuildReview: "../../database/models/index.js#BuildReview",
+          ChangeExplanation: "../../database/models/index.js#ChangeExplanation",
           Comment: "../../database/models/index.js#Comment",
           Commit: "../../database/models/index.js#Commit",
           CommentAnchor: "../../database/models/index.js#CommentAnchor",

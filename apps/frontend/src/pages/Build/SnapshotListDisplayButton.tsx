@@ -3,6 +3,7 @@ import {
   FlaskConicalIcon,
   ImageIcon,
   ListIcon,
+  MessageSquareTextIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
 
@@ -21,7 +22,8 @@ import { useBuildDiffState } from "./BuildDiffState";
 import { useSnapshotDisplay } from "./SnapshotListPreferences";
 
 export function SnapshotListDisplayButton() {
-  const { grouping, setGrouping, setDisplay } = useBuildDiffState();
+  const { grouping, hasExplanations, setGrouping, setDisplay } =
+    useBuildDiffState();
   const [display] = useSnapshotDisplay();
   return (
     <MenuRoot>
@@ -54,6 +56,15 @@ export function SnapshotListDisplayButton() {
           >
             Test
           </MenuItem>
+          {hasExplanations ? (
+            <MenuItem
+              icon={<MessageSquareTextIcon />}
+              checked={grouping === "explanation"}
+              onAction={() => setGrouping("explanation")}
+            >
+              Explanation
+            </MenuItem>
+          ) : null}
         </MenuSection>
         <MenuSection>
           <MenuHeading>Show</MenuHeading>

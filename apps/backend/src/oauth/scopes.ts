@@ -55,7 +55,7 @@ export const OAUTH_SCOPES = {
   "comments:write": {
     title: "Write comments",
     description:
-      "Post, edit, and delete comments, add reactions, and manage subscriptions.",
+      "Post, edit, and delete comments and explanations of changes, add reactions, and manage subscriptions.",
     level: "write",
   },
   "media:read": {

@@ -11,6 +11,7 @@ import { HotkeyTooltip } from "@/ui/HotkeyTooltip";
 
 import { useBuildDiffState } from "./BuildDiffState";
 import { getBuildOverviewURL, useBuildParams } from "./BuildParams";
+import { SnapshotExplanationSection } from "./explanations/SnapshotExplanationSection";
 import {
   rightSidebarOpenAtom,
   rightSidebarOpenedByLinkAtom,
@@ -44,6 +45,7 @@ graphql(`
 
 const _BuildFragment = graphql(`
   fragment RightSidebar_Build on Build {
+    ...BuildExplanations_Build
     ...SnapshotActivitySection_Build
   }
 `);
@@ -95,6 +97,11 @@ export function RightSidebar(
       // someone is typing there.
       className="scroll-mask-t-from-95% flex min-h-0 max-w-80 flex-1 flex-col gap-3 overflow-y-auto pt-2 pr-2 pb-6"
     >
+      <SnapshotExplanationSection
+        build={build}
+        diff={activeDiff}
+        repoUrl={context.repoUrl}
+      />
       <DescriptionSection diff={activeDiff} repoUrl={context.repoUrl} />
       {activeDiff.test ? (
         <>

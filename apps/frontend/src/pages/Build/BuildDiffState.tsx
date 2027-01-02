@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { useApolloClient } from "@apollo/client/react";
+import { assertNever } from "@argos/util/assertNever";
 import { invariant } from "@argos/util/invariant";
 import { ResultOf } from "@graphql-typed-document-node/core";
 import { MatchData, Searcher } from "fast-fuzzy";
@@ -24,7 +25,7 @@ import {
   type DiffGroupName,
 } from "@/containers/Build/BuildDiffGroup";
 import { DocumentType, graphql } from "@/gql";
-import { ScreenshotDiffStatus } from "@/gql/graphql";
+import { ChangeExplanationVerdict, ScreenshotDiffStatus } from "@/gql/graphql";
 import { useEventCallback } from "@/ui/useEventCallback";
 
 import {
@@ -35,6 +36,10 @@ import {
 } from "./BuildParams";
 import { useBuildReviewState } from "./BuildReviewState";
 import { EvaluationStatus } from "./EvaluationStatus";
+import {
+  VERDICT_ORDER,
+  type BuildExplanation,
+} from "./explanations/explanations";
 import {
   compareSteps,
   getCaptureIndex,
@@ -222,6 +227,10 @@ type DiffListGroupBase = {
   defaultExpanded: boolean;
 };
 
+/**
+ * A group of the list. What is not a status is named behind a prefix: names
+ * share `expanded` with the stacks of similar diffs.
+ */
 export type DiffListGroup =
   | (DiffListGroupBase & { type: "status"; name: DiffGroupName })
   | (DiffListGroupBase & {
@@ -229,6 +238,12 @@ export type DiffListGroup =
       name: string;
       /** Null for the group of the snapshots that come from no test. */
       test: JourneyIdentity | null;
+    })
+  | (DiffListGroupBase & {
+      type: "explanation";
+      name: string;
+      /** Null for the group of the changes nobody explained. */
+      verdict: ChangeExplanationVerdict | null;
     });
 
 /**
@@ -251,6 +266,8 @@ type BuildDiffContextValue = {
   grouping: SnapshotGrouping;
   /** Regroups the list, keeping the active diff open and in view. */
   setGrouping: (grouping: SnapshotGrouping) => void;
+  /** Whether the build has explanations to group the list by. */
+  hasExplanations: boolean;
   /** Changes how the list draws diffs, keeping the active one in view. */
   setDisplay: (display: SnapshotDisplay) => void;
   groups: DiffListGroup[];
@@ -259,9 +276,14 @@ type BuildDiffContextValue = {
   toggleGroup: (name: string, value?: boolean) => void;
   /**
    * Whether the similar diffs of `group` are stacked and closed, so they are
-   * marked and walked past as one. Listed by test, nothing is stacked.
+   * marked and walked past as one.
    */
   isStackCollapsed: (group: string | null | undefined) => boolean;
+  /**
+   * Whether the list stacks similar diffs. Only by status: listed another way,
+   * they can be in several groups.
+   */
+  stacksSimilarDiffs: boolean;
   activeDiff: Diff | null;
   setActiveDiff: (diff: Diff, scroll?: boolean) => void;
   scrollRequest: ScrollRequest | null;
@@ -655,7 +677,7 @@ function groupDiffsByStatus(
   context: {
     isSubsetBuild: boolean;
     searchMode: boolean;
-    reviewStatuses: Record<string, EvaluationStatus>;
+    reviewStatuses: Record<string, EvaluationStatus> | undefined;
   },
 ): DiffListGroup[] {
   const defaultExpanded: readonly DiffGroupName[] = context.searchMode
@@ -665,7 +687,7 @@ function groupDiffsByStatus(
   for (const diff of diffs) {
     const name = getDiffListStatus(
       diff,
-      context.reviewStatuses[diff.id] ?? null,
+      context.reviewStatuses?.[diff.id] ?? null,
       context,
     );
     if (name) {
@@ -687,17 +709,6 @@ function groupDiffsByStatus(
         ]
       : [];
   });
-}
-
-const NO_TEST_GROUP = "no-test";
-
-/**
- * The name of a test's group. Its key goes behind a prefix: the names of every
- * grouping share `expanded` with the status names and the stacks of similar
- * diffs.
- */
-function getTestGroupName(test: JourneyIdentity | null): string {
-  return test ? `test:${test.key}` : NO_TEST_GROUP;
 }
 
 /**
@@ -728,7 +739,7 @@ function groupDiffsByTest(
     }
     const metadata = resolveDiffMetadata(diff);
     const test = resolveTestIdentity(metadata);
-    const name = getTestGroupName(test);
+    const name = test ? `test:${test.key}` : "no-test";
     const group = tests.get(name) ?? { test, steps: [], statuses: new Set() };
     tests.set(name, group);
     group.steps.push({
@@ -757,6 +768,102 @@ function groupDiffsByTest(
         a.group.name.localeCompare(b.group.name),
     )
     .map(({ group }) => group);
+}
+
+/**
+ * Groups the changes by the verdict of what explains them. The other diffs keep
+ * their status groups, around them.
+ *
+ * Like in a test, a diff does not move as it is marked.
+ */
+function groupDiffsByExplanation(
+  diffs: Diff[],
+  context: {
+    isSubsetBuild: boolean;
+    searchMode: boolean;
+    explanations: readonly BuildExplanation[];
+  },
+): DiffListGroup[] {
+  const explanationByDiffId = new Map<
+    string,
+    BuildExplanation["explanation"]
+  >();
+  for (const { explanation, screenshotDiffIds } of context.explanations) {
+    for (const id of screenshotDiffIds) {
+      // Explained twice, a change is listed once, with its first explanation:
+      // they come with the most pressing verdict first.
+      if (!explanationByDiffId.has(id)) {
+        explanationByDiffId.set(id, explanation);
+      }
+    }
+  }
+  const {
+    failures = [],
+    changes = [],
+    others = [],
+  } = Object.groupBy(diffs, (diff) => {
+    if (diff.status === ScreenshotDiffStatus.Failure) {
+      return "failures";
+    }
+    return checkDiffCanBeReviewed(diff.status, context) ? "changes" : "others";
+  });
+  const changesByExplanation = Map.groupBy(
+    changes,
+    (diff) => explanationByDiffId.get(diff.id) ?? null,
+  );
+  const changeGroups = VERDICT_ORDER.flatMap((verdict) => {
+    // One explanation after the other, so the changes with the same cause are
+    // reviewed in a row.
+    const explanations = verdict
+      ? context.explanations
+          .map(({ explanation }) => explanation)
+          .filter((explanation) => explanation.verdict === verdict)
+      : [null];
+    const diffs = explanations.flatMap(
+      (explanation) => changesByExplanation.get(explanation) ?? [],
+    );
+    return diffs.length > 0
+      ? [
+          {
+            type: "explanation" as const,
+            name: verdict ? `explanation:${verdict}` : "unexplained",
+            verdict,
+            diffs,
+            defaultExpanded: true,
+          },
+        ]
+      : [];
+  });
+  const statusContext = { ...context, reviewStatuses: undefined };
+  return [
+    ...groupDiffsByStatus(failures, statusContext),
+    ...changeGroups,
+    ...groupDiffsByStatus(others, statusContext),
+  ];
+}
+
+function groupDiffs(
+  diffs: Diff[],
+  grouping: SnapshotGrouping,
+  context: {
+    isSubsetBuild: boolean;
+    searchMode: boolean;
+    /** Only read by the list by status. */
+    reviewStatuses: Record<string, EvaluationStatus> | undefined;
+    /** Only read by the list by explanation. */
+    explanations: readonly BuildExplanation[];
+  },
+): DiffListGroup[] {
+  switch (grouping) {
+    case "status":
+      return groupDiffsByStatus(diffs, context);
+    case "test":
+      return groupDiffsByTest(diffs, context);
+    case "explanation":
+      return groupDiffsByExplanation(diffs, context);
+    default:
+      assertNever(grouping);
+  }
 }
 
 function findDiffGroup(
@@ -812,8 +919,11 @@ const _BuildDiffStateFragment = graphql(`
       unchanged
       retryFailure
     }
+    ...BuildExplanations_Build
   }
 `);
+
+const NO_EXPLANATIONS: readonly BuildExplanation[] = [];
 
 type BuildStats = DocumentType<typeof _BuildDiffStateFragment>["stats"];
 
@@ -1006,7 +1116,14 @@ export function BuildDiffProvider(props: {
   const deferredSearch = useDeferredValue(search);
   const [searchMode, setSearchMode] = useState(false);
   const navigate = useNavigate();
-  const [grouping, setGroupingPreference] = useSnapshotGrouping();
+  const explanations = build?.explanations.items ?? NO_EXPLANATIONS;
+  const hasExplanations = explanations.length > 0;
+  const [preferredGrouping, setGroupingPreference] = useSnapshotGrouping();
+  // Most builds have no explanation: the choice then waits for one that does.
+  const grouping =
+    preferredGrouping === "explanation" && !hasExplanations
+      ? "status"
+      : preferredGrouping;
   const [, setDisplayPreference] = useSnapshotDisplay();
   const listToggles = useGroupToggles();
   const searchToggles = useGroupToggles();
@@ -1128,25 +1245,30 @@ export function BuildDiffProvider(props: {
     [drawerVisible, setDrawerVisible],
   );
 
-  // Out of the memo's dependencies when listed by test, which the review does
-  // not regroup.
+  // Out of the memo's dependencies unless the grouping reads them: the review
+  // only regroups the list by status, and an agent still explaining changes the
+  // one by explanation.
   const groupingReviewStatuses =
     grouping === "status" ? reviewState?.diffStatuses : undefined;
-  const groups = useMemo(() => {
-    const context = { isSubsetBuild, searchMode };
-    return grouping === "test"
-      ? groupDiffsByTest(filteredDiffs, context)
-      : groupDiffsByStatus(filteredDiffs, {
-          ...context,
-          reviewStatuses: groupingReviewStatuses ?? {},
-        });
-  }, [
-    filteredDiffs,
-    groupingReviewStatuses,
-    isSubsetBuild,
-    searchMode,
-    grouping,
-  ]);
+  const groupingExplanations =
+    grouping === "explanation" ? explanations : NO_EXPLANATIONS;
+  const groups = useMemo(
+    () =>
+      groupDiffs(filteredDiffs, grouping, {
+        isSubsetBuild,
+        searchMode,
+        reviewStatuses: groupingReviewStatuses,
+        explanations: groupingExplanations,
+      }),
+    [
+      filteredDiffs,
+      grouping,
+      isSubsetBuild,
+      searchMode,
+      groupingReviewStatuses,
+      groupingExplanations,
+    ],
+  );
 
   const expanded = useMemo(
     () => getExpandedGroups(groups, toggles),
@@ -1157,10 +1279,11 @@ export function BuildDiffProvider(props: {
     setToggle(name, value ?? !expanded.has(name));
   });
 
+  const stacksSimilarDiffs = grouping === "status";
   const isStackCollapsed = useCallback(
     (group: string | null | undefined) =>
-      Boolean(group && grouping === "status" && !expanded.has(group)),
-    [grouping, expanded],
+      Boolean(group && stacksSimilarDiffs && !expanded.has(group)),
+    [stacksSimilarDiffs, expanded],
   );
 
   const sortedDiffs = useMemo(() => {
@@ -1197,18 +1320,16 @@ export function BuildDiffProvider(props: {
     if (!activeDiff) {
       return;
     }
-    // The groups of `next` are only built on the next render, so the one the
-    // active diff lands in is named here, the way they will name it.
-    const name =
-      next === "test"
-        ? getTestGroupName(resolveTestIdentity(resolveDiffMetadata(activeDiff)))
-        : getDiffListStatus(
-            activeDiff,
-            reviewState?.diffStatuses[activeDiff.id] ?? null,
-            { isSubsetBuild },
-          );
-    if (name) {
-      setToggle(name, true);
+    // The groups of `next` are only built on the next render: this finds the
+    // one the active diff lands in.
+    const [group] = groupDiffs([activeDiff], next, {
+      isSubsetBuild,
+      searchMode,
+      reviewStatuses: reviewState?.diffStatuses,
+      explanations,
+    });
+    if (group) {
+      setToggle(group.name, true);
     }
     setScrollRequest({ diff: activeDiff, reflowed: true });
   });
@@ -1236,10 +1357,11 @@ export function BuildDiffProvider(props: {
   // A regroup renames the initial diff's group without the diff moving:
   // `setGrouping` opens the active diff's group instead, and the reader may
   // have closed this one since.
-  const initialDiffGroupingRef = useRef(grouping);
+  const initialDiffGroupingRef = useRef<SnapshotGrouping | null>(null);
 
   useLayoutEffect(() => {
     if (initialDiffGroup?.name) {
+      initialDiffGroupingRef.current ??= grouping;
       if (initialDiffGroupingRef.current === grouping) {
         toggleGroup(initialDiffGroup.name, true);
       }
@@ -1272,6 +1394,7 @@ export function BuildDiffProvider(props: {
     (): BuildDiffContextValue => ({
       grouping,
       setGrouping,
+      hasExplanations,
       setDisplay,
       groups,
       diffs: sortedDiffs,
@@ -1279,6 +1402,7 @@ export function BuildDiffProvider(props: {
       expanded,
       toggleGroup,
       isStackCollapsed,
+      stacksSimilarDiffs,
       activeDiff,
       setActiveDiff,
       scrollRequest,
@@ -1296,6 +1420,7 @@ export function BuildDiffProvider(props: {
     [
       grouping,
       setGrouping,
+      hasExplanations,
       setDisplay,
       groups,
       sortedDiffs,
@@ -1303,6 +1428,7 @@ export function BuildDiffProvider(props: {
       expanded,
       toggleGroup,
       isStackCollapsed,
+      stacksSimilarDiffs,
       activeDiff,
       setActiveDiff,
       scrollRequest,

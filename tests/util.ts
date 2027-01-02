@@ -400,3 +400,9 @@ export async function phoneScreenshot(
     await context.close();
   }
 }
+
+/** Picks how the build page lists its snapshots. */
+export async function pickDisplayOption(page: Page, name: string) {
+  await page.getByRole("button", { name: "Display options" }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}

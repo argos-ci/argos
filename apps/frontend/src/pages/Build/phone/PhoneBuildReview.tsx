@@ -79,6 +79,7 @@ import type { BuildParams } from "../BuildParams";
 import { useBuildReviewability } from "../BuildReviewability";
 import { BuildReviewForm } from "../BuildReviewForm";
 import { EvaluationStatus } from "../EvaluationStatus";
+import { SnapshotExplanationSection } from "../explanations/SnapshotExplanationSection";
 import { FilterButton } from "../metadata/filters/FilterButton";
 import { FilterChips } from "../metadata/filters/FilterChips";
 import { resolveDiffMetadata } from "../metadata/utils";
@@ -105,6 +106,7 @@ const _BuildFragment = graphql(`
     ...ReviewActivitySection_Build
     ...BuildStatusChip_Build
     ...BuildReviewability_Build
+    ...BuildExplanations_Build
     type
     subset
     baseBranch
@@ -666,6 +668,11 @@ function DetailsSheet(props: {
               {isIgnored ? "Unignore change" : "Ignore change"}
             </PhoneButton>
           )}
+        />
+        <SnapshotExplanationSection
+          build={build}
+          diff={diff}
+          repoUrl={repoUrl}
         />
         <DescriptionSection diff={diff} repoUrl={repoUrl} />
         <MetadataSection

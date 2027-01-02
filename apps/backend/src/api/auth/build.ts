@@ -20,6 +20,12 @@ export const VIEW_BUILD_ACCESS: ProjectAccess = {
   message: "You do not have permission to view this build",
 };
 
+export type BuildRouteParams = {
+  owner: string;
+  project: string;
+  buildNumber: number;
+};
+
 /**
  * Load the build addressed by `{owner}/{project}/builds/{buildNumber}`, with
  * the same rules as `getProjectForAuth`: the token must be scoped to the owner
@@ -34,7 +40,7 @@ export async function loadBuildForAuth<
   TAuth extends AuthPATPayload | AuthProjectPayload | AuthOAuthPayload,
 >(
   authPromise: Promise<TAuth>,
-  params: { owner: string; project: string; buildNumber: number },
+  params: BuildRouteParams,
   access: ProjectAccess | null,
 ): Promise<{ auth: TAuth; build: Build; project: Project }> {
   const [auth, build] = await Promise.all([

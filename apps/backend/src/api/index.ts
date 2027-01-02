@@ -25,6 +25,7 @@ import {
   updateAutomationRule,
 } from "./handlers/automationRules";
 import { listAutomationRuleRuns } from "./handlers/automationRuns";
+import { buildExplanations } from "./handlers/buildExplanations";
 import {
   addBuildReviewers,
   listBuildReviewers,
@@ -178,6 +179,7 @@ registerHandler(router, createProject);
 registerHandler(router, createReview);
 registerHandler(router, listReviews);
 registerHandler(router, dismissReview);
+registerHandler(router, buildExplanations);
 registerHandler(router, listComments);
 registerHandler(router, createComment);
 registerHandler(router, getComment);

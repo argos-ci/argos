@@ -9,54 +9,10 @@ import {
   type ScreenshotBucket,
 } from "@/database/models";
 
+import { findIdenticalChanges, selectChangeKeyRows } from "./change-key";
 import { queryPreviousBuildsWithChanges } from "./lineage";
 
 type GetPreviousDiffApprovalIdsArgs = GetPreviousFilesApprovalQueryArgs;
-
-type ApprovalKeyRow = {
-  id: string;
-  testId: string | null;
-  fingerprint: string | null;
-  compareScreenshotId: string | null;
-  compareFileId: string | null;
-  baseFileId: string | null;
-};
-
-function getCompareKey(diff: ApprovalKeyRow): string | null {
-  return diff.compareFileId
-    ? `compare:${diff.testId}:${diff.compareFileId}`
-    : null;
-}
-
-/**
- * The change a diff stands for, as a previous approval can cover it: its
- * fingerprint, else the file it shows, else the file it removes. Always on the
- * same test, as ignored changes are: an iris fingerprint keeps the shape of a
- * change but not where it is, so it matches changes on unrelated pages.
- */
-function getApprovalKey(diff: ApprovalKeyRow): string | null {
-  if (diff.fingerprint) {
-    return `fingerprint:${diff.testId}:${diff.fingerprint}`;
-  }
-  if (diff.compareScreenshotId) {
-    return getCompareKey(diff);
-  }
-  return diff.baseFileId ? `removal:${diff.testId}:${diff.baseFileId}` : null;
-}
-
-function selectApprovalKeyRows() {
-  return ScreenshotDiff.query()
-    .select(
-      "screenshot_diffs.id",
-      "screenshot_diffs.testId",
-      "screenshot_diffs.fingerprint",
-      "screenshot_diffs.compareScreenshotId",
-      "compareScreenshot.fileId as compareFileId",
-      "baseScreenshot.fileId as baseFileId",
-    )
-    .leftJoinRelated("[compareScreenshot,baseScreenshot]")
-    .castTo<ApprovalKeyRow[]>();
-}
 
 /**
  * Get the previously approved diff ids of a specific build.
@@ -67,40 +23,11 @@ export async function getPreviousDiffApprovalIds(
 ) {
   const approvals = await getPreviousDiffApprovals(args);
 
-  if (approvals.length === 0) {
-    return [];
-  }
-
-  const approvedKeys = new Set(
-    approvals.map(getApprovalKey).filter((key) => key !== null),
-  );
-  const fingerprints = approvals.flatMap((diff) => diff.fingerprint ?? []);
-  const fileIds = approvals.flatMap(
-    (diff) => diff.compareFileId ?? diff.baseFileId ?? [],
-  );
-
-  const diffs = await selectApprovalKeyRows()
-    .where("screenshot_diffs.buildId", args.build.id)
-    // Ignored diffs are not part of the review, so they never count as a
-    // previously-approved change — even when their fingerprint or file matches
-    // a prior approval.
-    .where("screenshot_diffs.ignored", false)
-    // Narrows the build's diffs to candidates; the keys below decide.
-    .where((qb) => {
-      qb.whereIn("screenshot_diffs.fingerprint", fingerprints)
-        .orWhereIn("compareScreenshot.fileId", fileIds)
-        .orWhereIn("baseScreenshot.fileId", fileIds);
-    });
-
-  // A diff with a fingerprint is also covered by an approval of the same
-  // screenshot file made without one.
-  return diffs
-    .filter((diff) =>
-      [getApprovalKey(diff), getCompareKey(diff)].some(
-        (key) => key !== null && approvedKeys.has(key),
-      ),
-    )
-    .map((diff) => diff.id);
+  const diffs = await findIdenticalChanges({
+    build: args.build,
+    changes: approvals,
+  });
+  return diffs.map((diff) => diff.screenshotDiffId);
 }
 
 type PreviousBuildsScope = {
@@ -203,8 +130,8 @@ export async function getBuildReviewableDiffIds(
 }
 
 /**
- * Get the previously approved diffs, as their approval keys are read (see
- * {@link getApprovalKey}). Optionally specify a specific user.
+ * Get the previously approved diffs, ready to match against the build's (see
+ * {@link findIdenticalChanges}). Optionally specify a specific user.
  */
 async function getPreviousDiffApprovals(
   args: GetPreviousFilesApprovalQueryArgs,
@@ -227,7 +154,7 @@ async function getPreviousDiffApprovals(
     .orderBy("build_reviews.createdAt", "desc")
     .limit(1);
 
-  const diffs = await selectApprovalKeyRows()
+  const diffs = await selectChangeKeyRows()
     .whereNotExists(
       IgnoredChange.query()
         .where("projectId", args.build.projectId)
