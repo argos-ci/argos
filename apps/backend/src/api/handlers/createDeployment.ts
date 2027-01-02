@@ -176,8 +176,12 @@ async function writeDeploymentFiles(
             );
           }
         },
+        // A deployment's entries share a partition, which takes 1,000 writes a
+        // second: past about a thousand files, DynamoDB refuses some of each
+        // batch and has room for them again within milliseconds.
         {
-          retries: 5,
+          retries: 8,
+          minTimeout: 125,
         },
       );
     } catch {
