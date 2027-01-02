@@ -148,6 +148,9 @@ loggedTest(
         .getByRole("button", { name: /open the snapshots list$/ })
         .click();
       const list = phonePage.getByRole("dialog", { name: "Snapshots" });
+      // It opens by scrolling to the snapshot in view: a click meanwhile can make
+      // Playwright scroll it back.
+      await waitForDiffListToSettle(phonePage);
       await list.getByRole("button", { name: "Approve 6 snapshots" }).click();
       await expect(list.getByText("6 / 16 reviewed")).toBeVisible();
 

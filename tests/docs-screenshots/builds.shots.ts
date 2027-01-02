@@ -6,6 +6,7 @@ import {
   lookup,
   REGRESSED,
   seedBuilds,
+  seedExplanations,
   type BuildsSeed,
 } from "./builds.seed";
 import { resetDatabase } from "./database";
@@ -359,4 +360,26 @@ test("baseline-eligibility-info-panel.png", async ({ open, save }) => {
     page,
     await around(page, [term, term.locator("xpath=following-sibling::*[1]")]),
   );
+});
+
+/** Last in the file: the explanations show on every page of build 128. */
+test.describe("explanations", () => {
+  test.beforeAll(() => seedExplanations(seed));
+
+  test("explanations-on-overview.png", async ({ open, save }) => {
+    const page = await open(seed.ada, { width: 1440, height: 1200 });
+    await openOverview(page, seed.latest);
+    await rest(page);
+    await save(page, await around(page, [card(page, "Explanations")]));
+  });
+
+  test("explanation-on-snapshot.png", async ({ open, save }) => {
+    const page = await open(seed.ada, WINDOW);
+    await openSnapshot(page, "home.png");
+    await expect(
+      page.getByText("The winter sale adds a banner above the header"),
+    ).toBeVisible();
+    await rest(page);
+    await save(page);
+  });
 });
