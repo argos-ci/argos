@@ -175,11 +175,19 @@ async function getStripeSubscriptionFromSession(
   return session.subscription;
 }
 
-function getSingleItemFromStripeSubscription(
+/** The `type` metadata of the prices that bill usage past the included one. */
+const USAGE_PRICE_TYPES = [
+  "screenshot",
+  "storybook_screenshot",
+  "test_minute",
+] as const;
+
+export type UsagePriceType = (typeof USAGE_PRICE_TYPES)[number];
+
+export function getSingleItemFromStripeSubscription(
   subscription: Stripe.Subscription,
-  type: "screenshot" | "storybook_screenshot",
+  type: UsagePriceType,
 ): Stripe.SubscriptionItem | null {
-  // All addons prices have a metadata (type: "addon")
   const items = subscription.items.data.filter(
     (item) => item.price.metadata["type"] === type,
   );
@@ -194,7 +202,7 @@ function getSingleItemFromStripeSubscription(
   return item;
 }
 
-function getPlanItemFromStripeSubscription(
+export function getPlanItemFromStripeSubscription(
   subscription: Stripe.Subscription,
 ): Stripe.SubscriptionItem {
   // All addons prices have a metadata (type: "addon")
@@ -203,8 +211,7 @@ function getPlanItemFromStripeSubscription(
     const type = item.price.metadata["type"];
     return (
       type !== "addon" &&
-      type !== "screenshot" &&
-      type !== "storybook_screenshot"
+      !USAGE_PRICE_TYPES.some((usagePriceType) => usagePriceType === type)
     );
   });
   const item = planItems[0];
@@ -291,31 +298,38 @@ async function checkSubscriptionPaymentMethodFilled(
 const CurrencySchema = z.enum(["usd", "eur"]);
 
 /**
- * Read the `includedScreenshots` metadata of a plan price, set by hand in the
- * Stripe dashboard. A value that is not an integer (such as "1 000 000") leaves
- * the subscription on the default quota of its plan, which then meters overage
- * past the wrong limit: report it so the price gets fixed.
+ * Read what a plan price includes from its metadata, set by hand in the Stripe
+ * dashboard. A value that is not an integer (such as "1 000 000") leaves the
+ * subscription on the default quota of its plan, which then meters overage past
+ * the wrong limit: report it so the price gets fixed.
  */
-function getIncludedScreenshotsFromPrice(
+function getIncludedUsageFromPrice(
   price: Stripe.Price,
+  key: "includedScreenshots" | "includedTestMinutes",
   stripeSubscriptionId: string,
 ): number | null {
-  const value = price.metadata["includedScreenshots"];
+  const value = price.metadata[key];
   if (!value) {
     return null;
   }
-  const includedScreenshots = Number(value);
-  if (!Number.isInteger(includedScreenshots)) {
-    captureException(
-      new Error("Invalid includedScreenshots metadata on a Stripe price"),
-      {
-        fingerprint: ["stripe-invalid-included-screenshots", price.id],
-        extra: { priceId: price.id, stripeSubscriptionId, value },
-      },
-    );
+  const included = Number(value);
+  if (!Number.isInteger(included)) {
+    captureException(new Error(`Invalid ${key} metadata on a Stripe price`), {
+      fingerprint: ["stripe-invalid-included-usage", key, price.id],
+      extra: { priceId: price.id, stripeSubscriptionId, value },
+    });
     return null;
   }
-  return includedScreenshots;
+  return included;
+}
+
+/** What a unit of usage costs past the included one. Null when never billed. */
+function getUsagePrice(
+  stripeSubscription: Stripe.Subscription,
+  type: UsagePriceType,
+): number | null {
+  const item = getSingleItemFromStripeSubscription(stripeSubscription, type);
+  return item ? getUnitAmountFromPrice(item.price) : null;
 }
 
 /**
@@ -332,65 +346,53 @@ async function getPriceInfosFromStripeSubscription(
     | "flatPrice"
     | "additionalScreenshotPrice"
     | "additionalStorybookScreenshotPrice"
+    | "includedTestMinutes"
+    | "additionalTestMinutePrice"
     | "startDate"
     | "currentPeriodEndDate"
   >
 > {
   const planItem = getPlanItemFromStripeSubscription(stripeSubscription);
   const { price } = planItem;
-  const startDate = timestampToISOString(planItem.current_period_start);
-  const currentPeriodEndDate = timestampToISOString(
-    planItem.current_period_end,
-  );
-  const currency = CurrencySchema.parse(price.currency);
-  // Read once, above the branches: both ways out of `per_unit` report it, and
-  // unlike the included screenshots it depends on no metadata of ours, so a
-  // plan whose metadata we cannot interpret still has a price we can state.
-  const flatPrice = getFlatPriceFromPlanItem(planItem);
 
   switch (price.billing_scheme) {
     case "tiered": {
       throw new Error("Tiered mode is not supported");
     }
     case "per_unit": {
-      if (!price.tiers_mode) {
-        const includedScreenshots = getIncludedScreenshotsFromPrice(
-          price,
-          stripeSubscription.id,
-        );
-        if (includedScreenshots !== null) {
-          const screenshotItem = getSingleItemFromStripeSubscription(
-            stripeSubscription,
-            "screenshot",
+      const includedScreenshots = price.tiers_mode
+        ? null
+        : getIncludedUsageFromPrice(
+            price,
+            "includedScreenshots",
+            stripeSubscription.id,
           );
-          const storybookScreenshotItem = getSingleItemFromStripeSubscription(
-            stripeSubscription,
-            "storybook_screenshot",
-          );
-
-          return {
-            startDate,
-            currentPeriodEndDate,
-            currency,
-            flatPrice,
-            includedScreenshots,
-            additionalScreenshotPrice: screenshotItem
-              ? getUnitAmountFromPrice(screenshotItem.price)
-              : null,
-            additionalStorybookScreenshotPrice: storybookScreenshotItem
-              ? getUnitAmountFromPrice(storybookScreenshotItem.price)
-              : null,
-          };
-        }
-      }
+      // Metered past the included screenshots, so stated along with them only.
+      // The rest stands on its own: a plan whose metadata we cannot interpret
+      // still has a price, and test minutes to charge.
+      const getScreenshotPrice = (type: UsagePriceType) =>
+        includedScreenshots === null
+          ? null
+          : getUsagePrice(stripeSubscription, type);
       return {
-        startDate,
-        currentPeriodEndDate,
-        currency,
-        flatPrice,
-        includedScreenshots: null,
-        additionalScreenshotPrice: null,
-        additionalStorybookScreenshotPrice: null,
+        startDate: timestampToISOString(planItem.current_period_start),
+        currentPeriodEndDate: timestampToISOString(planItem.current_period_end),
+        currency: CurrencySchema.parse(price.currency),
+        flatPrice: getFlatPriceFromPlanItem(planItem),
+        includedScreenshots,
+        additionalScreenshotPrice: getScreenshotPrice("screenshot"),
+        additionalStorybookScreenshotPrice: getScreenshotPrice(
+          "storybook_screenshot",
+        ),
+        includedTestMinutes: getIncludedUsageFromPrice(
+          price,
+          "includedTestMinutes",
+          stripeSubscription.id,
+        ),
+        additionalTestMinutePrice: getUsagePrice(
+          stripeSubscription,
+          "test_minute",
+        ),
       };
     }
     // Stripe types every enum as open (`... | OtherString`) so that a value
@@ -726,15 +728,16 @@ async function endStripeTrial(
 }
 
 /**
- * End the trial period of an account that went over its included screenshots.
+ * End the trial period of an account that went over its included `usage`.
  * Stripe never bills the usage consumed during a trial period, so ending the
- * trial is the only way to make the additional screenshots billable.
+ * trial is the only way to make the additional usage billable.
  *
  * Returns `false` when the trial can't be ended, meaning the usage must stay
  * blocked.
  */
 export async function endTrialToUnlockUsage(
   account: Account,
+  usage: "screenshots" | "test_minutes" = "screenshots",
 ): Promise<boolean> {
   const manager = account.$getSubscriptionManager();
   const subscription = await manager.getActiveSubscription();
@@ -831,8 +834,8 @@ export async function endTrialToUnlockUsage(
           )
           .catch((error) => captureException(error)),
         synced.status === "active"
-          ? notifyTrialEnded(account, synced).catch((error) =>
-              captureException(error),
+          ? notifyTrialEnded({ account, subscription: synced, usage }).catch(
+              (error) => captureException(error),
             )
           : null,
       ]);
@@ -855,13 +858,15 @@ export async function endTrialToUnlockUsage(
 }
 
 /**
- * Tell the account billing users that their trial has been converted, they
- * are now being charged for the screenshots they take.
+ * Tell the account billing users that their trial has been converted by this
+ * usage, they are now being charged for it.
  */
-async function notifyTrialEnded(
-  account: Account,
-  subscription: Subscription,
-): Promise<void> {
+async function notifyTrialEnded(input: {
+  account: Account;
+  subscription: Subscription;
+  usage: "screenshots" | "test_minutes";
+}): Promise<void> {
+  const { account, subscription, usage } = input;
   // The account's subscription manager memoized the pre-conversion
   // subscription, so the plan and the quota are resolved from the fresh row
   // instead of going through the manager.
@@ -883,6 +888,10 @@ async function notifyTrialEnded(
       planName: plan.displayName,
       includedScreenshots:
         subscription.includedScreenshots ?? plan.includedScreenshots,
+      includedTestMinutes:
+        usage === "test_minutes"
+          ? (subscription.includedTestMinutes ?? plan.includedTestMinutes)
+          : null,
     },
     recipients,
   });
@@ -912,6 +921,7 @@ async function getDefaultTeamPlanItems(
     plan.stripeProductId,
     config.get("stripe.screenshotProductId"),
     config.get("stripe.storybookScreenshotProductId"),
+    config.get("stripe.testMinuteProductId"),
   ];
   const products = await stripe.products.list({
     ids,
@@ -1014,6 +1024,9 @@ export async function syncStripeBillingPeriod(
   return stripeSubscription;
 }
 
+/** What the events of test minutes are named: a meter's name never changes. */
+export const TEST_MINUTES_METER = "test_minutes";
+
 /** Send Stripe the usage of an account over its current billing period. */
 export async function updateStripeUsage(input: {
   account: Account;
@@ -1024,9 +1037,10 @@ export async function updateStripeUsage(input: {
   const { account, stripeSubscription, screenshots, includedScreenshots } =
     input;
   const manager = account.$getSubscriptionManager();
-  const [subscription, period] = await Promise.all([
+  const [subscription, period, testMinutes] = await Promise.all([
     manager.getActiveSubscription(),
     manager.getCurrentPeriod(),
+    manager.getAdditionalTestMinutes(),
   ]);
   invariant(subscription, "Usage was counted without an active subscription");
 
@@ -1051,25 +1065,26 @@ export async function updateStripeUsage(input: {
       storybook: screenshots.storybook,
     });
 
-    await Promise.all([
-      // New plans are using metered events for screenshots tracking.
-      stripe.billing.meterEvents.create({
-        event_name: "screenshots",
-        timestamp,
-        payload: {
-          stripe_customer_id: stripeCustomerId,
-          value: String(additional.neutral),
-        },
-      }),
-      stripe.billing.meterEvents.create({
-        event_name: "storybook_screenshots",
-        timestamp,
-        payload: {
-          stripe_customer_id: stripeCustomerId,
-          value: String(additional.storybook),
-        },
-      }),
-    ]);
+    // Each meter keeps the last value it got over the period.
+    const usages = [
+      { meter: "screenshots", value: additional.neutral },
+      { meter: "storybook_screenshots", value: additional.storybook },
+    ];
+    if (subscription.additionalTestMinutePrice !== null) {
+      usages.push({ meter: TEST_MINUTES_METER, value: testMinutes.count });
+    }
+    await Promise.all(
+      usages.map(({ meter, value }) =>
+        stripe.billing.meterEvents.create({
+          event_name: meter,
+          timestamp,
+          payload: {
+            stripe_customer_id: stripeCustomerId,
+            value: String(value),
+          },
+        }),
+      ),
+    );
 
     await subscription.$query().patch({
       usageUpdatedAt: new Date(timestamp * 1000).toISOString(),

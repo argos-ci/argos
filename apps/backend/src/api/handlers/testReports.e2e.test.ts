@@ -16,10 +16,18 @@ import {
   TestRunShard,
   type Account,
   type Project,
+  type Subscription,
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import logger from "@/logger";
 import { uploadFileWithPostUrl } from "@/storage/testing";
+import { stripe, type Stripe } from "@/stripe";
+import {
+  ENDED_TRIAL_STRIPE_SUBSCRIPTION,
+  TRIAL_STRIPE_PRODUCT_ID,
+  TRIAL_STRIPE_SUBSCRIPTION_ID,
+  TRIALING_STRIPE_SUBSCRIPTION,
+} from "@/stripe/fixtures/trial-subscription";
 import { testRunAnalysisJob } from "@/test-report/analysis-job";
 import { testReportJob } from "@/test-report/job";
 import { getTestCaseKey } from "@/test-report/normalize";
@@ -421,6 +429,7 @@ describe("getTestDurations", () => {
       input: {
         additionalTestMinutePrice: number | null;
         blockWhenSpendLimitIsReached?: boolean;
+        subscription?: Partial<Subscription>;
       },
     ) {
       const [plan, subscriber, account] = await Promise.all([
@@ -442,6 +451,7 @@ describe("getTestDurations", () => {
         provider: "stripe",
         stripeSubscriptionId: "sub_test_minutes",
         subscriberId: subscriber.id,
+        ...input.subscription,
       });
       await moveProject(project, account);
       await countTestMinutes({ projectId: project.id, minutes: 1000 });
@@ -478,7 +488,7 @@ describe("getTestDurations", () => {
       await expect(getAnswer(rerun)).resolves.toEqual(balanced);
       await expect(getAnswer(nextCommit)).resolves.toEqual({
         durations: null,
-        message: expect.stringContaining("Hobby plan"),
+        message: expect.stringContaining("test minutes its plan includes"),
       });
     });
 
@@ -522,6 +532,46 @@ describe("getTestDurations", () => {
         blockWhenSpendLimitIsReached: false,
       });
       await expect(getAnswer({})).resolves.toEqual({ durations: {} });
+    });
+
+    test("stops balancing a trial that used its included minutes, without a payment method", async ({
+      project,
+    }) => {
+      await moveToTeam(project, {
+        additionalTestMinutePrice: 0.0015,
+        subscription: { status: "trialing", paymentMethodFilled: false },
+      });
+      await expect(getAnswer({})).resolves.toEqual({
+        durations: null,
+        message: expect.stringContaining("test minutes its plan includes"),
+      });
+    });
+
+    test("ends a trial that used its included minutes, with a payment method", async ({
+      project,
+    }) => {
+      await factory.Plan.create({ stripeProductId: TRIAL_STRIPE_PRODUCT_ID });
+      vi.spyOn(stripe.subscriptions, "retrieve").mockResolvedValue(
+        TRIALING_STRIPE_SUBSCRIPTION as Stripe.Response<Stripe.Subscription>,
+      );
+      const update = vi
+        .spyOn(stripe.subscriptions, "update")
+        .mockResolvedValue(
+          ENDED_TRIAL_STRIPE_SUBSCRIPTION as Stripe.Response<Stripe.Subscription>,
+        );
+      await moveToTeam(project, {
+        additionalTestMinutePrice: 0.0015,
+        subscription: {
+          status: "trialing",
+          paymentMethodFilled: true,
+          stripeSubscriptionId: TRIAL_STRIPE_SUBSCRIPTION_ID,
+        },
+      });
+      await expect(getAnswer({})).resolves.toEqual({ durations: {} });
+      expect(update).toHaveBeenCalledExactlyOnceWith(
+        TRIAL_STRIPE_SUBSCRIPTION_ID,
+        { trial_end: "now" },
+      );
     });
 
     test("never limits a team that isn't charged for test minutes", async ({

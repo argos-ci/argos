@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5xjtnSmvNg0UPL78u4JcggTEgUUv9Kn0ETA2xRLxf3a2TpGJnaNQVMFCJ1SC2uE
+\restrict b65l7cHHupUc7KJbG7TbhpeuefLABxq32wbonMf3YdrXCB2QKkS46uxabCBsROa
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -9028,7 +9028,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5xjtnSmvNg0UPL78u4JcggTEgUUv9Kn0ETA2xRLxf3a2TpGJnaNQVMFCJ1SC2uE
+\unrestrict b65l7cHHupUc7KJbG7TbhpeuefLABxq32wbonMf3YdrXCB2QKkS46uxabCBsROa
 
 -- Knex migrations
 
@@ -9383,3 +9383,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026123
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261231200000_change-explanations.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20270102120000_test-run-billing.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20270102150000_test-minutes-limits.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20270102160000_enterprise-test-minutes.js', 1, NOW());

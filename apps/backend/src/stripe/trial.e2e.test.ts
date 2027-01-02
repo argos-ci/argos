@@ -113,6 +113,25 @@ describe("endTrialToUnlockUsage", () => {
     );
   });
 
+  it("names the test minutes that ended the trial", async () => {
+    mockStripeUpdate();
+    mockStripeRetrieve();
+    const send = vi
+      .spyOn(notification, "sendNotification")
+      .mockResolvedValue(undefined);
+    await plan.$query().patch({ includedTestMinutes: 10_000 });
+    await createSubscription({});
+
+    await endTrialToUnlockUsage(account, "test_minutes");
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "trial_ended",
+        data: expect.objectContaining({ includedTestMinutes: 10_000 }),
+      }),
+    );
+  });
+
   it("turns tax on before ending a trial still waiting for it", async () => {
     const update = mockStripeUpdate();
     mockStripeRetrieve({

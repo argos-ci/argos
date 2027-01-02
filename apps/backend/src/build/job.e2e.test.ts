@@ -1,5 +1,3 @@
-import { invariant } from "@argos/util/invariant";
-import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -10,13 +8,13 @@ import type {
 } from "@/database/models";
 import { Account, BuildNotification, ScreenshotDiff } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
-import { stripe } from "@/stripe";
 import {
-  ENDED_TRIAL_STRIPE_SUBSCRIPTION,
   TRIAL_INCLUDED_SCREENSHOTS,
   TRIAL_STRIPE_PRODUCT_ID,
   TRIAL_STRIPE_SUBSCRIPTION_ID,
 } from "@/stripe/fixtures/trial-subscription";
+import { getSentUsage, mockStripeBillingPeriod } from "@/stripe/testing";
+import { countTestMinutes } from "@/test-report/testing";
 
 import { job, performBuild } from ".";
 
@@ -89,17 +87,7 @@ describe("build", () => {
     });
 
     beforeEach(async () => {
-      vi.spyOn(stripe.subscriptions, "retrieve").mockResolvedValue({
-        ...ENDED_TRIAL_STRIPE_SUBSCRIPTION,
-        trial_end: null,
-        items: {
-          data: ENDED_TRIAL_STRIPE_SUBSCRIPTION.items.data.map((item) => ({
-            ...item,
-            current_period_start: periodStart.getTime() / 1000,
-            current_period_end: periodEnd.getTime() / 1000,
-          })),
-        },
-      } as Stripe.Response<Stripe.Subscription>);
+      mockStripeBillingPeriod({ start: periodStart, end: periodEnd });
 
       const [account, plan, subscriber] = await Promise.all([
         factory.TeamAccount.create(),
@@ -131,6 +119,11 @@ describe("build", () => {
         screenshotCount: TRIAL_INCLUDED_SCREENSHOTS + 5000,
         createdAt: new Date("2026-03-10T12:00:00.000Z").toISOString(),
       });
+      await countTestMinutes({
+        projectId: project.id,
+        minutes: 50_000,
+        ranAt: new Date("2026-03-10T12:00:00.000Z"),
+      });
     });
 
     /** Run a build at `now`, and return what it sent to the screenshot meter. */
@@ -145,24 +138,13 @@ describe("build", () => {
         jobStatus: "progress",
         conclusion: null,
       });
-      const send = vi
-        .spyOn(stripe.billing.meterEvents, "create")
-        .mockReset()
-        .mockResolvedValue({} as Stripe.Response<Stripe.Billing.MeterEvent>);
-      vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
-      try {
-        await performBuild(build);
-      } finally {
-        vi.useRealTimers();
-      }
-      const event = send.mock.calls
-        .map(([event]) => event)
-        .find((event) => event.event_name === "screenshots");
-      invariant(event?.timestamp, "No usage was sent to Stripe");
-      return {
-        overage: event.payload["value"],
-        sentAt: new Date(event.timestamp * 1000).toISOString(),
-      };
+      const sent = await getSentUsage(now, () => performBuild(build));
+      // A subscription without a price for test minutes is never charged.
+      expect([...sent.keys()]).toEqual([
+        "screenshots",
+        "storybook_screenshots",
+      ]);
+      return sent.get("screenshots");
     }
 
     it.each([
@@ -177,12 +159,12 @@ describe("build", () => {
         await subscription.$query().patch({ currentPeriodEndDate });
 
         await expect(reportUsage("2026-03-30T12:00:00.000Z")).resolves.toEqual({
-          overage: "5000",
+          value: "5000",
           sentAt: "2026-03-30T12:00:00.000Z",
         });
         // Closed, though Stripe still states the period before.
         await expect(reportUsage("2026-03-31T13:00:00.000Z")).resolves.toEqual({
-          overage: "0",
+          value: "0",
           sentAt: "2026-03-31T13:00:00.000Z",
         });
       },
@@ -200,7 +182,7 @@ describe("build", () => {
       });
 
       await expect(reportUsage("2026-03-31T11:59:58.000Z")).resolves.toEqual({
-        overage: "5000",
+        value: "5000",
         sentAt: "2026-03-31T11:59:59.000Z",
       });
     });

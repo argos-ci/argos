@@ -4,13 +4,16 @@ import { invariant } from "@argos/util/invariant";
 import { knex } from "@/database";
 import {
   Project,
+  type Account,
   type TestCaseKind,
   type TestRun,
   type TestRunShard,
 } from "@/database/models";
+import { endTrialToUnlockUsage } from "@/stripe";
 import { redisCache } from "@/util/redis";
 
 import {
+  checkIsTrialOutOfTestMinutes,
   getTestBalancingLimit,
   getTestBalancingLimitMessage,
   type TestBalancingLimit,
@@ -112,6 +115,23 @@ async function getPinnedDurations(
 }
 
 /**
+ * The limit that applies to the tests of a new commit. As for screenshots, a
+ * trial that used its included test minutes ends here when it has a payment
+ * method, which makes the next ones billable and opens a billing period.
+ */
+async function applyTestBalancingLimit(
+  account: Account,
+): Promise<TestBalancingLimit | null> {
+  const limitedBy = await getTestBalancingLimit(account);
+  if (limitedBy || !(await checkIsTrialOutOfTestMinutes(account))) {
+    return limitedBy;
+  }
+  return (await endTrialToUnlockUsage(account, "test_minutes"))
+    ? null
+    : "included_test_minutes";
+}
+
+/**
  * What the shards of a suite plan from on a commit, decided by the first
  * request: durations, or the limit that stops Argos from balancing.
  */
@@ -131,7 +151,7 @@ async function pinTestDurations(
       .findById(testRun.projectId)
       .withGraphFetched("account")
       .throwIfNotFound();
-    const limitedBy = await getTestBalancingLimit(account);
+    const limitedBy = await applyTestBalancingLimit(account);
     await (limitedBy
       ? insertLimitPin(key, testRun.id, limitedBy)
       : insertDurationsPin(key, testRun.id));
