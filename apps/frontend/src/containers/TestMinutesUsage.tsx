@@ -16,6 +16,8 @@ import { Time } from "@/ui/Time";
 import { UsageMeter } from "@/ui/UsageMeter";
 import { formatCount, formatCurrency } from "@/util/intl";
 
+import { TestMinutesRule } from "./TestMinutesRule";
+
 type TestMinutes = PlanCard_AccountFragment["testMinutes"];
 
 /** What the count leads to: a cost, a limit, or nothing to say. */
@@ -97,6 +99,9 @@ export function TestMinutesUsage(props: {
       included={included}
     >
       {note ? <p className="text-low text-sm">{note}</p> : null}
+      <p className="text-low text-sm">
+        <TestMinutesRule />
+      </p>
       {props.children}
     </UsageMeter>
   );
