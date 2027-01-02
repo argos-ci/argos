@@ -3023,6 +3023,7 @@ export async function seed() {
     {
       name: "free",
       includedScreenshots: 7000,
+      includedTestMinutes: 5000,
       githubPlanId: 7772,
       usageBased: false,
       githubSsoIncluded: true,
@@ -3068,6 +3069,7 @@ export async function seed() {
     {
       name: "pro",
       includedScreenshots: 35000,
+      includedTestMinutes: 10000,
       githubPlanId: null,
       stripeProductId: "prod_T1xSYCXWLyCxCH",
       usageBased: true,

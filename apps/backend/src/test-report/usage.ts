@@ -7,6 +7,7 @@ import { Account, Project } from "@/database/models";
 import { chunk } from "@/util/chunk";
 
 import { BALANCED_RUN_SQL } from "./analysis";
+import { getBillableTestMinutesByAccountId } from "./billable-minutes";
 import { clampDurationMs, type TestCaseExecutionInput } from "./normalize";
 import { getStatsDay } from "./partition";
 
@@ -155,6 +156,8 @@ export async function countUncountedTestResults(): Promise<number> {
 
 type AccountTestResultUsage = TestResultTotals & {
   account: Account;
+  /** Billable test minutes, the ones of free suites left out. */
+  billableTestMinutes: number;
   /** Most test results first. */
   frameworks: (TestResultTotals & { framework: string })[];
   /** Most test results first, deleted ones left out. */
@@ -206,16 +209,21 @@ export async function getAccountTestResultUsage(input: {
       knex.raw(`sum(usage."testDurationMs")::float8 as "testDurationMs"`),
     );
 
-  const [accounts, projects, balancedProjectIds] = await Promise.all([
-    Account.query().findByIds(uniq(rows.map((row) => row.accountId))),
-    Project.queryNotDeleted().findByIds(uniq(rows.map((row) => row.projectId))),
-    knex("test_runs")
-      .distinct("projectId")
-      .whereRaw(BALANCED_RUN_SQL)
-      .where("createdAt", ">=", input.from.toISOString())
-      .where("createdAt", "<", input.to.toISOString())
-      .pluck<string[]>("projectId"),
-  ]);
+  const accountIds = uniq(rows.map((row) => row.accountId));
+  const [accounts, projects, balancedProjectIds, billableTestMinutes] =
+    await Promise.all([
+      Account.query().findByIds(accountIds),
+      Project.queryNotDeleted().findByIds(
+        uniq(rows.map((row) => row.projectId)),
+      ),
+      knex("test_runs")
+        .distinct("projectId")
+        .whereRaw(BALANCED_RUN_SQL)
+        .where("createdAt", ">=", input.from.toISOString())
+        .where("createdAt", "<", input.to.toISOString())
+        .pluck<string[]>("projectId"),
+      getBillableTestMinutesByAccountId({ ...input, accountIds }),
+    ]);
   const accountsById = new Map(accounts.map((item) => [item.id, item]));
   const projectsById = new Map(projects.map((item) => [item.id, item]));
   const balancedProjectIdSet = new Set(balancedProjectIds);
@@ -227,6 +235,7 @@ export async function getAccountTestResultUsage(input: {
       return {
         account,
         ...totals,
+        billableTestMinutes: billableTestMinutes.get(key) ?? 0,
         frameworks: groupTotals(rows, (row) => row.framework).map(
           ({ key, totals }) => ({ framework: key, ...totals }),
         ),

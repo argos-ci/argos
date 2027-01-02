@@ -118,8 +118,8 @@ export function getIntervalUnit(interval: PlanInterval): "year" | "month" {
 
 /**
  * What a team was billed over one period: the invoice the period closed on
- * when there is one, and otherwise the plan's own amount, its add-ons and the
- * screenshots it consumed beyond the quota.
+ * when there is one, and otherwise the plan's own amount, its add-ons and what
+ * it consumed beyond the quotas.
  *
  * Both halves are taken in the period's own unit rather than brought back to a
  * month, unlike the rate the trial pipeline quotes. This answers what an
@@ -132,7 +132,7 @@ export function getIntervalUnit(interval: PlanInterval): "year" | "month" {
  * says it was billed.
  */
 export function getPeriodAmount(
-  period: { invoicedAmount: number | null; additionalScreenshotsCost: number },
+  period: { invoicedAmount: number | null; additionalUsageCost: number },
   staff: {
     flatPrice: number | null;
     addOns: readonly { monthlyPrice: number }[];
@@ -143,7 +143,7 @@ export function getPeriodAmount(
     period.invoicedAmount ??
     getPeriodFlatPrice(staff.flatPrice, plan) +
       staff.addOns.reduce((total, addOn) => total + addOn.monthlyPrice, 0) +
-      period.additionalScreenshotsCost
+      period.additionalUsageCost
   );
 }
 

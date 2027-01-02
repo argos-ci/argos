@@ -112,6 +112,11 @@ const ApolloProvider = (props: { children: React.ReactNode }) => {
           AccountAvatar: {
             merge: false,
           },
+          // No id either, but each query reads other figures of the same
+          // account: a mutation returning the cost must not drop the rest.
+          AccountTestMinutes: {
+            merge: true,
+          },
           Team: {
             keyFields: (obj) => {
               invariant(obj.id, "Team.id is undefined");

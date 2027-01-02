@@ -149,7 +149,9 @@ export const typeDefs = gql`
     consumptionRatio: Float!
     currentPeriodScreenshots: ScreenshotsCount!
     additionalScreenshotsCost: Float!
+    additionalUsageCost: Float!
     includedScreenshots: Int!
+    testMinutes: AccountTestMinutes!
     slug: String!
     name: String
     periodStartDate: DateTime

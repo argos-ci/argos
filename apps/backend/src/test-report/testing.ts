@@ -1,7 +1,8 @@
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { invariant } from "@argos/util/invariant";
 
+import { knex } from "@/database";
 import {
   TestCase,
   type Project,
@@ -138,6 +139,25 @@ export async function createAnalyzedTestRun(
     },
   ]);
   return testRun;
+}
+
+/** Billable test minutes already counted, without the run they come from. */
+export async function countTestMinutes(input: {
+  projectId: string;
+  minutes: number;
+  suite?: string;
+  ranAt?: Date;
+  countedAt?: Date;
+}): Promise<void> {
+  const { ranAt = new Date(), countedAt = ranAt } = input;
+  await knex("billable_test_run_usage").insert({
+    testRunId: randomInt(2 ** 47),
+    projectId: input.projectId,
+    suite: input.suite ?? "playwright",
+    ranAt: ranAt.toISOString(),
+    countedAt: countedAt.toISOString(),
+    testDurationMs: input.minutes * 60_000,
+  });
 }
 
 /** A report as it is uploaded. */

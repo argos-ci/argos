@@ -49,8 +49,9 @@ export function checkHasBalancing(usage: AccountTestUsage): boolean {
 
 export function TestUsageSummary(props: { usages: AccountTestUsage[] }) {
   const { usages } = props;
-  const sum = (key: "testResultCount" | "testDurationMs") =>
-    usages.reduce((total, usage) => total + usage[key], 0);
+  const sum = (
+    key: "testResultCount" | "testDurationMs" | "billableTestMinutes",
+  ) => usages.reduce((total, usage) => total + usage[key], 0);
   return (
     <StatTileGroup className="mb-8 grid-cols-2 lg:grid-cols-4">
       <StatTile
@@ -72,7 +73,7 @@ export function TestUsageSummary(props: { usages: AccountTestUsage[] }) {
         color="primary"
         label="Test minutes"
         value={toMinutes(sum("testDurationMs"))}
-        hint="What the test results took, retries included"
+        hint={`${NUMBER_FORMAT.format(sum("billableTestMinutes"))} billable`}
       />
       <StatTile
         icon={SigmaIcon}
@@ -201,6 +202,7 @@ export function TestUsageTable(props: {
             ))}
             <th className="px-4 py-3 text-right">Test results</th>
             <th className="px-4 py-3 text-right">Test minutes</th>
+            <th className="px-4 py-3 text-right">Billable</th>
             <th className="px-4 py-3 text-right">Per test</th>
           </tr>
         </thead>
@@ -230,6 +232,9 @@ export function TestUsageTable(props: {
               </NumberCell>
               <NumberCell>
                 {NUMBER_FORMAT.format(toMinutes(usage.testDurationMs))}
+              </NumberCell>
+              <NumberCell>
+                {NUMBER_FORMAT.format(usage.billableTestMinutes)}
               </NumberCell>
               <NumberCell>
                 {formatDuration(usage.testDurationMs / usage.testResultCount)}

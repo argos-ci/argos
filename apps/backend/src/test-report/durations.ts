@@ -2,9 +2,19 @@ import { addDays } from "@argos/util/date";
 import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
-import type { TestCaseKind, TestRun, TestRunShard } from "@/database/models";
+import {
+  Project,
+  type TestCaseKind,
+  type TestRun,
+  type TestRunShard,
+} from "@/database/models";
 import { redisCache } from "@/util/redis";
 
+import {
+  getTestBalancingLimit,
+  getTestBalancingLimitMessage,
+  type TestBalancingLimit,
+} from "./limit";
 import { getStatsDay } from "./partition";
 
 /** The days of history a plan reads, on top of the current one. */
@@ -12,22 +22,41 @@ const PLANNING_DAYS = 14;
 
 type PinnedTestRun = Pick<TestRun, "id" | "projectId" | "name" | "commit">;
 
+type PinKey = Pick<TestRun, "projectId" | "name" | "commit"> & {
+  kind: TestCaseKind;
+};
+
+type Pin = { limitedBy: TestBalancingLimit | null };
+
+async function findPin(key: PinKey): Promise<Pin | null> {
+  const pin = await knex("test_duration_pins")
+    .where(key)
+    .first<Pin | undefined>("limitedBy");
+  return pin ?? null;
+}
+
+/** Save that a suite gets no durations on a commit, its account being limited. */
+async function insertLimitPin(
+  key: PinKey,
+  testRunId: string,
+  limitedBy: TestBalancingLimit,
+): Promise<void> {
+  await knex("test_duration_pins")
+    .insert({ ...key, testRunId, testCaseIds: [], durationsMs: [], limitedBy })
+    .onConflict(["projectId", "name", "commit", "kind"])
+    .ignore();
+}
+
 /**
- * The durations a suite plans from on a commit, saved by the first request for
- * them: the mean of the executions that passed on their first attempt, up to
- * the last report ingested. Test cases belong to the project, not to a suite: a
- * suite gets the others' too, and looks up its own.
+ * Save what a suite plans from on a commit: the mean of the executions that
+ * passed on their first attempt, up to the last report ingested. Test cases
+ * belong to the project, not to a suite: a suite gets the others' too, and
+ * looks up its own.
  */
-async function pinTestDurations(
-  testRun: PinnedTestRun,
-  kind: TestCaseKind,
-): Promise<Record<string, number>> {
-  const pin = {
-    projectId: testRun.projectId,
-    name: testRun.name,
-    commit: testRun.commit,
-    kind,
-  };
+async function insertDurationsPin(
+  key: PinKey,
+  testRunId: string,
+): Promise<void> {
   // Lateral, to read the stats of this project only: joined, Postgres scans
   // those of every project from about 1,000 tests.
   await knex.raw(
@@ -53,12 +82,16 @@ async function pinTestDurations(
     ON CONFLICT ("projectId", name, commit, kind) DO NOTHING
     `,
     {
-      ...pin,
-      testRunId: testRun.id,
+      ...key,
+      testRunId,
       from: getStatsDay(addDays(new Date(), -PLANNING_DAYS)),
     },
   );
-  // Read back, since an earlier request may have saved others.
+}
+
+async function getPinnedDurations(
+  key: PinKey,
+): Promise<Record<string, number>> {
   const { rows } = await knex.raw<{
     rows: { key: string; durationMs: number }[];
   }>(
@@ -73,17 +106,57 @@ async function pinTestDurations(
       AND pins.commit = :commit
       AND pins.kind = :kind
     `,
-    pin,
+    key,
   );
   return Object.fromEntries(rows.map((row) => [row.key, row.durationMs]));
 }
 
+/**
+ * What the shards of a suite plan from on a commit, decided by the first
+ * request: durations, or the limit that stops Argos from balancing.
+ */
+async function pinTestDurations(
+  testRun: PinnedTestRun,
+  kind: TestCaseKind,
+): Promise<TestDurationsAnswer> {
+  const key = {
+    projectId: testRun.projectId,
+    name: testRun.name,
+    commit: testRun.commit,
+    kind,
+  };
+  let pin = await findPin(key);
+  if (!pin) {
+    const { account } = await Project.query()
+      .findById(testRun.projectId)
+      .withGraphFetched("account")
+      .throwIfNotFound();
+    const limitedBy = await getTestBalancingLimit(account);
+    await (limitedBy
+      ? insertLimitPin(key, testRun.id, limitedBy)
+      : insertDurationsPin(key, testRun.id));
+    // Read back, since an earlier request may have saved another.
+    pin = await findPin(key);
+    invariant(pin, "The durations of a test run were not pinned");
+  }
+  return pin.limitedBy
+    ? {
+        durations: null,
+        message: getTestBalancingLimitMessage(pin.limitedBy),
+      }
+    : { durations: await getPinnedDurations(key) };
+}
+
+type TestDurationsAnswer =
+  | { durations: Record<string, number> }
+  | { durations: null; message: string };
+
 // The shards of a run ask at once: one of them pins, the others wait for it.
-const durationsStore = redisCache.createStore({
+const answersStore = redisCache.createStore({
   fetch: async (testRun: PinnedTestRun, kind: TestCaseKind) =>
     JSON.stringify(await pinTestDurations(testRun, kind)),
   getCacheKey: (testRun, kind) => [
-    "test-durations",
+    "test-durations-answer",
     testRun.projectId,
     testRun.name,
     testRun.commit,
@@ -96,20 +169,22 @@ const durationsStore = redisCache.createStore({
 });
 
 /**
- * The expected duration in milliseconds of each test or file of a run's
- * project, as a JSON object keyed like test cases (`getTestCaseKey`).
+ * What Argos answers a shard asking for durations, as JSON: the expected
+ * `durations` in milliseconds of each test or file of the run's project, keyed
+ * like test cases (`getTestCaseKey`), or `null` with a `message` when its
+ * account has reached a limit.
  *
- * The same for every run of the suite on the commit: each shard plans alone, so
- * two reading different durations would skip tests. A job run again sends a new
- * nonce, so it makes a new run, and has to get the tests it ran. Left as JSON:
- * it holds a key per test, megabytes for a large suite, and every shard reads
- * it.
+ * The same for every run of the suite on the commit, a limit reached or reset
+ * in between included: each shard plans alone, so two getting different answers
+ * would skip tests. A job run again sends a new nonce, so it makes a new run,
+ * and has to get the tests it ran. Left as JSON: it holds a key per test,
+ * megabytes for a large suite, and every shard reads it.
  */
-export function getTestRunDurationsJson(input: {
+export function getTestDurationsAnswerJson(input: {
   testRun: PinnedTestRun;
   kind: TestCaseKind;
 }): Promise<string> {
-  return durationsStore.get(input.testRun, input.kind);
+  return answersStore.get(input.testRun, input.kind);
 }
 
 /**

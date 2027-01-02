@@ -5,7 +5,8 @@ import { knex } from "@/database";
 import { TestRun, type Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 
-import { countBillableTestRun, getBillableTestMinutes } from "./billing";
+import { getBillableTestMinutes } from "./billable-minutes";
+import { countBillableTestRun } from "./billing";
 import { deleteTestRunRows } from "./purge";
 import { createAnalyzedTestRun } from "./testing";
 

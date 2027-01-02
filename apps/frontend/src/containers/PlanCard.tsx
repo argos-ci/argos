@@ -31,23 +31,34 @@ import {
 } from "@/ui/Card";
 import { Details, Summary } from "@/ui/Details";
 import { Link } from "@/ui/Link";
-import { Progress } from "@/ui/Progress";
 import { StripePortalLink } from "@/ui/StripeLink";
 import { Time } from "@/ui/Time";
+import { UsageMeter } from "@/ui/UsageMeter";
 import { formatCurrency } from "@/util/intl";
 
 import { AccountPlanChip } from "./AccountPlanChip";
+import { TestMinutesSuites, TestMinutesUsage } from "./TestMinutesUsage";
 
 const _PlanCardFragment = graphql(`
   fragment PlanCard_Account on Account {
     __typename
     id
+    slug
     stripeCustomerId
     periodStartDate
     periodEndDate
     subscriptionStatus
     hasForcedPlan
     includedScreenshots
+
+    testMinutes {
+      used
+      included
+      additionalCost
+      charged
+      capped
+      limitedBy
+    }
 
     plan {
       id
@@ -56,6 +67,7 @@ const _PlanCardFragment = graphql(`
 
     subscription {
       id
+      currency
       trialDaysRemaining
       endDate
       provider
@@ -387,31 +399,20 @@ function ConsumptionBlock({
   );
 
   return (
-    <div className="border-thin flex flex-col gap-2 rounded-lg p-4">
-      <div className="font-medium">Projects</div>
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-baseline gap-x-4 font-medium">
-          <div>
-            <UsageTotal count={screenshotsSum.all} />
-          </div>
-          {/* Under the total and the limit until the settings sidebar leaves
-              room beside them: squeezed in between, it breaks all three. */}
-          <UsageBreakdown
-            screenshots={screenshotsSum}
-            className="max-lg:order-last max-lg:basis-full lg:flex-1"
-          />
-          <div className="text-low ml-auto whitespace-nowrap">
-            / {includedScreenshots.toLocaleString()}
-          </div>
-        </div>
-        <Progress
-          value={screenshotsSum.all}
-          max={includedScreenshots}
-          min={0}
-          className="w-full"
+    <UsageMeter
+      title="Screenshots"
+      total={<UsageTotal count={screenshotsSum.all} />}
+      used={screenshotsSum.all}
+      included={includedScreenshots}
+      breakdown={
+        // Under the total and the limit until the settings sidebar leaves room
+        // beside them: squeezed in between, it breaks all three.
+        <UsageBreakdown
+          screenshots={screenshotsSum}
+          className="max-lg:order-last max-lg:basis-full lg:flex-1"
         />
-      </div>
-
+      }
+    >
       {projects.length > 0 && (
         <Details className="text-sm">
           <Summary>Show usage detail</Summary>
@@ -436,7 +437,7 @@ function ConsumptionBlock({
           </ul>
         </Details>
       )}
-    </div>
+    </UsageMeter>
   );
 }
 
@@ -676,7 +677,8 @@ export function PlanCard(props: {
   account: DocumentType<typeof _PlanCardFragment>;
 }) {
   const { account } = props;
-  const { plan, projects, periodStartDate, periodEndDate } = account;
+  const { plan, projects, periodStartDate, periodEndDate, testMinutes } =
+    account;
   const hasPeriod = periodStartDate && periodEndDate;
 
   return (
@@ -690,11 +692,20 @@ export function PlanCard(props: {
             {hasPeriod && (
               <Period start={periodStartDate} end={periodEndDate} />
             )}
-            <div className="mt-4">
+            <div className="mt-4 flex flex-col gap-4">
               <ConsumptionBlock
                 projects={projects.edges}
                 includedScreenshots={account.includedScreenshots}
               />
+              {testMinutes.included !== null || testMinutes.used > 0 ? (
+                <TestMinutesUsage
+                  testMinutes={testMinutes}
+                  currency={account.subscription?.currency ?? null}
+                  periodEndDate={periodEndDate ?? null}
+                >
+                  <TestMinutesSuites accountSlug={account.slug} />
+                </TestMinutesUsage>
+              ) : null}
             </div>
           </>
         )}

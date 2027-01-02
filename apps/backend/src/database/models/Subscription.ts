@@ -89,6 +89,12 @@ export class Subscription extends Model {
           additionalStorybookScreenshotPrice: {
             anyOf: [{ type: "null" }, { type: "number", minimum: 0 }],
           },
+          includedTestMinutes: {
+            anyOf: [{ type: "null" }, { type: "integer", minimum: 0 }],
+          },
+          additionalTestMinutePrice: {
+            anyOf: [{ type: "null" }, { type: "number", minimum: 0 }],
+          },
           usageUpdatedAt: { type: ["string", "null"] },
           currency: {
             anyOf: [{ type: "null" }, { type: "string", enum: ["usd", "eur"] }],
@@ -148,6 +154,13 @@ export class Subscription extends Model {
   flatPrice!: number | null;
   additionalScreenshotPrice!: number | null;
   additionalStorybookScreenshotPrice!: number | null;
+  /** Null when Stripe states none: the plan's own number then applies. */
+  includedTestMinutes!: number | null;
+  /**
+   * What a test minute costs past the included ones, in `currency`. Null on a
+   * subscription that is never charged for them.
+   */
+  additionalTestMinutePrice!: number | null;
   usageUpdatedAt!: string | null;
   currency!: "usd" | "eur" | null;
   /**

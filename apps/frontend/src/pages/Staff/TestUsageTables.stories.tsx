@@ -29,6 +29,7 @@ function usage(input: {
   slug: string;
   name: string | null;
   plan: string | null;
+  billableTestMinutes?: number;
   frameworks: ReturnType<typeof framework>[];
   projects: ReturnType<typeof project>[];
 }): AccountTestUsage {
@@ -54,6 +55,7 @@ function usage(input: {
     },
     testResultCount: sum("testResultCount"),
     testDurationMs: sum("testDurationMs"),
+    billableTestMinutes: input.billableTestMinutes ?? 0,
     frameworks: input.frameworks,
     projects: input.projects,
   };
@@ -66,6 +68,7 @@ const usages: AccountTestUsage[] = [
     slug: "acme",
     name: "Acme Corporation International Holdings",
     plan: "Enterprise",
+    billableTestMinutes: 9_332,
     frameworks: [
       framework("vitest", 1_284_310, 42),
       framework("playwright", 96_540, 5_800),
@@ -82,6 +85,7 @@ const usages: AccountTestUsage[] = [
     slug: "globex",
     name: "Globex",
     plan: "Pro",
+    billableTestMinutes: 4_120,
     frameworks: [framework("playwright", 184_220, 3_100)],
     projects: [project("web", true)],
   }),

@@ -555,6 +555,11 @@ export const typeDefs = gql`
     testResultCount: Float!
     "What those test results took, retries included, in milliseconds."
     testDurationMs: Float!
+    """
+    Billable test minutes, those of the runs that started over the days asked.
+    Suites Argos doesn't bill are left out.
+    """
+    billableTestMinutes: Float!
     "By framework, most test results first."
     frameworks: [StaffTestUsageFramework!]!
     "The projects that ran them, most test results first, deleted ones left out."
@@ -686,14 +691,16 @@ export const typeDefs = gql`
     the period's buckets on a project that records video.
     """
     screenshotsCount: Int!
-    "Cost of the screenshots consumed beyond the included quota, this period."
-    additionalScreenshotsCost: Float!
+    "Billable test minutes of the period, charged or not."
+    testMinutesCount: Int!
+    "The overage of the period: additional screenshots and test minutes."
+    additionalUsageCost: Float!
     """
-    What that cost comes to when the period closes if the team keeps its pace,
-    held at the spend limit when it pauses the team's builds. Null on a closed
-    period, and during the first day of a running one.
+    What the overage comes to when the period closes if the team keeps its
+    pace, held at the spend limit when it pauses the team's builds. Null on a
+    closed period, and during the first day of a running one.
     """
-    projectedAdditionalScreenshotsCost: Float
+    projectedAdditionalUsageCost: Float
     """
     What Stripe invoiced when the period closed, before tax and net of credit
     notes: the plan, the add-ons and the overage. Null while the period runs,
@@ -777,6 +784,8 @@ export const typeDefs = gql`
     usage-based plan, which has no limit.
     """
     includedScreenshots: Int
+    "The same for the test minutes. Null when the plan states none."
+    includedTestMinutes: Int
     "Billing usage. Null when the team is not on a usage-based plan."
     periodUsage: TeamStaffPeriodUsage
     """
@@ -944,6 +953,8 @@ export const typeDefs = gql`
     accumulated for one still to come.
     """
     screenshotsCount: Int!
+    "Billable test minutes over the same days, charged or not."
+    testMinutesCount: Int!
     """
     What the plan itself costs over a period, before any usage. Null when the
     subscription carries no amount, or when the team is no longer billed.
@@ -1004,6 +1015,10 @@ export const typeDefs = gql`
     screenshotsCount: Int!
     "What the term includes before overage is billed."
     includedScreenshots: Int!
+    "Billable test minutes since the term opened, charged or not."
+    testMinutesCount: Int!
+    "Test minutes the term includes. Null when the contract states none."
+    includedTestMinutes: Int
     "What the overage run up so far comes to, in euros."
     additionalCost: Float!
     """
@@ -1014,7 +1029,11 @@ export const typeDefs = gql`
     additionalPrice: StaffRevenuePrice!
     "Where the count lands by the renewal, at the rate the term has run at."
     projectedScreenshotsCount: Int!
-    "What that projected overage would come to, in euros."
+    "Where the test minutes land by the renewal, at the same rate."
+    projectedTestMinutesCount: Int!
+    "Those of them charged past the included ones."
+    projectedAdditionalTestMinutesCount: Int!
+    "What the projected overage of both would come to, in euros."
     projectedAdditionalCost: Float!
   }
 
@@ -1309,6 +1328,12 @@ export const resolvers: IResolvers = {
       );
       return billing.includedScreenshots;
     },
+    includedTestMinutes: async (account, _args, ctx) => {
+      const billing = await ctx.loaders.AccountBillingByAccountId.load(
+        account.id,
+      );
+      return billing.includedTestMinutes;
+    },
     // Resolves to the account rather than to the usage itself: the Storybook
     // mix below costs a scan of the account's whole history, so it is left to
     // its own resolver and only runs when a document actually selects it.
@@ -1347,9 +1372,9 @@ export const resolvers: IResolvers = {
         endsAt: period.endsAt,
         closed: period.closed,
         screenshotsCount: period.screenshotsCount,
-        additionalScreenshotsCost: period.additionalScreenshotCost,
-        projectedAdditionalScreenshotsCost:
-          period.projectedAdditionalScreenshotCost,
+        testMinutesCount: period.testMinutesCount,
+        additionalUsageCost: period.additionalUsageCost,
+        projectedAdditionalUsageCost: period.projectedAdditionalUsageCost,
         invoicedAmount: getInvoicedAmount(period),
       }));
     },

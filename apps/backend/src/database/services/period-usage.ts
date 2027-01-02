@@ -3,6 +3,7 @@ import { invariant } from "@argos/util/invariant";
 
 import { knex } from "@/database";
 import { getBilledMediaUploadsQuery } from "@/media/billed-uploads";
+import { BILLABLE_TEST_MINUTES_SQL } from "@/test-report/billable-minutes";
 
 import {
   Account,
@@ -16,6 +17,7 @@ import {
 } from "../models";
 import { getSubscriptionAddOns } from "./add-ons";
 import { computeAdditionalScreenshots } from "./additional-screenshots";
+import { computeAdditionalTestMinutes } from "./additional-test-minutes";
 
 /** One billing period of an account, priced from the usage it accumulated. */
 type BillingPeriodUsage = {
@@ -45,12 +47,16 @@ type BillingPeriodUsage = {
    * period, in the subscription's currency.
    */
   additionalScreenshotCost: number;
+  /** Billable test minutes of the period, charged or not. */
+  testMinutesCount: number;
+  /** The overage of the period, screenshots and test minutes together. */
+  additionalUsageCost: number;
   /**
-   * What the overage comes to once the period closes if the account keeps
-   * uploading at the pace it has held since the period opened. Null on a closed
-   * period, and on one too young to read a pace off.
+   * What the overage comes to once the period closes if the account keeps the
+   * pace it has held since the period opened. Null on a closed period, and on
+   * one too young to read a pace off.
    */
-  projectedAdditionalScreenshotCost: number | null;
+  projectedAdditionalUsageCost: number | null;
   /**
    * The invoice Stripe raised when the period closed, which bills its overage
    * along with the plan and the add-ons. Null while the period runs, and when
@@ -139,6 +145,11 @@ export type AccountBilling = {
    */
   includedScreenshots: number | null;
   /**
+   * The same for the test minutes. Null on a plan that states none, and for a
+   * granted one.
+   */
+  includedTestMinutes: number | null;
+  /**
    * Usage-based billing. Null when the plan is not usage-based: there is no
    * overage to compute and no period to compute it over, which is a different
    * answer from one that consumed nothing.
@@ -212,6 +223,11 @@ export function getIncludedScreenshots(subscription: Subscription, plan: Plan) {
   return subscription.includedScreenshots ?? plan.includedScreenshots;
 }
 
+/** The same for the test minutes, which a plan may state no number of. */
+function getIncludedTestMinutes(subscription: Subscription, plan: Plan) {
+  return subscription.includedTestMinutes ?? plan.includedTestMinutes;
+}
+
 /**
  * What the screenshots of one quota period cost beyond the quota. Storybook
  * screenshots fall back to the neutral price when they have none of their own,
@@ -236,23 +252,47 @@ export function getAdditionalScreenshotCost(input: {
   );
 }
 
+type PeriodUsage = { screenshots: ScreenshotTotals; testMinutes: number };
+
+type IncludedUsage = { screenshots: number; testMinutes: number | null };
+
+/** What the usage of one quota period costs beyond what the plan includes. */
+function getAdditionalUsageCost(input: {
+  subscription: Subscription;
+  usage: PeriodUsage;
+  included: IncludedUsage;
+}): { screenshots: number; total: number } {
+  const { subscription, usage, included } = input;
+  const screenshots = getAdditionalScreenshotCost({
+    subscription,
+    totals: usage.screenshots,
+    included: included.screenshots,
+  });
+  const testMinutes = computeAdditionalTestMinutes({
+    minutes: usage.testMinutes,
+    included: included.testMinutes,
+    price: subscription.additionalTestMinutePrice,
+  }).cost;
+  return { screenshots, total: screenshots + testMinutes };
+}
+
 /**
  * What the overage of a running period comes to at its close, at the pace held
  * so far. Null when the period is too young to read a pace off.
  *
- * The screenshots are projected and then priced, rather than the cost scaled
- * up: the included quota is spent once, so the overage grows faster than the
- * usage does.
+ * The usage is projected and then priced, rather than the cost scaled up: what
+ * the plan includes is spent once, so the overage grows faster than the usage
+ * does.
  */
-export function getProjectedAdditionalScreenshotCost(input: {
+export function getProjectedAdditionalUsageCost(input: {
   subscription: Subscription;
-  totals: ScreenshotTotals;
-  included: number;
+  usage: PeriodUsage;
+  included: IncludedUsage;
   period: { from: Date; to: Date; endsAt: Date };
   /** Overage past which the account's builds are paused, if any. */
   blockingSpendLimit: number | null;
 }): number | null {
-  const { subscription, totals, included, period, blockingSpendLimit } = input;
+  const { subscription, usage, included, period, blockingSpendLimit } = input;
   const elapsed = period.to.getTime() - period.from.getTime();
 
   if (elapsed < MIN_PROJECTION_ELAPSED) {
@@ -262,11 +302,14 @@ export function getProjectedAdditionalScreenshotCost(input: {
   const duration = period.endsAt.getTime() - period.from.getTime();
   // Never under 1: a period read moments past its end has not rolled over yet.
   const ratio = Math.max(1, duration / elapsed);
-  const projectedCost = getAdditionalScreenshotCost({
+  const { total: projectedCost } = getAdditionalUsageCost({
     subscription,
-    totals: {
-      all: Math.round(totals.all * ratio),
-      storybook: Math.round(totals.storybook * ratio),
+    usage: {
+      screenshots: {
+        all: Math.round(usage.screenshots.all * ratio),
+        storybook: Math.round(usage.screenshots.storybook * ratio),
+      },
+      testMinutes: Math.round(usage.testMinutes * ratio),
     },
     included,
   });
@@ -275,10 +318,10 @@ export function getProjectedAdditionalScreenshotCost(input: {
     return projectedCost;
   }
 
-  // Builds stop at the limit, but what is already over it stays due.
-  const currentCost = getAdditionalScreenshotCost({
+  // Usage stops at the limit, but what is already over it stays due.
+  const { total: currentCost } = getAdditionalUsageCost({
     subscription,
-    totals,
+    usage,
     included,
   });
   return Math.max(currentCost, Math.min(projectedCost, blockingSpendLimit));
@@ -297,12 +340,12 @@ export function getRunningPeriod(billing: AccountBilling) {
 export function getEstimatedPeriodAmount(input: {
   flatPrice: number;
   addOns: AddOn[];
-  period: Pick<BillingPeriodUsage, "additionalScreenshotCost">;
+  period: Pick<BillingPeriodUsage, "additionalUsageCost">;
 }): number {
   return (
     input.flatPrice +
     getAddOnsMonthlyPrice(input.addOns) +
-    input.period.additionalScreenshotCost
+    input.period.additionalUsageCost
   );
 }
 
@@ -478,6 +521,45 @@ async function getMediaUnits(
   }
 
   return unitsByAccountId;
+}
+
+/**
+ * Billable test minutes per account and per period, over the same windows. An
+ * account without any has no entry.
+ */
+async function getTestMinutes(
+  periods: AccountWindow[],
+): Promise<Map<string, Map<number, number>>> {
+  const values = buildPeriodValues(periods);
+  const rows = await knex
+    .from(
+      knex.raw(
+        `(values ${values.sql}) as v("accountId", "index", "from", "to")`,
+        values.bindings,
+      ),
+    )
+    .join("projects as p", "p.accountId", "v.accountId")
+    .join("billable_test_run_usage as usage", (join) => {
+      join
+        .on("usage.projectId", "p.id")
+        .andOn(knex.raw(`usage."ranAt" >= v."from"`))
+        .andOn(knex.raw(`usage."ranAt" < v."to"`));
+    })
+    .groupBy("v.accountId", "v.index")
+    .select<{ accountId: string; index: number; minutes: number }[]>(
+      "v.accountId",
+      "v.index",
+      knex.raw(`${BILLABLE_TEST_MINUTES_SQL} as minutes`),
+    );
+
+  const minutesByAccountId = new Map<string, Map<number, number>>();
+  for (const row of rows) {
+    const minutes =
+      minutesByAccountId.get(row.accountId) ?? new Map<number, number>();
+    minutes.set(row.index, row.minutes);
+    minutesByAccountId.set(row.accountId, minutes);
+  }
+  return minutesByAccountId;
 }
 
 /**
@@ -749,6 +831,7 @@ export async function getAccountBillings(
           // one bills them, which a forced plan never does.
           includedScreenshots:
             plan && !plan.usageBased ? plan.includedScreenshots : null,
+          includedTestMinutes: null,
           periodUsage: null,
         });
       }
@@ -823,6 +906,9 @@ export async function getAccountBillings(
           subscription?.includedScreenshots ??
           subscription?.plan?.includedScreenshots ??
           null,
+        includedTestMinutes: subscription?.plan
+          ? getIncludedTestMinutes(subscription, subscription.plan)
+          : null,
         periodUsage: null,
       });
       continue;
@@ -872,10 +958,12 @@ export async function getAccountBillings(
     return result;
   }
 
-  const [totalsByAccountId, invoiceByPeriod] = await Promise.all([
-    getScreenshotTotals(periods),
-    getClosingInvoices(closingPeriods),
-  ]);
+  const [totalsByAccountId, testMinutesByAccountId, invoiceByPeriod] =
+    await Promise.all([
+      getScreenshotTotals(periods),
+      getTestMinutes(periods),
+      getClosingInvoices(closingPeriods),
+    ]);
 
   for (const [accountId, accountPeriods] of periodsByAccountId) {
     const subscription = subscriptionByAccountId.get(accountId);
@@ -887,7 +975,11 @@ export async function getAccountBillings(
       "every account with periods has a usage-based subscription and totals",
     );
 
-    const includedScreenshots = getIncludedScreenshots(subscription, plan);
+    const included: IncludedUsage = {
+      screenshots: getIncludedScreenshots(subscription, plan),
+      testMinutes: getIncludedTestMinutes(subscription, plan),
+    };
+    const testMinutes = testMinutesByAccountId.get(accountId);
 
     // The period holding now, whether or not Stripe bills it.
     const runningTotals = totals.get(0) ?? EMPTY_TOTALS;
@@ -899,32 +991,39 @@ export async function getAccountBillings(
         teamByAccountId.get(accountId),
         subscription,
       ),
-      includedScreenshots,
+      includedScreenshots: included.screenshots,
+      includedTestMinutes: included.testMinutes,
       periodUsage: {
         currentPeriodScreenshotsCount: runningTotals.all,
         billingPeriods: accountPeriods
           .filter((period) => checkIsBilledPeriod(period, subscription))
           .map((period) => {
-            const periodTotals = totals.get(period.index) ?? EMPTY_TOTALS;
+            const usage: PeriodUsage = {
+              screenshots: totals.get(period.index) ?? EMPTY_TOTALS,
+              testMinutes: testMinutes?.get(period.index) ?? 0,
+            };
+            // What the plan includes resets at every period, so the overage is
+            // computed period by period rather than off a running total.
+            const cost = getAdditionalUsageCost({
+              subscription,
+              usage,
+              included,
+            });
             return {
               from: period.from,
               to: period.to,
               endsAt: period.endsAt,
               closed: period.index > 0,
-              screenshotsCount: periodTotals.all,
-              // The included quota resets at every period, so the overage is
-              // computed period by period rather than off a running total.
-              additionalScreenshotCost: getAdditionalScreenshotCost({
-                subscription,
-                totals: periodTotals,
-                included: includedScreenshots,
-              }),
-              projectedAdditionalScreenshotCost:
+              screenshotsCount: usage.screenshots.all,
+              additionalScreenshotCost: cost.screenshots,
+              testMinutesCount: usage.testMinutes,
+              additionalUsageCost: cost.total,
+              projectedAdditionalUsageCost:
                 period.index === 0
-                  ? getProjectedAdditionalScreenshotCost({
+                  ? getProjectedAdditionalUsageCost({
                       subscription,
-                      totals: periodTotals,
-                      included: includedScreenshots,
+                      usage,
+                      included,
                       period,
                       blockingSpendLimit: account.blockWhenSpendLimitIsReached
                         ? account.meteredSpendLimitByPeriod

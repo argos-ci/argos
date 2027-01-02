@@ -29,7 +29,7 @@ const TrialPipelineQuery = `
             from
             to
             closed
-            additionalScreenshotsCost
+            additionalUsageCost
           }
         }
       }
@@ -173,8 +173,8 @@ describe("GraphQL staffTrialPipeline", () => {
     // The period still running comes first, then the one that closed with 15k
     // screenshots past the 35k included, at $0.005.
     expect(periodUsage.billingPeriods).toMatchObject([
-      { closed: false, additionalScreenshotsCost: 0 },
-      { closed: true, additionalScreenshotsCost: 75 },
+      { closed: false, additionalUsageCost: 0 },
+      { closed: true, additionalUsageCost: 75 },
     ]);
   });
 

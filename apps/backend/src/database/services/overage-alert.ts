@@ -12,8 +12,8 @@ export const OverageAlertThresholdSchema = z.union([
 type OverageAlertThreshold = z.infer<typeof OverageAlertThresholdSchema>;
 
 /**
- * Additional screenshot costs, in the subscription currency, at which the
- * owners are told about their overage before the invoice shows it.
+ * Additional usage costs, in the subscription currency, at which the owners are
+ * told about their overage before the invoice shows it.
  */
 const OVERAGE_ALERT_THRESHOLDS = [200, 500] satisfies OverageAlertThreshold[];
 
@@ -26,8 +26,8 @@ type OverageAlert = {
 
 /**
  * Claim the overage alert due for an account: the highest threshold its
- * additional screenshot cost has reached and that the owners have not been
- * alerted about yet. Claiming records the threshold on the account, so each
+ * additional usage cost has reached and that the owners have not been alerted
+ * about yet. Claiming records the threshold on the account, so each
  * alert is sent once per account.
  *
  * A threshold at or above the account's spend limit is skipped: the spend
@@ -40,7 +40,7 @@ export async function claimOverageAlert(
   const spendLimit = account.meteredSpendLimitByPeriod;
   const manager = account.$getSubscriptionManager();
   const [cost, subscription] = await Promise.all([
-    manager.getAdditionalScreenshotCost(),
+    manager.getAdditionalUsageCost(),
     manager.getActiveSubscription(),
   ]);
 
@@ -60,7 +60,7 @@ export async function claimOverageAlert(
 
   invariant(
     subscription?.currency,
-    "A currency should be set if there is an additional screenshot cost",
+    "A currency should be set if there is an additional usage cost",
   );
 
   // The loaded account may predate a claim by a concurrent run, so the update

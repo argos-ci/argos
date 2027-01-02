@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict WyvWxKgW9CjWfU6d34JvNzExcKQMGrqODdkqc4ssPYGlLtIJ3Oa73L0rHFsYaF2
+\restrict 5xjtnSmvNg0UPL78u4JcggTEgUUv9Kn0ETA2xRLxf3a2TpGJnaNQVMFCJ1SC2uE
 
 -- Dumped from database version 18.4
 -- Dumped by pg_dump version 18.4 (Homebrew)
@@ -150,7 +150,10 @@ CREATE TABLE public.accounts (
     "inactivityWarnedAt" timestamp with time zone,
     "deletedAt" timestamp with time zone,
     "lastBillIncreaseAlertAt" timestamp with time zone,
+    "lastTestMinutesAlertLevel" text,
+    "lastTestMinutesAlertAt" timestamp with time zone,
     CONSTRAINT "accounts_lastPlanLimitAlertLevel_check" CHECK (("lastPlanLimitAlertLevel" = ANY (ARRAY['warning'::text, 'rejected'::text]))),
+    CONSTRAINT "accounts_lastTestMinutesAlertLevel_check" CHECK (("lastTestMinutesAlertLevel" = ANY (ARRAY['warning'::text, 'reached'::text]))),
     CONSTRAINT accounts_only_one_owner CHECK ((num_nonnulls("userId", "teamId") = 1))
 );
 
@@ -466,7 +469,8 @@ CREATE TABLE public.billable_test_run_usage (
     "projectId" bigint NOT NULL,
     suite character varying(255),
     "ranAt" timestamp with time zone NOT NULL,
-    "testDurationMs" bigint NOT NULL
+    "testDurationMs" bigint NOT NULL,
+    "countedAt" timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
@@ -2382,6 +2386,7 @@ CREATE TABLE public.plans (
     "githubMonthlyPriceCents" integer,
     "customDomainsIncluded" boolean DEFAULT false NOT NULL,
     "staticIpIncluded" boolean DEFAULT false NOT NULL,
+    "includedTestMinutes" integer,
     CONSTRAINT plans_interval_check CHECK (("interval" = ANY (ARRAY['month'::text, 'year'::text])))
 );
 
@@ -3113,6 +3118,8 @@ CREATE TABLE public.subscriptions (
     "cancellationComment" text,
     "staffContactedAt" timestamp with time zone,
     "currentPeriodEndDate" timestamp with time zone,
+    "includedTestMinutes" integer,
+    "additionalTestMinutePrice" real,
     CONSTRAINT check_stripe_fields CHECK (((provider <> 'stripe'::text) OR (("stripeSubscriptionId" IS NOT NULL) AND ("subscriberId" IS NOT NULL)))),
     CONSTRAINT subscriptions_provider_check CHECK ((provider = ANY (ARRAY['stripe'::text, 'github'::text])))
 );
@@ -3547,7 +3554,9 @@ CREATE TABLE public.test_duration_pins (
     "testRunId" bigint NOT NULL,
     "testCaseIds" bigint[] NOT NULL,
     "durationsMs" integer[] NOT NULL,
-    CONSTRAINT test_duration_pins_kind_check CHECK ((kind = ANY (ARRAY['test'::text, 'file'::text])))
+    "limitedBy" text,
+    CONSTRAINT test_duration_pins_kind_check CHECK ((kind = ANY (ARRAY['test'::text, 'file'::text]))),
+    CONSTRAINT "test_duration_pins_limitedBy_check" CHECK (("limitedBy" = ANY (ARRAY['spend_limit'::text, 'included_test_minutes'::text])))
 );
 
 
@@ -6367,7 +6376,7 @@ CREATE INDEX automation_runs_waituntil_index ON public.automation_runs USING btr
 -- Name: billable_test_run_usage_projectid_ranat_index; Type: INDEX; Schema: public; Owner: postgres
 --
 
-CREATE INDEX billable_test_run_usage_projectid_ranat_index ON public.billable_test_run_usage USING btree ("projectId", "ranAt");
+CREATE INDEX billable_test_run_usage_projectid_ranat_index ON public.billable_test_run_usage USING btree ("projectId", "ranAt") INCLUDE ("testDurationMs", "countedAt");
 
 
 --
@@ -9019,7 +9028,7 @@ ALTER TABLE ONLY public.webhooks
 -- PostgreSQL database dump complete
 --
 
-\unrestrict WyvWxKgW9CjWfU6d34JvNzExcKQMGrqODdkqc4ssPYGlLtIJ3Oa73L0rHFsYaF2
+\unrestrict 5xjtnSmvNg0UPL78u4JcggTEgUUv9Kn0ETA2xRLxf3a2TpGJnaNQVMFCJ1SC2uE
 
 -- Knex migrations
 
@@ -9373,3 +9382,4 @@ INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('2026123
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261231193720_bill-increase-alert.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20261231200000_change-explanations.js', 1, NOW());
 INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20270102120000_test-run-billing.js', 1, NOW());
+INSERT INTO public.knex_migrations(name, batch, migration_time) VALUES ('20270102150000_test-minutes-limits.js', 1, NOW());

@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Team } from "@/database/models";
 import type { Account, Plan, Project } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import { countTestMinutes } from "@/test-report/testing";
 
 import type { AccountBilling } from "./period-usage";
 import {
   getAccountBillings,
   getAccountStorybookTotals,
-  getProjectedAdditionalScreenshotCost,
+  getProjectedAdditionalUsageCost,
 } from "./period-usage";
 
 /** Overage of the period still running, which is the first one returned. */
@@ -76,6 +77,7 @@ describe("getAccountPeriodUsages", () => {
       flatPrice: null,
       addOns: [],
       includedScreenshots: null,
+      includedTestMinutes: null,
       periodUsage: null,
     });
   });
@@ -102,6 +104,7 @@ describe("getAccountPeriodUsages", () => {
       addOns: [],
       // Past its quota, a usage-based plan bills, which a forced one never does.
       includedScreenshots: null,
+      includedTestMinutes: null,
       periodUsage: null,
     });
   });
@@ -121,6 +124,7 @@ describe("getAccountPeriodUsages", () => {
       flatPrice: null,
       addOns: [],
       includedScreenshots: 100_000,
+      includedTestMinutes: null,
       periodUsage: null,
     });
   });
@@ -163,6 +167,7 @@ describe("getAccountPeriodUsages", () => {
       // Read off the subscription that won, not off the one that lost: the
       // usage-based one includes a thousand.
       includedScreenshots: 1_000_000,
+      includedTestMinutes: null,
       periodUsage: null,
     });
   });
@@ -325,11 +330,53 @@ describe("getAccountPeriodUsages", () => {
     const [running, closed] = usage?.periodUsage?.billingPeriods ?? [];
     invariant(running, "a subscription has a running period");
     expect(running.additionalScreenshotCost).toBe(100);
-    expect(running.projectedAdditionalScreenshotCost).toBeGreaterThan(100);
-    expect(closed?.projectedAdditionalScreenshotCost).toBeNull();
+    expect(running.projectedAdditionalUsageCost).toBeGreaterThan(100);
+    expect(closed?.projectedAdditionalUsageCost).toBeNull();
   });
 
-  describe("getProjectedAdditionalScreenshotCost", () => {
+  it("bills the test minutes along with the screenshots", async () => {
+    const subscription = await createUsageBasedSubscription();
+    await subscription.$query().patch({
+      includedTestMinutes: 100,
+      additionalTestMinutePrice: 0.5,
+    });
+    await factory.ScreenshotBucket.create({
+      projectId: project.id,
+      createdAt: inPeriod.toISOString(),
+      screenshotCount: 1200,
+      storybookScreenshotCount: 0,
+    });
+    await countTestMinutes({
+      projectId: project.id,
+      minutes: 130,
+      ranAt: inPeriod,
+    });
+    // The period before, which used less than it includes.
+    await countTestMinutes({
+      projectId: project.id,
+      minutes: 80,
+      ranAt: new Date(inPeriod.getTime() - 86_400_000),
+    });
+
+    const billing = await getAccountBillings([account]).then((usages) =>
+      usages.get(account.id),
+    );
+
+    expect(billing?.includedTestMinutes).toBe(100);
+    expect(billing?.periodUsage?.billingPeriods).toMatchObject([
+      {
+        testMinutesCount: 130,
+        additionalScreenshotCost: 100,
+        additionalUsageCost: 115,
+      },
+      {
+        testMinutesCount: 80,
+        additionalUsageCost: 0,
+      },
+    ]);
+  });
+
+  describe("getProjectedAdditionalUsageCost", () => {
     const from = new Date("2026-12-01T00:00:00Z");
     const endsAt = new Date("2026-12-31T00:00:00Z");
 
@@ -337,10 +384,10 @@ describe("getAccountPeriodUsages", () => {
       to?: Date;
       blockingSpendLimit?: number;
     }) {
-      return getProjectedAdditionalScreenshotCost({
+      return getProjectedAdditionalUsageCost({
         subscription: await createUsageBasedSubscription(),
-        totals: { all: 1200, storybook: 200 },
-        included: 1000,
+        usage: { screenshots: { all: 1200, storybook: 200 }, testMinutes: 0 },
+        included: { screenshots: 1000, testMinutes: null },
         period: { from, to: input?.to ?? new Date("2026-12-11"), endsAt },
         blockingSpendLimit: input?.blockingSpendLimit ?? null,
       });
@@ -534,6 +581,7 @@ describe("getAccountPeriodUsages", () => {
       flatPrice: null,
       addOns: [],
       includedScreenshots: null,
+      includedTestMinutes: null,
       periodUsage: null,
     });
   });

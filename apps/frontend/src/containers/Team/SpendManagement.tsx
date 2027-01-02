@@ -39,6 +39,13 @@ const _AccountFragment = graphql(`
     meteredSpendLimitByPeriod
     blockWhenSpendLimitIsReached
     additionalScreenshotsCost
+    additionalUsageCost
+    testMinutes {
+      additionalCost
+      charged
+      # Saving the form can lift the limit or reach it, which Usage shows.
+      limitedBy
+    }
     subscription {
       id
       currency
@@ -105,7 +112,8 @@ function SpendManagementForm(props: {
   )
     ? (rawMeteredSpendLimitByPeriod as number)
     : 0;
-  const additionalScreenshotsCost = account.additionalScreenshotsCost;
+  const additionalCost = account.additionalUsageCost;
+  const countsTestMinutes = account.testMinutes.charged;
   const currency = account.subscription.currency;
   const [confirmation, setConfirmation] = useState<{
     data: Inputs;
@@ -146,9 +154,10 @@ function SpendManagementForm(props: {
         <CardBody>
           <CardTitle id="spend-management">Spend Management</CardTitle>
           <CardParagraph>
-            Set a spend amount towards additional screenshots cost. Argos emails
-            owners and billing members when the spend amount reaches{" "}
-            <strong>50%</strong>, <strong>75%</strong>, and{" "}
+            Set a spend amount towards the cost of additional{" "}
+            {countsTestMinutes ? "screenshots and test minutes" : "screenshots"}
+            . Argos emails owners and billing members when the spend amount
+            reaches <strong>50%</strong>, <strong>75%</strong>, and{" "}
             <strong>100%</strong> of the set amount. You can choose to pause
             builds when the spend amount limit is reached.
           </CardParagraph>
@@ -159,7 +168,7 @@ function SpendManagementForm(props: {
                   className="size-12"
                   radius={24}
                   strokeWidth={12}
-                  value={isSpendLimitEnabled ? additionalScreenshotsCost : 0}
+                  value={isSpendLimitEnabled ? additionalCost : 0}
                   min={0}
                   max={
                     isSpendLimitEnabled ? (meteredSpendLimitByPeriod ?? 0) : 1
@@ -168,11 +177,10 @@ function SpendManagementForm(props: {
                 <div>
                   {isSpendLimitEnabled ? (
                     <div className="font-medium">
-                      {formatCurrency(additionalScreenshotsCost, currency)} /{" "}
+                      {formatCurrency(additionalCost, currency)} /{" "}
                       {formatCurrency(meteredSpendLimitByPeriod, currency, 0)} (
                       {Math.min(
-                        (additionalScreenshotsCost /
-                          (meteredSpendLimitByPeriod || 1)) *
+                        (additionalCost / (meteredSpendLimitByPeriod || 1)) *
                           100,
                         100,
                       ).toFixed(0)}
@@ -181,7 +189,7 @@ function SpendManagementForm(props: {
                   ) : (
                     <div className="font-medium">
                       Current period additional costs:{" "}
-                      {formatCurrency(additionalScreenshotsCost, currency)}
+                      {formatCurrency(additionalCost, currency)}
                     </div>
                   )}
                   <div
@@ -194,6 +202,20 @@ function SpendManagementForm(props: {
                       ? "Spend management enabled"
                       : "Spend management disabled"}
                   </div>
+                  {countsTestMinutes ? (
+                    <div className="text-low text-sm">
+                      {formatCurrency(
+                        account.additionalScreenshotsCost,
+                        currency,
+                      )}{" "}
+                      screenshots,{" "}
+                      {formatCurrency(
+                        account.testMinutes.additionalCost,
+                        currency,
+                      )}{" "}
+                      test minutes
+                    </div>
+                  ) : null}
                 </div>
               </div>
               <SwitchField control={form.control} name="isSpendLimitEnabled" />
@@ -226,7 +248,7 @@ function SpendManagementForm(props: {
                     placeholder={formatCurrency(0, currency, 0)}
                     description={
                       <>
-                        Set the additional screenshots usage amount, to trigger
+                        Set the additional usage amount, to trigger
                         notifications if the amount is reached within a billing
                         period.
                       </>
@@ -241,6 +263,9 @@ function SpendManagementForm(props: {
                       <>
                         When enabled, builds for all projects on this team will
                         be paused when the spend amount is reached.
+                        {countsTestMinutes
+                          ? " Argos also stops balancing tests: your CI keeps passing."
+                          : null}
                       </>
                     }
                   />
@@ -341,8 +366,7 @@ function ConfirmDialog(props: {
                 </DialogText>
               )}
             </>
-          ) : data.meteredSpendLimitByPeriod <
-            account.additionalScreenshotsCost ? (
+          ) : data.meteredSpendLimitByPeriod < account.additionalUsageCost ? (
             <>
               <DialogText>
                 Your current spend exceeds{" "}
@@ -363,7 +387,11 @@ function ConfirmDialog(props: {
               {data.blockWhenSpendLimitIsReached && (
                 <DialogText>
                   <CircleCheckIcon className="mr-3 inline size-[1.4em]" />
-                  All builds are paused.
+                  All builds are paused
+                  {account.testMinutes.charged
+                    ? ", and Argos stops balancing tests"
+                    : null}
+                  .
                 </DialogText>
               )}
             </>

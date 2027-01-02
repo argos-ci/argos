@@ -85,6 +85,9 @@ describe("getAccount", () => {
       includedScreenshots: expect.any(Number),
       consumptionRatio: expect.any(Number),
       additionalScreenshotsCost: expect.any(Number),
+      currentPeriodTestMinutes: 0,
+      includedTestMinutes: null,
+      additionalTestMinutesCost: 0,
       defaultUserLevel: "member",
     });
   });

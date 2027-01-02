@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vitest";
 
-import { Account, type Plan, type Project } from "@/database/models";
+import {
+  Account,
+  Subscription,
+  type Plan,
+  type Project,
+} from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
+import { countTestMinutes } from "@/test-report/testing";
 
 import { claimOverageAlert } from "./overage-alert";
 
@@ -114,6 +120,20 @@ describe("claimOverageAlert", () => {
         isDefaultSpendLimit: false,
       });
       await expect(claim(account)).resolves.toBeNull();
+    },
+  );
+
+  withUsageBasedTeam(
+    "adds up screenshots and test minutes",
+    async ({ account, project }) => {
+      await Subscription.query()
+        .where({ accountId: account.id })
+        .patch({ includedTestMinutes: 100, additionalTestMinutePrice: 0.5 });
+      await spend(project, 150);
+      await countTestMinutes({ projectId: project.id, minutes: 199 });
+      await expect(claim(account)).resolves.toBeNull();
+      await countTestMinutes({ projectId: project.id, minutes: 1 });
+      await expect(claim(account)).resolves.toMatchObject({ threshold: 200 });
     },
   );
 

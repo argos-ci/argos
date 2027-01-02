@@ -66,6 +66,7 @@ import {
   updateAccountOperation,
 } from "./handlers/getAccount";
 import { getAccountAnalyticsOperation } from "./handlers/getAccountAnalytics";
+import { getAccountTestMinutesOperation } from "./handlers/getAccountTestMinutes";
 import { getAuthProjectOperation } from "./handlers/getAuthProject";
 import { getBuildOperation } from "./handlers/getBuild";
 import { getBuildSummaryOperation } from "./handlers/getBuildSummary";
@@ -367,6 +368,9 @@ export const zodSchema = {
     },
     "/accounts/{accountSlug}/analytics": {
       get: getAccountAnalyticsOperation,
+    },
+    "/accounts/{accountSlug}/test-minutes": {
+      get: getAccountTestMinutesOperation,
     },
     "/accounts/{accountSlug}/projects": {
       get: listProjectsOperation,
