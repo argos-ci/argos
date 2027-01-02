@@ -31,6 +31,7 @@ import {
 } from "@/database/models";
 import { factory, setupDatabase } from "@/database/testing";
 import { getDynamoDBClient, getTableName } from "@/storage/dynamodb";
+import { getBillableTestMinutes } from "@/test-report/billing";
 import { createIngestedTestRun } from "@/test-report/testing";
 
 import { purgeDeletedProjects } from "./purge";
@@ -352,6 +353,35 @@ describe("purgeDeletedProjects", () => {
     expect(getDeletedKeys()).toEqual([
       `${deleted.id}/${deletedShard.id}/${deletedShard.sha256}.json.gz`,
     ]);
+  });
+
+  test("keeps the billable test minutes, without the suite", async ({
+    account,
+  }) => {
+    const project = await factory.Project.create({
+      accountId: account.id,
+      deletedAt: twoHoursAgo,
+    });
+    await knex("billable_test_run_usage").insert({
+      testRunId: "1",
+      projectId: project.id,
+      suite: "secret-feature",
+      ranAt: twoHoursAgo,
+      testDurationMs: 120_000,
+    });
+
+    await purgeDeletedProjects(now);
+
+    await expect(
+      knex("billable_test_run_usage").pluck("suite"),
+    ).resolves.toEqual([null]);
+    await expect(
+      getBillableTestMinutes({
+        accountId: account.id,
+        from: addDays(now, -1),
+        to: now,
+      }),
+    ).resolves.toBe(2);
   });
 
   test("deletes the media bytes, masks included", async ({ account }) => {

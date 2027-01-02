@@ -21,7 +21,7 @@ describe("testRunAnalysisJob", () => {
     await setupDatabase();
   });
 
-  test("stores the coverage of a run and the time balancing saved", async () => {
+  test("stores the coverage of a run, the time balancing saved and its billing verdict", async () => {
     const project = await factory.Project.create();
     await createIngestedTestRun({
       projectId: project.id,
@@ -77,6 +77,7 @@ describe("testRunAnalysisJob", () => {
       ],
       duplicateTestCount: 0,
       unrunTestCount: 0,
+      billingVerdict: "first_runs",
     });
   });
 });

@@ -31,6 +31,18 @@ export const TEST_RUN_BALANCINGS = [
 
 export type TestRunBalancing = (typeof TEST_RUN_BALANCINGS)[number];
 
+const TEST_RUN_BILLING_VERDICTS = [
+  "billable",
+  /** Free: its shards didn't all run the tests Argos gave them. */
+  "not_balanced",
+  /** Free: too few runs of its suite balanced before it to judge the gain. */
+  "first_runs",
+  /** Free: balancing doesn't speed its suite up enough. */
+  "low_gain",
+] as const;
+
+export type TestRunBillingVerdict = (typeof TEST_RUN_BILLING_VERDICTS)[number];
+
 /** What the tests of a shard take, on a machine of the usual speed. */
 export type ShardSplit = {
   /** The tests Argos gave it, or would have. */
@@ -91,6 +103,12 @@ export class TestRun extends Model {
           balancingSavingMs: { type: ["integer", "null"] },
           duplicateTestCount: { type: ["integer", "null"] },
           unrunTestCount: { type: ["integer", "null"] },
+          billingVerdict: {
+            anyOf: [
+              { type: "null" },
+              { type: "string", enum: [...TEST_RUN_BILLING_VERDICTS] },
+            ],
+          },
           shardSplits: {
             type: ["array", "null"],
             items: {
@@ -150,6 +168,11 @@ export class TestRun extends Model {
   unrunTestCount!: number | null;
   /** In the order of its shards. Null when `balancingSavingMs` is. */
   shardSplits!: ShardSplit[] | null;
+  /**
+   * Set once, by the first analysis (`src/test-report/billing.ts`). Null on a
+   * run that started before test minutes were counted.
+   */
+  billingVerdict!: TestRunBillingVerdict | null;
 
   static override get relationMappings(): RelationMappings {
     return {
