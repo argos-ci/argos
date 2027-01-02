@@ -1,0 +1,4 @@
+interface:
+  display_name: "Argos Explain Changes"
+  short_description: "Explain why snapshots changed, next to the diffs"
+  default_prompt: "Use $argos-explain-changes to explain the snapshot changes of this branch to its reviewer."
