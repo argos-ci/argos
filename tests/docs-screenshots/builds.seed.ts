@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Browser } from "@playwright/test";
 
 import { concludeBuild } from "../../apps/backend/src/build/concludeBuild";
+import { createChangeExplanation } from "../../apps/backend/src/change-explanation/write";
 import { knex } from "../../apps/backend/src/database";
 import {
   AuditTrail,
@@ -25,6 +26,7 @@ import {
   Test,
   TestResolution,
 } from "../../apps/backend/src/database/models";
+import type { ChangeExplanationVerdict } from "../../apps/backend/src/database/models/ChangeExplanation";
 import {
   commentDoc,
   createProject,
@@ -316,6 +318,51 @@ export async function seedBuilds(browser: Browser) {
   await seedTextBuild(acme.account.id);
 
   return { ada: ada.user, grace: grace.user, tests, latest, failed };
+}
+
+/**
+ * What Ada's agent says of build 128. Two of its changes have no explanation.
+ */
+export async function seedExplanations(
+  seed: Pick<BuildsSeed, "ada" | "latest">,
+) {
+  const { build, diffs } = seed.latest;
+  const explain = async (
+    verdict: ChangeExplanationVerdict,
+    names: PageName[],
+    reason: string,
+  ) => {
+    const { explanation } = await createChangeExplanation({
+      build,
+      userId: seed.ada.id,
+      agent: "claude-code",
+      verdict,
+      reason,
+      screenshotDiffIds: names.map((name) => lookup(diffs, name).id),
+    });
+    const at = ago(38 * MINUTE);
+    await explanation.$query().patch({ createdAt: at, updatedAt: at });
+  };
+  await explain(
+    "expected",
+    ["product.png", "home.png"],
+    "The winter sale adds a banner above the header (SaleBanner.tsx), which pushes the home page down, and shows the old price next to the new one.",
+  );
+  await explain(
+    "expected",
+    ["checkout/payment.png", "checkout/confirmation.png"],
+    "Checkout gets a one-click payment button, and the confirmation says when the order arrives.",
+  );
+  await explain(
+    "unexpected",
+    [REGRESSED],
+    "A Currency field appears in the account settings. Nothing in this branch adds it.",
+  );
+  await explain(
+    "unsure",
+    [FLAKY],
+    "The order status switches between text and a badge. It does the same on main, so the capture may be flaky.",
+  );
 }
 
 /** The value seeded for a page of the shop, or for a pull request. */
