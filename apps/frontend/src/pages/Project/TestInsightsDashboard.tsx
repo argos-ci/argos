@@ -156,7 +156,11 @@ function Insights(props: { suites: ChartSuite[] }) {
   const measuresGain = balancedSuites.length > 0;
   const potential =
     suitesToBalance.length > 0 ? (
-      <BalancingPotential suites={suitesToBalance} namesSuites={namesSuites} />
+      <BalancingPotential
+        suites={suitesToBalance}
+        namesSuites={namesSuites}
+        explainsTestMinutes={!measuresGain}
+      />
     ) : null;
   return (
     <div className="flex flex-col gap-4">

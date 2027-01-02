@@ -3,7 +3,8 @@ import { invariant } from "@argos/util/invariant";
 import { clsx } from "clsx";
 import { ScaleIcon } from "lucide-react";
 
-import { Card } from "@/ui/Card";
+import { TestMinutesRule } from "@/containers/TestMinutesRule";
+import { Card, CardFooter } from "@/ui/Card";
 import { Code } from "@/ui/Code";
 import { Pre } from "@/ui/Pre";
 import { formatCount, formatList } from "@/util/intl";
@@ -96,29 +97,32 @@ export function BalancingGain(props: {
   const { suites, namesSuites } = props;
   return (
     <Card>
-      {suites.map((suite) => {
-        const runs = suite.balancedRuns;
-        return (
-          <Comparison
-            key={suite.name}
-            aria-label={`Time balancing saves on ${suite.name}`}
-            headline={<GainHeadline suite={suite} namesSuite={namesSuites} />}
-            showsShards={runs.shards.length > 0}
-            evidence={getEvidence(suite)}
-          >
-            <SplitComparison
-              shards={runs.shards}
-              balanced={{ durationMs: runs.durationMs, isEstimate: false }}
-              unbalanced={{
-                durationMs: runs.durationWithoutBalancingMs,
-                isEstimate: true,
-              }}
-              savingMs={Math.max(0, getSuiteSavingMs(suite))}
-              color={suite.color}
-            />
-          </Comparison>
-        );
-      })}
+      <div>
+        {suites.map((suite) => {
+          const runs = suite.balancedRuns;
+          return (
+            <Comparison
+              key={suite.name}
+              aria-label={`Time balancing saves on ${suite.name}`}
+              headline={<GainHeadline suite={suite} namesSuite={namesSuites} />}
+              showsShards={runs.shards.length > 0}
+              evidence={getEvidence(suite)}
+            >
+              <SplitComparison
+                shards={runs.shards}
+                balanced={{ durationMs: runs.durationMs, isEstimate: false }}
+                unbalanced={{
+                  durationMs: runs.durationWithoutBalancingMs,
+                  isEstimate: true,
+                }}
+                savingMs={Math.max(0, getSuiteSavingMs(suite))}
+                color={suite.color}
+              />
+            </Comparison>
+          );
+        })}
+      </div>
+      <TestMinutesFooter />
     </Card>
   );
 }
@@ -127,8 +131,10 @@ export function BalancingGain(props: {
 export function BalancingPotential(props: {
   suites: (ChartSuite & UnbalancedSuite)[];
   namesSuites: boolean;
+  /** Off next to the gain of other suites, which explains them already. */
+  explainsTestMinutes: boolean;
 }) {
-  const { suites, namesSuites } = props;
+  const { suites, namesSuites, explainsTestMinutes } = props;
   const runners = RUNNERS.filter(({ framework }) =>
     suites.some((suite) => suite.framework === framework),
   );
@@ -200,7 +206,16 @@ export function BalancingPotential(props: {
           ))}
         </div>
       </div>
+      {explainsTestMinutes ? <TestMinutesFooter /> : null}
     </Card>
+  );
+}
+
+function TestMinutesFooter() {
+  return (
+    <CardFooter className="text-low px-5">
+      <TestMinutesRule />
+    </CardFooter>
   );
 }
 
