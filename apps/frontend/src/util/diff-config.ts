@@ -39,7 +39,7 @@ export const DIFF_PRESET_OPTIONS: {
     icon: ScanEyeIcon,
     config: DIFF_PRESET_CONFIGS.sensitive,
     description:
-      "Changes from 5 pixels, including a one-shade color change on a small element. Photos may report compression noise.",
+      "Changes from 5 pixels, and faint color changes over 1% of the screenshot. Photos may report compression noise.",
   },
   {
     value: DiffPreset.Standard,
